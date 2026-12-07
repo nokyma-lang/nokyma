@@ -21,6 +21,37 @@ pub fn lookup_primitive_doc(name: &str) -> Option<PrimitiveDocMeta> {
 
 /// Catálogo completo de las 121 primitivas nativas y polimórficas de Nokyma.
 pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
+    // --- Observability & Pool Metrics (5) ---
+    PrimitiveDocMeta {
+        name: "log_json",
+        param_names: &["level", "msg", "fields"],
+        summary: "Formats a deterministic structured JSON log line with automatic `trace_id`, UTC millisecond timestamp, and `Map` fields.",
+        example: "test \"structured json log\" {\n    let f = map_set(map_new(), \"service\", \"petshop\")\n    let line = log_json(\"info\", \"order created\", f)\n    assert(str_starts_with(line, \"{\"), \"json line\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "metric_inc",
+        param_names: &["name", "delta"],
+        summary: "Atomically increments an in-process Prometheus counter metric by `delta` and returns the updated value.",
+        example: "test \"prometheus counter\" {\n    let v = metric_inc(\"http_requests_total\", 1)\n    assert(v >= 1, \"incremented\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "metric_observe",
+        param_names: &["name", "value"],
+        summary: "Records a latency or numeric observation into an in-process Prometheus summary metric (count, sum, min, max).",
+        example: "test \"prometheus observe\" {\n    let ms = metric_observe(\"http_latency_ms\", 4.2)\n    assert(ms > 0.0, \"recorded\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "metrics_prometheus",
+        param_names: &[],
+        summary: "Exports all recorded counters and summaries in Prometheus text exposition format ready for `/metrics`.",
+        example: "test \"prometheus export\" {\n    let _ = metric_inc(\"boot_ok\", 1)\n    let body = metrics_prometheus()\n    assert(body != \"\", \"non-empty metrics\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "pg_pool_stats",
+        param_names: &["pg"],
+        summary: "Returns a `Map` with live PostgreSQL pool metrics (`idle`, `max_conns`, `total_checkouts`) for `/readyz` probes.",
+        example: "fn check_pool(pg: PgCap) -> Int {\n    let st = pg_pool_stats(pg)\n    return map_get(st, \"max_conns\", 0)\n}",
+    },
     // --- Polimórficas y Concurrencia Base (9) ---
     PrimitiveDocMeta {
         name: "map_new",

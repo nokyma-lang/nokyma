@@ -78,6 +78,21 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 _ => Err("pg_connect espera (NetCap, String, String, String, String)".into()),
             }
         }),
+        "pg_pool_stats" => Some({
+            let pg = match borrow_pg(args.first(), "pg_pool_stats") {
+                Ok(p) => p,
+                Err(e) => return Some(Err(e)),
+            };
+            let st = pg.pool_stats();
+            let mut m = std::collections::BTreeMap::new();
+            m.insert("idle".to_string(), Value::Int(st.idle as i64));
+            m.insert("max_conns".to_string(), Value::Int(st.max_conns as i64));
+            m.insert(
+                "total_checkouts".to_string(),
+                Value::Int(st.total_checkouts as i64),
+            );
+            Ok(Value::Map(m))
+        }),
         "pg_exec" => Some({
             let pg = match borrow_pg(args.first(), "pg_exec") {
                 Ok(p) => p,

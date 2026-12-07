@@ -62,6 +62,8 @@ fn categorize_fn(name: &str) -> &'static str {
         "Secure Enterprise Protocols (SftpCap / EmailCap)"
     } else if name.starts_with("clock_") || name.starts_with("money_") || name.starts_with("i18n_") {
         "Global i18n, Exact ISO 4217 Money & ClockCap"
+    } else if name.starts_with("log_") || name.starts_with("metric") {
+        "Enterprise Observability (Structured JSON Logs & Prometheus)"
     } else {
         "Core Primitives, Strings & Concurrency"
     }
@@ -69,6 +71,9 @@ fn categorize_fn(name: &str) -> &'static str {
 
 fn category_description(cat: &str) -> &'static str {
     match cat {
+        "Enterprise Observability (Structured JSON Logs & Prometheus)" => {
+            "Production-grade structured JSON logging with automatic trace_id correlation and in-process Prometheus counters/summaries ready for /metrics scraping."
+        }
         "Global i18n, Exact ISO 4217 Money & ClockCap" => {
             "CLDR locales, exact integer minor-unit ISO 4217 Money (zero Float drift), 22 IANA time zones with DST, deterministic ClockCap, CLDR plurals, ICU messages, and RFC 4647 Accept-Language negotiation."
         }

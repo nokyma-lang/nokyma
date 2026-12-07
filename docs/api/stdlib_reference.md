@@ -1309,6 +1309,18 @@ fn demo_pg_tx_qdoc(borrow tx: PgTx) -> Int {
 }
 ```
 
+#### `fn pg_pool_stats(pg: PgCap) -> Map`
+
+- **Descripción:** Returns a `Map` with live PostgreSQL pool metrics (`idle`, `max_conns`, `total_checkouts`) for `/readyz` probes.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn check_pool(pg: PgCap) -> Int {
+    let st = pg_pool_stats(pg)
+    return map_get(st, "max_conns", 0)
+}
+```
+
 ### MongoDB 7 CQRS Read Model (MongoCap / OP_MSG + BSON)
 
 Native BSON + OP_MSG (opCode 2013) driver confined by NetCap for idempotent CQRS read projections (_id upsert).

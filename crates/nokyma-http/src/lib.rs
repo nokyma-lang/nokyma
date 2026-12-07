@@ -537,3 +537,76 @@ fn parse_inbound_stream(
     })
 }
 
+/// Coordinador de apagado ordenado (*graceful shutdown*) para servicios HTTP en Kubernetes/Cloud.
+#[derive(Clone)]
+pub struct GracefulShutdown {
+    shutting_down: Arc<std::sync::atomic::AtomicBool>,
+    in_flight: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+/// Guarda RAII que decrementa `in_flight` automáticamente al finalizar una petición.
+pub struct InFlightGuard {
+    in_flight: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.in_flight
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl GracefulShutdown {
+    pub fn new() -> Self {
+        Self {
+            shutting_down: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        }
+    }
+
+    /// Marca el servidor en estado de drenaje (deja de aceptar nuevas peticiones).
+    pub fn trigger(&self) {
+        self.shutting_down
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutting_down
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub fn in_flight_count(&self) -> usize {
+        self.in_flight.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Registra una petición entrante si el servidor no está apagándose; devuelve `None` durante drenaje.
+    pub fn try_enter_request(&self) -> Option<InFlightGuard> {
+        if self.is_shutting_down() {
+            return None;
+        }
+        self.in_flight
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(InFlightGuard {
+            in_flight: Arc::clone(&self.in_flight),
+        })
+    }
+
+    /// Espera hasta que todas las peticiones en vuelo terminen o venza `timeout`.
+    pub fn wait_drained(&self, timeout: Duration) -> bool {
+        let start = std::time::Instant::now();
+        while self.in_flight_count() > 0 {
+            if start.elapsed() >= timeout {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        true
+    }
+}
+
+impl Default for GracefulShutdown {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+

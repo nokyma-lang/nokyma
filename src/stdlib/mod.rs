@@ -10,6 +10,7 @@ pub mod json;
 pub mod json_doc;
 pub mod kv_tx;
 pub mod mongodb;
+pub mod observability;
 pub mod postgres;
 pub mod protocols;
 pub mod queue;
@@ -1090,6 +1091,31 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_simple("String")],
             return_type: t_simple("String"),
         },
+        StdlibSignature {
+            name: "log_json",
+            params: vec![t_simple("String"), t_simple("String"), t_simple("Map")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "metric_inc",
+            params: vec![t_simple("String"), t_simple("Int")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "metric_observe",
+            params: vec![t_simple("String"), t_simple("Float")],
+            return_type: t_simple("Float"),
+        },
+        StdlibSignature {
+            name: "metrics_prometheus",
+            params: vec![],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "pg_pool_stats",
+            params: vec![t_simple("PgCap")],
+            return_type: t_simple("Map"),
+        },
     ]
 }
 
@@ -1102,6 +1128,9 @@ pub fn call_stdlib(
     limits: &VmLimits,
 ) -> Result<Value, String> {
     if let Some(res) = core::try_call(func_name, &eval_args) {
+        return res;
+    }
+    if let Some(res) = observability::try_call_observability(func_name, &eval_args) {
         return res;
     }
     if let Some(res) = caps::try_call_caps(func_name, &eval_args) {

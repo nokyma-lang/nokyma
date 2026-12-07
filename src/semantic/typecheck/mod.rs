@@ -434,6 +434,9 @@ impl TypeChecker {
             if act_name == "Unknown" || exp_name == "Unknown" {
                 return Ok(());
             }
+            if exp_name == "Map" && act_name == "Map" && (exp_gen.is_empty() || act_gen.is_empty()) {
+                return Ok(());
+            }
             if exp_name == act_name && exp_gen.len() == act_gen.len() {
                 for (eg, ag) in exp_gen.iter().zip(act_gen.iter()) {
                     self.expect_type(eg, ag, span)?;

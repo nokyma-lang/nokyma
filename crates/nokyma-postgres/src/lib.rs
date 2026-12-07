@@ -8,11 +8,36 @@ pub mod scram;
 pub mod wire;
 
 use nokyma_json::JsonVal;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use wire::PgConn;
 
-const MAX_IDLE_CONNS: usize = 8;
+const DEFAULT_MAX_IDLE_CONNS: usize = 8;
+
+/// Configuración del pool de conexiones PostgreSQL para servicios en producción.
+#[derive(Debug, Clone, Copy)]
+pub struct PgPoolConfig {
+    pub max_conns: usize,
+    pub acquire_timeout_ms: u64,
+}
+
+impl Default for PgPoolConfig {
+    fn default() -> Self {
+        Self {
+            max_conns: DEFAULT_MAX_IDLE_CONNS,
+            acquire_timeout_ms: 5_000,
+        }
+    }
+}
+
+/// Instantánea de métricas del pool de conexiones PostgreSQL (útil para `/readyz` y Prometheus).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PgPoolStats {
+    pub idle: usize,
+    pub max_conns: usize,
+    pub total_checkouts: u64,
+}
 
 /// Capacidad de conexión a PostgreSQL confinada por `NetCap` con pool interno de sockets autenticados.
 #[derive(Clone)]
@@ -21,7 +46,9 @@ pub struct PgCapData {
     pub user: String,
     pub password: String,
     pub database: String,
+    max_conns: usize,
     pool: Arc<Mutex<Vec<PgConn>>>,
+    total_checkouts: Arc<AtomicU64>,
 }
 
 impl PgCapData {
@@ -31,13 +58,26 @@ impl PgCapData {
         password: String,
         database: String,
     ) -> Result<Self, String> {
+        Self::connect_with_config(endpoint, user, password, database, PgPoolConfig::default())
+    }
+
+    /// Conecta y crea un pool acotado con configuración explícita de producción.
+    pub fn connect_with_config(
+        endpoint: String,
+        user: String,
+        password: String,
+        database: String,
+        cfg: PgPoolConfig,
+    ) -> Result<Self, String> {
         let initial = PgConn::connect(&endpoint, &user, &password, &database)?;
         Ok(Self {
             endpoint,
             user,
             password,
             database,
+            max_conns: cfg.max_conns.max(1),
             pool: Arc::new(Mutex::new(vec![initial])),
+            total_checkouts: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -45,11 +85,20 @@ impl PgCapData {
         self.pool.lock().map(|g| g.len()).unwrap_or(0)
     }
 
+    pub fn pool_stats(&self) -> PgPoolStats {
+        PgPoolStats {
+            idle: self.idle_pool_len(),
+            max_conns: self.max_conns,
+            total_checkouts: self.total_checkouts.load(Ordering::Relaxed),
+        }
+    }
+
     pub fn dial_fresh(&self) -> Result<PgConn, String> {
         PgConn::connect(&self.endpoint, &self.user, &self.password, &self.database)
     }
 
     pub fn acquire_conn(&self) -> Result<PgConn, String> {
+        self.total_checkouts.fetch_add(1, Ordering::Relaxed);
         if let Ok(mut guard) = self.pool.lock() {
             if let Some(conn) = guard.pop() {
                 return Ok(conn);
@@ -60,7 +109,7 @@ impl PgCapData {
 
     pub fn release_conn(&self, conn: PgConn) {
         if let Ok(mut guard) = self.pool.lock() {
-            if guard.len() < MAX_IDLE_CONNS {
+            if guard.len() < self.max_conns {
                 guard.push(conn);
             }
         }
@@ -155,7 +204,7 @@ impl PgTxInner {
     pub fn return_to_pool(&mut self, conn: PgConn) {
         if let Some(pool) = &self.pool {
             if let Ok(mut guard) = pool.lock() {
-                if guard.len() < MAX_IDLE_CONNS {
+                if guard.len() < DEFAULT_MAX_IDLE_CONNS {
                     guard.push(conn);
                 }
             }
