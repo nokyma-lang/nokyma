@@ -38,26 +38,33 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      - name: Build nokymac release binary
-        run: cargo build --release --locked -p nokymac
+      - name: Build nokymac & nokyma-rt-cabi release artifacts
+        run: |
+          cargo build --release --locked -p nokymac
+          cargo build --release --locked -p nokyma-rt-cabi
 
       - name: Smoke test binary
         run: |
           ./target/release/nokymac version --json
           ./target/release/nokymac --lang en explain NK1201 --json > /dev/null
 
-      - name: Package tarball & SHA-256 checksums
+      - name: Package tarballs & SHA-256 checksums
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           mkdir -p dist/pkg
           cp target/release/nokymac dist/pkg/nokymac
+          cp target/release/libnokyma_rt_cabi.a dist/pkg/libnokyma_rt_cabi.a
           cp README.md dist/pkg/README.md
-          tar -czf "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" -C dist/pkg nokymac README.md
+          tar -czf "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" -C dist/pkg nokymac libnokyma_rt_cabi.a README.md
           cp "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" "dist/nokymac-linux-x86_64.tar.gz"
+          tar -czf "dist/nokyma-vscode-${TAG}.tar.gz" -C editors vscode
+          tar -czf "dist/nokyma-intellij-${TAG}.tar.gz" -C editors intellij
           (
             cd dist
             sha256sum "nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" > "nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz.sha256"
             sha256sum "nokymac-linux-x86_64.tar.gz" > "nokymac-linux-x86_64.tar.gz.sha256"
+            sha256sum "nokyma-vscode-${TAG}.tar.gz" > "nokyma-vscode-${TAG}.tar.gz.sha256"
+            sha256sum "nokyma-intellij-${TAG}.tar.gz" > "nokyma-intellij-${TAG}.tar.gz.sha256"
           )
 
       - name: Publish GitHub Release
@@ -65,19 +72,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
+          ASSETS=(
+            "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz"
+            "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz.sha256"
+            "dist/nokymac-linux-x86_64.tar.gz"
+            "dist/nokymac-linux-x86_64.tar.gz.sha256"
+            "dist/nokyma-vscode-${TAG}.tar.gz"
+            "dist/nokyma-vscode-${TAG}.tar.gz.sha256"
+            "dist/nokyma-intellij-${TAG}.tar.gz"
+            "dist/nokyma-intellij-${TAG}.tar.gz.sha256"
+          )
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" \
-              "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" \
-              "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz.sha256" \
-              "dist/nokymac-linux-x86_64.tar.gz" \
-              "dist/nokymac-linux-x86_64.tar.gz.sha256" \
-              --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
           else
-            gh release create "$TAG" \
-              "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" \
-              "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz.sha256" \
-              "dist/nokymac-linux-x86_64.tar.gz" \
-              "dist/nokymac-linux-x86_64.tar.gz.sha256" \
+            gh release create "$TAG" "${ASSETS[@]}" \
               --title "Nokyma ${TAG}" \
               --generate-notes
           fi
