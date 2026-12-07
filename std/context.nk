@@ -1,0 +1,35 @@
+struct RequestContext {
+    trace_id: String,
+    lang: String,
+    method: String,
+    path: String,
+    principal_sub: String,
+    principal_roles: String
+}
+
+/// Creates a per-request context negotiating the user's preferred language from `Accept-Language`.
+fn req_ctx_new(trace_id: String, accept_lang: String, method: String, path: String) -> RequestContext {
+    let lang = i18n_negotiate_lang(accept_lang, ["en", "es", "fr", "de", "pt", "it", "ja", "zh"], "en")
+    return RequestContext { trace_id: trace_id, lang: lang, method: method, path: path, principal_sub: "", principal_roles: "" }
+}
+
+/// Returns a new RequestContext enriched with a verified principal's subject and roles.
+fn req_ctx_with_principal(ctx: RequestContext, sub: String, roles: String) -> RequestContext {
+    return RequestContext { trace_id: ctx.trace_id, lang: ctx.lang, method: ctx.method, path: ctx.path, principal_sub: sub, principal_roles: roles }
+}
+
+/// Emits a structured JSON log line automatically correlated with trace_id, route, and principal.
+fn req_log(ctx: RequestContext, level: String, msg: String, extra: Map[String, String]) -> String {
+    let fields = extra |> map_set("trace_id", ctx.trace_id) |> map_set("method", ctx.method) |> map_set("path", ctx.path) |> map_set("lang", ctx.lang) |> map_set("sub", ctx.principal_sub)
+    return log_json(level, msg, fields)
+}
+
+test "std/context correlates trace_id, Accept-Language and principal without ThreadLocals" {
+    let base = req_ctx_new("req-991", "es-ES,es;q=0.9,en;q=0.7", "POST", "/orders")
+    assert(base.lang == "es", "negotiated spanish")
+    let authed = req_ctx_with_principal(base, "usr_42", "ADMIN")
+    let line = req_log(authed, "info", "order accepted", map_set(map_new(), "order_id", "ord_1"))
+    assert(str_contains(line, "req-991"), "trace_id present")
+    assert(str_contains(line, "usr_42"), "principal sub present")
+    assert(str_contains(line, "ord_1"), "extra field present")
+}

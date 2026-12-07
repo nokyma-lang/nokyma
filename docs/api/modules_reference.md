@@ -39,6 +39,20 @@ fn list_contains_str(xs: List[String], target: String) -> Bool
 fn map_merge_str(base: Map[String, String], override_map: Map[String, String]) -> Map[String, String]
 ```
 
+### `std/context.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: std/context.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+struct RequestContext = { trace_id: String, lang: String, method: String, path: String, principal_sub: String, principal_roles: String }
+/// Creates a per-request context negotiating the user's preferred language from `Accept-Language`.
+fn req_ctx_new(trace_id: String, accept_lang: String, method: String, path: String) -> RequestContext
+/// Returns a new RequestContext enriched with a verified principal's subject and roles.
+fn req_ctx_with_principal(ctx: RequestContext, sub: String, roles: String) -> RequestContext
+/// Emits a structured JSON log line automatically correlated with trace_id, route, and principal.
+fn req_log(ctx: RequestContext, level: String, msg: String, extra: Map[String, String]) -> String
+```
+
 ### `std/http_client.nk` — `CAPABILITY_GATED`
 
 - **Capacidades requeridas en firmas:** `NetCap`
@@ -84,6 +98,22 @@ fn result_is_ok(r: StdResult) -> Bool
 fn result_unwrap_or(r: StdResult, fallback: String) -> String
 /// Enriches an Err with a context prefix before propagating with `?`.
 fn result_with_context(r: StdResult, ctx: String) -> StdResult
+```
+
+### `std/session.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `ClockCap, KvStore`
+- **Capacidades instanciadas:** `KvStore`
+
+```nokyma
+# Nokyma AI Contract Header: std/session.nk
+security_profile: CAPABILITY_GATED (required=[ClockCap, KvStore], minted=[KvStore])
+/// Stores a revocable session entry (`exp_ms|sub`) transactionally inside `kv`.
+fn session_put(kv: KvStore, sid: String, sub: String, ttl_ms: Int, clk: ClockCap) -> Unit
+/// Resolves an active session subject if present and not expired; returns `""` otherwise.
+fn session_get_sub(kv: KvStore, sid: String, clk: ClockCap) -> String
+/// Immediately revokes a session by deleting its key transactionally.
+fn session_revoke(kv: KvStore, sid: String) -> Unit
 ```
 
 ### `std/validation.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)

@@ -430,6 +430,7 @@
         <button class="nav-item" data-view="guide-testing" onclick="showView('guide-testing')"><span class="label" data-i18n="gTest">6. Native Tests &amp; Tooling</span></button>
         <button class="nav-item" data-view="guide-errors" onclick="showView('guide-errors')"><span class="label" data-i18n="gErrors">7. Error Handling (Don't Panic)</span></button>
         <button class="nav-item" data-view="guide-validation" onclick="showView('guide-validation')"><span class="label" data-i18n="gVal">8. Declarative Validation (i18n)</span></button>
+        <button class="nav-item" data-view="guide-auth" onclick="showView('guide-auth')"><span class="label" data-i18n="gAuth">9. Auth, RBAC &amp; Stateless Lifecycle</span></button>
       </div>
     </div>
     <div class="nav-group">
@@ -481,14 +482,16 @@
       </div>
     </div>
     <div class="nav-group collapsed">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Modules &amp; Contracts (6)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Modules &amp; Contracts (8)</span><span>▾</span></div>
       <div class="nav-items">
         <button class="nav-item" data-view="mod-0" onclick="showView('mod-0')"><span class="label" title="std/auth.nk">std/auth.nk</span></button>
         <button class="nav-item" data-view="mod-1" onclick="showView('mod-1')"><span class="label" title="std/collections.nk">std/collections.nk</span></button>
-        <button class="nav-item" data-view="mod-2" onclick="showView('mod-2')"><span class="label" title="std/http_client.nk">std/http_client.nk</span></button>
-        <button class="nav-item" data-view="mod-3" onclick="showView('mod-3')"><span class="label" title="std/resp.nk">std/resp.nk</span></button>
-        <button class="nav-item" data-view="mod-4" onclick="showView('mod-4')"><span class="label" title="std/result.nk">std/result.nk</span></button>
-        <button class="nav-item" data-view="mod-5" onclick="showView('mod-5')"><span class="label" title="std/validation.nk">std/validation.nk</span></button>
+        <button class="nav-item" data-view="mod-2" onclick="showView('mod-2')"><span class="label" title="std/context.nk">std/context.nk</span></button>
+        <button class="nav-item" data-view="mod-3" onclick="showView('mod-3')"><span class="label" title="std/http_client.nk">std/http_client.nk</span></button>
+        <button class="nav-item" data-view="mod-4" onclick="showView('mod-4')"><span class="label" title="std/resp.nk">std/resp.nk</span></button>
+        <button class="nav-item" data-view="mod-5" onclick="showView('mod-5')"><span class="label" title="std/result.nk">std/result.nk</span></button>
+        <button class="nav-item" data-view="mod-6" onclick="showView('mod-6')"><span class="label" title="std/session.nk">std/session.nk</span></button>
+        <button class="nav-item" data-view="mod-7" onclick="showView('mod-7')"><span class="label" title="std/validation.nk">std/validation.nk</span></button>
       </div>
     </div>
 
@@ -512,13 +515,13 @@
         <img src="logo.jpeg" alt="Nokyma Logo" />
         <div>
           <h1>Nokyma (<code>nokymac</code> v0.10.0) — API &amp; Contract Reference</h1>
-          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all 209 primitives, 6 modules, and 0 REST OpenAPI 3.1 endpoints.</p>
+          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all 209 primitives, 8 modules, and 0 REST OpenAPI 3.1 endpoints.</p>
         </div>
       </div>
 
       <div class="stats">
         <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">209</div><div class="stat-label">Stdlib Primitives (18 categories)</div></div>
-        <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">6</div><div class="stat-label">Audited .nk Modules</div></div>
+        <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">8</div><div class="stat-label">Audited .nk Modules</div></div>
         <div class="stat-card" onclick="showView('rest-api')"><div class="stat-num">0</div><div class="stat-label">REST OpenAPI 3.1 Endpoints</div></div>
         <div class="stat-card" onclick="window.location.href='rustdoc/nokymac/index.html'"><div class="stat-num">12</div><div class="stat-label">Core Workspace Crates (Rustdoc)</div></div>
       </div>
@@ -748,6 +751,26 @@ fn read_config(fs: FsCap) -> String {
 // if not val_is_ok(v) {
 //     return val_errors_json_i18n(v, lang) // Localized in en, es, fr, de, pt, it, ja, zh!
 // }</pre>
+      </div>
+    </section>
+
+    <section id="view-guide-auth" class="view-pane">
+      <div class="section-hdr">
+        <h2 data-i18n="gAuthTitle">9. Enterprise AuthN/AuthZ &amp; Stateless-First Lifecycle</h2>
+        <p data-i18n="gAuthDesc">Zero <code>ThreadLocal</code> security contexts and zero sticky RAM sessions: pass immutable <code>AppContext</code> (Application scope), explicit <code>RequestContext</code> + Perceus <code>unique</code> resources (Request scope), and verified <code>AuthPrincipal</code> (JWT HS256/EdDSA + RBAC).</p>
+      </div>
+      <div class="card searchable-item" data-kind="Language Guide" data-title="AuthN AuthZ JWT RBAC PBKDF2 RequestContext AppContext Stateless Session">
+        <pre>import "std/auth"
+import "std/context"
+
+// Protected handler: impossible to call without a verified AuthPrincipal
+fn delete_order(ctx: RequestContext, principal: AuthPrincipal, id: String) -> String {
+    if not auth_has_role(principal, "ADMIN") {
+        return auth_error_json_i18n(403, "FORBIDDEN", ctx.lang)
+    }
+    let _ = req_log(ctx, "info", "order deleted", map_set(map_new(), "id", id))
+    return "{\"deleted\":true}"
+}</pre>
       </div>
     </section>
     <section id="view-search" class="view-pane">
@@ -2667,6 +2690,24 @@ fn map_merge_str(base: Map[String, String], override_map: Map[String, String]) -
     </section>
     <section id="view-mod-2" class="view-pane">
       <div class="section-hdr">
+        <h2><code>std/context.nk</code></h2>
+        <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
+      </div>
+      <div class="card searchable-item" data-kind="Module" data-title="std/context.nk">
+        <pre># Nokyma AI Contract Header: std/context.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+struct RequestContext = { trace_id: String, lang: String, method: String, path: String, principal_sub: String, principal_roles: String }
+/// Creates a per-request context negotiating the user's preferred language from `Accept-Language`.
+fn req_ctx_new(trace_id: String, accept_lang: String, method: String, path: String) -&gt; RequestContext
+/// Returns a new RequestContext enriched with a verified principal's subject and roles.
+fn req_ctx_with_principal(ctx: RequestContext, sub: String, roles: String) -&gt; RequestContext
+/// Emits a structured JSON log line automatically correlated with trace_id, route, and principal.
+fn req_log(ctx: RequestContext, level: String, msg: String, extra: Map[String, String]) -&gt; String
+</pre>
+      </div>
+    </section>
+    <section id="view-mod-3" class="view-pane">
+      <div class="section-hdr">
         <h2><code>std/http_client.nk</code></h2>
         <p><span class="badge badge-cap">CAPABILITY_GATED: req=[NetCap] mint=[]</span></p>
       </div>
@@ -2681,7 +2722,7 @@ fn http_native_get(net: NetCap, host_port: String, path: String) -&gt; NativeHtt
 </pre>
       </div>
     </section>
-    <section id="view-mod-3" class="view-pane">
+    <section id="view-mod-4" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/resp.nk</code></h2>
         <p><span class="badge badge-cap">CAPABILITY_GATED: req=[NetCap] mint=[]</span></p>
@@ -2700,7 +2741,7 @@ fn resp_get(net: NetCap, addr: String, key: String) -&gt; String
 </pre>
       </div>
     </section>
-    <section id="view-mod-4" class="view-pane">
+    <section id="view-mod-5" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/result.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
@@ -2718,7 +2759,24 @@ fn result_with_context(r: StdResult, ctx: String) -&gt; StdResult
 </pre>
       </div>
     </section>
-    <section id="view-mod-5" class="view-pane">
+    <section id="view-mod-6" class="view-pane">
+      <div class="section-hdr">
+        <h2><code>std/session.nk</code></h2>
+        <p><span class="badge badge-cap">CAPABILITY_GATED: req=[ClockCap, KvStore] mint=[KvStore]</span></p>
+      </div>
+      <div class="card searchable-item" data-kind="Module" data-title="std/session.nk">
+        <pre># Nokyma AI Contract Header: std/session.nk
+security_profile: CAPABILITY_GATED (required=[ClockCap, KvStore], minted=[KvStore])
+/// Stores a revocable session entry (`exp_ms|sub`) transactionally inside `kv`.
+fn session_put(kv: KvStore, sid: String, sub: String, ttl_ms: Int, clk: ClockCap) -&gt; Unit
+/// Resolves an active session subject if present and not expired; returns `&quot;&quot;` otherwise.
+fn session_get_sub(kv: KvStore, sid: String, clk: ClockCap) -&gt; String
+/// Immediately revokes a session by deleting its key transactionally.
+fn session_revoke(kv: KvStore, sid: String) -&gt; Unit
+</pre>
+      </div>
+    </section>
+    <section id="view-mod-7" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/validation.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
@@ -2842,27 +2900,31 @@ fn val_len_between(acc: List[String], field: String, value: String, min_len: Int
       navStart: 'Getting Started', navOverview: 'Overview & Artifacts', navGuide: 'Language Guide (Basics)',
       gBasics: '1. Types & Variables', gControl: '2. Control Flow (if / while)', gFn: '3. Functions, Pipelines & Contracts',
       gTypes: '4. Structs, ADTs & match', gLin: '5. Interfaces, Perceus & Caps', gTest: '6. Native Tests & Tooling',
-      gErrors: '7. Error Handling (Don\'t Panic)', gVal: '8. Declarative Validation (i18n)',
+      gErrors: '7. Error Handling (Don\'t Panic)', gVal: '8. Declarative Validation (i18n)', gAuth: '9. Auth, RBAC & Stateless Lifecycle',
       gBasicsTitle: '1. Basic Data Types & Variables', gControlTitle: '2. Control Flow (if / else, while, break, continue)',
       gFnTitle: '3. Functions, Pipelines (|>) & Contracts', gTypesTitle: '4. Structs, Sum Types (ADTs) & Exhaustive match',
       gLinTitle: '5. Interfaces, Perceus Linear Memory & Capabilities', gTestTitle: '6. First-Class Native Tests & CLI Tooling',
       gErrorsTitle: '7. Error Handling — Coming from Java / TS / Python? Don\'t Panic',
       gErrorsDesc: 'Nokyma intentionally omits try/catch/throw. Every recoverable error is an explicit value checked by the compiler, resource cleanup is automatic via Perceus unique, and ? + err_context eliminates boilerplate.',
       gValTitle: '8. Declarative Validation (Zero-Reflection & 8-Language i18n)',
-      gValDesc: 'Replace runtime-reflection validators (like Hibernate Validator) with compile-time where constraints on struct fields and accumulating 8-language ValidationResult responses.'
+      gValDesc: 'Replace runtime-reflection validators (like Hibernate Validator) with compile-time where constraints on struct fields and accumulating 8-language ValidationResult responses.',
+      gAuthTitle: '9. Enterprise AuthN/AuthZ & Stateless-First Lifecycle',
+      gAuthDesc: 'Zero ThreadLocal security contexts and zero sticky RAM sessions: pass AppContext, explicit RequestContext + Perceus unique resources, and verified AuthPrincipal (JWT HS256/EdDSA + RBAC).'
     },
     es: {
       navStart: 'Primeros Pasos', navOverview: 'Resumen y Artefactos', navGuide: 'Guía del Lenguaje (Básicos)',
       gBasics: '1. Tipos y Variables', gControl: '2. Control de Flujo (if / while)', gFn: '3. Funciones, Pipelines y Contratos',
       gTypes: '4. Structs, ADTs y match', gLin: '5. Interfaces, Perceus y Caps', gTest: '6. Tests Nativos y Herramientas',
-      gErrors: '7. Manejo de Errores (Sin Pánico)', gVal: '8. Validación Declarativa (i18n)',
+      gErrors: '7. Manejo de Errores (Sin Pánico)', gVal: '8. Validación Declarativa (i18n)', gAuth: '9. Auth, RBAC y Ciclo Stateless',
       gBasicsTitle: '1. Tipos de Datos Básicos y Variables', gControlTitle: '2. Control de Flujo (if / else, while, break, continue)',
       gFnTitle: '3. Funciones, Pipelines (|>) y Contratos', gTypesTitle: '4. Structs, Tipos Suma (ADTs) y match Exhaustivo',
       gLinTitle: '5. Interfaces, Memoria Lineal Perceus y Capacidades', gTestTitle: '6. Tests Nativos de Primera Clase y CLI',
       gErrorsTitle: '7. Manejo de Errores — ¿Vienes de Java / TS / Python? Que no cunda el pánico',
       gErrorsDesc: 'Nokyma omite deliberadamente try/catch/throw. Todo fallo recuperable es un valor explícito verificado en compilación, la limpieza es automática con Perceus unique y ? + err_context elimina el boilerplate.',
       gValTitle: '8. Validación Declarativa (Sin Reflexión e i18n en 8 Idiomas)',
-      gValDesc: 'Sustituye validadores por reflexión (como Hibernate Validator) por cláusulas where en campos de struct (exportadas a OpenAPI 3.1) y respuestas ValidationResult localizadas en 8 idiomas.'
+      gValDesc: 'Sustituye validadores por reflexión (como Hibernate Validator) por cláusulas where en campos de struct (exportadas a OpenAPI 3.1) y respuestas ValidationResult localizadas en 8 idiomas.',
+      gAuthTitle: '9. AuthN/AuthZ Empresarial y Ciclo de Vida Stateless-First',
+      gAuthDesc: 'Cero ThreadLocal y cero sesiones en RAM: pasa AppContext, RequestContext + recursos lineales Perceus y AuthPrincipal verificado (JWT HS256/EdDSA + RBAC).'
     }
   };
   const langSelect = document.getElementById('langSelect');

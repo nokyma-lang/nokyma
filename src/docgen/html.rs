@@ -455,6 +455,7 @@ pub fn render_portal_html(
         <button class="nav-item" data-view="guide-testing" onclick="showView('guide-testing')"><span class="label" data-i18n="gTest">6. Native Tests &amp; Tooling</span></button>
         <button class="nav-item" data-view="guide-errors" onclick="showView('guide-errors')"><span class="label" data-i18n="gErrors">7. Error Handling (Don't Panic)</span></button>
         <button class="nav-item" data-view="guide-validation" onclick="showView('guide-validation')"><span class="label" data-i18n="gVal">8. Declarative Validation (i18n)</span></button>
+        <button class="nav-item" data-view="guide-auth" onclick="showView('guide-auth')"><span class="label" data-i18n="gAuth">9. Auth, RBAC &amp; Stateless Lifecycle</span></button>
       </div>
     </div>
 "##,
@@ -795,6 +796,26 @@ fn read_config(fs: FsCap) -> String {
 // }</pre>
       </div>
     </section>
+
+    <section id="view-guide-auth" class="view-pane">
+      <div class="section-hdr">
+        <h2 data-i18n="gAuthTitle">9. Enterprise AuthN/AuthZ &amp; Stateless-First Lifecycle</h2>
+        <p data-i18n="gAuthDesc">Zero <code>ThreadLocal</code> security contexts and zero sticky RAM sessions: pass immutable <code>AppContext</code> (Application scope), explicit <code>RequestContext</code> + Perceus <code>unique</code> resources (Request scope), and verified <code>AuthPrincipal</code> (JWT HS256/EdDSA + RBAC).</p>
+      </div>
+      <div class="card searchable-item" data-kind="Language Guide" data-title="AuthN AuthZ JWT RBAC PBKDF2 RequestContext AppContext Stateless Session">
+        <pre>import "std/auth"
+import "std/context"
+
+// Protected handler: impossible to call without a verified AuthPrincipal
+fn delete_order(ctx: RequestContext, principal: AuthPrincipal, id: String) -> String {
+    if not auth_has_role(principal, "ADMIN") {
+        return auth_error_json_i18n(403, "FORBIDDEN", ctx.lang)
+    }
+    let _ = req_log(ctx, "info", "order deleted", map_set(map_new(), "id", id))
+    return "{\"deleted\":true}"
+}</pre>
+      </div>
+    </section>
 "##,
     );
 
@@ -994,27 +1015,31 @@ fn read_config(fs: FsCap) -> String {
       navStart: 'Getting Started', navOverview: 'Overview & Artifacts', navGuide: 'Language Guide (Basics)',
       gBasics: '1. Types & Variables', gControl: '2. Control Flow (if / while)', gFn: '3. Functions, Pipelines & Contracts',
       gTypes: '4. Structs, ADTs & match', gLin: '5. Interfaces, Perceus & Caps', gTest: '6. Native Tests & Tooling',
-      gErrors: '7. Error Handling (Don\'t Panic)', gVal: '8. Declarative Validation (i18n)',
+      gErrors: '7. Error Handling (Don\'t Panic)', gVal: '8. Declarative Validation (i18n)', gAuth: '9. Auth, RBAC & Stateless Lifecycle',
       gBasicsTitle: '1. Basic Data Types & Variables', gControlTitle: '2. Control Flow (if / else, while, break, continue)',
       gFnTitle: '3. Functions, Pipelines (|>) & Contracts', gTypesTitle: '4. Structs, Sum Types (ADTs) & Exhaustive match',
       gLinTitle: '5. Interfaces, Perceus Linear Memory & Capabilities', gTestTitle: '6. First-Class Native Tests & CLI Tooling',
       gErrorsTitle: '7. Error Handling — Coming from Java / TS / Python? Don\'t Panic',
       gErrorsDesc: 'Nokyma intentionally omits try/catch/throw. Every recoverable error is an explicit value checked by the compiler, resource cleanup is automatic via Perceus unique, and ? + err_context eliminates boilerplate.',
       gValTitle: '8. Declarative Validation (Zero-Reflection & 8-Language i18n)',
-      gValDesc: 'Replace runtime-reflection validators (like Hibernate Validator) with compile-time where constraints on struct fields and accumulating 8-language ValidationResult responses.'
+      gValDesc: 'Replace runtime-reflection validators (like Hibernate Validator) with compile-time where constraints on struct fields and accumulating 8-language ValidationResult responses.',
+      gAuthTitle: '9. Enterprise AuthN/AuthZ & Stateless-First Lifecycle',
+      gAuthDesc: 'Zero ThreadLocal security contexts and zero sticky RAM sessions: pass AppContext, explicit RequestContext + Perceus unique resources, and verified AuthPrincipal (JWT HS256/EdDSA + RBAC).'
     },
     es: {
       navStart: 'Primeros Pasos', navOverview: 'Resumen y Artefactos', navGuide: 'Guía del Lenguaje (Básicos)',
       gBasics: '1. Tipos y Variables', gControl: '2. Control de Flujo (if / while)', gFn: '3. Funciones, Pipelines y Contratos',
       gTypes: '4. Structs, ADTs y match', gLin: '5. Interfaces, Perceus y Caps', gTest: '6. Tests Nativos y Herramientas',
-      gErrors: '7. Manejo de Errores (Sin Pánico)', gVal: '8. Validación Declarativa (i18n)',
+      gErrors: '7. Manejo de Errores (Sin Pánico)', gVal: '8. Validación Declarativa (i18n)', gAuth: '9. Auth, RBAC y Ciclo Stateless',
       gBasicsTitle: '1. Tipos de Datos Básicos y Variables', gControlTitle: '2. Control de Flujo (if / else, while, break, continue)',
       gFnTitle: '3. Funciones, Pipelines (|>) y Contratos', gTypesTitle: '4. Structs, Tipos Suma (ADTs) y match Exhaustivo',
       gLinTitle: '5. Interfaces, Memoria Lineal Perceus y Capacidades', gTestTitle: '6. Tests Nativos de Primera Clase y CLI',
       gErrorsTitle: '7. Manejo de Errores — ¿Vienes de Java / TS / Python? Que no cunda el pánico',
       gErrorsDesc: 'Nokyma omite deliberadamente try/catch/throw. Todo fallo recuperable es un valor explícito verificado en compilación, la limpieza es automática con Perceus unique y ? + err_context elimina el boilerplate.',
       gValTitle: '8. Validación Declarativa (Sin Reflexión e i18n en 8 Idiomas)',
-      gValDesc: 'Sustituye validadores por reflexión (como Hibernate Validator) por cláusulas where en campos de struct (exportadas a OpenAPI 3.1) y respuestas ValidationResult localizadas en 8 idiomas.'
+      gValDesc: 'Sustituye validadores por reflexión (como Hibernate Validator) por cláusulas where en campos de struct (exportadas a OpenAPI 3.1) y respuestas ValidationResult localizadas en 8 idiomas.',
+      gAuthTitle: '9. AuthN/AuthZ Empresarial y Ciclo de Vida Stateless-First',
+      gAuthDesc: 'Cero ThreadLocal y cero sesiones en RAM: pasa AppContext, RequestContext + recursos lineales Perceus y AuthPrincipal verificado (JWT HS256/EdDSA + RBAC).'
     }
   };
   const langSelect = document.getElementById('langSelect');

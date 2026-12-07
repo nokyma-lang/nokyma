@@ -1,0 +1,42 @@
+/// Stores a revocable session entry (`exp_ms|sub`) transactionally inside `kv`.
+fn session_put(kv: KvStore, sid: String, sub: String, ttl_ms: Int, clk: ClockCap) {
+    let exp = clock_now_ms(clk) + ttl_ms
+    let tx = kv_begin(kv)
+    let tx = kv_tx_put(tx, "sess:" + sid, to_string(exp) + "|" + sub)
+    kv_commit(tx)
+}
+
+/// Resolves an active session subject if present and not expired; returns `""` otherwise.
+fn session_get_sub(kv: KvStore, sid: String, clk: ClockCap) -> String {
+    if not kv_has(kv, "sess:" + sid) {
+        return ""
+    }
+    let raw = kv_get(kv, "sess:" + sid)
+    let sep = str_index_of(raw, "|")
+    if sep <= 0 {
+        return ""
+    }
+    let exp = to_int(str_slice(raw, 0, sep))
+    if clock_now_ms(clk) >= exp {
+        return ""
+    }
+    return str_slice(raw, sep + 1, raw.length)
+}
+
+/// Immediately revokes a session by deleting its key transactionally.
+fn session_revoke(kv: KvStore, sid: String) {
+    let tx = kv_begin(kv)
+    let tx = kv_tx_delete(tx, "sess:" + sid)
+    kv_commit(tx)
+}
+
+test "std/session supports externalized TTL sessions and instant revocation" {
+    let kv = kv_open()
+    let t0 = clock_fixed(1770000000000)
+    session_put(kv, "sid_abc", "usr_ada", 60000, t0)
+    assert(session_get_sub(kv, "sid_abc", t0) == "usr_ada", "active session")
+    let t_expired = clock_fixed(1770000090000)
+    assert(session_get_sub(kv, "sid_abc", t_expired) == "", "expired session rejected")
+    session_revoke(kv, "sid_abc")
+    assert(session_get_sub(kv, "sid_abc", t0) == "", "revoked session rejected")
+}
