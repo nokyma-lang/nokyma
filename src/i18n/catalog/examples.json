@@ -1,0 +1,30 @@
+{
+  "NK1001": {
+    "bad": "fn main() -> Int {\n    let x: Int = \"hello\"\n    return x\n}",
+    "good": "fn main() -> Int {\n    let x: Int = to_int(\"42\")\n    return x\n}"
+  },
+  "NK1201": {
+    "bad": "fn consume(unique t: Tensor) -> Int { return t.length }\nfn main(unique data: Tensor) -> Int {\n    let a = consume(data)\n    let b = consume(data)\n    return a + b\n}",
+    "good": "fn inspect(borrow t: Tensor) -> Int { return t.length }\nfn main(unique data: Tensor) -> Int {\n    let a = inspect(data)\n    let b = inspect(data)\n    return a + b\n}"
+  },
+  "NK1203": {
+    "bad": "fn bad(unique reply: HttpReply) {\n    let _ = reply\n}",
+    "good": "struct Ok { ok: Bool }\nfn good(unique reply: HttpReply) {\n    reply |> http_json(200, Ok { ok: true })\n}"
+  },
+  "NK1205": {
+    "bad": "fn main() -> Int {\n    let x = 1\n    x = 2\n    return x\n}",
+    "good": "fn main() -> Int {\n    let mut x = 1\n    x = 2\n    return x\n}"
+  },
+  "NK1301": {
+    "bad": "fn run(borrow data: Tensor) {\n    spawn calculate_metrics(data)\n}",
+    "good": "fn run(unique data: Tensor) {\n    spawn calculate_metrics(data)\n}"
+  },
+  "NK1401": {
+    "bad": "type State = Open | Closed\nfn label(s: State) -> String {\n    return match s {\n        State::Open => \"open\"\n    }\n}",
+    "good": "type State = Open | Closed\nfn label(s: State) -> String {\n    return match s {\n        State::Open => \"open\",\n        State::Closed => \"closed\"\n    }\n}"
+  },
+  "NK2101": {
+    "bad": "type Positive = Float where value > 0.0\nfn check(p: Positive) -> Float { return p }\nfn main() -> Float { return check(-5.0) }",
+    "good": "type Positive = Float where value > 0.0\nfn check(p: Positive) -> Float { return p }\nfn main() -> Float { return check(19.95) }"
+  }
+}

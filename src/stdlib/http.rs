@@ -71,6 +71,24 @@ pub fn try_call_http(
                 ],
             })
         }),
+        "http_accept_req" => Some({
+            let srv = match args.first() {
+                Some(Value::Handle(NativeHandle::HttpListener(s))) => s,
+                _ => return Some(Err("http_accept_req expects (HttpListener)".into())),
+            };
+            accept_http_once(srv, max_bytes).map(|msg| Value::Enum {
+                enum_name: "HttpInboundReq".into(),
+                variant: "HttpReqFull".into(),
+                args: vec![
+                    Value::String(msg.method),
+                    Value::String(msg.path),
+                    Value::String(msg.token),
+                    Value::String(msg.accept_language),
+                    Value::String(msg.body),
+                    Value::Handle(NativeHandle::HttpReply(msg.reply)),
+                ],
+            })
+        }),
         "http_respond" => Some({
             if args.len() != 3 {
                 return Some(Err("http_respond espera (unique HttpReply, Int, String)".into()));

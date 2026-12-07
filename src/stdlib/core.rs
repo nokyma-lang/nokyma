@@ -1,4 +1,26 @@
 use crate::runtime::vm::{ChannelHandle, Value};
+use std::sync::{Mutex, OnceLock};
+
+fn stdout_sink() -> &'static Mutex<Option<Vec<String>>> {
+    static SINK: OnceLock<Mutex<Option<Vec<String>>>> = OnceLock::new();
+    SINK.get_or_init(|| Mutex::new(None))
+}
+
+/// Enables capturing `print(...)` lines instead of writing directly to process stdout.
+pub fn begin_stdout_capture() {
+    if let Ok(mut guard) = stdout_sink().lock() {
+        *guard = Some(Vec::new());
+    }
+}
+
+/// Disables stdout capture and returns all captured `print(...)` lines.
+pub fn finish_stdout_capture() -> Vec<String> {
+    if let Ok(mut guard) = stdout_sink().lock() {
+        guard.take().unwrap_or_default()
+    } else {
+        Vec::new()
+    }
+}
 
 pub fn format_value(val: &Value) -> String {
     match val {
@@ -41,7 +63,22 @@ pub fn format_value(val: &Value) -> String {
 pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, String>> {
     match func_name {
         "print" => Some(if let Some(val) = eval_args.first() {
-            println!("{}", format_value(val));
+            let line = format_value(val);
+            let captured = stdout_sink()
+                .lock()
+                .ok()
+                .map(|mut g| {
+                    if let Some(buf) = g.as_mut() {
+                        buf.push(line.clone());
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(false);
+            if !captured {
+                println!("{}", line);
+            }
             Ok(Value::Unit)
         } else {
             Err("print espera 1 argumento".into())

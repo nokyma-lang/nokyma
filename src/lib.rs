@@ -78,6 +78,7 @@
 pub mod codegen;
 pub mod diagnostics;
 pub mod docgen;
+pub mod i18n;
 pub mod mcp;
 pub mod pkg;
 pub mod stdlib;

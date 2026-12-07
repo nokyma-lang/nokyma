@@ -1,25 +1,32 @@
-# Nokyma (`nokymac` — Fases 1, 2, 3 y 4 Completadas ✅) — El Lenguaje y Plataforma **AI-Native**
+# Nokyma (`nokymac` — Phases 1–6 Completed ✅) — AI-First Systems Language, Native AOT Compiler & Global i18n Runtime
 
-> **Un lenguaje pensado para millones de agentes LLM, compilado a código máquina nativo (`-O3` SIMD) y auditable de un vistazo por el ser humano.**
-> **Cero magia. Cero Garbage Collector. Cero lifetimes. Cero autoridad ambiental. Paquetes firmados Ed25519. Servidor MCP nativo integrado.**
+> **English Summary:** Nokyma (`.nk`) is an **AI-First systems programming language** and zero-bloat Rust workspace (**13 crates**) built for deterministic LLM code generation and human auditability: Perceus linear memory (zero GC, zero manual lifetimes), Liskov interface contracts (`requires`/`ensures`/`where`), Zero-Trust object capabilities (`FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `ClockCap`, `PgCap`, `MongoCap`), Native AOT `-O3` SIMD compilation, Ed25519 signed package policy, **8-language compiler diagnostics (`NKxxxx` + `nokymac explain`)**, exact ISO 4217 `Money` & CLDR i18n (`nokyma-i18n`), **interactive Web Playground (`nokyma-playground`)**, and a native **MCP server**.
+>
+> ```bash
+> # Run the full PetShop CQRS + Web Playground stack (API :8080, Playground :8090)
+> docker compose up --build -d
+> # Check & run any .nk program in 8 languages (en, es, fr, de, pt, it, ja, zh)
+> cargo run -- --lang en check --json demo/pet_shop/server.nk
+> cargo run -- --lang ja explain NK1201
+> ```
 
-Durante décadas, C, C++, Java, Python o PHP se diseñaron bajo el mismo paradigma: *un lenguaje pensado para humanos para ejecutarse en máquinas*, con **autoridad ambiental ilimitada** (cualquier función o paquete importado puede abrir ficheros, conexiones de red o mutar memoria compartida en secreto).
-
-**Nokyma (`.nk`)** invierte ese paradigma desde la raíz: es un lenguaje, compilador nativo AOT y plataforma modular en Rust (**Cargo Workspace de 11 crates**) pensado para que **agentes LLM generen, compilen e intercambien software empresarial de alto rendimiento sin alucinaciones, sin fugas de recursos y blindados criptográficamente frente a agentes intrusos**, manteniendo un código vertical que cualquier ingeniero humano lee como un libro de arriba abajo.
+> **Resumen en Español:** Un lenguaje pensado para millones de agentes LLM, compilado a código máquina nativo (`-O3` SIMD), con internacionalización nativa en 8 idiomas, dinero exacto ISO 4217, Playground web interactivo y auditoría criptográfica Ed25519.
 
 ---
 
 ## 🛡️ ¿Qué hace único a Nokyma en Producción y Enjambres Multi-Agente?
 
-| Reto Real en Producción | Lenguajes Tradicionales (C++/Java/Python/JS) | **Nokyma (`nokymac` Fases 1–4 ✅)** |
+| Reto Real en Producción | Lenguajes Tradicionales (C++/Java/Python/JS) | **Nokyma (`nokymac` Fases 1–6 ✅)** |
 | :--- | :--- | :--- |
 | **Velocidad CPU / Álgebra SIMD** | Python es 50x–600x más lento; C++ sacrifica seguridad de memoria | **`nokymac build --native` (`-O3` SIMD + Perceus Zero-Copy)**: **paridad con Rust (`98.8 ms` vs `98.9 ms`), `1.8x` más rápido que Go y `52x`–`641x` más rápido que Python 3.12** ([ver benchmarks](docs/human_ready/benchmarks.md)) |
+| **Internacionalización y Dinero Exacto** | `Float` rompe céntimos; zonas horarias/plurales requieren librerías externas | **`crates/nokyma-i18n` (0 deps)**: 13 locales CLDR, `Money` exacto ISO 4217 (`i64` minor units + `i128` HALF-EVEN + reparto sin pérdida), 22 zonas IANA con DST, `ClockCap`, plurales CLDR, mensajes ICU y `Accept-Language` RFC 4647 |
+| **Diagnósticos Multi-Idioma para LLMs** | Mensajes ad-hoc en un solo idioma sin códigos estables | **Códigos estables `NK0001`–`NK2900` en 8 idiomas (`en`, `es`, `fr`, `de`, `pt`, `it`, `ja`, `zh`)**, impresora de tipos legible, `nokymac explain <NKxxxx>` y `nokymac run --json` |
+| **Playground Interactivo y Demostración Live** | Difícil probar un lenguaje nuevo sin montar entorno local | **`crates/nokyma-playground` (`:8090`)**: UI embebida en 8 idiomas con **PetShop Live**, **Scenario Runner E2E**, **Language Lab** (sandbox con denegación de capacidades + AOT vs VM) e **i18n Studio** |
 | **Ataques *Supply-Chain* entre Agentes** | Un `npm`/`pip` paquete malicioso roba secretos en tiempo de importación | **Paquetes firmados `Ed25519` (RFC 8032) anclados al hash canónico AST + `nokyma.policy.json`** (`allow_caps = ["PURE_COMPUTATION"]` bloquea intrusos antes de compilar) |
-| **Autoridad Ambiental** | Cualquier librería lee `/etc` o abre sockets sin declararlo | **Object-Capability Security (`FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `PgCap`, `MongoCap`, `QueueCap`, `SftpCap`, `EmailCap`)** desacoplados en [`crates/nokyma-*`](crates/README.md) |
+| **Autoridad Ambiental** | Cualquier librería lee `/etc` o abre sockets sin declararlo | **Object-Capability Security (`FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `ClockCap`, `PgCap`, `MongoCap`, `QueueCap`, `SftpCap`, `EmailCap`)** desacoplados en [`crates/nokyma-*`](crates/README.md) |
 | **Rendimiento JSON / SQL y Ergonomía HTTP** | Re-parseos ocultos o cadenas JSON escapadas a mano | **`JsonDoc` de pasada única (`O(log K)` / `O(1)`)** + **`pg_query_doc` sobre pool de conexiones PostgreSQL** + **`reply \|> http_json(status, Struct)`** con schemas OpenAPI 3.1 automáticos |
-| **Pipelines CI/CD Multi-Stage Empresariales** | YAML frágil propenso a errores de indentación en LLMs | **`ConfigCap` jerárquico estricto (`default.json` + `<stage>.json` + `NOKYMA_CFG__*`)** auditado en CI con `nokymac check-config` |
 | **Fugas de transacciones / sockets / colas** | `try/catch/finally` olvidados dejan locks colgados o pierden mensajes | **Perceus RAII determinista**: un `return` temprano dispara `PERCEUS_DROP`, ejecutando **`ROLLBACK` en `PgTx`/`KvTx`**, **HTTP 500 en `HttpReply`** y **reencolado/DLQ en `QueueMsg`** |
-| **Protocolo con Agentes LLM y Entrenamiento** | Leer miles de líneas (riesgo de *prompt-injection*) y docs sin ejemplos | **`nokymac mcp` + `nokymac inspect`** (0 comentarios por defecto), **doctests `///` compilados** y corpus autogenerado **`llms-full.txt` + `llm_training_examples.jsonl`** |
+| **Protocolo con Agentes LLM y Entrenamiento** | Leer miles de líneas (riesgo de *prompt-injection*) y docs sin ejemplos | **`nokymac mcp` (con `lang` y `nokyma_explain`) + `nokymac inspect`**, **doctests `///` compilados** y corpus autogenerado **`llms-full.txt` + `llm_training_examples.jsonl`** |
 
 ---
 

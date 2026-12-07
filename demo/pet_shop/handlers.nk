@@ -2,8 +2,32 @@ import "domain.nk"
 import "create_pet.nk"
 import "outbox_relay.nk"
 
+/// Traduce una clave de error HTTP desde `demo/pet_shop/i18n/<lang>.json` (con fallback determinista a `en`).
+fn traducir_error_api(code: String, lang: String) -> String {
+    let fs_i18n = fs_readonly(fs_sandbox("demo/pet_shop/i18n"))
+    let ruta_cat = lang + ".json"
+    if fs_exists(fs_i18n, ruta_cat) {
+        let raw = fs_read_text(fs_i18n, ruta_cat)
+        match json_parse(raw) {
+            JsonParseResult::JsonOk(doc) => {
+                return jdoc_str_or(doc, code, code)
+            },
+            JsonParseResult::JsonInvalid(_e) => {
+                return code
+            },
+        }
+    }
+    return code
+}
+
+/// Responde un error HTTP estructurado y localizado según `Accept-Language`.
+fn responder_error_i18n(unique reply: HttpReply, status: Int, code: String, lang: String) {
+    let msg = traducir_error_api(code, lang)
+    reply |> http_json(status, LocalizedApiError { error: code, lang: lang, message: msg })
+}
+
 /// Envía al cliente HTTP el resultado tipado de un comando de escritura y ejecuta opcionalmente el relay Outbox.
-fn responder_cmd(unique reply: HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) {
+fn responder_cmd(unique reply: HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool, lang: String) {
     match res {
         CmdResult::CmdOk(code, mascota) => {
             if auto_relay {
@@ -18,7 +42,7 @@ fn responder_cmd(unique reply: HttpReply, res: CmdResult, pg: PgCap, mongo: Mong
             reply |> http_json(200, info)
         },
         CmdResult::CmdErr(code, err) => {
-            reply |> http_json(code, err)
+            responder_error_i18n(reply, code, err.error, lang)
         },
     }
 }
@@ -31,8 +55,51 @@ fn extraer_id_ruta_pets(ruta: String) -> String {
     return ""
 }
 
-/// Enrutador HTTP/1.1 REST vertical de PetShop CQRS.
-/// Parsea el cuerpo JSON **una única vez** en la frontera de red con `json_parse(cuerpo)` -> `JsonDoc`.
+/// Devuelve el tipo de cambio determinista desde EUR hacia la divisa solicitada (ISO 4217).
+fn tasa_desde_eur(currency: String) -> String {
+    if currency == "USD" { return "1.08" }
+    if currency == "GBP" { return "0.85" }
+    if currency == "JPY" { return "162.5" }
+    if currency == "MXN" { return "21.40" }
+    if currency == "BRL" { return "6.15" }
+    if currency == "INR" { return "90.50" }
+    if currency == "CHF" { return "0.94" }
+    if currency == "CNY" { return "7.85" }
+    return "1.0"
+}
+
+/// Extrae la divisa desde una ruta `/pets/{id}/quote?currency=USD` (por defecto `EUR`).
+fn extraer_divisa_quote(ruta: String) -> String {
+    let mut i = 0
+    while i < ruta.length {
+        if (i + 9 <= ruta.length) and (str_slice(ruta, i, i + 9) == "currency=") {
+            let start = i + 9
+            if start + 3 <= ruta.length {
+                return str_slice(ruta, start, start + 3)
+            }
+        }
+        i = i + 1
+    }
+    return "EUR"
+}
+
+/// Extrae el `{id}` desde una ruta `/pets/{id}/quote...` (devuelve `""` si no es ruta `/quote`).
+fn extraer_id_ruta_quote(ruta: String) -> String {
+    if not str_starts_with(ruta, "/pets/") {
+        return ""
+    }
+    let mut i = 6
+    while i < ruta.length {
+        if (i + 6 <= ruta.length) and (str_slice(ruta, i, i + 6) == "/quote") {
+            return str_slice(ruta, 6, i)
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+/// Enrutador HTTP/1.1 REST vertical de PetShop CQRS con negociación `Accept-Language` (RFC 4647),
+/// métricas CQRS (`GET /admin/stats`) y cotización multi-divisa exacta (`GET /pets/{id}/quote`).
 fn atender_peticion_rest(
     srv: HttpListener,
     repo_cmd: RepoPostgresOutbox,
@@ -40,11 +107,42 @@ fn atender_peticion_rest(
     secreto: String,
     auto_relay: Bool
 ) -> Bool {
-    match http_accept_once(srv) {
-        HttpInbound::HttpReq(metodo, ruta, token, cuerpo, reply) => {
+    match http_accept_req(srv) {
+        HttpInboundReq::HttpReqFull(metodo, ruta, token, accept_lang, cuerpo, reply) => {
+            let lang = i18n_negotiate_lang(
+                accept_lang,
+                ["en", "es", "fr", "de", "pt", "it", "ja", "zh"],
+                "en"
+            )
+
             // 1. Endpoint público de salud (liveness/readiness)
             if (metodo == "GET") and (ruta == "/health") {
                 reply |> http_json(200, HealthStatus { ok: true, service: "nokyma-petshop-cqrs" })
+                return true
+            }
+
+            // 1b. Métricas CQRS en vivo (PostgreSQL escritura vs MongoDB lectura vs Outbox pendiente)
+            if (metodo == "GET") and (ruta == "/admin/stats") {
+                let pg_rows = pg_query_doc(repo_cmd.pg, "SELECT id FROM pets", [])
+                let outbox_rows = pg_query_doc(repo_cmd.pg, "SELECT id FROM outbox_events WHERE published = FALSE", [])
+                let mongo_raw = vista_qry.listar_catalogo()
+                let mut mongo_count = 0
+                match json_parse(mongo_raw) {
+                    JsonParseResult::JsonOk(mdoc) => {
+                        mongo_count = jdoc_len(mdoc)
+                    },
+                    JsonParseResult::JsonInvalid(_e) => {
+                        mongo_count = 0
+                    },
+                }
+                let env_st = env_sandbox(["NOKYMA_STAGE"])
+                let st_name = env_get_or(env_st, "NOKYMA_STAGE", "dev")
+                reply |> http_json(200, AdminStats {
+                    pets_pg: jdoc_len(pg_rows),
+                    pets_view: mongo_count,
+                    outbox_pending: jdoc_len(outbox_rows),
+                    stage: st_name
+                })
                 return true
             }
 
@@ -55,15 +153,47 @@ fn atender_peticion_rest(
                 return true
             }
 
+            // 2b. Cotización exacta ISO 4217 formateada por locale (`GET /pets/{id}/quote?currency=USD`)
             if (metodo == "GET") and str_starts_with(ruta, "/pets/") {
+                let qid = extraer_id_ruta_quote(ruta)
+                if qid.length > 0 {
+                    let doc_raw = vista_qry.obtener_por_id(qid)
+                    if doc_raw.length == 0 {
+                        responder_error_i18n(reply, 404, "pet_not_found_in_cqrs_view", lang)
+                        return true
+                    }
+                    match json_parse(doc_raw) {
+                        JsonParseResult::JsonOk(pdoc) => {
+                            let price_f = jdoc_float(pdoc, "price")
+                            let target_cur = extraer_divisa_quote(ruta)
+                            let base_minor = to_int(price_f * 100.0 + 0.5)
+                            let base_eur = money_from_minor(base_minor, "EUR")
+                            let converted = money_convert(base_eur, tasa_desde_eur(target_cur), target_cur)
+                            let loc_tag = if accept_lang.length > 0 { accept_lang } else { lang }
+                            let formatted = money_format(loc_tag, converted, "symbol")
+                            reply |> http_json(200, PetQuote {
+                                id: qid,
+                                price: price_f,
+                                currency: money_currency(converted),
+                                formatted: formatted,
+                                locale: loc_tag
+                            })
+                        },
+                        JsonParseResult::JsonInvalid(_e) => {
+                            responder_error_i18n(reply, 500, "invalid_json", lang)
+                        },
+                    }
+                    return true
+                }
+
                 let pet_id = extraer_id_ruta_pets(ruta)
                 if pet_id.length == 0 {
-                    reply |> http_json(400, ApiError { error: "missing_pet_id" })
+                    responder_error_i18n(reply, 400, "missing_pet_id", lang)
                     return true
                 }
                 let doc = vista_qry.obtener_por_id(pet_id)
                 if doc.length == 0 {
-                    reply |> http_json(404, ApiError { error: "pet_not_found_in_cqrs_view" })
+                    responder_error_i18n(reply, 404, "pet_not_found_in_cqrs_view", lang)
                 } else {
                     let _ = http_respond(reply, 200, doc)
                 }
@@ -72,7 +202,7 @@ fn atender_peticion_rest(
 
             // 3. Autenticación explícita en tiempo constante para todos los comandos de escritura
             if not constant_time_eq(token, secreto) {
-                reply |> http_json(401, ApiError { error: "unauthorized_token" })
+                responder_error_i18n(reply, 401, "unauthorized_token", lang)
                 return true
             }
 
@@ -91,16 +221,16 @@ fn atender_peticion_rest(
             if (metodo == "POST") and (ruta == "/pets") {
                 match json_parse(cuerpo) {
                     JsonParseResult::JsonInvalid(_motivo) => {
-                        reply |> http_json(400, ApiError { error: "invalid_json" })
+                        responder_error_i18n(reply, 400, "invalid_json", lang)
                     },
                     JsonParseResult::JsonOk(doc) => {
                         let fallback_id = "pet-" + str_slice(sha256(cuerpo), 0, 8)
                         let pet_id = jdoc_str_or(doc, "id", fallback_id)
                         if pet_id.length == 0 {
-                            reply |> http_json(400, ApiError { error: "empty_id" })
+                            responder_error_i18n(reply, 400, "empty_id", lang)
                         } else {
                             let cmd_res = repo_cmd.registrar_mascota(pet_id, doc)
-                            responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
+                            responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay, lang)
                         }
                     },
                 }
@@ -110,16 +240,16 @@ fn atender_peticion_rest(
             if (metodo == "PUT") and str_starts_with(ruta, "/pets/") {
                 let pet_id = extraer_id_ruta_pets(ruta)
                 if pet_id.length == 0 {
-                    reply |> http_json(400, ApiError { error: "missing_pet_id" })
+                    responder_error_i18n(reply, 400, "missing_pet_id", lang)
                     return true
                 }
                 match json_parse(cuerpo) {
                     JsonParseResult::JsonInvalid(_motivo) => {
-                        reply |> http_json(400, ApiError { error: "invalid_json" })
+                        responder_error_i18n(reply, 400, "invalid_json", lang)
                     },
                     JsonParseResult::JsonOk(doc) => {
                         let cmd_res = repo_cmd.actualizar_mascota(pet_id, doc)
-                        responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
+                        responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay, lang)
                     },
                 }
                 return true
@@ -128,15 +258,15 @@ fn atender_peticion_rest(
             if (metodo == "DELETE") and str_starts_with(ruta, "/pets/") {
                 let pet_id = extraer_id_ruta_pets(ruta)
                 if pet_id.length == 0 {
-                    reply |> http_json(400, ApiError { error: "missing_pet_id" })
+                    responder_error_i18n(reply, 400, "missing_pet_id", lang)
                     return true
                 }
                 let cmd_res = repo_cmd.eliminar_mascota(pet_id)
-                responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay)
+                responder_cmd(reply, cmd_res, repo_cmd.pg, vista_qry.mongo, auto_relay, lang)
                 return true
             }
 
-            reply |> http_json(404, ApiError { error: "route_not_found" })
+            responder_error_i18n(reply, 404, "route_not_found", lang)
             return true
         }
     }

@@ -1,0 +1,198 @@
+{
+  "_lang": "pt",
+  "NK0001": {
+    "t": "Token não reconhecido",
+    "m": "Token não reconhecido: '{0}'",
+    "h": "Verifique caracteres inválidos no código."
+  },
+  "NK0101": {
+    "t": "Token esperado",
+    "m": "Esperado {0}",
+    "h": "Insira o token ausente ou verifique os delimitadores."
+  },
+  "NK0102": {
+    "t": "Identificador esperado",
+    "m": "Esperado um identificador",
+    "h": "Identificadores começam com letra ou '_'."
+  },
+  "NK0103": {
+    "t": "Token inesperado",
+    "m": "Token inesperado: {0}",
+    "h": "Verifique a sintaxe próxima a esta posição."
+  },
+  "NK0104": {
+    "t": "Declaração raiz esperada",
+    "m": "Esperado 'import', 'interface', 'impl', 'type', 'fn', 'task' ou 'struct'",
+    "h": "Declarações de topo devem iniciar com uma palavra-chave válida."
+  },
+  "NK0105": {
+    "t": "Caminho de import inválido",
+    "m": "Esperado um caminho entre aspas após 'import'",
+    "h": "Coloque o caminho relativo entre aspas duplas."
+  },
+  "NK0106": {
+    "t": "Destino de atribuição inválido",
+    "m": "Destino de atribuição inválido",
+    "h": "Apenas variáveis 'let mut' podem ser reatribuídas."
+  },
+  "NK0201": {
+    "t": "Erro de E/S de módulo",
+    "m": "Não foi possível ler o módulo '{0}': {1}",
+    "h": "Verifique se o arquivo existe e tem permissão de leitura."
+  },
+  "NK0202": {
+    "t": "Importação circular",
+    "m": "Importação circular detectada ao carregar '{0}'",
+    "h": "Extraia tipos compartilhados para um terceiro módulo."
+  },
+  "NK0203": {
+    "t": "Violação de política de pacotes",
+    "m": "A política Zero-Trust rejeitou '{0}': {1}",
+    "h": "Assine o pacote com 'nokymac pkg sign' e autorize em nokyma.policy.json."
+  },
+  "NK1001": {
+    "t": "Incompatibilidade de tipos",
+    "m": "Incompatibilidade de tipos: esperado {0}, encontrado {1}",
+    "h": "Converta o valor explicitamente ou ajuste o tipo."
+  },
+  "NK1002": {
+    "t": "Variável não declarada",
+    "m": "Variável não declarada: '{0}'",
+    "h": "Declare com 'let' antes de usar."
+  },
+  "NK1003": {
+    "t": "Função não declarada",
+    "m": "Função não declarada: '{0}'",
+    "h": "Importe o módulo ou verifique o nome."
+  },
+  "NK1004": {
+    "t": "Número de argumentos incorreto",
+    "m": "A função '{0}' espera {1} argumento(s), mas {2} foram passados",
+    "h": "Verifique a assinatura da função."
+  },
+  "NK1005": {
+    "t": "Struct não declarado",
+    "m": "Struct não declarado: '{0}'",
+    "h": "Defina 'struct {0} { ... }' ou importe seu módulo."
+  },
+  "NK1006": {
+    "t": "Campo desconhecido",
+    "m": "O campo '{0}' não existe no struct '{1}'",
+    "h": "Verifique os campos definidos no struct."
+  },
+  "NK1007": {
+    "t": "Campo obrigatório ausente",
+    "m": "Falta o campo obrigatório '{0}' ao inicializar '{1}'",
+    "h": "Forneça todos os campos do struct."
+  },
+  "NK1008": {
+    "t": "Operador inválido",
+    "m": "O operador '{0}' não é suportado para o tipo {1}",
+    "h": "Use operandos de tipos compatíveis."
+  },
+  "NK1009": {
+    "t": "Payload http_json inválido",
+    "m": "'http_json' exige um struct explícito ou List[Struct], encontrado {0}",
+    "h": "Defina um struct nomeado para garantir esquema OpenAPI 3.1 determinístico."
+  },
+  "NK1101": {
+    "t": "Método de interface ausente",
+    "m": "Falta o método '{0}' exigido pela interface '{1}' em '{2}'",
+    "h": "Implemente todos os métodos da interface."
+  },
+  "NK1102": {
+    "t": "Assinatura incompatível com interface",
+    "m": "Assinatura incompatível em '{0}::{1}' para a interface '{2}': {3}",
+    "h": "Alinhe parâmetros, qualificadores lineares e retorno."
+  },
+  "NK1201": {
+    "t": "Erro de linearidade (use-after-move)",
+    "m": "Erro de linearidade (use-after-move): a variável '{0}' já foi consumida",
+    "h": "Use 'borrow' para leitura ou reatribua o handle linear retornado."
+  },
+  "NK1202": {
+    "t": "Borrow passado como unique",
+    "m": "Erro de linearidade: não é possível passar 'borrow' onde 'unique' é exigido",
+    "h": "Use parâmetro 'unique' ou chame uma função que aceite 'borrow'."
+  },
+  "NK1203": {
+    "t": "Recurso linear descartado",
+    "m": "Erro de linearidade: não é possível descartar recurso linear ({0}) com 'let _ ='",
+    "h": "Consuma o recurso explicitamente (pg_commit, http_json...)."
+  },
+  "NK1204": {
+    "t": "Unique consumido em loop",
+    "m": "Erro de linearidade: a variável unique '{0}' é consumida dentro de um 'while'",
+    "h": "Revincule o handle a cada iteração ou use 'borrow'."
+  },
+  "NK1205": {
+    "t": "Mutação de variável imutável",
+    "m": "Erro de imutabilidade: não é possível mutar a variável imutável '{0}'",
+    "h": "Declare com 'let mut {0} = ...'."
+  },
+  "NK1301": {
+    "t": "Violação Share-Nothing",
+    "m": "Concorrência Share-Nothing violada: variável 'borrow' '{0}' não pode cruzar 'spawn', 'task' ou 'Channel'",
+    "h": "Mova um valor 'unique' em vez de 'borrow'."
+  },
+  "NK1401": {
+    "t": "Match não exaustivo",
+    "m": "Match não exaustivo sobre '{0}': faltam {1}",
+    "h": "Cubra todas as variantes ou adicione '_'."
+  },
+  "NK1402": {
+    "t": "Variante desconhecida",
+    "m": "A variante '{0}' não existe no tipo soma '{1}'",
+    "h": "Verifique 'type {1} = ...'."
+  },
+  "NK1403": {
+    "t": "Aridade de variante incorreta",
+    "m": "A variante '{0}::{1}' espera {2} argumento(s), encontrados {3}",
+    "h": "Ajuste o número de argumentos."
+  },
+  "NK1501": {
+    "t": "Controle de loop inválido",
+    "m": "Erro de fluxo: '{0}' só pode ser usado dentro de um loop 'while'",
+    "h": "Mova '{0}' para um loop ou use 'return'."
+  },
+  "NK2101": {
+    "t": "Violação de contrato",
+    "m": "Violação de contrato: {0}",
+    "h": "Garanta que as cláusulas 'requires', 'ensures' e 'where' sejam satisfeitas."
+  },
+  "NK2201": {
+    "t": "Orçamento de passos excedido",
+    "m": "Orçamento de passos da VM excedido: limite de {0} passos ultrapassado",
+    "h": "Verifique loops infinitos ou aumente '--max-steps'."
+  },
+  "NK2202": {
+    "t": "Cota de memória excedida",
+    "m": "Cota de memória da VM excedida: {0}",
+    "h": "Reduza o tamanho da coleção ou aumente '--max-alloc'."
+  },
+  "NK2301": {
+    "t": "Violação de capacidade",
+    "m": "Violação de capacidade: {0}",
+    "h": "Conceda explicitamente a capacidade confinada necessária."
+  },
+  "NK2401": {
+    "t": "Divisão por zero",
+    "m": "Divisão ou módulo por zero",
+    "h": "Verifique se o divisor é diferente de zero."
+  },
+  "NK2402": {
+    "t": "Índice fora dos limites",
+    "m": "Índice fora dos limites: {0}",
+    "h": "Verifique os limites antes de indexar."
+  },
+  "NK2403": {
+    "t": "Ponto de entrada ausente",
+    "m": "Erro de link: função 'main' não encontrada",
+    "h": "Defina 'fn main() -> ...'."
+  },
+  "NK2900": {
+    "t": "Erro em tempo de execução",
+    "m": "Erro em tempo de execução: {0}",
+    "h": "Verifique a mensagem de erro e os dados de entrada."
+  }
+}

@@ -1,25 +1,138 @@
 use nokymac::diagnostics::Diagnostic;
 use nokymac::docgen;
 use nokymac::frontend::loader;
+use nokymac::i18n::{self, Lang};
 use nokymac::ir::{lower, perceus};
 use nokymac::mcp;
 use nokymac::runtime::{bytecode, vm};
 use nokymac::semantic::typecheck;
+use nokymac::stdlib::core::{begin_stdout_capture, finish_stdout_capture, format_value};
 use std::env;
 use std::path::Path;
 use std::process;
+use std::time::Instant;
 
 fn print_usage() {
-    eprintln!("Uso: nokymac <comando> [opciones] [archivo.nk]");
+    eprintln!("Uso: nokymac [--lang <en|es|fr|de|pt|it|ja|zh>] <comando> [opciones] [archivo.nk]");
     eprintln!("  check [--json] <archivo.nk>                        : Valida módulos, interfaces, tipos, linealidad y contratos.");
-    eprintln!("  inspect [--json] <archivo.nk>                      : Extrae el Manifiesto AI-First (interfaces, contratos y capacidades).");
-    eprintln!("  run [--ir] [--max-steps N] [--max-alloc N] <f.nk>  : Ejecuta en Bytecode VM (o --ir) con cuotas opcionales.");
+    eprintln!("  inspect [--json] [--with-docs] <archivo.nk>        : Extrae el Manifiesto AI-First (interfaces, contratos y capacidades).");
+    eprintln!("  run [--json] [--ir] [--max-steps N] [--max-alloc N] <f.nk> : Ejecuta en Bytecode VM (o --ir) con cuotas opcionales.");
     eprintln!("  build [--native] [--emit-c] [-o <bin>] <archivo.nk>: Compila Nokyma IR + Perceus a binario nativo AOT (-O3 SIMD).");
     eprintln!("  disasm <archivo.nk>                                : Compila a bytecode y muestra el desensamblado.");
+    eprintln!("  explain [--list] [--json] [<NKxxxx>]               : Explica un código de diagnóstico NKxxxx con ejemplos en 8 idiomas.");
+    eprintln!("  version [--json]                                   : Muestra versión del compilador e idiomas soportados.");
     eprintln!("  check-config [--json] <dir_config> <stage>         : Valida fusión y tipos entre default.json y <stage>.json en CI/CD.");
     eprintln!("  pkg <keygen|sign|verify> [opciones]                : Firma Ed25519 y auditoría Zero-Trust de paquetes .nk.");
-    eprintln!("  doc [--out <dir>] [<ruta_nk_o_dir>]                : Autogenera portal HTML, OpenAPI 3.1 y referencias API.");
+    eprintln!("  doc [--out <dir>] [--lang en|es] [<ruta_nk_o_dir>] : Autogenera portal HTML, OpenAPI 3.1 y referencias API.");
     eprintln!("  mcp                                                : Inicia el servidor Model Context Protocol (JSON-RPC 2.0 stdio).");
+}
+
+fn extract_global_lang(raw_args: &[String]) -> (Vec<String>, Lang) {
+    let mut cleaned = Vec::with_capacity(raw_args.len());
+    let mut explicit_lang: Option<String> = None;
+    let mut i = 0;
+    while i < raw_args.len() {
+        if i > 0 && raw_args[i] == "--lang" {
+            if let Some(val) = raw_args.get(i + 1) {
+                explicit_lang = Some(val.clone());
+                i += 2;
+                continue;
+            }
+        } else if i > 0 && raw_args[i].starts_with("--lang=") {
+            explicit_lang = Some(raw_args[i]["--lang=".len()..].to_string());
+            i += 1;
+            continue;
+        }
+        cleaned.push(raw_args[i].clone());
+        i += 1;
+    }
+    let lang = i18n::resolve_lang(explicit_lang.as_deref());
+    (cleaned, lang)
+}
+
+fn handle_version_subcommand(args: &[String]) {
+    let json_mode = args.iter().any(|a| a == "--json");
+    let ver = env!("CARGO_PKG_VERSION");
+    if json_mode {
+        let langs: Vec<String> = Lang::ALL.iter().map(|l| format!("\"{}\"", l.tag())).collect();
+        println!(
+            "{{\"version\":\"{}\",\"langs\":[{}]}}",
+            ver,
+            langs.join(",")
+        );
+    } else {
+        let langs: Vec<&str> = Lang::ALL.iter().map(|l| l.tag()).collect();
+        println!("nokymac {} (langs: {})", ver, langs.join(", "));
+    }
+}
+
+fn handle_explain_subcommand(args: &[String], lang: Lang) {
+    let mut json_mode = false;
+    let mut list_mode = false;
+    let mut code: Option<String> = None;
+    for a in args {
+        match a.as_str() {
+            "--json" => json_mode = true,
+            "--list" => list_mode = true,
+            other if !other.starts_with('-') => code = Some(other.to_ascii_uppercase()),
+            other => {
+                eprintln!("❌ Opción desconocida en 'explain': {}", other);
+                process::exit(1);
+            }
+        }
+    }
+    if list_mode || code.is_none() {
+        let codes = i18n::all_codes();
+        if json_mode {
+            let items: Vec<String> = codes.iter().map(|c| format!("\"{}\"", c)).collect();
+            println!("{{\"lang\":\"{}\",\"codes\":[{}]}}", lang.tag(), items.join(","));
+        } else {
+            for c in codes {
+                let t = i18n::title(c, lang).unwrap_or_default();
+                println!("{} — {}", c, t);
+            }
+        }
+        return;
+    }
+    let c = code.unwrap();
+    if json_mode {
+        match i18n::explain_json(&c, lang) {
+            Some(j) => println!("{}", j),
+            None => {
+                println!(
+                    "{{\"ok\":false,\"error\":\"unknown_code\",\"code\":{},\"lang\":\"{}\"}}",
+                    nokyma_json::escape_json_str(&c),
+                    lang.tag()
+                );
+                process::exit(1);
+            }
+        }
+    } else if let Some(e) = i18n::entry(&c, lang) {
+        println!("[{}] {}", c, e.title);
+        println!("  {}", e.message);
+        if !e.help.is_empty() {
+            println!("  = help: {}", e.help);
+        }
+        if let Some(ex) = i18n::example(&c) {
+            if !ex.bad.is_empty() {
+                println!("\n--- Incorrect ---\n{}", ex.bad);
+            }
+            if !ex.good.is_empty() {
+                println!("\n--- Correct ---\n{}", ex.good);
+            }
+        }
+    } else {
+        eprintln!("❌ Unknown diagnostic code: {}", c);
+        process::exit(1);
+    }
+}
+
+fn format_stdout_json(lines: &[String]) -> String {
+    let items: Vec<String> = lines
+        .iter()
+        .map(|l| nokyma_json::escape_json_str(l))
+        .collect();
+    format!("[{}]", items.join(","))
 }
 
 fn handle_pkg_subcommand(args: &[String]) {
@@ -172,13 +285,22 @@ fn emit_diagnostic(diag: &Diagnostic, json_mode: bool) {
 }
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
+    let raw_args: Vec<String> = env::args().collect();
+    let (args, lang) = extract_global_lang(&raw_args);
     if args.len() < 2 {
         print_usage();
         process::exit(1);
     }
 
     let command = args[1].as_str();
+    if command == "version" || command == "--version" || command == "-V" {
+        handle_version_subcommand(&args[2..]);
+        return;
+    }
+    if command == "explain" {
+        handle_explain_subcommand(&args[2..], lang);
+        return;
+    }
     if command == "pkg" {
         handle_pkg_subcommand(&args[2..]);
         return;
@@ -382,10 +504,18 @@ fn main() {
     let (ast, entry_source) = match loader::load_program_from_file(Path::new(&filename)) {
         Ok(res) => res,
         Err(err) => {
-            let diag = Diagnostic::error(
+            let (code, cargs) = match i18n::classify_static_error(err.phase, &err.message) {
+                Some((c, a)) => (Some(c), a),
+                None => (None, vec![]),
+            };
+            let diag = Diagnostic::error_localized(
                 err.phase,
                 &err.file.display().to_string(),
+                code,
+                &cargs,
                 err.message,
+                None,
+                lang,
                 err.source.as_deref(),
                 err.span.as_ref(),
             );
@@ -397,10 +527,18 @@ fn main() {
     // 2. Type Checker, Interfaces, Linealidad y Share-Nothing Guard
     let mut checker = typecheck::TypeChecker::new();
     if let Err(e) = checker.check_program(&ast) {
-        let diag = Diagnostic::error(
+        let (code, cargs) = match i18n::classify_static_error("typecheck", &e.message) {
+            Some((c, a)) => (Some(c), a),
+            None => (None, vec![]),
+        };
+        let diag = Diagnostic::error_localized(
             "typecheck",
             &filename,
+            code,
+            &cargs,
             e.message,
+            None,
+            lang,
             Some(&entry_source),
             Some(&e.span),
         );
@@ -409,10 +547,7 @@ fn main() {
     }
 
     if command == "check" {
-        let diag = Diagnostic::ok(
-            &filename,
-            "Análisis superado. Módulos, interfaces, tipos, memoria lineal, concurrencia y contratos validados.",
-        );
+        let diag = Diagnostic::ok_with_lang(&filename, i18n::check_ok_message(lang), lang);
         emit_diagnostic(&diag, json_mode);
         return;
     }
@@ -492,16 +627,87 @@ fn main() {
     }
 
     // 4. Ejecución (Bytecode VM por defecto, o VM IR de referencia con --ir)
-    let main_func = ir_module.functions.iter().find(|f| f.name == "main").unwrap_or_else(|| {
-        eprintln!("❌ Error de Linkado: No se encontró la función 'main'");
-        process::exit(1);
-    });
+    let main_func = match ir_module.functions.iter().find(|f| f.name == "main") {
+        Some(f) => f,
+        None => {
+            if json_mode {
+                let diag = Diagnostic::error_localized(
+                    "link",
+                    &filename,
+                    Some("NK2403"),
+                    &[],
+                    "Link error: function 'main' was not found".into(),
+                    None,
+                    lang,
+                    None,
+                    None,
+                );
+                println!("{}", diag.to_json());
+            } else {
+                eprintln!("❌ {}", i18n::render("NK2403", &[], lang));
+            }
+            process::exit(1);
+        }
+    };
 
     let input_args = if main_func.params.is_empty() {
         vec![]
     } else {
         vec![vm::Value::Tensor(100)]
     };
+
+    if json_mode {
+        begin_stdout_capture();
+        let vm_name = if use_ir_vm { "ir" } else { "bytecode" };
+        let started = Instant::now();
+        let exec_res = if use_ir_vm {
+            let mut runtime = vm::VirtualMachine::new(&ir_module).with_limits(limits);
+            runtime.execute_function(main_func, input_args)
+        } else {
+            match bytecode::BytecodeCompiler::compile_module(&ir_module) {
+                Ok(compiled) => {
+                    let mut runtime = bytecode::BytecodeVm::new(compiled).with_limits(limits);
+                    runtime.execute_function("main", input_args)
+                }
+                Err(e) => Err(e),
+            }
+        };
+        let elapsed_us = started.elapsed().as_micros();
+        let stdout_lines = finish_stdout_capture();
+        let stdout_json = format_stdout_json(&stdout_lines);
+        match exec_res {
+            Ok(result) => {
+                let formatted = format_value(&result);
+                println!(
+                    "{{\"ok\":true,\"vm\":\"{}\",\"result\":{},\"stdout\":{},\"elapsed_us\":{}}}",
+                    vm_name,
+                    nokyma_json::escape_json_str(&formatted),
+                    stdout_json,
+                    elapsed_us
+                );
+            }
+            Err(e) => {
+                let loc = i18n::localize_runtime_error(&e, lang);
+                let help_json = match &loc.help {
+                    Some(h) => nokyma_json::escape_json_str(h),
+                    None => "null".into(),
+                };
+                println!(
+                    "{{\"ok\":false,\"phase\":\"runtime\",\"vm\":\"{}\",\"code\":{},\"lang\":\"{}\",\"message\":{},\"message_en\":{},\"help\":{},\"stdout\":{},\"elapsed_us\":{}}}",
+                    vm_name,
+                    nokyma_json::escape_json_str(&loc.code),
+                    lang.tag(),
+                    nokyma_json::escape_json_str(&loc.message),
+                    nokyma_json::escape_json_str(&loc.message_en),
+                    help_json,
+                    stdout_json,
+                    elapsed_us
+                );
+                process::exit(1);
+            }
+        }
+        return;
+    }
 
     if use_ir_vm {
         println!("🚀 Nokyma IR VM (referencia): Ejecutando '{}'...\n", filename);

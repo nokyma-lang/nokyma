@@ -25,6 +25,8 @@ pub enum NativeHandle {
     PgCap(Arc<nokyma_postgres::PgCapData>),
     PgTx(nokyma_postgres::PgTxHandle),
     MongoCap(Arc<nokyma_mongodb::MongoCapData>),
+    ClockCap(Option<i64>),
+    Money(nokyma_i18n::money::Money),
 }
 
 impl fmt::Debug for NativeHandle {
@@ -52,6 +54,14 @@ impl fmt::Debug for NativeHandle {
             NativeHandle::PgCap(p) => write!(f, "PgCap({}/{})", p.endpoint, p.database),
             NativeHandle::PgTx(_) => write!(f, "PgTx(<active>)"),
             NativeHandle::MongoCap(m) => write!(f, "MongoCap({}/{})", m.endpoint, m.database),
+            NativeHandle::ClockCap(None) => write!(f, "ClockCap(system)"),
+            NativeHandle::ClockCap(Some(ms)) => write!(f, "ClockCap(fixed={})", ms),
+            NativeHandle::Money(m) => write!(
+                f,
+                "Money({} {})",
+                nokyma_i18n::money::money_to_decimal_string(m),
+                m.currency_code()
+            ),
         }
     }
 }

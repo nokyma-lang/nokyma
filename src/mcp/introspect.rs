@@ -7,6 +7,7 @@ const CAPABILITY_TYPES: &[&str] = &[
     "NetCap",
     "EnvCap",
     "ConfigCap",
+    "ClockCap",
     "QueueCap",
     "QueueMsg",
     "SftpCap",
@@ -268,6 +269,9 @@ fn scan_expr_minted_caps(expr: &Expr, minted: &mut BTreeSet<String>) {
                     }
                     "config_load" => {
                         minted.insert("ConfigCap".into());
+                    }
+                    "clock_system" => {
+                        minted.insert("ClockCap".into());
                     }
                     "kv_open" | "kv_load_snapshot" => {
                         minted.insert("KvStore".into());

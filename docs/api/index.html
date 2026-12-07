@@ -138,9 +138,9 @@
 </header>
 <main class="container">
   <div class="stats">
-    <div class="stat-card"><div class="stat-num">7</div><div class="stat-label">Endpoints REST + Schemas</div></div>
+    <div class="stat-card"><div class="stat-num">8</div><div class="stat-label">Endpoints REST + Schemas</div></div>
     <div class="stat-card"><div class="stat-num">23</div><div class="stat-label">Módulos Nokyma Auditados</div></div>
-    <div class="stat-card"><div class="stat-num">141</div><div class="stat-label">Primitivas Documentadas + Ejemplos</div></div>
+    <div class="stat-card"><div class="stat-num">169</div><div class="stat-label">Primitivas Documentadas + Ejemplos</div></div>
     <div class="stat-card"><div class="stat-num">SFT / RAG</div><div class="stat-label">llms-full.txt &amp; JSONL Ready</div></div>
   </div>
   <input id="filterInput" class="search-box" type="search" placeholder="Filtrar primitivas, parámetros, ejemplos, endpoints REST o capacidades (ej. pg_begin, ConfigCap, http_json, /pets, PURE_COMPUTATION)..." />
@@ -149,22 +149,25 @@
     <span class="badge badge-method">GET</span> <code>/health</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200]</code></div>
   </div>
   <div class="card filterable">
+    <span class="badge badge-method">GET</span> <code>/admin/stats</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200]</code></div>
+  </div>
+  <div class="card filterable">
     <span class="badge badge-method">GET</span> <code>/pets</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200]</code></div>
   </div>
   <div class="card filterable">
-    <span class="badge badge-method">GET</span> <code>/pets/{id}</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 400, 404]</code></div>
+    <span class="badge badge-method">GET</span> <code>/pets/{id}</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200]</code></div>
   </div>
   <div class="card filterable">
-    <span class="badge badge-method">POST</span> <code>/outbox/flush</code> <span class="badge badge-cap">X-Nokyma-Token HMAC</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 401]</code></div>
+    <span class="badge badge-method">POST</span> <code>/outbox/flush</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200]</code></div>
   </div>
   <div class="card filterable">
-    <span class="badge badge-method">POST</span> <code>/pets</code> <span class="badge badge-cap">X-Nokyma-Token HMAC</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 201, 400, 401, 404]</code></div>
+    <span class="badge badge-method">POST</span> <code>/pets</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 201, 400, 404]</code></div>
   </div>
   <div class="card filterable">
-    <span class="badge badge-method">PUT</span> <code>/pets/{id}</code> <span class="badge badge-cap">X-Nokyma-Token HMAC</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 201, 400, 401, 404]</code></div>
+    <span class="badge badge-method">PUT</span> <code>/pets/{id}</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 201, 400, 404]</code></div>
   </div>
   <div class="card filterable">
-    <span class="badge badge-method">DELETE</span> <code>/pets/{id}</code> <span class="badge badge-cap">X-Nokyma-Token HMAC</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 201, 400, 401, 404]</code></div>
+    <span class="badge badge-method">DELETE</span> <code>/pets/{id}</code> <span class="badge badge-pure">Público (CQRS Read / Health)</span> <div style="color:var(--muted);font-size:0.83rem;margin-top:0.35rem;">Handler: <code>atender_peticion_rest</code> en <code>demo/pet_shop/handlers.nk</code> · Respuestas HTTP: <code>[200, 201, 400, 404]</code></div>
   </div>
   <h2 id="modules">2. Manifiestos de Módulos, Documentación <code>///</code> y Contratos Liskov</h2>
   <div class="card filterable">
@@ -354,6 +357,12 @@ type NombreMascota = String where value.length &gt; 0
 struct Mascota = { id: String, name: String, category: String, price: Float, status: String }
 /// Estructura estándar de error HTTP serializada sin escapes manuales mediante `http_json`.
 struct ApiError = { error: String }
+/// Error HTTP localizado negociado vía cabecera `Accept-Language` (RFC 4647).
+struct LocalizedApiError = { error: String, lang: String, message: String }
+/// Métricas operativas CQRS en tiempo real (`GET /admin/stats`): escritura PG vs lectura MongoDB vs Outbox.
+struct AdminStats = { pets_pg: Int, pets_view: Int, outbox_pending: Int, stage: String }
+/// Cotización multi-divisa exacta ISO 4217 formateada por locale (`GET /pets/{id}/quote?currency=EUR`).
+struct PetQuote = { id: String, price: Float, currency: String, formatted: String, locale: String }
 /// Estado de salud pública del microservicio (`GET /health`).
 struct HealthStatus = { ok: Bool, service: String }
 /// Resultado de drenar eventos pendientes del Transactional Outbox hacia MongoDB.
@@ -413,15 +422,25 @@ fn main() -&gt; String
   </div>
   <div class="card filterable">
     <h3><code>demo/pet_shop/handlers.nk</code></h3>
-    <div><span class="badge badge-cap">CAPABILITY_GATED: req=[HttpListener, HttpReply, MongoCap, PgCap] mint=[]</span></div>
+    <div><span class="badge badge-cap">CAPABILITY_GATED: req=[HttpListener, HttpReply, MongoCap, PgCap] mint=[EnvCap, FsCap]</span></div>
     <pre># Nokyma AI Contract Header: demo/pet_shop/handlers.nk
-security_profile: CAPABILITY_GATED (required=[HttpListener, HttpReply, MongoCap, PgCap], minted=[])
+security_profile: CAPABILITY_GATED (required=[HttpListener, HttpReply, MongoCap, PgCap], minted=[EnvCap, FsCap])
+/// Traduce una clave de error HTTP desde `demo/pet_shop/i18n/&lt;lang&gt;.json` (con fallback determinista a `en`).
+fn traducir_error_api(code: String, lang: String) -&gt; String
+/// Responde un error HTTP estructurado y localizado según `Accept-Language`.
+fn responder_error_i18n(reply: unique HttpReply, status: Int, code: String, lang: String) -&gt; Unit
 /// Envía al cliente HTTP el resultado tipado de un comando de escritura y ejecuta opcionalmente el relay Outbox.
-fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) -&gt; Unit
+fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool, lang: String) -&gt; Unit
 /// Extrae el parámetro `{id}` desde rutas `/pets/{id}`.
 fn extraer_id_ruta_pets(ruta: String) -&gt; String
-/// Enrutador HTTP/1.1 REST vertical de PetShop CQRS.
-/// Parsea el cuerpo JSON **una única vez** en la frontera de red con `json_parse(cuerpo)` -&gt; `JsonDoc`.
+/// Devuelve el tipo de cambio determinista desde EUR hacia la divisa solicitada (ISO 4217).
+fn tasa_desde_eur(currency: String) -&gt; String
+/// Extrae la divisa desde una ruta `/pets/{id}/quote?currency=USD` (por defecto `EUR`).
+fn extraer_divisa_quote(ruta: String) -&gt; String
+/// Extrae el `{id}` desde una ruta `/pets/{id}/quote...` (devuelve `&quot;&quot;` si no es ruta `/quote`).
+fn extraer_id_ruta_quote(ruta: String) -&gt; String
+/// Enrutador HTTP/1.1 REST vertical de PetShop CQRS con negociación `Accept-Language` (RFC 4647),
+/// métricas CQRS (`GET /admin/stats`) y cotización multi-divisa exacta (`GET /pets/{id}/quote`).
 fn atender_peticion_rest(srv: HttpListener, repo_cmd: RepoPostgresOutbox, vista_qry: VistaMongoPets, secreto: String, auto_relay: Bool) -&gt; Bool
 </pre>
   </div>
@@ -705,6 +724,14 @@ fn demo_accept(srv: HttpListener) {
         }
     }
 }</pre></details></td><td><div>Acepta una petición HTTP/1.1 devolviendo `HttpInbound::HttpReq(metodo, ruta, token_nokyma, cuerpo, unique HttpReply)`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn http_accept_req(srv: borrow HttpListener) -&gt; HttpInboundReq</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_accept_req(borrow srv: HttpListener) -&gt; Bool {
+    match http_accept_req(srv) {
+        HttpInboundReq::HttpReqFull(_m, _p, _t, _al, _b, reply) =&gt; {
+            let _ = http_respond(reply, 200, &quot;{}&quot;)
+            return true
+        }
+    }
+}</pre></details></td><td><div>Accepts an incoming HTTP/1.1 request returning `HttpInboundReq::HttpReqFull(method, path, token, accept_language, body, unique HttpReply)`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
         <tr class="filterable-row"><td><code>fn http_respond(reply: unique HttpReply, status: Int, cuerpo_json_raw: String) -&gt; Bool</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_respond(unique reply: HttpReply, doc: String) -&gt; Bool {
     return http_respond(reply, 200, doc)
 }</pre></details></td><td><div>Consume `unique HttpReply` enviando un cuerpo JSON ya serializado (ej. proyecciones leídas directamente de MongoDB CQRS).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Lineal (`unique` — movido/consumido o `Drop` automático Perceus)</div></td></tr>
@@ -1025,6 +1052,112 @@ fn demo_accept(srv: HttpListener) {
         <tr class="filterable-row"><td><code>fn matrix_dot(matriz_a: borrow Matrix, matriz_b: borrow Matrix) -&gt; Float</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_mdot(borrow a: Matrix, borrow b: Matrix) -&gt; Float {
     return matrix_dot(a, b)
 }</pre></details></td><td><div>Producto interno de Frobenius entre dos matrices de idéntica dimensión.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card filterable">
+    <h3>Internacionalización, Dinero Exacto ISO 4217 y Reloj (`ClockCap` / `Money` / `i18n_*`)</h3>
+    <div style="color:var(--muted);font-size:0.88rem;margin-bottom:0.7rem;">Locales CLDR, dinero exacto en unidades menores ISO 4217 sin `Float`, fechas/zonas horarias IANA con DST, reloj determinista `ClockCap`, plurales CLDR, mensajes ICU y negociación `Accept-Language`.</div>
+    <table>
+      <thead><tr><th>Firma y Ejemplo</th><th>Comportamiento y Memoria Perceus</th></tr></thead>
+      <tbody>
+        <tr class="filterable-row"><td><code>fn clock_system() -&gt; ClockCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_clock_sys() -&gt; Int {
+    let clk = clock_system()
+    return clock_now_ms(clk)
+}</pre></details></td><td><div>Mints a `ClockCap` backed by the host wall clock (UTC epoch milliseconds).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn clock_fixed(epoch_ms: Int) -&gt; ClockCap</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_clock_fixed() -&gt; Int {
+    let clk = clock_fixed(1764860356000)
+    return clock_now_ms(clk)
+}</pre></details></td><td><div>Creates a pure deterministic `ClockCap` pinned to `epoch_ms` for reproducible tests.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn clock_now_ms(clk: borrow ClockCap) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_clock_now(borrow clk: ClockCap) -&gt; Int {
+    return clock_now_ms(clk)
+}</pre></details></td><td><div>Reads UTC epoch milliseconds from a borrowed `ClockCap`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn money_parse(amount: String, currency: String) -&gt; Money</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_money_parse() -&gt; Int {
+    let m = money_parse(&quot;19.95&quot;, &quot;EUR&quot;)
+    return money_minor(m)
+}</pre></details></td><td><div>Parses an exact decimal amount string into an ISO 4217 `Money` value (minor-unit integer, never `Float`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn money_from_minor(minor: Int, currency: String) -&gt; Money</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_money_minor_ctor() -&gt; String {
+    let m = money_from_minor(1500, &quot;JPY&quot;)
+    return money_to_decimal(m)
+}</pre></details></td><td><div>Constructs an exact ISO 4217 `Money` directly from integer minor units (e.g. cents or yen).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn money_minor(m: borrow Money) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_m_minor(borrow m: Money) -&gt; Int {
+    return money_minor(m)
+}</pre></details></td><td><div>Returns the signed integer minor units stored inside a `Money` value.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn money_currency(m: borrow Money) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_m_cur(borrow m: Money) -&gt; String {
+    return money_currency(m)
+}</pre></details></td><td><div>Returns the ISO 4217 3-letter currency code of a `Money` value.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn money_add(a: borrow Money, b: borrow Money) -&gt; Money</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_m_add() -&gt; String {
+    let a = money_parse(&quot;10.25&quot;, &quot;EUR&quot;)
+    let b = money_parse(&quot;4.75&quot;, &quot;EUR&quot;)
+    return money_to_decimal(money_add(a, b))
+}</pre></details></td><td><div>Adds two `Money` values of the same currency with exact integer overflow checks.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn money_sub(a: borrow Money, b: borrow Money) -&gt; Money</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_m_sub() -&gt; String {
+    let a = money_parse(&quot;10.00&quot;, &quot;USD&quot;)
+    let b = money_parse(&quot;2.50&quot;, &quot;USD&quot;)
+    return money_to_decimal(money_sub(a, b))
+}</pre></details></td><td><div>Subtracts two `Money` values of the same currency with exact integer overflow checks.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn money_mul(m: borrow Money, factor: String) -&gt; Money</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_m_mul() -&gt; String {
+    let m = money_parse(&quot;100.00&quot;, &quot;EUR&quot;)
+    return money_to_decimal(money_mul(m, &quot;1.21&quot;))
+}</pre></details></td><td><div>Multiplies `Money` by an exact decimal string factor (e.g. `&quot;1.21&quot;` VAT) using HALF-EVEN rounding.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn money_convert(m: borrow Money, rate: String, target: String) -&gt; Money</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_m_conv() -&gt; String {
+    let usd = money_parse(&quot;10.00&quot;, &quot;USD&quot;)
+    let jpy = money_convert(usd, &quot;150.25&quot;, &quot;JPY&quot;)
+    return money_to_decimal(jpy)
+}</pre></details></td><td><div>Converts `Money` to `target` ISO 4217 currency at an exact decimal rate with HALF-EVEN rounding.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn money_to_decimal(m: borrow Money) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_m_dec(borrow m: Money) -&gt; String {
+    return money_to_decimal(m)
+}</pre></details></td><td><div>Formats `Money` as a canonical plain decimal string (`&quot;19.95&quot;`, `&quot;1500&quot;`, `&quot;3.350&quot;`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn money_format(locale: String, m: borrow Money, style: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_m_fmt() -&gt; String {
+    let m = money_parse(&quot;1234.56&quot;, &quot;EUR&quot;)
+    return money_format(&quot;es-ES&quot;, m, &quot;symbol&quot;)
+}</pre></details></td><td><div>Formats `Money` per CLDR locale rules with style `&quot;symbol&quot;`, `&quot;code&quot;`, or `&quot;name&quot;`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Préstamo (`borrow` — sin transferencia de propiedad)</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_format_int(locale: String, n: Int) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_int() -&gt; String {
+    return i18n_format_int(&quot;en-IN&quot;, 1234567)
+}</pre></details></td><td><div>Formats an `Int` using CLDR digit grouping for `locale` (including Indian 3-then-2 grouping in `en-IN`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_format_decimal(locale: String, x: Float, min_frac: Int, max_frac: Int) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_dec() -&gt; String {
+    return i18n_format_decimal(&quot;de-DE&quot;, 1234.5, 2, 2)
+}</pre></details></td><td><div>Formats a `Float` with locale separators and HALF-EVEN rounding.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_format_percent(locale: String, ratio: Float, max_frac: Int) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_pct() -&gt; String {
+    return i18n_format_percent(&quot;fr-FR&quot;, 0.125, 1)
+}</pre></details></td><td><div>Formats a ratio (`0.125` -&gt; `12.5%`) according to `locale` percent spacing rules.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_parse_iso8601(iso: String) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_parse_iso() -&gt; Int {
+    return i18n_parse_iso8601(&quot;2026-12-04T14:59:16Z&quot;)
+}</pre></details></td><td><div>Parses an ISO 8601 date or timestamp into UTC epoch milliseconds, rejecting invalid calendar dates.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_format_iso8601(ms: Int, tz: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_fmt_iso() -&gt; String {
+    let ms = i18n_parse_iso8601(&quot;2026-12-04T14:59:16Z&quot;)
+    return i18n_format_iso8601(ms, &quot;Europe/Madrid&quot;)
+}</pre></details></td><td><div>Formats UTC epoch milliseconds as ISO 8601 with the IANA/fixed timezone offset active at `ms`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_format_date(locale: String, ms: Int, tz: String, style: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_date() -&gt; String {
+    let ms = i18n_parse_iso8601(&quot;2026-12-04T14:59:16Z&quot;)
+    return i18n_format_date(&quot;es-ES&quot;, ms, &quot;Europe/Madrid&quot;, &quot;long&quot;)
+}</pre></details></td><td><div>Formats a date in `locale` and `tz` using `&quot;short&quot;`, `&quot;medium&quot;`, `&quot;long&quot;`, or `&quot;full&quot;` CLDR presets.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_format_datetime(locale: String, ms: Int, tz: String, style: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_dt() -&gt; String {
+    let ms = i18n_parse_iso8601(&quot;2026-12-04T14:59:16Z&quot;)
+    return i18n_format_datetime(&quot;en-US&quot;, ms, &quot;America/New_York&quot;, &quot;long&quot;)
+}</pre></details></td><td><div>Formats both date and time in `locale` and `tz`.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_relative_time(locale: String, delta_seconds: Int) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_rel() -&gt; String {
+    return i18n_relative_time(&quot;es-ES&quot;, -259200)
+}</pre></details></td><td><div>Formats a signed delta in seconds into localized relative time (e.g. `&quot;hace 3 días&quot;`, `&quot;in 3 days&quot;`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_tz_offset(tz: String, ms: Int) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_tz() -&gt; Int {
+    let ms = i18n_parse_iso8601(&quot;2026-07-01T12:00:00Z&quot;)
+    return i18n_tz_offset(&quot;Europe/Madrid&quot;, ms)
+}</pre></details></td><td><div>Returns the UTC offset in minutes for an IANA time zone at `ms`, applying DST transition rules.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_plural_category(locale: String, n_str: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_plural() -&gt; String {
+    return i18n_plural_category(&quot;fr&quot;, &quot;1.5&quot;)
+}</pre></details></td><td><div>Evaluates the CLDR cardinal plural category (`zero`, `one`, `two`, `few`, `many`, `other`) from a decimal string.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_format_message(locale: String, pattern: String, args_json: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_msg() -&gt; String {
+    return i18n_format_message(&quot;en-US&quot;, &quot;{n, plural, one {# pet} other {# pets}}&quot;, &quot;{\&quot;n\&quot;:3}&quot;)
+}</pre></details></td><td><div>Formats an ICU MessageFormat pattern (`plural`, `select`, `number`) using a JSON object of arguments.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_negotiate_lang(header: String, available: List[String], default_lang: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_neg() -&gt; String {
+    return i18n_negotiate_lang(&quot;fr-CA;q=0.9, en;q=0.8&quot;, [&quot;en&quot;, &quot;es&quot;, &quot;fr&quot;], &quot;en&quot;)
+}</pre></details></td><td><div>Negotiates the best language tag from an HTTP `Accept-Language` header using RFC 4647 Lookup.</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_collate_cmp(locale: String, a: String, b: String) -&gt; Int</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_col() -&gt; Int {
+    return i18n_collate_cmp(&quot;es&quot;, &quot;nube&quot;, &quot;ñandú&quot;)
+}</pre></details></td><td><div>Compares two strings using locale-aware collation (returns `-1`, `0`, or `1`; Spanish sorts `ñ` after `n`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
+        <tr class="filterable-row"><td><code>fn i18n_fold_diacritics(s: String) -&gt; String</code><details style="margin-top:0.35rem;"><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Ejemplo .nk verificado</summary><pre>fn demo_i18n_fold() -&gt; String {
+    return i18n_fold_diacritics(&quot;Niño, Straße&quot;)
+}</pre></details></td><td><div>Strips combining marks and folds common Latin diacritics (`ñ` -&gt; `n`, `ß` -&gt; `ss`, `œ` -&gt; `oe`).</div><div style="color:var(--muted);font-size:0.8rem;margin-top:0.25rem;">Valor puro / inmutable</div></td></tr>
       </tbody>
     </table>
   </div>

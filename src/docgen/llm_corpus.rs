@@ -5,7 +5,7 @@ use super::stdlib_doc::StdlibCategory;
 use crate::mcp::introspect::ModuleManifest;
 use crate::stdlib::json::escape_json_str;
 
-/// Genera el índice estándar `llms.txt` para enrutamiento rápido de agentes y crawlers IA.
+/// Generates the standard `llms.txt` index (English-first) for LLM agents and crawlers.
 pub fn render_llms_txt(
     modules_count: usize,
     primitives_count: usize,
@@ -13,18 +13,18 @@ pub fn render_llms_txt(
     jsonl_examples_count: usize,
 ) -> String {
     format!(
-        "# Nokyma (nokymac) — AI-First Systems Language & Runtime\n\n\
-> Lenguaje de programación pensado para agentes LLM y auditable por humanos: memoria lineal Perceus sin GC ni lifetimes manuales, contratos Liskov en interfaces, seguridad por capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `PgCap`, `MongoCap`), drivers nativos PostgreSQL v3.0 + MongoDB CQRS y servidor MCP integrado.\n\n\
-## Archivos de Contexto y Entrenamiento Autogenerados\n\n\
-- [llms-full.txt](llms-full.txt): Contexto completo en un solo archivo (reglas del lenguaje + {primitives_count} primitivas con ejemplos compilados + {modules_count} manifiestos de módulos).\n\
-- [llm_training_examples.jsonl](llm_training_examples.jsonl): Corpus SFT / Few-Shot RAG con {jsonl_examples_count} pares verificados por el compilador `nokymac`.\n\
-- [openapi.json](openapi.json): Especificación OpenAPI 3.1.0 con `components.schemas` tipados ({endpoints_count} endpoints REST).\n\
-- [stdlib_reference.md](stdlib_reference.md): Referencia detallada de la librería estándar con parámetros nombrados y ejemplos `.nk`.\n\
-- [modules_reference.md](modules_reference.md): Contratos, tipos refinados y perfiles de capacidades de módulos de referencia.\n"
+        "# Nokyma (nokymac) — AI-First Systems Language, Native AOT Compiler & Global i18n Runtime\n\n\
+> AI-First programming language built for deterministic LLM code generation and human auditability: Perceus linear memory (zero GC, zero manual lifetimes), Liskov interface contracts (`requires`/`ensures`/`where`), Zero-Trust object capabilities (`FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `ClockCap`, `PgCap`, `MongoCap`), exact ISO 4217 `Money` & CLDR i18n, Native AOT C11 (-O3 SIMD), Ed25519 signed package policy, interactive Playground, and native MCP server.\n\n\
+## Auto-Generated Context & Training Artifacts\n\n\
+- [llms-full.txt](llms-full.txt): Complete single-file LLM context (language invariants + {primitives_count} stdlib primitives with compiler-verified examples + {modules_count} module manifests).\n\
+- [llm_training_examples.jsonl](llm_training_examples.jsonl): SFT / Few-Shot RAG corpus with {jsonl_examples_count} compiler-verified examples (English & Spanish).\n\
+- [openapi.json](openapi.json): OpenAPI 3.1.0 specification with typed `components.schemas` ({endpoints_count} REST endpoints).\n\
+- [stdlib_reference.md](stdlib_reference.md): Detailed standard library reference with named parameters and `.nk` examples.\n\
+- [modules_reference.md](modules_reference.md): Contracts, refined types, and capability profiles of reference modules.\n"
     )
 }
 
-/// Genera `llms-full.txt` consolidando reglas sintácticas, semántica Perceus, catálogo completo de primitivas con ejemplos y contratos de módulos.
+/// Generates `llms-full.txt` consolidating syntax invariants, Perceus semantics, stdlib catalog, and module contracts.
 pub fn render_llms_full_txt(
     categories: &[StdlibCategory],
     manifests: &[ModuleManifest],
@@ -32,15 +32,17 @@ pub fn render_llms_full_txt(
 ) -> String {
     let mut out = String::with_capacity(65536);
     out.push_str("# NOKYMA (nokymac) — COMPLETE LLM REFERENCE & VERIFIED CODEBOOK\n\n");
-    out.push_str("## 1. Reglas Invariantes para Generar Código Nokyma (.nk) sin Errores\n");
-    out.push_str("1. CERO punto y coma (`;`): las sentencias se separan por salto de línea.\n");
-    out.push_str("2. Inmutabilidad por defecto (`let x = 1`); usa `let mut` para reasignar o `.push(...)` y `let _ = expr` para descartar escalares (prohibido descartar tipos `unique`).\n");
-    out.push_str("3. Tipos refinados usan la variable implícita `value`: `type Positivo = Float where value > 0.0`.\n");
-    out.push_str("4. Recursos lineales Perceus (`unique PgTx`, `unique KvTx`, `unique HttpReply`, `unique QueueMsg`, `unique Matrix`): un `return` temprano sin `commit`/`respond`/`ack` dispara `PERCEUS_DROP` ejecutando `ROLLBACK` SQL/KV, HTTP 500 o reencolado automático.\n");
-    out.push_str("5. Respuestas HTTP/JSON tipadas: usa siempre `reply |> http_json(status, MiStruct { ... })` sin cadenas JSON escapadas a mano.\n");
-    out.push_str("6. Configuración CI/CD multi-stage: usa `ConfigCap` (`default.json` + `<stage>.json`) para parámetros por entorno y `EnvCap` exclusivamente para secretos.\n\n");
+    out.push_str("## 1. Invariant Rules for Error-Free Nokyma (.nk) Code Generation\n");
+    out.push_str("1. ZERO semicolons (`;`): statements are separated by newlines.\n");
+    out.push_str("2. Immutable by default (`let x = 1`); use `let mut` for reassignment or `.push(...)`, and `let _ = expr` only for non-unique values (`NK1203` forbids discarding `unique` handles).\n");
+    out.push_str("3. Refined types bind `value`: `type PositivePrice = Float where value > 0.0`.\n");
+    out.push_str("4. Perceus linear handles (`unique PgTx`, `unique KvTx`, `unique HttpReply`, `unique QueueMsg`, `unique Matrix`): early `return` without `commit`/`respond`/`ack` triggers `PERCEUS_DROP` for automatic SQL/KV `ROLLBACK`, HTTP 500, or requeue.\n");
+    out.push_str("5. Typed HTTP/JSON replies: always use `reply |> http_json(status, MyStruct { ... })` (never hand-escaped JSON strings).\n");
+    out.push_str("6. Multi-stage CI/CD config: use `ConfigCap` (`default.json` + `<stage>.json`) for stage parameters and `EnvCap` strictly for secrets.\n");
+    out.push_str("7. Global i18n & exact money: never use `Float` for currency arithmetic; use `money_parse`/`money_mul`/`money_convert`/`money_format`, `ClockCap` (`clock_fixed` in tests), `i18n_format_date`, `i18n_format_message`, and `i18n_negotiate_lang`.\n");
+    out.push_str("8. Localized diagnostics: run `nokymac --lang <en|es|fr|de|pt|it|ja|zh> check --json <file.nk>` or `nokymac explain <NKxxxx>`.\n\n");
 
-    out.push_str("## 2. Catálogo Completo de Primitivas Stdlib (Firmas Nombradas + Ejemplos Compilados)\n\n");
+    out.push_str("## 2. Complete Stdlib Primitives Catalog (Named Signatures + Verified Examples)\n\n");
     for cat in categories {
         out.push_str(&format!("### {}\n{}\n\n", cat.title, cat.description));
         for f in &cat.functions {

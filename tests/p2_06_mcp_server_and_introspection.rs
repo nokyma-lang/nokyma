@@ -147,7 +147,7 @@ fn test_servidor_mcp_jsonrpc_stdio_end_to_end_y_resiliencia_ante_bucle_infinito(
     );
     assert!(run_timeout.contains("\"isError\":true"), "timeout: {}", run_timeout);
     assert!(
-        run_timeout.contains("PRESUPUESTO VM EXCEDIDO"),
+        run_timeout.contains("NK2201") && run_timeout.contains("120"),
         "timeout: {}",
         run_timeout
     );

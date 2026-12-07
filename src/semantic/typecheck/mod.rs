@@ -434,8 +434,9 @@ impl TypeChecker {
         if resolved_exp != resolved_act {
             return Err(TypeError {
                 message: format!(
-                    "Incompatibilidad de tipos. Esperado: {:?}, Encontrado: {:?}",
-                    expected, actual
+                    "Incompatibilidad de tipos. Esperado: {}, Encontrado: {}",
+                    crate::i18n::type_to_string(expected),
+                    crate::i18n::type_to_string(actual)
                 ),
                 span: span.clone(),
             });

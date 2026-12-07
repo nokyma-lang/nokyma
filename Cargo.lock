@@ -68,6 +68,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nokyma-i18n"
+version = "0.1.0"
+
+[[package]]
 name = "nokyma-json"
 version = "0.1.0"
 
@@ -86,6 +90,10 @@ dependencies = [
  "nokyma-json",
  "nokyma-sec",
 ]
+
+[[package]]
+name = "nokyma-playground"
+version = "0.1.0"
 
 [[package]]
 name = "nokyma-postgres"
@@ -124,9 +132,11 @@ dependencies = [
  "logos",
  "nokyma-email",
  "nokyma-http",
+ "nokyma-i18n",
  "nokyma-json",
  "nokyma-kv",
  "nokyma-mongodb",
+ "nokyma-playground",
  "nokyma-postgres",
  "nokyma-queue",
  "nokyma-sec",

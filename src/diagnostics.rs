@@ -14,14 +14,19 @@
 //! ```
 
 use crate::frontend::ast::Span;
+use crate::i18n::{self, Lang};
 
 /// Diagnóstico estructurado emitido por cualquiera de las fases del compilador `nokymac`.
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
     pub ok: bool,
     pub phase: String,
+    pub code: Option<String>,
+    pub lang: String,
     pub file: String,
     pub message: String,
+    pub message_en: String,
+    pub help: Option<String>,
     pub line: Option<usize>,
     pub column: Option<usize>,
     pub snippet: Option<String>,
@@ -29,11 +34,19 @@ pub struct Diagnostic {
 
 impl Diagnostic {
     pub fn ok(file: &str, message: &str) -> Self {
+        Self::ok_with_lang(file, message, Lang::En)
+    }
+
+    pub fn ok_with_lang(file: &str, message: &str, lang: Lang) -> Self {
         Self {
             ok: true,
             phase: "ok".into(),
+            code: None,
+            lang: lang.tag().into(),
             file: file.into(),
             message: message.into(),
+            message_en: message.into(),
+            help: None,
             line: None,
             column: None,
             snippet: None,
@@ -47,6 +60,22 @@ impl Diagnostic {
         source: Option<&str>,
         span: Option<&Span>,
     ) -> Self {
+        Self::error_localized(phase, file, None, &[], message, None, Lang::En, source, span)
+    }
+
+    /// Builds a localized diagnostic with a stable `NKxxxx` code, English fallback, and help text.
+    #[allow(clippy::too_many_arguments)]
+    pub fn error_localized(
+        phase: &str,
+        file: &str,
+        code: Option<&str>,
+        args: &[String],
+        fallback_message: String,
+        explicit_help: Option<String>,
+        lang: Lang,
+        source: Option<&str>,
+        span: Option<&Span>,
+    ) -> Self {
         let (line, column, snippet) = match (source, span) {
             (Some(src), Some(sp)) => {
                 let (l, c, snip) = span_to_location(src, sp);
@@ -54,11 +83,23 @@ impl Diagnostic {
             }
             _ => (None, None, None),
         };
+        let (message, message_en, help) = if let Some(c) = code {
+            let m = i18n::render(c, args, lang);
+            let m_en = i18n::render(c, args, Lang::En);
+            let h = explicit_help.or_else(|| i18n::help(c, args, lang));
+            (m, m_en, h)
+        } else {
+            (fallback_message.clone(), fallback_message, explicit_help)
+        };
         Self {
             ok: false,
             phase: phase.into(),
+            code: code.map(|s| s.to_string()),
+            lang: lang.tag().into(),
             file: file.into(),
             message,
+            message_en,
+            help,
             line,
             column,
             snippet,
@@ -75,17 +116,32 @@ impl Diagnostic {
             (Some(l), Some(c)) => format!("{}:{}:{}", self.file, l, c),
             _ => self.file.clone(),
         };
+        let code_tag = match &self.code {
+            Some(c) => format!("[{}:{}] ", self.phase, c),
+            None => format!("[{}] ", self.phase),
+        };
 
-        let mut out = format!("❌ [{}] {} — {}", self.phase, loc, self.message);
+        let mut out = format!("❌ {}{} — {}", code_tag, loc, self.message);
         if let (Some(snip), Some(col)) = (&self.snippet, self.column) {
             let caret_pad = " ".repeat(col.saturating_sub(1));
             out.push_str(&format!("\n  |\n  | {}\n  | {}^", snip, caret_pad));
+        }
+        if let Some(h) = &self.help {
+            out.push_str(&format!("\n  = help: {}", h));
         }
         out
     }
 
     /// Formato JSON determinista (AI-Ready) sin dependencias externas.
     pub fn to_json(&self) -> String {
+        let code_json = match &self.code {
+            Some(c) => format!("\"{}\"", escape_json(c)),
+            None => "null".into(),
+        };
+        let help_json = match &self.help {
+            Some(h) => format!("\"{}\"", escape_json(h)),
+            None => "null".into(),
+        };
         let line_json = self
             .line
             .map(|l| l.to_string())
@@ -100,11 +156,15 @@ impl Diagnostic {
         };
 
         format!(
-            "{{\"ok\":{},\"phase\":\"{}\",\"file\":\"{}\",\"message\":\"{}\",\"line\":{},\"column\":{},\"snippet\":{}}}",
+            "{{\"ok\":{},\"phase\":\"{}\",\"code\":{},\"lang\":\"{}\",\"file\":\"{}\",\"message\":\"{}\",\"message_en\":\"{}\",\"help\":{},\"line\":{},\"column\":{},\"snippet\":{}}}",
             self.ok,
             escape_json(&self.phase),
+            code_json,
+            escape_json(&self.lang),
             escape_json(&self.file),
             escape_json(&self.message),
+            escape_json(&self.message_en),
+            help_json,
             line_json,
             col_json,
             snippet_json

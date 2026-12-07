@@ -5,6 +5,7 @@ pub mod crypto;
 pub mod docs_catalog;
 pub mod fs;
 pub mod http;
+pub mod i18n;
 pub mod json;
 pub mod json_doc;
 pub mod kv_tx;
@@ -65,6 +66,8 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
         "NetCap",
         "EnvCap",
         "ConfigCap",
+        "ClockCap",
+        "Money",
         "JsonDoc",
         "Matrix",
         "KvStore",
@@ -115,6 +118,20 @@ pub fn builtin_enums() -> Vec<(&'static str, Vec<Variant>)> {
             vec![Variant {
                 name: "HttpReq".into(),
                 parameters: vec![
+                    t_simple("String"),
+                    t_simple("String"),
+                    t_simple("String"),
+                    t_simple("String"),
+                    t_unique("HttpReply"),
+                ],
+            }],
+        ),
+        (
+            "HttpInboundReq",
+            vec![Variant {
+                name: "HttpReqFull".into(),
+                parameters: vec![
+                    t_simple("String"),
                     t_simple("String"),
                     t_simple("String"),
                     t_simple("String"),
@@ -534,6 +551,11 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             return_type: t_simple("HttpInbound"),
         },
         StdlibSignature {
+            name: "http_accept_req",
+            params: vec![t_borrow("HttpListener")],
+            return_type: t_simple("HttpInboundReq"),
+        },
+        StdlibSignature {
             name: "http_respond",
             params: vec![t_unique("HttpReply"), t_simple("Int"), t_simple("String")],
             return_type: t_simple("Bool"),
@@ -924,6 +946,142 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_simple("String"), t_simple("String"), t_simple("String")],
             return_type: t_simple("Bool"),
         },
+        // Internacionalización, Reloj Determinista (ClockCap) y Dinero Exacto ISO 4217 (Hito 6.2)
+        StdlibSignature {
+            name: "clock_system",
+            params: vec![],
+            return_type: t_simple("ClockCap"),
+        },
+        StdlibSignature {
+            name: "clock_fixed",
+            params: vec![t_simple("Int")],
+            return_type: t_simple("ClockCap"),
+        },
+        StdlibSignature {
+            name: "clock_now_ms",
+            params: vec![t_borrow("ClockCap")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "money_parse",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("Money"),
+        },
+        StdlibSignature {
+            name: "money_from_minor",
+            params: vec![t_simple("Int"), t_simple("String")],
+            return_type: t_simple("Money"),
+        },
+        StdlibSignature {
+            name: "money_minor",
+            params: vec![t_borrow("Money")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "money_currency",
+            params: vec![t_borrow("Money")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "money_add",
+            params: vec![t_borrow("Money"), t_borrow("Money")],
+            return_type: t_simple("Money"),
+        },
+        StdlibSignature {
+            name: "money_sub",
+            params: vec![t_borrow("Money"), t_borrow("Money")],
+            return_type: t_simple("Money"),
+        },
+        StdlibSignature {
+            name: "money_mul",
+            params: vec![t_borrow("Money"), t_simple("String")],
+            return_type: t_simple("Money"),
+        },
+        StdlibSignature {
+            name: "money_convert",
+            params: vec![t_borrow("Money"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("Money"),
+        },
+        StdlibSignature {
+            name: "money_to_decimal",
+            params: vec![t_borrow("Money")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "money_format",
+            params: vec![t_simple("String"), t_borrow("Money"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "i18n_format_int",
+            params: vec![t_simple("String"), t_simple("Int")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "i18n_format_decimal",
+            params: vec![t_simple("String"), t_simple("Float"), t_simple("Int"), t_simple("Int")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "i18n_format_percent",
+            params: vec![t_simple("String"), t_simple("Float"), t_simple("Int")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "i18n_parse_iso8601",
+            params: vec![t_simple("String")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "i18n_format_iso8601",
+            params: vec![t_simple("Int"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "i18n_format_date",
+            params: vec![t_simple("String"), t_simple("Int"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "i18n_format_datetime",
+            params: vec![t_simple("String"), t_simple("Int"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "i18n_relative_time",
+            params: vec![t_simple("String"), t_simple("Int")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "i18n_tz_offset",
+            params: vec![t_simple("String"), t_simple("Int")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "i18n_plural_category",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "i18n_format_message",
+            params: vec![t_simple("String"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "i18n_negotiate_lang",
+            params: vec![t_simple("String"), t_list(t_simple("String")), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "i18n_collate_cmp",
+            params: vec![t_simple("String"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "i18n_fold_diacritics",
+            params: vec![t_simple("String")],
+            return_type: t_simple("String"),
+        },
     ]
 }
 
@@ -940,6 +1098,15 @@ pub fn call_stdlib(
     }
     if let Some(res) = caps::try_call_caps(func_name, &eval_args) {
         return res;
+    }
+    if func_name.starts_with("clock_")
+        || func_name.starts_with("money_")
+        || func_name.starts_with("i18n_")
+    {
+        if let Some(res) = i18n::try_call_i18n(func_name, &eval_args) {
+            return res;
+        }
+        return Err(format!("Unknown i18n/money/clock function: {}", func_name));
     }
     if func_name.starts_with("config_") {
         if let Some(res) = config::try_call_config(func_name, &eval_args) {

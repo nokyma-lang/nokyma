@@ -1,0 +1,198 @@
+{
+  "_lang": "en",
+  "NK0001": {
+    "t": "Unrecognized token",
+    "m": "Unrecognized token: '{0}'",
+    "h": "Check for stray characters or unsupported symbols."
+  },
+  "NK0101": {
+    "t": "Expected token",
+    "m": "Expected {0}",
+    "h": "Insert the missing syntax token or check surrounding delimiters."
+  },
+  "NK0102": {
+    "t": "Expected identifier",
+    "m": "Expected an identifier",
+    "h": "Identifiers must start with a letter or '_' and cannot be keywords."
+  },
+  "NK0103": {
+    "t": "Unexpected token",
+    "m": "Unexpected token: {0}",
+    "h": "Verify expression or statement syntax near this location."
+  },
+  "NK0104": {
+    "t": "Expected top-level declaration",
+    "m": "Expected 'import', 'interface', 'impl', 'type', 'fn', 'task', or 'struct'",
+    "h": "Top-level items must begin with a declaration keyword."
+  },
+  "NK0105": {
+    "t": "Invalid import path",
+    "m": "Expected a quoted file path after 'import' (e.g. import \"utils.nk\")",
+    "h": "Wrap the relative module path in double quotes."
+  },
+  "NK0106": {
+    "t": "Invalid assignment target",
+    "m": "Invalid assignment target (lvalue)",
+    "h": "Only mutable variables can be assigned to."
+  },
+  "NK0201": {
+    "t": "Module I/O error",
+    "m": "Could not read module '{0}': {1}",
+    "h": "Ensure the file exists and is readable."
+  },
+  "NK0202": {
+    "t": "Circular import",
+    "m": "Circular import detected while loading '{0}'",
+    "h": "Break the cycle by extracting shared types into a third module."
+  },
+  "NK0203": {
+    "t": "Package policy violation",
+    "m": "Zero-Trust package policy rejected '{0}': {1}",
+    "h": "Sign the package with 'nokymac pkg sign' and allow its public key and capabilities in nokyma.policy.json."
+  },
+  "NK1001": {
+    "t": "Type mismatch",
+    "m": "Type mismatch: expected {0}, found {1}",
+    "h": "Convert the value explicitly (e.g. to_int, to_float, to_string) or adjust the type annotation."
+  },
+  "NK1002": {
+    "t": "Undeclared variable",
+    "m": "Undeclared variable: '{0}'",
+    "h": "Declare it with 'let' before use or check spelling."
+  },
+  "NK1003": {
+    "t": "Undeclared function",
+    "m": "Undeclared function: '{0}'",
+    "h": "Import the module defining this function or check its name."
+  },
+  "NK1004": {
+    "t": "Wrong argument count",
+    "m": "Function '{0}' expects {1} argument(s), but {2} were provided",
+    "h": "Check the function signature and pass the exact number of arguments."
+  },
+  "NK1005": {
+    "t": "Undeclared struct",
+    "m": "Undeclared struct: '{0}'",
+    "h": "Define 'struct {0} { ... }' or import the module declaring it."
+  },
+  "NK1006": {
+    "t": "Unknown struct field",
+    "m": "Field '{0}' does not exist on struct '{1}'",
+    "h": "Check the struct definition for valid field names."
+  },
+  "NK1007": {
+    "t": "Missing required field",
+    "m": "Missing required field '{0}' when initializing '{1}'",
+    "h": "Provide every field declared in the struct."
+  },
+  "NK1008": {
+    "t": "Invalid operator for type",
+    "m": "Operator '{0}' is not supported for type {1}",
+    "h": "Use compatible operand types for this operator."
+  },
+  "NK1009": {
+    "t": "Invalid http_json payload",
+    "m": "'http_json' requires an explicit struct or List[Struct] payload, found {0}",
+    "h": "Define a named struct for the response so OpenAPI 3.1 schemas remain deterministic."
+  },
+  "NK1101": {
+    "t": "Missing interface method",
+    "m": "Missing method '{0}' required by interface '{1}' for '{2}'",
+    "h": "Implement all methods declared by the interface in the 'impl' block."
+  },
+  "NK1102": {
+    "t": "Incompatible interface signature",
+    "m": "Incompatible signature in '{0}::{1}' for interface '{2}': {3}",
+    "h": "Match parameter types, linear qualifiers, and return type with the interface declaration."
+  },
+  "NK1201": {
+    "t": "Linearity error (use-after-move)",
+    "m": "Linearity error (use-after-move): variable '{0}' was already consumed and cannot be used again",
+    "h": "Pass the variable as 'borrow' if you only need to read it, or rebind the returned linear handle."
+  },
+  "NK1202": {
+    "t": "Borrow passed as unique",
+    "m": "Linearity error: cannot pass a borrowed reference ('borrow') where exclusive ownership ('unique') is required",
+    "h": "Change the parameter to 'unique' or call a function that accepts 'borrow'."
+  },
+  "NK1203": {
+    "t": "Linear resource discarded",
+    "m": "Linearity error: cannot discard linear resource ({0}) with 'let _ ='",
+    "h": "Consume the unique resource explicitly (e.g. pg_commit, pg_rollback, http_json)."
+  },
+  "NK1204": {
+    "t": "Unique consumed inside loop",
+    "m": "Linearity error: unique variable '{0}' is consumed inside a 'while' loop",
+    "h": "Rebind the unique handle on each iteration or borrow it inside the loop."
+  },
+  "NK1205": {
+    "t": "Immutable variable mutation",
+    "m": "Immutability error: cannot mutate immutable variable '{0}'",
+    "h": "Declare the variable as 'let mut {0} = ...' if it needs to be mutated."
+  },
+  "NK1301": {
+    "t": "Share-Nothing violation",
+    "m": "Share-Nothing concurrency violated: borrowed variable '{0}' cannot cross into 'spawn', 'task', or 'Channel'",
+    "h": "Move an owned ('unique') value instead of a 'borrow' reference across concurrent boundaries."
+  },
+  "NK1401": {
+    "t": "Non-exhaustive match",
+    "m": "Non-exhaustive match on '{0}': missing {1}",
+    "h": "Handle every variant explicitly or add a wildcard '_' arm."
+  },
+  "NK1402": {
+    "t": "Unknown enum variant",
+    "m": "Variant '{0}' does not exist on sum type '{1}'",
+    "h": "Check the 'type {1} = ...' declaration for valid variant names."
+  },
+  "NK1403": {
+    "t": "Variant arity mismatch",
+    "m": "Variant '{0}::{1}' expects {2} argument(s), found {3}",
+    "h": "Match the number of fields defined on the variant."
+  },
+  "NK1501": {
+    "t": "Invalid loop control",
+    "m": "Control flow error: '{0}' can only be used inside a 'while' loop",
+    "h": "Move '{0}' inside a loop or use 'return' to exit a function."
+  },
+  "NK2101": {
+    "t": "Contract violation",
+    "m": "Contract violation: {0}",
+    "h": "Ensure inputs and outputs satisfy all 'requires', 'ensures', and 'where' invariants."
+  },
+  "NK2201": {
+    "t": "VM step budget exceeded",
+    "m": "VM step budget exceeded: surpassed the limit of {0} execution steps",
+    "h": "Check for infinite loops or raise '--max-steps'."
+  },
+  "NK2202": {
+    "t": "VM memory quota exceeded",
+    "m": "VM memory quota exceeded: {0}",
+    "h": "Reduce collection size or raise '--max-alloc'."
+  },
+  "NK2301": {
+    "t": "Capability security violation",
+    "m": "Capability violation: {0}",
+    "h": "Grant the exact sandboxed capability (FsCap, NetCap, EnvCap, ConfigCap, ClockCap) explicitly."
+  },
+  "NK2401": {
+    "t": "Division by zero",
+    "m": "Division or modulo by zero",
+    "h": "Guard the divisor with a non-zero check or a refined type 'where value != 0'."
+  },
+  "NK2402": {
+    "t": "Index out of bounds",
+    "m": "Index out of bounds: {0}",
+    "h": "Verify '0 <= idx and idx < list.length' before indexing."
+  },
+  "NK2403": {
+    "t": "Missing entry point",
+    "m": "Link error: function 'main' was not found",
+    "h": "Define 'fn main() -> ... { ... }' as the entry point."
+  },
+  "NK2900": {
+    "t": "Runtime error",
+    "m": "Runtime error: {0}",
+    "h": "Inspect the runtime message and inputs."
+  }
+}

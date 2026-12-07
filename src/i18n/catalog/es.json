@@ -1,0 +1,198 @@
+{
+  "_lang": "es",
+  "NK0001": {
+    "t": "Token no reconocido",
+    "m": "Token no reconocido: '{0}'",
+    "h": "Revisa si hay caracteres extraños o símbolos no soportados."
+  },
+  "NK0101": {
+    "t": "Token esperado",
+    "m": "Se esperaba {0}",
+    "h": "Inserta el token faltante o revisa los delimitadores."
+  },
+  "NK0102": {
+    "t": "Identificador esperado",
+    "m": "Se esperaba un identificador",
+    "h": "Los identificadores deben empezar por letra o '_' y no ser palabras reservadas."
+  },
+  "NK0103": {
+    "t": "Token inesperado",
+    "m": "Token inesperado: {0}",
+    "h": "Verifica la sintaxis de la expresión o sentencia en esta línea."
+  },
+  "NK0104": {
+    "t": "Declaración raíz esperada",
+    "m": "Se esperaba 'import', 'interface', 'impl', 'type', 'fn', 'task' o 'struct'",
+    "h": "Toda declaración de nivel superior debe iniciar con una palabra clave válida."
+  },
+  "NK0105": {
+    "t": "Ruta de import inválida",
+    "m": "Se esperaba una ruta entre comillas tras 'import' (ej. import \"utils.nk\")",
+    "h": "Envuelve la ruta relativa del módulo entre comillas dobles."
+  },
+  "NK0106": {
+    "t": "Destino de asignación inválido",
+    "m": "LValue inválido en asignación",
+    "h": "Solo se puede asignar a variables declaradas con 'let mut'."
+  },
+  "NK0201": {
+    "t": "Error de E/S de módulo",
+    "m": "No se pudo leer el módulo '{0}': {1}",
+    "h": "Verifica que el archivo exista y tenga permisos de lectura."
+  },
+  "NK0202": {
+    "t": "Importación circular",
+    "m": "Ciclo de importación detectado al incluir '{0}'",
+    "h": "Rompe el ciclo extrayendo los tipos compartidos a un tercer módulo."
+  },
+  "NK0203": {
+    "t": "Violación de política de paquetes",
+    "m": "La política Zero-Trust rechazó '{0}': {1}",
+    "h": "Firma el paquete con 'nokymac pkg sign' y autoriza su clave y capacidades en nokyma.policy.json."
+  },
+  "NK1001": {
+    "t": "Incompatibilidad de tipos",
+    "m": "Incompatibilidad de tipos: esperado {0}, encontrado {1}",
+    "h": "Convierte el valor explícitamente (to_int, to_float, to_string) o corrige la anotación de tipo."
+  },
+  "NK1002": {
+    "t": "Variable no declarada",
+    "m": "Variable no declarada: '{0}'",
+    "h": "Declárala con 'let' antes de usarla o revisa el nombre."
+  },
+  "NK1003": {
+    "t": "Función no declarada",
+    "m": "Función no declarada: '{0}'",
+    "h": "Importa el módulo que la define o verifica su nombre."
+  },
+  "NK1004": {
+    "t": "Número de argumentos incorrecto",
+    "m": "La función '{0}' espera {1} argumento(s), pero se pasaron {2}",
+    "h": "Revisa la firma de la función y pasa el número exacto de argumentos."
+  },
+  "NK1005": {
+    "t": "Struct no declarado",
+    "m": "Struct no declarado: '{0}'",
+    "h": "Define 'struct {0} { ... }' o importa el módulo correspondiente."
+  },
+  "NK1006": {
+    "t": "Campo desconocido en struct",
+    "m": "El campo '{0}' no existe en el struct '{1}'",
+    "h": "Consulta la definición del struct para ver sus campos válidos."
+  },
+  "NK1007": {
+    "t": "Campo obligatorio ausente",
+    "m": "Falta el campo obligatorio '{0}' al inicializar '{1}'",
+    "h": "Inicializa todos los campos declarados en el struct."
+  },
+  "NK1008": {
+    "t": "Operador inválido para el tipo",
+    "m": "El operador '{0}' no está soportado para el tipo {1}",
+    "h": "Usa operandos de tipos compatibles con este operador."
+  },
+  "NK1009": {
+    "t": "Payload inválido para http_json",
+    "m": "'http_json' exige un struct explícito o List[Struct], encontrado {0}",
+    "h": "Define un struct con nombre para garantizar un esquema OpenAPI 3.1 determinista."
+  },
+  "NK1101": {
+    "t": "Método de interfaz faltante",
+    "m": "Falta implementar el método '{0}' requerido por la interfaz '{1}' en '{2}'",
+    "h": "Implementa todos los métodos exigidos por la interfaz en el bloque 'impl'."
+  },
+  "NK1102": {
+    "t": "Firma incompatible con interfaz",
+    "m": "Firma incompatible en '{0}::{1}' para interfaz '{2}': {3}",
+    "h": "Alinea tipos de parámetros, calificadores lineales y retorno con la interfaz."
+  },
+  "NK1201": {
+    "t": "Error de linealidad (use-after-move)",
+    "m": "Error de linealidad (use-after-move): la variable '{0}' ya fue consumida y no puede volver a usarse",
+    "h": "Pásala como 'borrow' si solo la lees, o reasigna el handle lineal devuelto."
+  },
+  "NK1202": {
+    "t": "Préstamo pasado como unique",
+    "m": "Error de linealidad: no se puede usar una referencia prestada ('borrow') donde se exige propiedad exclusiva ('unique')",
+    "h": "Cambia el parámetro a 'unique' o invoca una función que acepte 'borrow'."
+  },
+  "NK1203": {
+    "t": "Recurso lineal descartado",
+    "m": "Error de linealidad: no se puede descartar con 'let _ =' un recurso lineal ({0})",
+    "h": "Consume el recurso explícitamente (ej. pg_commit, pg_rollback, http_json)."
+  },
+  "NK1204": {
+    "t": "Unique consumido en bucle",
+    "m": "Error de linealidad: la variable unique '{0}' se consume dentro de un bucle 'while'",
+    "h": "Revincula el handle en cada iteración o pásalo por 'borrow'."
+  },
+  "NK1205": {
+    "t": "Mutación de variable inmutable",
+    "m": "Error de inmutabilidad: no se puede mutar la variable inmutable '{0}'",
+    "h": "Declárala con 'let mut {0} = ...' si necesita cambiar de valor."
+  },
+  "NK1301": {
+    "t": "Violación Share-Nothing",
+    "m": "Concurrencia Share-Nothing violada: la variable prestada '{0}' no puede cruzar a 'spawn', 'task' ni 'Channel'",
+    "h": "Transfiere propiedad exclusiva ('unique') en lugar de una referencia 'borrow'."
+  },
+  "NK1401": {
+    "t": "Match no exhaustivo",
+    "m": "Match no exhaustivo sobre '{0}': faltan {1}",
+    "h": "Cubre todas las variantes explícitamente o añade una rama comodín '_'."
+  },
+  "NK1402": {
+    "t": "Variante desconocida",
+    "m": "La variante '{0}' no existe en el tipo suma '{1}'",
+    "h": "Revisa la declaración 'type {1} = ...'."
+  },
+  "NK1403": {
+    "t": "Aridad de variante incorrecta",
+    "m": "La variante '{0}::{1}' espera {2} parámetro(s), se encontraron {3}",
+    "h": "Ajusta el número de argumentos al definido en la variante."
+  },
+  "NK1501": {
+    "t": "Control de bucle inválido",
+    "m": "Error de control de flujo: '{0}' solo puede usarse dentro de un bucle 'while'",
+    "h": "Coloca '{0}' dentro de un bucle o usa 'return' para salir de la función."
+  },
+  "NK2101": {
+    "t": "Violación de contrato",
+    "m": "VIOLACIÓN DE CONTRATO: {0}",
+    "h": "Asegura que los valores cumplan las cláusulas 'requires', 'ensures' y 'where'."
+  },
+  "NK2201": {
+    "t": "Presupuesto de pasos excedido",
+    "m": "PRESUPUESTO VM EXCEDIDO: se superó el límite de {0} pasos de ejecución",
+    "h": "Revisa posibles bucles infinitos o incrementa '--max-steps'."
+  },
+  "NK2202": {
+    "t": "Cuota de memoria excedida",
+    "m": "CUOTA DE MEMORIA VM EXCEDIDA: {0}",
+    "h": "Reduce el tamaño de la colección o incrementa '--max-alloc'."
+  },
+  "NK2301": {
+    "t": "Violación de capacidad",
+    "m": "Violación de capacidad: {0}",
+    "h": "Concede explícitamente la capacidad confinada exacta (FsCap, NetCap, EnvCap, ConfigCap, ClockCap)."
+  },
+  "NK2401": {
+    "t": "División por cero",
+    "m": "División o módulo por cero",
+    "h": "Comprueba que el divisor sea distinto de cero o usa un tipo refinado 'where value != 0'."
+  },
+  "NK2402": {
+    "t": "Índice fuera de rango",
+    "m": "Índice fuera de rango: {0}",
+    "h": "Verifica '0 <= idx and idx < lista.length' antes de indexar."
+  },
+  "NK2403": {
+    "t": "Falta función main",
+    "m": "Error de linkado: no se encontró la función 'main'",
+    "h": "Define 'fn main() -> ... { ... }' como punto de entrada."
+  },
+  "NK2900": {
+    "t": "Error en tiempo de ejecución",
+    "m": "Error en tiempo de ejecución: {0}",
+    "h": "Revisa el detalle del error y las entradas."
+  }
+}

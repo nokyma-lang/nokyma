@@ -22,6 +22,30 @@ struct ApiError {
     error: String
 }
 
+/// Error HTTP localizado negociado vía cabecera `Accept-Language` (RFC 4647).
+struct LocalizedApiError {
+    error: String,
+    lang: String,
+    message: String
+}
+
+/// Métricas operativas CQRS en tiempo real (`GET /admin/stats`): escritura PG vs lectura MongoDB vs Outbox.
+struct AdminStats {
+    pets_pg: Int,
+    pets_view: Int,
+    outbox_pending: Int,
+    stage: String
+}
+
+/// Cotización multi-divisa exacta ISO 4217 formateada por locale (`GET /pets/{id}/quote?currency=EUR`).
+struct PetQuote {
+    id: String,
+    price: Float,
+    currency: String,
+    formatted: String,
+    locale: String
+}
+
 /// Estado de salud pública del microservicio (`GET /health`).
 struct HealthStatus {
     ok: Bool,

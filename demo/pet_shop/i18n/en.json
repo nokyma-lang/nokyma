@@ -1,0 +1,11 @@
+{
+  "unauthorized_token": "Unauthorized: missing or invalid X-Nokyma-Token header.",
+  "invalid_json": "Malformed JSON request body.",
+  "missing_required_fields": "Missing required fields: name, category, and price are mandatory.",
+  "invalid_domain_price_or_name_rolled_back": "Invalid name or non-positive price; PostgreSQL transaction was rolled back automatically by Perceus.",
+  "pet_not_found": "Pet not found in PostgreSQL write model.",
+  "pet_not_found_in_cqrs_view": "Pet not found in MongoDB CQRS read view.",
+  "missing_pet_id": "Missing pet identifier in URL path.",
+  "empty_id": "Pet identifier cannot be empty.",
+  "route_not_found": "Endpoint route not found."
+}

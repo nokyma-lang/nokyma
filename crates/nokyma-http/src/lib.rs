@@ -33,6 +33,7 @@ pub struct InboundHttpMessage {
     pub method: String,
     pub path: String,
     pub token: String,
+    pub accept_language: String,
     pub body: String,
     pub reply: HttpReplyHandle,
 }
@@ -96,6 +97,7 @@ pub fn accept_http_once(
 
     let mut content_len = 0usize;
     let mut token_hdr = String::new();
+    let mut accept_lang_hdr = String::new();
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line).unwrap_or(0) == 0 {
@@ -110,6 +112,8 @@ pub fn accept_http_once(
                 content_len = v.trim().parse::<usize>().unwrap_or(0);
             } else if k.eq_ignore_ascii_case("x-nokyma-token") {
                 token_hdr = v.trim().to_string();
+            } else if k.eq_ignore_ascii_case("accept-language") {
+                accept_lang_hdr = v.trim().to_string();
             }
         }
     }
@@ -137,6 +141,7 @@ pub fn accept_http_once(
         method,
         path,
         token: token_hdr,
+        accept_language: accept_lang_hdr,
         body,
         reply,
     })

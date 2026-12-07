@@ -11,6 +11,8 @@ members = [
     "crates/nokyma-sftp",
     "crates/nokyma-email",
     "crates/nokyma-kv",
+    "crates/nokyma-i18n",
+    "crates/nokyma-playground",
 ]
 resolver = "2"
 
@@ -32,3 +34,7 @@ nokyma-queue = { path = "crates/nokyma-queue" }
 nokyma-sftp = { path = "crates/nokyma-sftp" }
 nokyma-email = { path = "crates/nokyma-email" }
 nokyma-kv = { path = "crates/nokyma-kv" }
+nokyma-i18n = { path = "crates/nokyma-i18n" }
+
+[dev-dependencies]
+nokyma-playground = { path = "crates/nokyma-playground" }

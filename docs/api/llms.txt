@@ -1,11 +1,11 @@
-# Nokyma (nokymac) — AI-First Systems Language & Runtime
+# Nokyma (nokymac) — AI-First Systems Language, Native AOT Compiler & Global i18n Runtime
 
-> Lenguaje de programación pensado para agentes LLM y auditable por humanos: memoria lineal Perceus sin GC ni lifetimes manuales, contratos Liskov en interfaces, seguridad por capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `PgCap`, `MongoCap`), drivers nativos PostgreSQL v3.0 + MongoDB CQRS y servidor MCP integrado.
+> AI-First programming language built for deterministic LLM code generation and human auditability: Perceus linear memory (zero GC, zero manual lifetimes), Liskov interface contracts (`requires`/`ensures`/`where`), Zero-Trust object capabilities (`FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `ClockCap`, `PgCap`, `MongoCap`), exact ISO 4217 `Money` & CLDR i18n, Native AOT C11 (-O3 SIMD), Ed25519 signed package policy, interactive Playground, and native MCP server.
 
-## Archivos de Contexto y Entrenamiento Autogenerados
+## Auto-Generated Context & Training Artifacts
 
-- [llms-full.txt](llms-full.txt): Contexto completo en un solo archivo (reglas del lenguaje + 141 primitivas con ejemplos compilados + 23 manifiestos de módulos).
-- [llm_training_examples.jsonl](llm_training_examples.jsonl): Corpus SFT / Few-Shot RAG con 164 pares verificados por el compilador `nokymac`.
-- [openapi.json](openapi.json): Especificación OpenAPI 3.1.0 con `components.schemas` tipados (7 endpoints REST).
-- [stdlib_reference.md](stdlib_reference.md): Referencia detallada de la librería estándar con parámetros nombrados y ejemplos `.nk`.
-- [modules_reference.md](modules_reference.md): Contratos, tipos refinados y perfiles de capacidades de módulos de referencia.
+- [llms-full.txt](llms-full.txt): Complete single-file LLM context (language invariants + 169 stdlib primitives with compiler-verified examples + 23 module manifests).
+- [llm_training_examples.jsonl](llm_training_examples.jsonl): SFT / Few-Shot RAG corpus with 192 compiler-verified examples (English & Spanish).
+- [openapi.json](openapi.json): OpenAPI 3.1.0 specification with typed `components.schemas` (8 REST endpoints).
+- [stdlib_reference.md](stdlib_reference.md): Detailed standard library reference with named parameters and `.nk` examples.
+- [modules_reference.md](modules_reference.md): Contracts, refined types, and capability profiles of reference modules.

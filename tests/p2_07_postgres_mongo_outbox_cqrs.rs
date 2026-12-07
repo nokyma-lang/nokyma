@@ -218,8 +218,8 @@ fn test_live_postgres_perceus_drop_rollback_y_petshop_cqrs_outbox_e2e() {
     // 2. Todos los eventos del Transactional Outbox fueron proyectados y marcados published=true
     assert!(out.contains("PENDING_OUTBOX=0"), "Eventos pendientes en Outbox: {}", out);
     // 3. Autenticación, consistencia eventual CQRS y ciclo CRUD completo
-    assert!(out.contains("401:{\"error\":\"unauthorized_token\"}"));
-    assert!(out.contains("400:{\"error\":\"invalid_domain_price_or_name_rolled_back\"}"));
+    assert!(out.contains("401:{\"error\":\"unauthorized_token\","));
+    assert!(out.contains("400:{\"error\":\"invalid_domain_price_or_name_rolled_back\","));
     assert!(out.contains("201:{\"category\":\"cat\",\"id\":\"pet-luna\",\"name\":\"Luna\""));
     assert!(out.contains("200:{\"flushed\":1}"));
     assert!(out.contains("\"name\":\"Luna Adoptada\",\"price\":150,\"status\":\"adopted\""));

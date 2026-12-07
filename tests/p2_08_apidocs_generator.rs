@@ -14,7 +14,7 @@ fn test_docgen_genera_portal_html_markdown_y_openapi_31_valido() {
         generate_api_docs(Path::new("demo"), &out_dir).expect("nokymac doc debe triunfar");
 
     assert!(summary.modules_documented >= 15);
-    assert_eq!(summary.endpoints_discovered, 7);
+    assert_eq!(summary.endpoints_discovered, 8);
     assert!(summary.stdlib_primitives >= 100);
 
     // 1. Verificar OpenAPI 3.1.0 JSON válido y completo
@@ -77,7 +77,7 @@ fn test_cli_nokymac_doc_subcomando_end_to_end() {
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("6 módulos"));
-    assert!(stdout.contains("7 endpoints OpenAPI 3.1"));
+    assert!(stdout.contains("8 endpoints OpenAPI 3.1"));
     assert!(out_dir.join("index.html").exists());
     assert!(out_dir.join("openapi.json").exists());
 

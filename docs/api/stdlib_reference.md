@@ -10,6 +10,8 @@
 | `NetCap` | Capacidad de red confinada a una lista blanca explícita de `host:puerto`. |
 | `EnvCap` | Capacidad de lectura de variables de entorno restringida por lista blanca. |
 | `ConfigCap` | Capacidad de configuración multi-stage (`default.json` + `<stage>.json` + overrides `EnvCap`). |
+| `ClockCap` | Recurso nativo gestionado por el runtime. |
+| `Money` | Recurso nativo gestionado por el runtime. |
 | `JsonDoc` | Árbol JSON inmutable pre-parseado en una sola pasada (`Arc<JsonVal>`) con acceso `O(log K)` / `O(1)`. |
 | `Matrix` | Matriz 2D contigua `f64` con reutilización de buffer in-place Perceus. |
 | `KvStore` | Almacén clave-valor transaccional en memoria. |
@@ -29,6 +31,7 @@
 - **`EnvelopeResult`** = `Verified(String, Int, String) | Rejected(String)`
 - **`HttpResult`** = `HttpOk(Int, String) | HttpErr(String)`
 - **`HttpInbound`** = `HttpReq(String, String, String, String, unique HttpReply)`
+- **`HttpInboundReq`** = `HttpReqFull(String, String, String, String, String, unique HttpReply)`
 - **`QueueLease`** = `QueueItem(unique QueueMsg) | QueueEmpty`
 - **`JsonParseResult`** = `JsonOk(JsonDoc) | JsonInvalid(String)`
 
@@ -540,6 +543,22 @@ fn demo_accept(srv: HttpListener) {
     match http_accept_once(srv) {
         HttpInbound::HttpReq(_m, _r, _t, _b, reply) => {
             reply |> http_json(200, Pong { ok: true })
+        }
+    }
+}
+```
+
+#### `fn http_accept_req(srv: borrow HttpListener) -> HttpInboundReq`
+
+- **Descripción:** Accepts an incoming HTTP/1.1 request returning `HttpInboundReq::HttpReqFull(method, path, token, accept_language, body, unique HttpReply)`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_accept_req(borrow srv: HttpListener) -> Bool {
+    match http_accept_req(srv) {
+        HttpInboundReq::HttpReqFull(_m, _p, _t, _al, _b, reply) => {
+            let _ = http_respond(reply, 200, "{}")
+            return true
         }
     }
 }
@@ -1512,6 +1531,323 @@ fn demo_msum(borrow m: Matrix) -> Float {
 ```nokyma
 fn demo_mdot(borrow a: Matrix, borrow b: Matrix) -> Float {
     return matrix_dot(a, b)
+}
+```
+
+### Internacionalización, Dinero Exacto ISO 4217 y Reloj (`ClockCap` / `Money` / `i18n_*`)
+
+Locales CLDR, dinero exacto en unidades menores ISO 4217 sin `Float`, fechas/zonas horarias IANA con DST, reloj determinista `ClockCap`, plurales CLDR, mensajes ICU y negociación `Accept-Language`.
+
+#### `fn clock_system() -> ClockCap`
+
+- **Descripción:** Mints a `ClockCap` backed by the host wall clock (UTC epoch milliseconds).
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_clock_sys() -> Int {
+    let clk = clock_system()
+    return clock_now_ms(clk)
+}
+```
+
+#### `fn clock_fixed(epoch_ms: Int) -> ClockCap`
+
+- **Descripción:** Creates a pure deterministic `ClockCap` pinned to `epoch_ms` for reproducible tests.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_clock_fixed() -> Int {
+    let clk = clock_fixed(1764860356000)
+    return clock_now_ms(clk)
+}
+```
+
+#### `fn clock_now_ms(clk: borrow ClockCap) -> Int`
+
+- **Descripción:** Reads UTC epoch milliseconds from a borrowed `ClockCap`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_clock_now(borrow clk: ClockCap) -> Int {
+    return clock_now_ms(clk)
+}
+```
+
+#### `fn money_parse(amount: String, currency: String) -> Money`
+
+- **Descripción:** Parses an exact decimal amount string into an ISO 4217 `Money` value (minor-unit integer, never `Float`).
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_money_parse() -> Int {
+    let m = money_parse("19.95", "EUR")
+    return money_minor(m)
+}
+```
+
+#### `fn money_from_minor(minor: Int, currency: String) -> Money`
+
+- **Descripción:** Constructs an exact ISO 4217 `Money` directly from integer minor units (e.g. cents or yen).
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_money_minor_ctor() -> String {
+    let m = money_from_minor(1500, "JPY")
+    return money_to_decimal(m)
+}
+```
+
+#### `fn money_minor(m: borrow Money) -> Int`
+
+- **Descripción:** Returns the signed integer minor units stored inside a `Money` value.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_m_minor(borrow m: Money) -> Int {
+    return money_minor(m)
+}
+```
+
+#### `fn money_currency(m: borrow Money) -> String`
+
+- **Descripción:** Returns the ISO 4217 3-letter currency code of a `Money` value.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_m_cur(borrow m: Money) -> String {
+    return money_currency(m)
+}
+```
+
+#### `fn money_add(a: borrow Money, b: borrow Money) -> Money`
+
+- **Descripción:** Adds two `Money` values of the same currency with exact integer overflow checks.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_m_add() -> String {
+    let a = money_parse("10.25", "EUR")
+    let b = money_parse("4.75", "EUR")
+    return money_to_decimal(money_add(a, b))
+}
+```
+
+#### `fn money_sub(a: borrow Money, b: borrow Money) -> Money`
+
+- **Descripción:** Subtracts two `Money` values of the same currency with exact integer overflow checks.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_m_sub() -> String {
+    let a = money_parse("10.00", "USD")
+    let b = money_parse("2.50", "USD")
+    return money_to_decimal(money_sub(a, b))
+}
+```
+
+#### `fn money_mul(m: borrow Money, factor: String) -> Money`
+
+- **Descripción:** Multiplies `Money` by an exact decimal string factor (e.g. `"1.21"` VAT) using HALF-EVEN rounding.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_m_mul() -> String {
+    let m = money_parse("100.00", "EUR")
+    return money_to_decimal(money_mul(m, "1.21"))
+}
+```
+
+#### `fn money_convert(m: borrow Money, rate: String, target: String) -> Money`
+
+- **Descripción:** Converts `Money` to `target` ISO 4217 currency at an exact decimal rate with HALF-EVEN rounding.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_m_conv() -> String {
+    let usd = money_parse("10.00", "USD")
+    let jpy = money_convert(usd, "150.25", "JPY")
+    return money_to_decimal(jpy)
+}
+```
+
+#### `fn money_to_decimal(m: borrow Money) -> String`
+
+- **Descripción:** Formats `Money` as a canonical plain decimal string (`"19.95"`, `"1500"`, `"3.350"`).
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_m_dec(borrow m: Money) -> String {
+    return money_to_decimal(m)
+}
+```
+
+#### `fn money_format(locale: String, m: borrow Money, style: String) -> String`
+
+- **Descripción:** Formats `Money` per CLDR locale rules with style `"symbol"`, `"code"`, or `"name"`.
+- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+
+```nokyma
+fn demo_m_fmt() -> String {
+    let m = money_parse("1234.56", "EUR")
+    return money_format("es-ES", m, "symbol")
+}
+```
+
+#### `fn i18n_format_int(locale: String, n: Int) -> String`
+
+- **Descripción:** Formats an `Int` using CLDR digit grouping for `locale` (including Indian 3-then-2 grouping in `en-IN`).
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_int() -> String {
+    return i18n_format_int("en-IN", 1234567)
+}
+```
+
+#### `fn i18n_format_decimal(locale: String, x: Float, min_frac: Int, max_frac: Int) -> String`
+
+- **Descripción:** Formats a `Float` with locale separators and HALF-EVEN rounding.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_dec() -> String {
+    return i18n_format_decimal("de-DE", 1234.5, 2, 2)
+}
+```
+
+#### `fn i18n_format_percent(locale: String, ratio: Float, max_frac: Int) -> String`
+
+- **Descripción:** Formats a ratio (`0.125` -> `12.5%`) according to `locale` percent spacing rules.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_pct() -> String {
+    return i18n_format_percent("fr-FR", 0.125, 1)
+}
+```
+
+#### `fn i18n_parse_iso8601(iso: String) -> Int`
+
+- **Descripción:** Parses an ISO 8601 date or timestamp into UTC epoch milliseconds, rejecting invalid calendar dates.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_parse_iso() -> Int {
+    return i18n_parse_iso8601("2026-12-04T14:59:16Z")
+}
+```
+
+#### `fn i18n_format_iso8601(ms: Int, tz: String) -> String`
+
+- **Descripción:** Formats UTC epoch milliseconds as ISO 8601 with the IANA/fixed timezone offset active at `ms`.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_fmt_iso() -> String {
+    let ms = i18n_parse_iso8601("2026-12-04T14:59:16Z")
+    return i18n_format_iso8601(ms, "Europe/Madrid")
+}
+```
+
+#### `fn i18n_format_date(locale: String, ms: Int, tz: String, style: String) -> String`
+
+- **Descripción:** Formats a date in `locale` and `tz` using `"short"`, `"medium"`, `"long"`, or `"full"` CLDR presets.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_date() -> String {
+    let ms = i18n_parse_iso8601("2026-12-04T14:59:16Z")
+    return i18n_format_date("es-ES", ms, "Europe/Madrid", "long")
+}
+```
+
+#### `fn i18n_format_datetime(locale: String, ms: Int, tz: String, style: String) -> String`
+
+- **Descripción:** Formats both date and time in `locale` and `tz`.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_dt() -> String {
+    let ms = i18n_parse_iso8601("2026-12-04T14:59:16Z")
+    return i18n_format_datetime("en-US", ms, "America/New_York", "long")
+}
+```
+
+#### `fn i18n_relative_time(locale: String, delta_seconds: Int) -> String`
+
+- **Descripción:** Formats a signed delta in seconds into localized relative time (e.g. `"hace 3 días"`, `"in 3 days"`).
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_rel() -> String {
+    return i18n_relative_time("es-ES", -259200)
+}
+```
+
+#### `fn i18n_tz_offset(tz: String, ms: Int) -> Int`
+
+- **Descripción:** Returns the UTC offset in minutes for an IANA time zone at `ms`, applying DST transition rules.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_tz() -> Int {
+    let ms = i18n_parse_iso8601("2026-07-01T12:00:00Z")
+    return i18n_tz_offset("Europe/Madrid", ms)
+}
+```
+
+#### `fn i18n_plural_category(locale: String, n_str: String) -> String`
+
+- **Descripción:** Evaluates the CLDR cardinal plural category (`zero`, `one`, `two`, `few`, `many`, `other`) from a decimal string.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_plural() -> String {
+    return i18n_plural_category("fr", "1.5")
+}
+```
+
+#### `fn i18n_format_message(locale: String, pattern: String, args_json: String) -> String`
+
+- **Descripción:** Formats an ICU MessageFormat pattern (`plural`, `select`, `number`) using a JSON object of arguments.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_msg() -> String {
+    return i18n_format_message("en-US", "{n, plural, one {# pet} other {# pets}}", "{\"n\":3}")
+}
+```
+
+#### `fn i18n_negotiate_lang(header: String, available: List[String], default_lang: String) -> String`
+
+- **Descripción:** Negotiates the best language tag from an HTTP `Accept-Language` header using RFC 4647 Lookup.
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_neg() -> String {
+    return i18n_negotiate_lang("fr-CA;q=0.9, en;q=0.8", ["en", "es", "fr"], "en")
+}
+```
+
+#### `fn i18n_collate_cmp(locale: String, a: String, b: String) -> Int`
+
+- **Descripción:** Compares two strings using locale-aware collation (returns `-1`, `0`, or `1`; Spanish sorts `ñ` after `n`).
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_col() -> Int {
+    return i18n_collate_cmp("es", "nube", "ñandú")
+}
+```
+
+#### `fn i18n_fold_diacritics(s: String) -> String`
+
+- **Descripción:** Strips combining marks and folds common Latin diacritics (`ñ` -> `n`, `ß` -> `ss`, `œ` -> `oe`).
+- **Memoria / Perceus:** Valor puro / inmutable
+
+```nokyma
+fn demo_i18n_fold() -> String {
+    return i18n_fold_diacritics("Niño, Straße")
 }
 ```
 

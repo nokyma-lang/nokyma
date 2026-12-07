@@ -1,14 +1,16 @@
 # NOKYMA (nokymac) — COMPLETE LLM REFERENCE & VERIFIED CODEBOOK
 
-## 1. Reglas Invariantes para Generar Código Nokyma (.nk) sin Errores
-1. CERO punto y coma (`;`): las sentencias se separan por salto de línea.
-2. Inmutabilidad por defecto (`let x = 1`); usa `let mut` para reasignar o `.push(...)` y `let _ = expr` para descartar escalares (prohibido descartar tipos `unique`).
-3. Tipos refinados usan la variable implícita `value`: `type Positivo = Float where value > 0.0`.
-4. Recursos lineales Perceus (`unique PgTx`, `unique KvTx`, `unique HttpReply`, `unique QueueMsg`, `unique Matrix`): un `return` temprano sin `commit`/`respond`/`ack` dispara `PERCEUS_DROP` ejecutando `ROLLBACK` SQL/KV, HTTP 500 o reencolado automático.
-5. Respuestas HTTP/JSON tipadas: usa siempre `reply |> http_json(status, MiStruct { ... })` sin cadenas JSON escapadas a mano.
-6. Configuración CI/CD multi-stage: usa `ConfigCap` (`default.json` + `<stage>.json`) para parámetros por entorno y `EnvCap` exclusivamente para secretos.
+## 1. Invariant Rules for Error-Free Nokyma (.nk) Code Generation
+1. ZERO semicolons (`;`): statements are separated by newlines.
+2. Immutable by default (`let x = 1`); use `let mut` for reassignment or `.push(...)`, and `let _ = expr` only for non-unique values (`NK1203` forbids discarding `unique` handles).
+3. Refined types bind `value`: `type PositivePrice = Float where value > 0.0`.
+4. Perceus linear handles (`unique PgTx`, `unique KvTx`, `unique HttpReply`, `unique QueueMsg`, `unique Matrix`): early `return` without `commit`/`respond`/`ack` triggers `PERCEUS_DROP` for automatic SQL/KV `ROLLBACK`, HTTP 500, or requeue.
+5. Typed HTTP/JSON replies: always use `reply |> http_json(status, MyStruct { ... })` (never hand-escaped JSON strings).
+6. Multi-stage CI/CD config: use `ConfigCap` (`default.json` + `<stage>.json`) for stage parameters and `EnvCap` strictly for secrets.
+7. Global i18n & exact money: never use `Float` for currency arithmetic; use `money_parse`/`money_mul`/`money_convert`/`money_format`, `ClockCap` (`clock_fixed` in tests), `i18n_format_date`, `i18n_format_message`, and `i18n_negotiate_lang`.
+8. Localized diagnostics: run `nokymac --lang <en|es|fr|de|pt|it|ja|zh> check --json <file.nk>` or `nokymac explain <NKxxxx>`.
 
-## 2. Catálogo Completo de Primitivas Stdlib (Firmas Nombradas + Ejemplos Compilados)
+## 2. Complete Stdlib Primitives Catalog (Named Signatures + Verified Examples)
 
 ### Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)
 Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita.
@@ -424,6 +426,20 @@ fn demo_accept(srv: HttpListener) {
     match http_accept_once(srv) {
         HttpInbound::HttpReq(_m, _r, _t, _b, reply) => {
             reply |> http_json(200, Pong { ok: true })
+        }
+    }
+}
+```
+
+#### `fn http_accept_req(srv: borrow HttpListener) -> HttpInboundReq`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Accepts an incoming HTTP/1.1 request returning `HttpInboundReq::HttpReqFull(method, path, token, accept_language, body, unique HttpReply)`.
+```nokyma
+fn demo_accept_req(borrow srv: HttpListener) -> Bool {
+    match http_accept_req(srv) {
+        HttpInboundReq::HttpReqFull(_m, _p, _t, _al, _b, reply) => {
+            let _ = http_respond(reply, 200, "{}")
+            return true
         }
     }
 }
@@ -1223,6 +1239,268 @@ fn demo_mdot(borrow a: Matrix, borrow b: Matrix) -> Float {
 }
 ```
 
+### Internacionalización, Dinero Exacto ISO 4217 y Reloj (`ClockCap` / `Money` / `i18n_*`)
+Locales CLDR, dinero exacto en unidades menores ISO 4217 sin `Float`, fechas/zonas horarias IANA con DST, reloj determinista `ClockCap`, plurales CLDR, mensajes ICU y negociación `Accept-Language`.
+
+#### `fn clock_system() -> ClockCap`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Mints a `ClockCap` backed by the host wall clock (UTC epoch milliseconds).
+```nokyma
+fn demo_clock_sys() -> Int {
+    let clk = clock_system()
+    return clock_now_ms(clk)
+}
+```
+
+#### `fn clock_fixed(epoch_ms: Int) -> ClockCap`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Creates a pure deterministic `ClockCap` pinned to `epoch_ms` for reproducible tests.
+```nokyma
+fn demo_clock_fixed() -> Int {
+    let clk = clock_fixed(1764860356000)
+    return clock_now_ms(clk)
+}
+```
+
+#### `fn clock_now_ms(clk: borrow ClockCap) -> Int`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Reads UTC epoch milliseconds from a borrowed `ClockCap`.
+```nokyma
+fn demo_clock_now(borrow clk: ClockCap) -> Int {
+    return clock_now_ms(clk)
+}
+```
+
+#### `fn money_parse(amount: String, currency: String) -> Money`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Parses an exact decimal amount string into an ISO 4217 `Money` value (minor-unit integer, never `Float`).
+```nokyma
+fn demo_money_parse() -> Int {
+    let m = money_parse("19.95", "EUR")
+    return money_minor(m)
+}
+```
+
+#### `fn money_from_minor(minor: Int, currency: String) -> Money`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Constructs an exact ISO 4217 `Money` directly from integer minor units (e.g. cents or yen).
+```nokyma
+fn demo_money_minor_ctor() -> String {
+    let m = money_from_minor(1500, "JPY")
+    return money_to_decimal(m)
+}
+```
+
+#### `fn money_minor(m: borrow Money) -> Int`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Returns the signed integer minor units stored inside a `Money` value.
+```nokyma
+fn demo_m_minor(borrow m: Money) -> Int {
+    return money_minor(m)
+}
+```
+
+#### `fn money_currency(m: borrow Money) -> String`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Returns the ISO 4217 3-letter currency code of a `Money` value.
+```nokyma
+fn demo_m_cur(borrow m: Money) -> String {
+    return money_currency(m)
+}
+```
+
+#### `fn money_add(a: borrow Money, b: borrow Money) -> Money`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Adds two `Money` values of the same currency with exact integer overflow checks.
+```nokyma
+fn demo_m_add() -> String {
+    let a = money_parse("10.25", "EUR")
+    let b = money_parse("4.75", "EUR")
+    return money_to_decimal(money_add(a, b))
+}
+```
+
+#### `fn money_sub(a: borrow Money, b: borrow Money) -> Money`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Subtracts two `Money` values of the same currency with exact integer overflow checks.
+```nokyma
+fn demo_m_sub() -> String {
+    let a = money_parse("10.00", "USD")
+    let b = money_parse("2.50", "USD")
+    return money_to_decimal(money_sub(a, b))
+}
+```
+
+#### `fn money_mul(m: borrow Money, factor: String) -> Money`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Multiplies `Money` by an exact decimal string factor (e.g. `"1.21"` VAT) using HALF-EVEN rounding.
+```nokyma
+fn demo_m_mul() -> String {
+    let m = money_parse("100.00", "EUR")
+    return money_to_decimal(money_mul(m, "1.21"))
+}
+```
+
+#### `fn money_convert(m: borrow Money, rate: String, target: String) -> Money`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Converts `Money` to `target` ISO 4217 currency at an exact decimal rate with HALF-EVEN rounding.
+```nokyma
+fn demo_m_conv() -> String {
+    let usd = money_parse("10.00", "USD")
+    let jpy = money_convert(usd, "150.25", "JPY")
+    return money_to_decimal(jpy)
+}
+```
+
+#### `fn money_to_decimal(m: borrow Money) -> String`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Formats `Money` as a canonical plain decimal string (`"19.95"`, `"1500"`, `"3.350"`).
+```nokyma
+fn demo_m_dec(borrow m: Money) -> String {
+    return money_to_decimal(m)
+}
+```
+
+#### `fn money_format(locale: String, m: borrow Money, style: String) -> String`
+- **Memoria/Propiedad:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Comportamiento:** Formats `Money` per CLDR locale rules with style `"symbol"`, `"code"`, or `"name"`.
+```nokyma
+fn demo_m_fmt() -> String {
+    let m = money_parse("1234.56", "EUR")
+    return money_format("es-ES", m, "symbol")
+}
+```
+
+#### `fn i18n_format_int(locale: String, n: Int) -> String`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Formats an `Int` using CLDR digit grouping for `locale` (including Indian 3-then-2 grouping in `en-IN`).
+```nokyma
+fn demo_i18n_int() -> String {
+    return i18n_format_int("en-IN", 1234567)
+}
+```
+
+#### `fn i18n_format_decimal(locale: String, x: Float, min_frac: Int, max_frac: Int) -> String`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Formats a `Float` with locale separators and HALF-EVEN rounding.
+```nokyma
+fn demo_i18n_dec() -> String {
+    return i18n_format_decimal("de-DE", 1234.5, 2, 2)
+}
+```
+
+#### `fn i18n_format_percent(locale: String, ratio: Float, max_frac: Int) -> String`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Formats a ratio (`0.125` -> `12.5%`) according to `locale` percent spacing rules.
+```nokyma
+fn demo_i18n_pct() -> String {
+    return i18n_format_percent("fr-FR", 0.125, 1)
+}
+```
+
+#### `fn i18n_parse_iso8601(iso: String) -> Int`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Parses an ISO 8601 date or timestamp into UTC epoch milliseconds, rejecting invalid calendar dates.
+```nokyma
+fn demo_i18n_parse_iso() -> Int {
+    return i18n_parse_iso8601("2026-12-04T14:59:16Z")
+}
+```
+
+#### `fn i18n_format_iso8601(ms: Int, tz: String) -> String`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Formats UTC epoch milliseconds as ISO 8601 with the IANA/fixed timezone offset active at `ms`.
+```nokyma
+fn demo_i18n_fmt_iso() -> String {
+    let ms = i18n_parse_iso8601("2026-12-04T14:59:16Z")
+    return i18n_format_iso8601(ms, "Europe/Madrid")
+}
+```
+
+#### `fn i18n_format_date(locale: String, ms: Int, tz: String, style: String) -> String`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Formats a date in `locale` and `tz` using `"short"`, `"medium"`, `"long"`, or `"full"` CLDR presets.
+```nokyma
+fn demo_i18n_date() -> String {
+    let ms = i18n_parse_iso8601("2026-12-04T14:59:16Z")
+    return i18n_format_date("es-ES", ms, "Europe/Madrid", "long")
+}
+```
+
+#### `fn i18n_format_datetime(locale: String, ms: Int, tz: String, style: String) -> String`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Formats both date and time in `locale` and `tz`.
+```nokyma
+fn demo_i18n_dt() -> String {
+    let ms = i18n_parse_iso8601("2026-12-04T14:59:16Z")
+    return i18n_format_datetime("en-US", ms, "America/New_York", "long")
+}
+```
+
+#### `fn i18n_relative_time(locale: String, delta_seconds: Int) -> String`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Formats a signed delta in seconds into localized relative time (e.g. `"hace 3 días"`, `"in 3 days"`).
+```nokyma
+fn demo_i18n_rel() -> String {
+    return i18n_relative_time("es-ES", -259200)
+}
+```
+
+#### `fn i18n_tz_offset(tz: String, ms: Int) -> Int`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Returns the UTC offset in minutes for an IANA time zone at `ms`, applying DST transition rules.
+```nokyma
+fn demo_i18n_tz() -> Int {
+    let ms = i18n_parse_iso8601("2026-07-01T12:00:00Z")
+    return i18n_tz_offset("Europe/Madrid", ms)
+}
+```
+
+#### `fn i18n_plural_category(locale: String, n_str: String) -> String`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Evaluates the CLDR cardinal plural category (`zero`, `one`, `two`, `few`, `many`, `other`) from a decimal string.
+```nokyma
+fn demo_i18n_plural() -> String {
+    return i18n_plural_category("fr", "1.5")
+}
+```
+
+#### `fn i18n_format_message(locale: String, pattern: String, args_json: String) -> String`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Formats an ICU MessageFormat pattern (`plural`, `select`, `number`) using a JSON object of arguments.
+```nokyma
+fn demo_i18n_msg() -> String {
+    return i18n_format_message("en-US", "{n, plural, one {# pet} other {# pets}}", "{\"n\":3}")
+}
+```
+
+#### `fn i18n_negotiate_lang(header: String, available: List[String], default_lang: String) -> String`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Negotiates the best language tag from an HTTP `Accept-Language` header using RFC 4647 Lookup.
+```nokyma
+fn demo_i18n_neg() -> String {
+    return i18n_negotiate_lang("fr-CA;q=0.9, en;q=0.8", ["en", "es", "fr"], "en")
+}
+```
+
+#### `fn i18n_collate_cmp(locale: String, a: String, b: String) -> Int`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Compares two strings using locale-aware collation (returns `-1`, `0`, or `1`; Spanish sorts `ñ` after `n`).
+```nokyma
+fn demo_i18n_col() -> Int {
+    return i18n_collate_cmp("es", "nube", "ñandú")
+}
+```
+
+#### `fn i18n_fold_diacritics(s: String) -> String`
+- **Memoria/Propiedad:** Valor puro / inmutable
+- **Comportamiento:** Strips combining marks and folds common Latin diacritics (`ñ` -> `n`, `ß` -> `ss`, `œ` -> `oe`).
+```nokyma
+fn demo_i18n_fold() -> String {
+    return i18n_fold_diacritics("Niño, Straße")
+}
+```
+
 ### Primitivas Base, Strings y Concurrencia
 Funciones polimórficas, manipulación de cadenas para enrutamiento y canales Share-Nothing.
 
@@ -1349,12 +1627,13 @@ fn demo_slice() -> String {
 ## 3. Rutas HTTP/1.1 REST Autodescubiertas
 
 - `GET /health` -> códigos `[200]`, auth_hmac=`false` (`demo/pet_shop/handlers.nk`)
+- `GET /admin/stats` -> códigos `[200]`, auth_hmac=`false` (`demo/pet_shop/handlers.nk`)
 - `GET /pets` -> códigos `[200]`, auth_hmac=`false` (`demo/pet_shop/handlers.nk`)
-- `GET /pets/{id}` -> códigos `[200, 400, 404]`, auth_hmac=`false` (`demo/pet_shop/handlers.nk`)
-- `POST /outbox/flush` -> códigos `[200, 401]`, auth_hmac=`true` (`demo/pet_shop/handlers.nk`)
-- `POST /pets` -> códigos `[200, 201, 400, 401, 404]`, auth_hmac=`true` (`demo/pet_shop/handlers.nk`)
-- `PUT /pets/{id}` -> códigos `[200, 201, 400, 401, 404]`, auth_hmac=`true` (`demo/pet_shop/handlers.nk`)
-- `DELETE /pets/{id}` -> códigos `[200, 201, 400, 401, 404]`, auth_hmac=`true` (`demo/pet_shop/handlers.nk`)
+- `GET /pets/{id}` -> códigos `[200]`, auth_hmac=`false` (`demo/pet_shop/handlers.nk`)
+- `POST /outbox/flush` -> códigos `[200]`, auth_hmac=`false` (`demo/pet_shop/handlers.nk`)
+- `POST /pets` -> códigos `[200, 201, 400, 404]`, auth_hmac=`false` (`demo/pet_shop/handlers.nk`)
+- `PUT /pets/{id}` -> códigos `[200, 201, 400, 404]`, auth_hmac=`false` (`demo/pet_shop/handlers.nk`)
+- `DELETE /pets/{id}` -> códigos `[200, 201, 400, 404]`, auth_hmac=`false` (`demo/pet_shop/handlers.nk`)
 
 ## 4. Manifiestos de Módulos de Referencia (.nk)
 
@@ -1531,6 +1810,12 @@ type NombreMascota = String where value.length > 0
 struct Mascota = { id: String, name: String, category: String, price: Float, status: String }
 /// Estructura estándar de error HTTP serializada sin escapes manuales mediante `http_json`.
 struct ApiError = { error: String }
+/// Error HTTP localizado negociado vía cabecera `Accept-Language` (RFC 4647).
+struct LocalizedApiError = { error: String, lang: String, message: String }
+/// Métricas operativas CQRS en tiempo real (`GET /admin/stats`): escritura PG vs lectura MongoDB vs Outbox.
+struct AdminStats = { pets_pg: Int, pets_view: Int, outbox_pending: Int, stage: String }
+/// Cotización multi-divisa exacta ISO 4217 formateada por locale (`GET /pets/{id}/quote?currency=EUR`).
+struct PetQuote = { id: String, price: Float, currency: String, formatted: String, locale: String }
 /// Estado de salud pública del microservicio (`GET /health`).
 struct HealthStatus = { ok: Bool, service: String }
 /// Resultado de drenar eventos pendientes del Transactional Outbox hacia MongoDB.
@@ -1590,13 +1875,23 @@ fn main() -> String
 ### demo/pet_shop/handlers.nk
 ```nokyma
 # Nokyma AI Contract Header: demo/pet_shop/handlers.nk
-security_profile: CAPABILITY_GATED (required=[HttpListener, HttpReply, MongoCap, PgCap], minted=[])
+security_profile: CAPABILITY_GATED (required=[HttpListener, HttpReply, MongoCap, PgCap], minted=[EnvCap, FsCap])
+/// Traduce una clave de error HTTP desde `demo/pet_shop/i18n/<lang>.json` (con fallback determinista a `en`).
+fn traducir_error_api(code: String, lang: String) -> String
+/// Responde un error HTTP estructurado y localizado según `Accept-Language`.
+fn responder_error_i18n(reply: unique HttpReply, status: Int, code: String, lang: String) -> Unit
 /// Envía al cliente HTTP el resultado tipado de un comando de escritura y ejecuta opcionalmente el relay Outbox.
-fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) -> Unit
+fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool, lang: String) -> Unit
 /// Extrae el parámetro `{id}` desde rutas `/pets/{id}`.
 fn extraer_id_ruta_pets(ruta: String) -> String
-/// Enrutador HTTP/1.1 REST vertical de PetShop CQRS.
-/// Parsea el cuerpo JSON **una única vez** en la frontera de red con `json_parse(cuerpo)` -> `JsonDoc`.
+/// Devuelve el tipo de cambio determinista desde EUR hacia la divisa solicitada (ISO 4217).
+fn tasa_desde_eur(currency: String) -> String
+/// Extrae la divisa desde una ruta `/pets/{id}/quote?currency=USD` (por defecto `EUR`).
+fn extraer_divisa_quote(ruta: String) -> String
+/// Extrae el `{id}` desde una ruta `/pets/{id}/quote...` (devuelve `""` si no es ruta `/quote`).
+fn extraer_id_ruta_quote(ruta: String) -> String
+/// Enrutador HTTP/1.1 REST vertical de PetShop CQRS con negociación `Accept-Language` (RFC 4647),
+/// métricas CQRS (`GET /admin/stats`) y cotización multi-divisa exacta (`GET /pets/{id}/quote`).
 fn atender_peticion_rest(srv: HttpListener, repo_cmd: RepoPostgresOutbox, vista_qry: VistaMongoPets, secreto: String, auto_relay: Bool) -> Bool
 ```
 

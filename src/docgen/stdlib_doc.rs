@@ -60,6 +60,8 @@ fn categorize_fn(name: &str) -> &'static str {
         "Colas Multi-Agente con Ack/Nack en Drop + DLQ (`QueueCap`)"
     } else if name.starts_with("sftp_") || name.starts_with("email_") {
         "Protocolos Empresariales Seguros (`SftpCap` / `EmailCap`)"
+    } else if name.starts_with("clock_") || name.starts_with("money_") || name.starts_with("i18n_") {
+        "Internacionalización, Dinero Exacto ISO 4217 y Reloj (`ClockCap` / `Money` / `i18n_*`)"
     } else {
         "Primitivas Base, Strings y Concurrencia"
     }
@@ -67,6 +69,9 @@ fn categorize_fn(name: &str) -> &'static str {
 
 fn category_description(cat: &str) -> &'static str {
     match cat {
+        "Internacionalización, Dinero Exacto ISO 4217 y Reloj (`ClockCap` / `Money` / `i18n_*`)" => {
+            "Locales CLDR, dinero exacto en unidades menores ISO 4217 sin `Float`, fechas/zonas horarias IANA con DST, reloj determinista `ClockCap`, plurales CLDR, mensajes ICU y negociación `Accept-Language`."
+        }
         "Configuración Multi-Stage CI/CD (`ConfigCap`)" => {
             "Fusión jerárquica determinista (`default.json` + `<stage>.json` + overrides `EnvCap`) con validación estricta de esquema entre stages CI/CD (`dev`, `staging`, `prod`)."
         }
@@ -166,6 +171,7 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
         "Colas Multi-Agente con Ack/Nack en Drop + DLQ (`QueueCap`)",
         "Protocolos Empresariales Seguros (`SftpCap` / `EmailCap`)",
         "Motor Matricial 2D Contiguo + Perceus Zero-Copy (`unique Matrix`)",
+        "Internacionalización, Dinero Exacto ISO 4217 y Reloj (`ClockCap` / `Money` / `i18n_*`)",
         "Primitivas Base, Strings y Concurrencia",
     ];
 

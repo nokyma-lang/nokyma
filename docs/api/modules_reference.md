@@ -7,12 +7,13 @@
 | Método | Ruta | Seguridad | Códigos HTTP | Handler |
 | :--- | :--- | :--- | :--- | :--- |
 | **`GET`** | `/health` | Público (Lectura CQRS / Health) | `200` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+| **`GET`** | `/admin/stats` | Público (Lectura CQRS / Health) | `200` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
 | **`GET`** | `/pets` | Público (Lectura CQRS / Health) | `200` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
-| **`GET`** | `/pets/{id}` | Público (Lectura CQRS / Health) | `200`, `400`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
-| **`POST`** | `/outbox/flush` | `X-Nokyma-Token` (HMAC) | `200`, `401` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
-| **`POST`** | `/pets` | `X-Nokyma-Token` (HMAC) | `200`, `201`, `400`, `401`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
-| **`PUT`** | `/pets/{id}` | `X-Nokyma-Token` (HMAC) | `200`, `201`, `400`, `401`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
-| **`DELETE`** | `/pets/{id}` | `X-Nokyma-Token` (HMAC) | `200`, `201`, `400`, `401`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+| **`GET`** | `/pets/{id}` | Público (Lectura CQRS / Health) | `200` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+| **`POST`** | `/outbox/flush` | Público (Lectura CQRS / Health) | `200` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+| **`POST`** | `/pets` | Público (Lectura CQRS / Health) | `200`, `201`, `400`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+| **`PUT`** | `/pets/{id}` | Público (Lectura CQRS / Health) | `200`, `201`, `400`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
+| **`DELETE`** | `/pets/{id}` | Público (Lectura CQRS / Health) | `200`, `201`, `400`, `404` | `atender_peticion_rest` (`demo/pet_shop/handlers.nk`) |
 
 ## 2. Manifiestos Semánticos y Ejemplos Compilados por Módulo
 
@@ -209,6 +210,12 @@ type NombreMascota = String where value.length > 0
 struct Mascota = { id: String, name: String, category: String, price: Float, status: String }
 /// Estructura estándar de error HTTP serializada sin escapes manuales mediante `http_json`.
 struct ApiError = { error: String }
+/// Error HTTP localizado negociado vía cabecera `Accept-Language` (RFC 4647).
+struct LocalizedApiError = { error: String, lang: String, message: String }
+/// Métricas operativas CQRS en tiempo real (`GET /admin/stats`): escritura PG vs lectura MongoDB vs Outbox.
+struct AdminStats = { pets_pg: Int, pets_view: Int, outbox_pending: Int, stage: String }
+/// Cotización multi-divisa exacta ISO 4217 formateada por locale (`GET /pets/{id}/quote?currency=EUR`).
+struct PetQuote = { id: String, price: Float, currency: String, formatted: String, locale: String }
 /// Estado de salud pública del microservicio (`GET /health`).
 struct HealthStatus = { ok: Bool, service: String }
 /// Resultado de drenar eventos pendientes del Transactional Outbox hacia MongoDB.
@@ -272,17 +279,27 @@ fn main() -> String
 ### `demo/pet_shop/handlers.nk` — `CAPABILITY_GATED`
 
 - **Capacidades requeridas en firmas:** `HttpListener, HttpReply, MongoCap, PgCap`
-- **Capacidades instanciadas:** `ninguna`
+- **Capacidades instanciadas:** `EnvCap, FsCap`
 
 ```nokyma
 # Nokyma AI Contract Header: demo/pet_shop/handlers.nk
-security_profile: CAPABILITY_GATED (required=[HttpListener, HttpReply, MongoCap, PgCap], minted=[])
+security_profile: CAPABILITY_GATED (required=[HttpListener, HttpReply, MongoCap, PgCap], minted=[EnvCap, FsCap])
+/// Traduce una clave de error HTTP desde `demo/pet_shop/i18n/<lang>.json` (con fallback determinista a `en`).
+fn traducir_error_api(code: String, lang: String) -> String
+/// Responde un error HTTP estructurado y localizado según `Accept-Language`.
+fn responder_error_i18n(reply: unique HttpReply, status: Int, code: String, lang: String) -> Unit
 /// Envía al cliente HTTP el resultado tipado de un comando de escritura y ejecuta opcionalmente el relay Outbox.
-fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool) -> Unit
+fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool, lang: String) -> Unit
 /// Extrae el parámetro `{id}` desde rutas `/pets/{id}`.
 fn extraer_id_ruta_pets(ruta: String) -> String
-/// Enrutador HTTP/1.1 REST vertical de PetShop CQRS.
-/// Parsea el cuerpo JSON **una única vez** en la frontera de red con `json_parse(cuerpo)` -> `JsonDoc`.
+/// Devuelve el tipo de cambio determinista desde EUR hacia la divisa solicitada (ISO 4217).
+fn tasa_desde_eur(currency: String) -> String
+/// Extrae la divisa desde una ruta `/pets/{id}/quote?currency=USD` (por defecto `EUR`).
+fn extraer_divisa_quote(ruta: String) -> String
+/// Extrae el `{id}` desde una ruta `/pets/{id}/quote...` (devuelve `""` si no es ruta `/quote`).
+fn extraer_id_ruta_quote(ruta: String) -> String
+/// Enrutador HTTP/1.1 REST vertical de PetShop CQRS con negociación `Accept-Language` (RFC 4647),
+/// métricas CQRS (`GET /admin/stats`) y cotización multi-divisa exacta (`GET /pets/{id}/quote`).
 fn atender_peticion_rest(srv: HttpListener, repo_cmd: RepoPostgresOutbox, vista_qry: VistaMongoPets, secreto: String, auto_relay: Bool) -> Bool
 ```
 

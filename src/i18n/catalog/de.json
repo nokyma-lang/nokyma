@@ -1,0 +1,198 @@
+{
+  "_lang": "de",
+  "NK0001": {
+    "t": "Unbekanntes Token",
+    "m": "Unbekanntes Token: '{0}'",
+    "h": "Prüfen Sie auf ungültige Zeichen."
+  },
+  "NK0101": {
+    "t": "Token erwartet",
+    "m": "{0} erwartet",
+    "h": "Fügen Sie das fehlende Token ein."
+  },
+  "NK0102": {
+    "t": "Bezeichner erwartet",
+    "m": "Ein Bezeichner wurde erwartet",
+    "h": "Bezeichner beginnen mit einem Buchstaben oder '_'."
+  },
+  "NK0103": {
+    "t": "Unerwartetes Token",
+    "m": "Unerwartetes Token: {0}",
+    "h": "Prüfen Sie die Syntax an dieser Stelle."
+  },
+  "NK0104": {
+    "t": "Top-Level-Deklaration erwartet",
+    "m": "'import', 'interface', 'impl', 'type', 'fn', 'task' oder 'struct' erwartet",
+    "h": "Top-Level-Elemente müssen mit einem Deklarations-Schlüsselwort beginnen."
+  },
+  "NK0105": {
+    "t": "Ungültiger Importpfad",
+    "m": "Pfad in Anführungszeichen nach 'import' erwartet",
+    "h": "Setzen Sie den Modulpfad in doppelte Anführungszeichen."
+  },
+  "NK0106": {
+    "t": "Ungültiges Zuweisungsziel",
+    "m": "Ungültiges Zuweisungsziel (LValue)",
+    "h": "Nur veränderliche Variablen ('let mut') können zugewiesen werden."
+  },
+  "NK0201": {
+    "t": "Modul-E/A-Fehler",
+    "m": "Modul '{0}' konnte nicht gelesen werden: {1}",
+    "h": "Prüfen Sie Dateipfad und Leserechte."
+  },
+  "NK0202": {
+    "t": "Zirkulärer Import",
+    "m": "Zirkulärer Import beim Laden von '{0}' erkannt",
+    "h": "Lagern Sie gemeinsame Typen in ein drittes Modul aus."
+  },
+  "NK0203": {
+    "t": "Paketrichtlinie verletzt",
+    "m": "Zero-Trust-Paketrichtlinie lehnte '{0}' ab: {1}",
+    "h": "Signieren Sie das Paket mit 'nokymac pkg sign' und erlauben Sie es in nokyma.policy.json."
+  },
+  "NK1001": {
+    "t": "Typfehler",
+    "m": "Typinkompatibilität: erwartet {0}, gefunden {1}",
+    "h": "Konvertieren Sie den Wert explizit oder passen Sie den Typ an."
+  },
+  "NK1002": {
+    "t": "Undeklarierte Variable",
+    "m": "Undeklarierte Variable: '{0}'",
+    "h": "Deklarieren Sie die Variable vor der Verwendung mit 'let'."
+  },
+  "NK1003": {
+    "t": "Undeklarierte Funktion",
+    "m": "Undeklarierte Funktion: '{0}'",
+    "h": "Importieren Sie das Modul oder prüfen Sie die Schreibweise."
+  },
+  "NK1004": {
+    "t": "Falsche Argumentanzahl",
+    "m": "Funktion '{0}' erwartet {1} Argument(e), erhalten: {2}",
+    "h": "Prüfen Sie die Funktionssignatur."
+  },
+  "NK1005": {
+    "t": "Undeklariertes Struct",
+    "m": "Undeklariertes Struct: '{0}'",
+    "h": "Definieren oder importieren Sie 'struct {0}'."
+  },
+  "NK1006": {
+    "t": "Unbekanntes Feld",
+    "m": "Feld '{0}' existiert nicht in Struct '{1}'",
+    "h": "Prüfen Sie die Struct-Definition."
+  },
+  "NK1007": {
+    "t": "Pflichtfeld fehlt",
+    "m": "Pflichtfeld '{0}' fehlt bei der Initialisierung von '{1}'",
+    "h": "Initialisieren Sie alle Felder des Structs."
+  },
+  "NK1008": {
+    "t": "Ungültiger Operator",
+    "m": "Operator '{0}' wird für Typ {1} nicht unterstützt",
+    "h": "Verwenden Sie kompatible Operandentypen."
+  },
+  "NK1009": {
+    "t": "Ungültige http_json-Nutzlast",
+    "m": "'http_json' erfordert ein explizites Struct oder List[Struct], gefunden: {0}",
+    "h": "Definieren Sie ein benanntes Struct für deterministische OpenAPI-3.1-Schemas."
+  },
+  "NK1101": {
+    "t": "Fehlende Interface-Methode",
+    "m": "Methode '{0}' für Interface '{1}' in '{2}' fehlt",
+    "h": "Implementieren Sie alle Methoden des Interfaces."
+  },
+  "NK1102": {
+    "t": "Inkompatible Interface-Signatur",
+    "m": "Inkompatible Signatur in '{0}::{1}' für Interface '{2}': {3}",
+    "h": "Gleichen Sie Parameter, lineare Qualifizierer und Rückgabetyp an."
+  },
+  "NK1201": {
+    "t": "Linearitätsfehler (use-after-move)",
+    "m": "Linearitätsfehler (use-after-move): Variable '{0}' wurde bereits konsumiert",
+    "h": "Verwenden Sie 'borrow' für Lesezugriffe oder binden Sie den zurückgegebenen Handle neu."
+  },
+  "NK1202": {
+    "t": "Borrow als unique übergeben",
+    "m": "Linearitätsfehler: 'borrow'-Referenz kann nicht für 'unique' übergeben werden",
+    "h": "Ändern Sie den Parameter auf 'unique' oder nutzen Sie eine 'borrow'-Funktion."
+  },
+  "NK1203": {
+    "t": "Lineare Ressource verworfen",
+    "m": "Linearitätsfehler: lineare Ressource ({0}) darf nicht mit 'let _ =' verworfen werden",
+    "h": "Konsumieren Sie die Ressource explizit (z. B. pg_commit, http_json)."
+  },
+  "NK1204": {
+    "t": "Unique in Schleife konsumiert",
+    "m": "Linearitätsfehler: unique-Variable '{0}' wird in einer 'while'-Schleife konsumiert",
+    "h": "Binden Sie den Handle in jeder Iteration neu oder nutzen Sie 'borrow'."
+  },
+  "NK1205": {
+    "t": "Mutation unveränderlicher Variable",
+    "m": "Unveränderlichkeitsfehler: Variable '{0}' ist unveränderlich",
+    "h": "Deklarieren Sie sie mit 'let mut {0} = ...'."
+  },
+  "NK1301": {
+    "t": "Share-Nothing-Verletzung",
+    "m": "Share-Nothing-Nebenläufigkeit verletzt: 'borrow'-Variable '{0}' darf nicht in 'spawn', 'task' oder 'Channel' gelangen",
+    "h": "Übergeben Sie einen 'unique'-Wert statt 'borrow'."
+  },
+  "NK1401": {
+    "t": "Unvollständiges match",
+    "m": "Unvollständiges match auf '{0}': es fehlt {1}",
+    "h": "Behandeln Sie alle Varianten oder fügen Sie '_' hinzu."
+  },
+  "NK1402": {
+    "t": "Unbekannte Variante",
+    "m": "Variante '{0}' existiert nicht im Summentyp '{1}'",
+    "h": "Prüfen Sie 'type {1} = ...'."
+  },
+  "NK1403": {
+    "t": "Falsche Varianten-Stelligkeit",
+    "m": "Variante '{0}::{1}' erwartet {2} Argument(e), gefunden: {3}",
+    "h": "Passen Sie die Argumentanzahl an."
+  },
+  "NK1501": {
+    "t": "Ungültige Schleifensteuerung",
+    "m": "Kontrollflussfehler: '{0}' darf nur innerhalb von 'while' verwendet werden",
+    "h": "Verwenden Sie '{0}' in einer Schleife oder nutzen Sie 'return'."
+  },
+  "NK2101": {
+    "t": "Vertragsverletzung",
+    "m": "Vertragsverletzung: {0}",
+    "h": "Stellen Sie sicher, dass 'requires', 'ensures' und 'where' erfüllt sind."
+  },
+  "NK2201": {
+    "t": "VM-Schrittbudget überschritten",
+    "m": "VM-Schrittbudget überschritten: Limit von {0} Schritten erreicht",
+    "h": "Prüfen Sie auf Endlosschleifen oder erhöhen Sie '--max-steps'."
+  },
+  "NK2202": {
+    "t": "VM-Speicherlimit überschritten",
+    "m": "VM-Speicherlimit überschritten: {0}",
+    "h": "Verkleinern Sie die Datenstruktur oder erhöhen Sie '--max-alloc'."
+  },
+  "NK2301": {
+    "t": "Capability-Verletzung",
+    "m": "Capability-Verletzung: {0}",
+    "h": "Gewähren Sie explizit die benötigte Sandbox-Capability."
+  },
+  "NK2401": {
+    "t": "Division durch Null",
+    "m": "Division oder Modulo durch Null",
+    "h": "Prüfen Sie den Divisor auf ungleich Null."
+  },
+  "NK2402": {
+    "t": "Index außerhalb der Grenzen",
+    "m": "Index außerhalb der Grenzen: {0}",
+    "h": "Prüfen Sie '0 <= idx and idx < list.length'."
+  },
+  "NK2403": {
+    "t": "Fehlender Einstiegspunkt",
+    "m": "Linkfehler: Funktion 'main' nicht gefunden",
+    "h": "Definieren Sie 'fn main() -> ...'."
+  },
+  "NK2900": {
+    "t": "Laufzeitfehler",
+    "m": "Laufzeitfehler: {0}",
+    "h": "Prüfen Sie die Fehlermeldung und Eingabewerte."
+  }
+}

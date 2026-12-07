@@ -94,6 +94,29 @@ pub fn handle_mcp_request_line(line: &str) -> Option<String> {
     }
 }
 
+fn resolve_mcp_lang(args: &BTreeMap<String, JsonVal>) -> crate::i18n::Lang {
+    match args.get("lang") {
+        Some(JsonVal::Str(s)) => crate::i18n::resolve_lang(Some(s)),
+        _ => crate::i18n::Lang::En,
+    }
+}
+
+fn localized_diag_json(
+    phase: &str,
+    file: &str,
+    raw_message: String,
+    lang: crate::i18n::Lang,
+    source: Option<&str>,
+    span: Option<&crate::frontend::ast::Span>,
+) -> String {
+    let (code, cargs) = match crate::i18n::classify_static_error(phase, &raw_message) {
+        Some((c, a)) => (Some(c), a),
+        None => (None, vec![]),
+    };
+    Diagnostic::error_localized(phase, file, code, &cargs, raw_message, None, lang, source, span)
+        .to_json()
+}
+
 fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> String {
     let tool_name = match params.get("name") {
         Some(JsonVal::Str(n)) => n.as_str(),
@@ -103,23 +126,24 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
         Some(JsonVal::Obj(a)) => a.clone(),
         _ => BTreeMap::new(),
     };
+    let lang = resolve_mcp_lang(&args);
 
     let (is_error, payload_text) = match tool_name {
-        "nokyma_check" => match load_and_check(&args) {
+        "nokyma_check" => match load_and_check(&args, lang) {
             Ok((label, _prog)) => (
                 false,
-                Diagnostic::ok(&label, "Validación estática superada.").to_json(),
+                Diagnostic::ok_with_lang(&label, crate::i18n::check_ok_message(lang), lang).to_json(),
             ),
             Err(diag_json) => (true, diag_json),
         },
-        "nokyma_inspect" => match load_and_check(&args) {
+        "nokyma_inspect" => match load_and_check(&args, lang) {
             Ok((label, prog)) => {
                 let manifest = inspect_program(&label, &prog);
                 (false, manifest.to_json())
             }
             Err(diag_json) => (true, diag_json),
         },
-        "nokyma_disasm" => match load_and_check(&args) {
+        "nokyma_disasm" => match load_and_check(&args, lang) {
             Ok((_label, prog)) => {
                 let mut lowerer = lower::LoweringContext::new();
                 let mut ir = lowerer.lower_program(&prog);
@@ -131,7 +155,26 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
             }
             Err(diag_json) => (true, diag_json),
         },
-        "nokyma_run" => execute_sandboxed(&args),
+        "nokyma_explain" => match args.get("code") {
+            Some(JsonVal::Str(c)) => match crate::i18n::explain_json(&c.to_ascii_uppercase(), lang) {
+                Some(j) => (false, j),
+                None => (
+                    true,
+                    format!(
+                        "{{\"ok\":false,\"error\":\"unknown_code\",\"code\":{}}}",
+                        escape_json_str(c)
+                    ),
+                ),
+            },
+            _ => {
+                let items: Vec<String> = crate::i18n::all_codes()
+                    .iter()
+                    .map(|c| format!("\"{}\"", c))
+                    .collect();
+                (false, format!("{{\"lang\":\"{}\",\"codes\":[{}]}}", lang.tag(), items.join(",")))
+            }
+        },
+        "nokyma_run" => execute_sandboxed(&args, lang),
         unknown => {
             return jsonrpc_error(
                 id_json,
@@ -149,43 +192,38 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
     jsonrpc_ok(id_json, &result)
 }
 
-fn load_and_check(args: &BTreeMap<String, JsonVal>) -> Result<(String, Program), String> {
+fn load_and_check(
+    args: &BTreeMap<String, JsonVal>,
+    lang: crate::i18n::Lang,
+) -> Result<(String, Program), String> {
     if let Some(JsonVal::Str(path)) = args.get("path") {
         let (prog, entry_src) = loader::load_program_from_file(Path::new(path)).map_err(|err| {
-            Diagnostic::error(
+            localized_diag_json(
                 err.phase,
                 &err.file.display().to_string(),
                 err.message,
+                lang,
                 err.source.as_deref(),
                 err.span.as_ref(),
             )
-            .to_json()
         })?;
         let mut checker = TypeChecker::new();
         checker.check_program(&prog).map_err(|e| {
-            Diagnostic::error(
-                "typecheck",
-                path,
-                e.message,
-                Some(&entry_src),
-                Some(&e.span),
-            )
-            .to_json()
+            localized_diag_json("typecheck", path, e.message, lang, Some(&entry_src), Some(&e.span))
         })?;
         return Ok((path.clone(), prog));
     }
 
     if let Some(JsonVal::Str(source)) = args.get("source") {
         let label = "<inline.nk>".to_string();
-        let tokens = lexer::tokenize(source).map_err(|(msg, sp)| {
-            Diagnostic::error("lex", &label, msg, Some(source), Some(&sp)).to_json()
-        })?;
+        let tokens = lexer::tokenize(source)
+            .map_err(|(msg, sp)| localized_diag_json("lex", &label, msg, lang, Some(source), Some(&sp)))?;
         let prog = parser::Parser::new(tokens).parse_program().map_err(|err| {
-            Diagnostic::error("parse", &label, err.message, Some(source), Some(&err.span)).to_json()
+            localized_diag_json("parse", &label, err.message, lang, Some(source), Some(&err.span))
         })?;
         let mut checker = TypeChecker::new();
         checker.check_program(&prog).map_err(|e| {
-            Diagnostic::error("typecheck", &label, e.message, Some(source), Some(&e.span)).to_json()
+            localized_diag_json("typecheck", &label, e.message, lang, Some(source), Some(&e.span))
         })?;
         return Ok((label, prog));
     }
@@ -193,15 +231,15 @@ fn load_and_check(args: &BTreeMap<String, JsonVal>) -> Result<(String, Program),
     Err(Diagnostic::error(
         "mcp",
         "<none>",
-        "Debes proporcionar 'path' o 'source'".into(),
+        "Provide either 'path' or 'source'".into(),
         None,
         None,
     )
     .to_json())
 }
 
-fn execute_sandboxed(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
-    let (_label, prog) = match load_and_check(args) {
+fn execute_sandboxed(args: &BTreeMap<String, JsonVal>, lang: crate::i18n::Lang) -> (bool, String) {
+    let (_label, prog) = match load_and_check(args, lang) {
         Ok(pair) => pair,
         Err(diag_json) => return (true, diag_json),
     };
@@ -264,13 +302,19 @@ fn execute_sandboxed(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
             );
             (false, ok_payload)
         }
-        Err(err) => (
-            true,
-            format!(
-                "{{\"ok\":false,\"phase\":\"runtime\",\"message\":{}}}",
-                escape_json_str(&err)
-            ),
-        ),
+        Err(err) => {
+            let loc = crate::i18n::localize_runtime_error(&err, lang);
+            (
+                true,
+                format!(
+                    "{{\"ok\":false,\"phase\":\"runtime\",\"code\":{},\"lang\":\"{}\",\"message\":{},\"message_en\":{}}}",
+                    escape_json_str(&loc.code),
+                    lang.tag(),
+                    escape_json_str(&loc.message),
+                    escape_json_str(&loc.message_en)
+                ),
+            )
+        }
     }
 }
 
@@ -293,18 +337,21 @@ fn jsonrpc_error(id_json: &str, code: i64, message: &str) -> String {
 fn tools_list_json() -> &'static str {
     concat!(
         "{\"tools\":[",
-        "{\"description\":\"Valida estáticamente módulos, interfaces, tipos refinados, linealidad Perceus y concurrencia Share-Nothing de código Nokyma (.nk).\",",
-        "\"inputSchema\":{\"properties\":{\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "{\"description\":\"Statically validates Nokyma (.nk) modules, interfaces, refined types, Perceus linearity, and Share-Nothing concurrency with localized NKxxxx diagnostics.\",",
+        "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_check\"},",
-        "{\"description\":\"Extrae el Manifiesto AI-First (interfaces, contratos requires/ensures, tipos refinados y capacidades requeridas) sin cuerpos ni comentarios para ahorro de tokens e inmunidad ante prompt-injection.\",",
-        "\"inputSchema\":{\"properties\":{\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "{\"description\":\"Extracts the AI-First Manifest (interfaces, requires/ensures contracts, refined types, and required capabilities) without bodies or comments.\",",
+        "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_inspect\"},",
-        "{\"description\":\"Compila y ejecuta código Nokyma en la BytecodeVm con cuotas obligatorias de seguridad (max_steps, max_alloc) devolviendo resultado y métricas Perceus.\",",
-        "\"inputSchema\":{\"properties\":{\"max_alloc\":{\"type\":\"integer\"},\"max_steps\":{\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "{\"description\":\"Compiles and runs Nokyma code on BytecodeVm with mandatory safety quotas (max_steps, max_alloc), returning the result and Perceus metrics.\",",
+        "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"max_alloc\":{\"type\":\"integer\"},\"max_steps\":{\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_run\"},",
-        "{\"description\":\"Desensambla un programa Nokyma mostrando opcodes de pila e instrucciones deterministas Perceus (PERCEUS_DUP, PERCEUS_DROP, MOVE_VAR).\",",
-        "\"inputSchema\":{\"properties\":{\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
-        "\"name\":\"nokyma_disasm\"}",
+        "{\"description\":\"Disassembles a Nokyma program showing stack opcodes and deterministic Perceus instructions (PERCEUS_DUP, PERCEUS_DROP, MOVE_VAR).\",",
+        "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "\"name\":\"nokyma_disasm\"},",
+        "{\"description\":\"Explains any NKxxxx diagnostic code with localized help and compiler-verified bad/good examples in 8 languages (en, es, fr, de, pt, it, ja, zh).\",",
+        "\"inputSchema\":{\"properties\":{\"code\":{\"type\":\"string\"},\"lang\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "\"name\":\"nokyma_explain\"}",
         "]}"
     )
 }
