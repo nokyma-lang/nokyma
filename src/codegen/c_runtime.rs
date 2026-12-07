@@ -367,9 +367,34 @@ static inline void nk_assign(NkVal* slot, NkVal rhs) {
     *slot = rhs;
 }
 
+#define NK_TRACE_MAX 128
+static _Thread_local const char* nk_trace_frames[NK_TRACE_MAX];
+static _Thread_local size_t nk_trace_depth = 0;
+
+static inline void nk_trace_push(const char* fn_name) {
+    if (nk_trace_depth < NK_TRACE_MAX) {
+        nk_trace_frames[nk_trace_depth] = fn_name;
+    }
+    nk_trace_depth++;
+}
+
+static inline void nk_trace_pop(void) {
+    if (nk_trace_depth > 0) nk_trace_depth--;
+}
+
+static void nk_trace_dump(void) {
+    if (nk_trace_depth == 0) return;
+    fprintf(stderr, "Stack trace:\n");
+    size_t top = nk_trace_depth < NK_TRACE_MAX ? nk_trace_depth : NK_TRACE_MAX;
+    for (size_t i = top; i > 0; i--) {
+        fprintf(stderr, "  at %s()\n", nk_trace_frames[i - 1]);
+    }
+}
+
 static inline void nk_assert(bool cond, const char* msg) {
     if (!cond) {
         fprintf(stderr, "Violación de contrato AOT: %s\n", msg);
+        nk_trace_dump();
         exit(2);
     }
 }
@@ -714,6 +739,7 @@ static NkVal nk_std_matrix_dot(NkVal a, NkVal b) {
 static NkVal nk_std_assert(NkVal cond, NkVal msg) {
     if (cond.tag != NK_BOOL || !cond.u.b) {
         fprintf(stderr, "Assertion failed: %s\n", (msg.tag == NK_STR && msg.u.s) ? msg.u.s->data : "");
+        nk_trace_dump();
         nk_release(cond);
         nk_release(msg);
         exit(2);

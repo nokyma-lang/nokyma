@@ -4,6 +4,7 @@ use crate::runtime::vm::{builtins, concurrency, match_eval, ops, MemoryStats, Va
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
+use std::time::Instant;
 
 type SavedBindings = Vec<(String, Option<Value>)>;
 
@@ -14,6 +15,9 @@ pub struct BytecodeVm {
     env: HashMap<String, Value>,
     sync_stack: Vec<Vec<JoinHandle<Result<(), String>>>>,
     match_saved_stack: Vec<SavedBindings>,
+    call_stack: Vec<String>,
+    profiling_enabled: bool,
+    fn_profiles: HashMap<String, (u64, u128)>,
     stats: MemoryStats,
     limits: VmLimits,
 }
@@ -25,6 +29,9 @@ impl BytecodeVm {
             env: HashMap::new(),
             sync_stack: Vec::new(),
             match_saved_stack: Vec::new(),
+            call_stack: Vec::new(),
+            profiling_enabled: false,
+            fn_profiles: HashMap::new(),
             stats: MemoryStats::default(),
             limits: VmLimits::default(),
         }
@@ -32,6 +39,11 @@ impl BytecodeVm {
 
     pub fn with_limits(mut self, limits: VmLimits) -> Self {
         self.limits = limits;
+        self
+    }
+
+    pub fn with_profiling(mut self, enabled: bool) -> Self {
+        self.profiling_enabled = enabled;
         self
     }
 
@@ -45,6 +57,9 @@ impl BytecodeVm {
             env,
             sync_stack: vec![Vec::new()],
             match_saved_stack: Vec::new(),
+            call_stack: Vec::new(),
+            profiling_enabled: false,
+            fn_profiles: HashMap::new(),
             stats: MemoryStats::default(),
             limits,
         }
@@ -52,6 +67,22 @@ impl BytecodeVm {
 
     pub fn memory_stats(&self) -> &MemoryStats {
         &self.stats
+    }
+
+    /// Returns the active call stack (outermost -> innermost) captured on runtime failure.
+    pub fn stack_trace(&self) -> &[String] {
+        &self.call_stack
+    }
+
+    /// Returns per-function profiling stats `(fn_name, call_count, total_ns)` sorted by descending time.
+    pub fn profile_report(&self) -> Vec<(String, u64, u128)> {
+        let mut out: Vec<(String, u64, u128)> = self
+            .fn_profiles
+            .iter()
+            .map(|(k, (c, ns))| (k.clone(), *c, *ns))
+            .collect();
+        out.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+        out
     }
 
     pub fn execute_function(&mut self, name: &str, args: Vec<Value>) -> Result<Value, String> {
@@ -66,6 +97,8 @@ impl BytecodeVm {
         self.sync_stack.clear();
         self.sync_stack.push(Vec::new());
         self.match_saved_stack.clear();
+        self.call_stack.clear();
+        self.fn_profiles.clear();
         self.stats = MemoryStats::default();
 
         for (i, param) in func.params.iter().enumerate() {
@@ -74,7 +107,18 @@ impl BytecodeVm {
             }
         }
 
+        self.call_stack.push(name.to_string());
+        let t0 = if self.profiling_enabled {
+            Some(Instant::now())
+        } else {
+            None
+        };
         let exec_res = self.run_code(&func.code);
+        if let Some(start) = t0 {
+            let entry = self.fn_profiles.entry(name.to_string()).or_insert((0, 0));
+            entry.0 += 1;
+            entry.1 += start.elapsed().as_nanos();
+        }
         let mut join_res = Ok(());
         while let Some(handles) = self.sync_stack.pop() {
             if let Err(e) = concurrency::join_all(handles) {
@@ -86,6 +130,7 @@ impl BytecodeVm {
 
         let val = exec_res?;
         join_res?;
+        self.call_stack.pop();
         Ok(val)
     }
 
@@ -387,11 +432,24 @@ impl BytecodeVm {
                             }
                         }
 
+                        self.call_stack.push(lambda_fn.clone());
+                        let t0 = if self.profiling_enabled {
+                            Some(Instant::now())
+                        } else {
+                            None
+                        };
                         let result = self.run_code(&user_func.code);
+                        if let Some(start) = t0 {
+                            let entry = self.fn_profiles.entry(lambda_fn).or_insert((0, 0));
+                            entry.0 += 1;
+                            entry.1 += start.elapsed().as_nanos();
+                        }
                         self.env = parent_env;
                         self.match_saved_stack = parent_saved;
 
-                        stack.push(result?);
+                        let val = result?;
+                        self.call_stack.pop();
+                        stack.push(val);
                     } else if let Some(user_func) = self.module.functions.get(name).cloned() {
                         let parent_env = std::mem::take(&mut self.env);
                         let parent_saved = std::mem::take(&mut self.match_saved_stack);
@@ -402,11 +460,24 @@ impl BytecodeVm {
                             }
                         }
 
+                        self.call_stack.push(name.clone());
+                        let t0 = if self.profiling_enabled {
+                            Some(Instant::now())
+                        } else {
+                            None
+                        };
                         let result = self.run_code(&user_func.code);
+                        if let Some(start) = t0 {
+                            let entry = self.fn_profiles.entry(name.clone()).or_insert((0, 0));
+                            entry.0 += 1;
+                            entry.1 += start.elapsed().as_nanos();
+                        }
                         self.env = parent_env;
                         self.match_saved_stack = parent_saved;
 
-                        stack.push(result?);
+                        let val = result?;
+                        self.call_stack.pop();
+                        stack.push(val);
                     } else {
                         let native_val = builtins::call_builtin(
                             name,

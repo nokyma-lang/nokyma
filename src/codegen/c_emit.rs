@@ -821,6 +821,7 @@ impl<'a> GeneralEmitter<'a> {
                     let _ = writeln!(self.out, "    {} = {};", ret_tmp, v);
                 }
                 self.emit_cleanup_locals(None);
+                let _ = writeln!(self.out, "    nk_trace_pop();");
                 let _ = writeln!(self.out, "    return {};", ret_tmp);
             }
             IrStmt::Expr(e) => {
@@ -1454,6 +1455,7 @@ fn emit_general_fn(
         gen_params.join(", ")
     };
     let _ = writeln!(code, "static NkVal {}({}) {{", mangle_ident("nk_fn", &f.name), gen_sig);
+    let _ = writeln!(code, "    nk_trace_push({});", escape_c_str(&f.name));
 
     let mut all_locals = BTreeSet::new();
     for p in &f.params {
@@ -1486,6 +1488,7 @@ fn emit_general_fn(
     let ret_slot = emitter.fresh_tmp();
     emitter.emit_block(&f.body, Some(&ret_slot))?;
     emitter.emit_cleanup_locals(None);
+    let _ = writeln!(code, "    nk_trace_pop();");
     let _ = writeln!(code, "    return {};\n}}\n", ret_slot);
     Ok(())
 }

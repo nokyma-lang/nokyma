@@ -868,6 +868,7 @@ fn main() {
     let mut json_mode = false;
     let mut with_docs = false;
     let mut use_ir_vm = false;
+    let mut profile_mode = false;
     let mut emit_c_only = false;
     let mut output_path: Option<String> = None;
     let mut limits = vm::VmLimits::default();
@@ -879,6 +880,7 @@ fn main() {
             "--json" => json_mode = true,
             "--with-docs" => with_docs = true,
             "--ir" => use_ir_vm = true,
+            "--profile" => profile_mode = true,
             "--native" => {}
             "--emit-c" => emit_c_only = true,
             "-o" | "--out" => {
@@ -1100,14 +1102,25 @@ fn main() {
         begin_stdout_capture();
         let vm_name = if use_ir_vm { "ir" } else { "bytecode" };
         let started = Instant::now();
+        let mut captured_stack: Vec<String> = Vec::new();
+        let mut captured_profile: Vec<(String, u64, u128)> = Vec::new();
+        let mut captured_stats = vm::MemoryStats::default();
         let exec_res = if use_ir_vm {
             let mut runtime = vm::VirtualMachine::new(&ir_module).with_limits(limits);
             runtime.execute_function(main_func, input_args)
         } else {
             match bytecode::BytecodeCompiler::compile_module(&ir_module) {
                 Ok(compiled) => {
-                    let mut runtime = bytecode::BytecodeVm::new(compiled).with_limits(limits);
-                    runtime.execute_function("main", input_args)
+                    let mut runtime = bytecode::BytecodeVm::new(compiled)
+                        .with_limits(limits)
+                        .with_profiling(profile_mode);
+                    let res = runtime.execute_function("main", input_args);
+                    captured_stack = runtime.stack_trace().to_vec();
+                    if profile_mode {
+                        captured_profile = runtime.profile_report();
+                        captured_stats = runtime.memory_stats().clone();
+                    }
+                    res
                 }
                 Err(e) => Err(e),
             }
@@ -1118,13 +1131,40 @@ fn main() {
         match exec_res {
             Ok(result) => {
                 let formatted = format_value(&result);
-                println!(
-                    "{{\"ok\":true,\"vm\":\"{}\",\"result\":{},\"stdout\":{},\"elapsed_us\":{}}}",
-                    vm_name,
-                    nokyma_json::escape_json_str(&formatted),
-                    stdout_json,
-                    elapsed_us
-                );
+                if profile_mode {
+                    let fns_json: Vec<String> = captured_profile
+                        .iter()
+                        .map(|(n, c, ns)| {
+                            format!(
+                                "{{\"name\":{},\"calls\":{},\"elapsed_us\":{}}}",
+                                nokyma_json::escape_json_str(n),
+                                c,
+                                ns / 1000
+                            )
+                        })
+                        .collect();
+                    println!(
+                        "{{\"ok\":true,\"vm\":\"{}\",\"result\":{},\"stdout\":{},\"elapsed_us\":{},\"profile\":{{\"functions\":[{}],\"perceus\":{{\"steps\":{},\"dups\":{},\"drops\":{},\"moves\":{},\"in_place_reuses\":{}}}}}}}",
+                        vm_name,
+                        nokyma_json::escape_json_str(&formatted),
+                        stdout_json,
+                        elapsed_us,
+                        fns_json.join(","),
+                        captured_stats.steps,
+                        captured_stats.dups,
+                        captured_stats.drops,
+                        captured_stats.moves,
+                        captured_stats.in_place_reuses
+                    );
+                } else {
+                    println!(
+                        "{{\"ok\":true,\"vm\":\"{}\",\"result\":{},\"stdout\":{},\"elapsed_us\":{}}}",
+                        vm_name,
+                        nokyma_json::escape_json_str(&formatted),
+                        stdout_json,
+                        elapsed_us
+                    );
+                }
             }
             Err(e) => {
                 let loc = i18n::localize_runtime_error(&e, lang);
@@ -1132,14 +1172,20 @@ fn main() {
                     Some(h) => nokyma_json::escape_json_str(h),
                     None => "null".into(),
                 };
+                let trace_items: Vec<String> = captured_stack
+                    .iter()
+                    .rev()
+                    .map(|f| nokyma_json::escape_json_str(f))
+                    .collect();
                 println!(
-                    "{{\"ok\":false,\"phase\":\"runtime\",\"vm\":\"{}\",\"code\":{},\"lang\":\"{}\",\"message\":{},\"message_en\":{},\"help\":{},\"stdout\":{},\"elapsed_us\":{}}}",
+                    "{{\"ok\":false,\"phase\":\"runtime\",\"vm\":\"{}\",\"code\":{},\"lang\":\"{}\",\"message\":{},\"message_en\":{},\"help\":{},\"stack_trace\":[{}],\"stdout\":{},\"elapsed_us\":{}}}",
                     vm_name,
                     nokyma_json::escape_json_str(&loc.code),
                     lang.tag(),
                     nokyma_json::escape_json_str(&loc.message),
                     nokyma_json::escape_json_str(&loc.message_en),
                     help_json,
+                    trace_items.join(","),
                     stdout_json,
                     elapsed_us
                 );
@@ -1168,14 +1214,34 @@ fn main() {
             process::exit(1);
         });
         println!("⚡ Nokyma Bytecode VM v1.0: Ejecutando '{}'...\n", filename);
-        let mut runtime = bytecode::BytecodeVm::new(compiled).with_limits(limits);
+        let mut runtime = bytecode::BytecodeVm::new(compiled)
+            .with_limits(limits)
+            .with_profiling(profile_mode);
         match runtime.execute_function("main", input_args) {
             Ok(result) => {
                 println!("\n✅ Proceso completado.");
                 println!(">> RESULTADO FINAL: {:?}", result);
+                if profile_mode {
+                    let st = runtime.memory_stats();
+                    println!("\n📊 Profile Report:");
+                    for (name, calls, ns) in runtime.profile_report() {
+                        println!("  - {:<24} calls={:<6} time={} µs", name, calls, ns / 1000);
+                    }
+                    println!(
+                        "  Perceus: steps={} dups={} drops={} moves={} in_place_reuses={}",
+                        st.steps, st.dups, st.drops, st.moves, st.in_place_reuses
+                    );
+                }
             }
             Err(e) => {
                 eprintln!("\n🚨 PANIC BYTECODE VM: {}", e);
+                let trace = runtime.stack_trace();
+                if !trace.is_empty() {
+                    eprintln!("Stack trace:");
+                    for frame in trace.iter().rev() {
+                        eprintln!("  at {}()", frame);
+                    }
+                }
                 process::exit(1);
             }
         }
