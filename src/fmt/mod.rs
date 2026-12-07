@@ -202,6 +202,10 @@ impl Formatter {
                         self.out.push_str(&f.name);
                         self.out.push_str(": ");
                         self.fmt_type(&f.type_expr);
+                        if let Some(ref c) = f.constraint {
+                            self.out.push_str(" where ");
+                            self.fmt_expr(c, 0);
+                        }
                         if i + 1 < s.fields.len() {
                             self.out.push(',');
                         }

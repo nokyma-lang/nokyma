@@ -21,6 +21,49 @@ pub fn lookup_primitive_doc(name: &str) -> Option<PrimitiveDocMeta> {
 
 /// Catálogo completo de las 121 primitivas nativas y polimórficas de Nokyma.
 pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
+    // --- Declarative Validation & 8-Language i18n Errors (7) ---
+    PrimitiveDocMeta {
+        name: "str_is_email",
+        param_names: &["text"],
+        summary: "Returns `true` if `text` is a syntactically valid email address (zero-reflection validator).",
+        example: "test \"email validator\" {\n    assert(str_is_email(\"ada@nokyma.dev\"), \"valid email\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "str_is_uuid",
+        param_names: &["text"],
+        summary: "Returns `true` if `text` is a canonical 36-character hyphenated UUID.",
+        example: "test \"uuid validator\" {\n    assert(str_is_uuid(\"550e8400-e29b-41d4-a716-446655440000\"), \"valid uuid\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "str_is_alnum",
+        param_names: &["text"],
+        summary: "Returns `true` if `text` is non-empty and contains only ASCII alphanumeric characters, `_`, or `-`.",
+        example: "test \"alnum validator\" {\n    assert(str_is_alnum(\"pet_01\"), \"valid alnum\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "val_new",
+        param_names: &[],
+        summary: "Creates an empty accumulating validation error collector for non-failing DTO validation.",
+        example: "test \"val new\" {\n    assert(val_is_ok(val_new()), \"starts valid\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "val_check",
+        param_names: &["acc", "field", "ok", "code"],
+        summary: "Appends a structured `(field, code)` error when `ok` is `false`; pipeline-friendly for collecting all DTO errors at once.",
+        example: "test \"val check\" {\n    let v = val_new() |> val_check(\"email\", false, \"INVALID_EMAIL\")\n    assert(not val_is_ok(v), \"has error\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "val_is_ok",
+        param_names: &["acc"],
+        summary: "Returns `true` if no validation errors have been accumulated.",
+        example: "test \"val is ok\" {\n    let v = val_new() |> val_check(\"price\", 10 > 0, \"MIN_VALUE\")\n    assert(val_is_ok(v), \"valid\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "val_errors_json_i18n",
+        param_names: &["acc", "lang"],
+        summary: "Renders all accumulated validation errors as canonical HTTP 400 JSON localized in `lang` (`en`, `es`, `fr`, `de`, `pt`, `it`, `ja`, `zh`).",
+        example: "test \"val i18n json\" {\n    let v = val_new() |> val_check(\"email\", false, \"INVALID_EMAIL\")\n    let body = val_errors_json_i18n(v, \"es\")\n    assert(str_contains(body, \"correo\"), \"spanish message\")\n}",
+    },
     // --- Raw NetCap TCP Kernel & Protocol String Helpers (8) ---
     PrimitiveDocMeta {
         name: "tcp_connect",

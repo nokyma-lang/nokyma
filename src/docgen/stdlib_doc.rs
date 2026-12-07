@@ -65,6 +65,8 @@ fn categorize_fn(name: &str) -> &'static str {
         "Secure Enterprise Protocols (SftpCap / EmailCap)"
     } else if name.starts_with("clock_") || name.starts_with("money_") || name.starts_with("i18n_") {
         "Global i18n, Exact ISO 4217 Money & ClockCap"
+    } else if name.starts_with("val_") || name.starts_with("str_is_") {
+        "Declarative Validation & 8-Language i18n Errors"
     } else if name.starts_with("log_") || name.starts_with("metric") {
         "Enterprise Observability (Structured JSON Logs & Prometheus)"
     } else {
@@ -74,6 +76,12 @@ fn categorize_fn(name: &str) -> &'static str {
 
 fn category_description(cat: &str) -> &'static str {
     match cat {
+        "Declarative Validation & 8-Language i18n Errors" => {
+            "Zero-reflection accumulating DTO validators (Hibernate Validator equivalent) with automatic 8-language i18n HTTP 400 JSON formatting and OpenAPI 3.1 schema constraints."
+        }
+        "Raw NetCap TCP Kernel (Native Protocols)" => {
+            "Minimal OS TCP socket kernel strictly confined by NetCap, enabling real wire protocols (HTTP/1.1, Redis RESP, SMTP) to be written 100% natively in Nokyma."
+        }
         "Enterprise Observability (Structured JSON Logs & Prometheus)" => {
             "Production-grade structured JSON logging with automatic trace_id correlation and in-process Prometheus counters/summaries ready for /metrics scraping."
         }

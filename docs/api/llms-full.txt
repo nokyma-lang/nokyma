@@ -652,6 +652,76 @@ fn demo_jdoc_str_out(borrow doc: JsonDoc) -> String {
 }
 ```
 
+### Declarative Validation & 8-Language i18n Errors
+Zero-reflection accumulating DTO validators (Hibernate Validator equivalent) with automatic 8-language i18n HTTP 400 JSON formatting and OpenAPI 3.1 schema constraints.
+
+#### `fn str_is_email(text: String) -> Bool`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Returns `true` if `text` is a syntactically valid email address (zero-reflection validator).
+```nokyma
+test "email validator" {
+    assert(str_is_email("ada@nokyma.dev"), "valid email")
+}
+```
+
+#### `fn str_is_uuid(text: String) -> Bool`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Returns `true` if `text` is a canonical 36-character hyphenated UUID.
+```nokyma
+test "uuid validator" {
+    assert(str_is_uuid("550e8400-e29b-41d4-a716-446655440000"), "valid uuid")
+}
+```
+
+#### `fn str_is_alnum(text: String) -> Bool`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Returns `true` if `text` is non-empty and contains only ASCII alphanumeric characters, `_`, or `-`.
+```nokyma
+test "alnum validator" {
+    assert(str_is_alnum("pet_01"), "valid alnum")
+}
+```
+
+#### `fn val_new() -> List[String]`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Creates an empty accumulating validation error collector for non-failing DTO validation.
+```nokyma
+test "val new" {
+    assert(val_is_ok(val_new()), "starts valid")
+}
+```
+
+#### `fn val_check(acc: List[String], field: String, ok: Bool, code: String) -> List[String]`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Appends a structured `(field, code)` error when `ok` is `false`; pipeline-friendly for collecting all DTO errors at once.
+```nokyma
+test "val check" {
+    let v = val_new() |> val_check("email", false, "INVALID_EMAIL")
+    assert(not val_is_ok(v), "has error")
+}
+```
+
+#### `fn val_is_ok(acc: List[String]) -> Bool`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Returns `true` if no validation errors have been accumulated.
+```nokyma
+test "val is ok" {
+    let v = val_new() |> val_check("price", 10 > 0, "MIN_VALUE")
+    assert(val_is_ok(v), "valid")
+}
+```
+
+#### `fn val_errors_json_i18n(acc: List[String], lang: String) -> String`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Renders all accumulated validation errors as canonical HTTP 400 JSON localized in `lang` (`en`, `es`, `fr`, `de`, `pt`, `it`, `ja`, `zh`).
+```nokyma
+test "val i18n json" {
+    let v = val_new() |> val_check("email", false, "INVALID_EMAIL")
+    let body = val_errors_json_i18n(v, "es")
+    assert(str_contains(body, "correo"), "spanish message")
+}
+```
+
 ### PostgreSQL v3.0 & Linear Outbox (PgCap / unique PgTx)
 Native PostgreSQL v3.0 wire-protocol driver with SCRAM-SHA-256, parameterized anti-SQLi queries ($1..$n), and automatic ROLLBACK when Perceus drops unique PgTx without pg_commit.
 
@@ -1104,7 +1174,7 @@ fn demo_req(net: NetCap) -> HttpResult {
 ```
 
 ### Raw NetCap TCP Kernel (Native Protocols)
-Polymorphic core primitives, string routing helpers, and Share-Nothing channels.
+Minimal OS TCP socket kernel strictly confined by NetCap, enabling real wire protocols (HTTP/1.1, Redis RESP, SMTP) to be written 100% natively in Nokyma.
 
 #### `fn tcp_connect(net: NetCap, addr: String) -> TcpConn`
 - **Memoria/Propiedad:** Pure / immutable value
@@ -1898,5 +1968,21 @@ fn result_is_ok(r: StdResult) -> Bool
 fn result_unwrap_or(r: StdResult, fallback: String) -> String
 /// Enriches an Err with a context prefix before propagating with `?`.
 fn result_with_context(r: StdResult, ctx: String) -> StdResult
+```
+
+### std/validation.nk
+```nokyma
+# Nokyma AI Contract Header: std/validation.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Checks that a string field is non-empty after trimming.
+fn val_required(acc: List[String], field: String, value: String) -> List[String]
+/// Checks that a string field is a valid email address.
+fn val_email(acc: List[String], field: String, value: String) -> List[String]
+/// Checks that a string field is a canonical UUID.
+fn val_uuid(acc: List[String], field: String, value: String) -> List[String]
+/// Checks that an integer field is >= `min_val`.
+fn val_min_int(acc: List[String], field: String, value: Int, min_val: Int) -> List[String]
+/// Checks that a string field's length is within `[min_len, max_len]`.
+fn val_len_between(acc: List[String], field: String, value: String, min_len: Int, max_len: Int) -> List[String]
 ```
 

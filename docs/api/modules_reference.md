@@ -64,3 +64,20 @@ fn result_unwrap_or(r: StdResult, fallback: String) -> String
 fn result_with_context(r: StdResult, ctx: String) -> StdResult
 ```
 
+### `std/validation.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: std/validation.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Checks that a string field is non-empty after trimming.
+fn val_required(acc: List[String], field: String, value: String) -> List[String]
+/// Checks that a string field is a valid email address.
+fn val_email(acc: List[String], field: String, value: String) -> List[String]
+/// Checks that a string field is a canonical UUID.
+fn val_uuid(acc: List[String], field: String, value: String) -> List[String]
+/// Checks that an integer field is >= `min_val`.
+fn val_min_int(acc: List[String], field: String, value: Int, min_val: Int) -> List[String]
+/// Checks that a string field's length is within `[min_len, max_len]`.
+fn val_len_between(acc: List[String], field: String, value: String, min_len: Int, max_len: Int) -> List[String]
+```
+

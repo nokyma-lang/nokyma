@@ -316,6 +316,84 @@ fn type_expr_to_json_schema(
     }
 }
 
+fn collect_constraint_props(expr: &Expr, extra: &mut BTreeMap<&'static str, String>) {
+    match expr {
+        Expr::Binary {
+            left,
+            op: BinaryOp::And,
+            right,
+        } => {
+            collect_constraint_props(left, extra);
+            collect_constraint_props(right, extra);
+        }
+        Expr::Call { callee, .. } => {
+            if let Expr::Variable(fn_name) = &**callee {
+                if fn_name == "str_is_email" {
+                    extra.insert("format", "\"email\"".into());
+                } else if fn_name == "str_is_uuid" {
+                    extra.insert("format", "\"uuid\"".into());
+                }
+            }
+        }
+        Expr::Binary { left, op, right } => {
+            let rhs_int = match &**right {
+                Expr::Literal(Literal::Int(n)) => Some(*n),
+                _ => None,
+            };
+            if let Some(n) = rhs_int {
+                match &**left {
+                    Expr::FieldAccess { field, .. } if field == "length" => match op {
+                        BinaryOp::Gte => {
+                            extra.insert("minLength", n.to_string());
+                        }
+                        BinaryOp::Gt => {
+                            extra.insert("minLength", (n + 1).to_string());
+                        }
+                        BinaryOp::Lte => {
+                            extra.insert("maxLength", n.to_string());
+                        }
+                        BinaryOp::Lt => {
+                            extra.insert("maxLength", (n - 1).to_string());
+                        }
+                        _ => {}
+                    },
+                    Expr::Variable(_) => match op {
+                        BinaryOp::Gte => {
+                            extra.insert("minimum", n.to_string());
+                        }
+                        BinaryOp::Gt => {
+                            extra.insert("exclusiveMinimum", n.to_string());
+                        }
+                        BinaryOp::Lte => {
+                            extra.insert("maximum", n.to_string());
+                        }
+                        BinaryOp::Lt => {
+                            extra.insert("exclusiveMaximum", n.to_string());
+                        }
+                        _ => {}
+                    },
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn enrich_schema_with_constraint(base_schema: &str, constraint: &Expr) -> String {
+    let mut extra = BTreeMap::new();
+    collect_constraint_props(constraint, &mut extra);
+    if extra.is_empty() || !base_schema.ends_with('}') {
+        return base_schema.to_string();
+    }
+    let prefix = &base_schema[..base_schema.len() - 1];
+    let additions: Vec<String> = extra
+        .into_iter()
+        .map(|(k, v)| format!("\"{}\":{}", k, v))
+        .collect();
+    format!("{},{}}}", prefix, additions.join(","))
+}
+
 fn render_components_schemas(known_structs: &BTreeMap<String, Vec<FieldDecl>>) -> String {
     let mut entries = Vec::new();
     for (name, fields) in known_structs {
@@ -341,11 +419,13 @@ fn render_components_schemas(known_structs: &BTreeMap<String, Vec<FieldDecl>>) -
         let props: Vec<String> = sorted_fields
             .iter()
             .map(|f| {
-                format!(
-                    "{}: {}",
-                    escape_json_str(&f.name),
-                    type_expr_to_json_schema(&f.type_expr, known_structs)
-                )
+                let base_schema = type_expr_to_json_schema(&f.type_expr, known_structs);
+                let enriched = if let Some(ref c) = f.constraint {
+                    enrich_schema_with_constraint(&base_schema, c)
+                } else {
+                    base_schema
+                };
+                format!("{}: {}", escape_json_str(&f.name), enriched)
             })
             .collect();
 

@@ -17,6 +17,7 @@ pub mod protocols;
 pub mod queue;
 pub mod security;
 pub mod tensor;
+pub mod validation;
 
 use crate::frontend::ast::{LinearQualifier, TypeExpr, Variant};
 use crate::runtime::vm::{MemoryStats, Value, VmLimits};
@@ -1158,6 +1159,46 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_simple("String"), t_simple("String")],
             return_type: t_list(t_simple("String")),
         },
+        StdlibSignature {
+            name: "str_is_email",
+            params: vec![t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "str_is_uuid",
+            params: vec![t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "str_is_alnum",
+            params: vec![t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "val_new",
+            params: vec![],
+            return_type: t_list(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "val_check",
+            params: vec![
+                t_list(t_simple("String")),
+                t_simple("String"),
+                t_simple("Bool"),
+                t_simple("String"),
+            ],
+            return_type: t_list(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "val_is_ok",
+            params: vec![t_list(t_simple("String"))],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "val_errors_json_i18n",
+            params: vec![t_list(t_simple("String")), t_simple("String")],
+            return_type: t_simple("String"),
+        },
     ]
 }
 
@@ -1170,6 +1211,9 @@ pub fn call_stdlib(
     limits: &VmLimits,
 ) -> Result<Value, String> {
     if let Some(res) = core::try_call(func_name, &eval_args) {
+        return res;
+    }
+    if let Some(res) = validation::try_call_validation(func_name, &eval_args) {
         return res;
     }
     if let Some(res) = observability::try_call_observability(func_name, &eval_args) {

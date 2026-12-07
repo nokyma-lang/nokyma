@@ -46,6 +46,7 @@ pub(crate) fn substitute_self_in_type(ty: &TypeExpr, target_type: &str) -> TypeE
                 .map(|f| FieldDecl {
                     name: f.name.clone(),
                     type_expr: substitute_self_in_type(&f.type_expr, target_type),
+                    constraint: f.constraint.clone(),
                 })
                 .collect(),
         ),

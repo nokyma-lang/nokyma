@@ -104,6 +104,8 @@ pub struct Variant {
 pub struct FieldDecl {
     pub name: String,
     pub type_expr: TypeExpr,
+    #[serde(default)]
+    pub constraint: Option<Expr>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

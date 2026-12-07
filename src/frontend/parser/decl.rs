@@ -30,9 +30,15 @@ impl Parser {
             let field_name = self.expect_identifier()?;
             self.expect(Token::Colon)?;
             let type_expr = self.parse_type_expr()?;
+            let constraint = if self.match_token(Token::KwWhere) {
+                Some(self.parse_expr()?)
+            } else {
+                None
+            };
             fields.push(FieldDecl {
                 name: field_name,
                 type_expr,
+                constraint,
             });
             if !self.match_token(Token::Comma) {
                 break;
@@ -70,7 +76,11 @@ impl Parser {
                 let name = self.expect_identifier()?;
                 self.expect(Token::Colon)?;
                 let type_expr = self.parse_type_expr()?;
-                fields.push(FieldDecl { name, type_expr });
+                fields.push(FieldDecl {
+                    name,
+                    type_expr,
+                    constraint: None,
+                });
                 if !self.match_token(Token::Comma) {
                     break;
                 }

@@ -817,6 +817,91 @@ fn demo_jdoc_str_out(borrow doc: JsonDoc) -> String {
 }
 ```
 
+### Declarative Validation & 8-Language i18n Errors
+
+Zero-reflection accumulating DTO validators (Hibernate Validator equivalent) with automatic 8-language i18n HTTP 400 JSON formatting and OpenAPI 3.1 schema constraints.
+
+#### `fn str_is_email(text: String) -> Bool`
+
+- **Descripción:** Returns `true` if `text` is a syntactically valid email address (zero-reflection validator).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "email validator" {
+    assert(str_is_email("ada@nokyma.dev"), "valid email")
+}
+```
+
+#### `fn str_is_uuid(text: String) -> Bool`
+
+- **Descripción:** Returns `true` if `text` is a canonical 36-character hyphenated UUID.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "uuid validator" {
+    assert(str_is_uuid("550e8400-e29b-41d4-a716-446655440000"), "valid uuid")
+}
+```
+
+#### `fn str_is_alnum(text: String) -> Bool`
+
+- **Descripción:** Returns `true` if `text` is non-empty and contains only ASCII alphanumeric characters, `_`, or `-`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "alnum validator" {
+    assert(str_is_alnum("pet_01"), "valid alnum")
+}
+```
+
+#### `fn val_new() -> List[String]`
+
+- **Descripción:** Creates an empty accumulating validation error collector for non-failing DTO validation.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "val new" {
+    assert(val_is_ok(val_new()), "starts valid")
+}
+```
+
+#### `fn val_check(acc: List[String], field: String, ok: Bool, code: String) -> List[String]`
+
+- **Descripción:** Appends a structured `(field, code)` error when `ok` is `false`; pipeline-friendly for collecting all DTO errors at once.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "val check" {
+    let v = val_new() |> val_check("email", false, "INVALID_EMAIL")
+    assert(not val_is_ok(v), "has error")
+}
+```
+
+#### `fn val_is_ok(acc: List[String]) -> Bool`
+
+- **Descripción:** Returns `true` if no validation errors have been accumulated.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "val is ok" {
+    let v = val_new() |> val_check("price", 10 > 0, "MIN_VALUE")
+    assert(val_is_ok(v), "valid")
+}
+```
+
+#### `fn val_errors_json_i18n(acc: List[String], lang: String) -> String`
+
+- **Descripción:** Renders all accumulated validation errors as canonical HTTP 400 JSON localized in `lang` (`en`, `es`, `fr`, `de`, `pt`, `it`, `ja`, `zh`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "val i18n json" {
+    let v = val_new() |> val_check("email", false, "INVALID_EMAIL")
+    let body = val_errors_json_i18n(v, "es")
+    assert(str_contains(body, "correo"), "spanish message")
+}
+```
+
 ### PostgreSQL v3.0 & Linear Outbox (PgCap / unique PgTx)
 
 Native PostgreSQL v3.0 wire-protocol driver with SCRAM-SHA-256, parameterized anti-SQLi queries ($1..$n), and automatic ROLLBACK when Perceus drops unique PgTx without pg_commit.
@@ -1367,7 +1452,7 @@ fn demo_req(net: NetCap) -> HttpResult {
 
 ### Raw NetCap TCP Kernel (Native Protocols)
 
-Polymorphic core primitives, string routing helpers, and Share-Nothing channels.
+Minimal OS TCP socket kernel strictly confined by NetCap, enabling real wire protocols (HTTP/1.1, Redis RESP, SMTP) to be written 100% natively in Nokyma.
 
 #### `fn tcp_connect(net: NetCap, addr: String) -> TcpConn`
 

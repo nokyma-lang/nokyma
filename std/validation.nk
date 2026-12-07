@@ -1,0 +1,37 @@
+/// Checks that a string field is non-empty after trimming.
+fn val_required(acc: List[String], field: String, value: String) -> List[String] {
+    return val_check(acc, field, str_trim(value) != "", "REQUIRED")
+}
+
+/// Checks that a string field is a valid email address.
+fn val_email(acc: List[String], field: String, value: String) -> List[String] {
+    return val_check(acc, field, str_is_email(value), "INVALID_EMAIL")
+}
+
+/// Checks that a string field is a canonical UUID.
+fn val_uuid(acc: List[String], field: String, value: String) -> List[String] {
+    return val_check(acc, field, str_is_uuid(value), "INVALID_UUID")
+}
+
+/// Checks that an integer field is >= `min_val`.
+fn val_min_int(acc: List[String], field: String, value: Int, min_val: Int) -> List[String] {
+    return val_check(acc, field, value >= min_val, "MIN_VALUE")
+}
+
+/// Checks that a string field's length is within `[min_len, max_len]`.
+fn val_len_between(acc: List[String], field: String, value: String, min_len: Int, max_len: Int) -> List[String] {
+    let a = val_check(acc, field, value.length >= min_len, "MIN_LENGTH")
+    return val_check(a, field, value.length <= max_len, "MAX_LENGTH")
+}
+
+test "std/validation accumulates errors and localizes HTTP 400 JSON in 8 languages" {
+    let v = val_new() |> val_required("name", "  ") |> val_email("owner_email", "not-an-email") |> val_min_int("price_cents", -5, 1)
+    assert(not val_is_ok(v), "should accumulate 3 errors")
+    assert(v.length == 3, "3 field errors collected at once")
+    let json_en = val_errors_json_i18n(v, "en")
+    assert(str_contains(json_en, "must be a valid email address"), "EN localized")
+    let json_es = val_errors_json_i18n(v, "es")
+    assert(str_contains(json_es, "correo electrónico válido"), "ES localized")
+    let json_ja = val_errors_json_i18n(v, "ja")
+    assert(str_contains(json_ja, "有効なメールアドレス"), "JA localized")
+}
