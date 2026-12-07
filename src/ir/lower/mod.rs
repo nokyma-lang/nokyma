@@ -55,11 +55,24 @@ impl LoweringContext {
         let mut functions = Vec::new();
         let mut types = Vec::new();
 
+        let mut test_idx = 0usize;
         for decl in &prog.declarations {
             match &decl.node {
                 TopLevelDecl::Import(_) | TopLevelDecl::Interface(_) | TopLevelDecl::Struct(_) => {}
                 TopLevelDecl::Fn(f) => functions.push(self.lower_fn(f, false)),
                 TopLevelDecl::Task(t) => functions.push(self.lower_task(t)),
+                TopLevelDecl::Test(t) => {
+                    let synth = crate::frontend::ast::FnDecl {
+                        docs: t.docs.clone(),
+                        name: format!("__nokyma_test_{}", test_idx),
+                        params: Vec::new(),
+                        return_type: None,
+                        contracts: Vec::new(),
+                        body: t.body.clone(),
+                    };
+                    test_idx += 1;
+                    functions.push(self.lower_fn(&synth, false));
+                }
                 TopLevelDecl::Type(t) => types.push(self.lower_type_decl(t)),
                 TopLevelDecl::Impl(imp) => {
                     for mat_fn in self.resolver.materialize_impl(imp) {

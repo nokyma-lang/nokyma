@@ -207,6 +207,8 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
         .map_err(|e| format!("Error escribiendo openapi.json: {}", e))?;
     fs::write(out_dir.join("index.html"), portal_html)
         .map_err(|e| format!("Error escribiendo index.html: {}", e))?;
+    fs::write(out_dir.join("logo.jpeg"), include_bytes!("../../assets/logo.jpeg"))
+        .map_err(|e| format!("Error escribiendo logo.jpeg: {}", e))?;
     fs::write(out_dir.join("llms.txt"), llms_txt)
         .map_err(|e| format!("Error escribiendo llms.txt: {}", e))?;
     fs::write(out_dir.join("llms-full.txt"), llms_full_txt)

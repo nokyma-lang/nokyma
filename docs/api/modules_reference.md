@@ -178,6 +178,15 @@ fn consumir_cola_en_db(cola: QueueCap, store: KvStore) -> String
 fn main() -> String
 ```
 
+### `demo/native_tests/math_and_i18n_test.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: demo/native_tests/math_and_i18n_test.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Pure helper tested by native `test` blocks.
+fn add(a: Int, b: Int) -> Int
+```
+
 ### `demo/pet_shop/create_pet.nk` — `CAPABILITY_GATED`
 
 - **Capacidades requeridas en firmas:** `PgCap`

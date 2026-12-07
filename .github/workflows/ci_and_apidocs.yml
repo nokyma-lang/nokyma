@@ -74,11 +74,13 @@ jobs:
           cargo run --locked -- check-config demo/pet_shop/config staging
           cargo run --locked -- check-config demo/pet_shop/config prod
 
-      - name: Verify Native AOT (-O3 SIMD) & Ed25519 Signed Package Policy
+      - name: Verify Native AOT (-O3 SIMD), Ed25519 Signed Packages, Formatter & Native Tests
         run: |
           cargo run --locked -- pkg verify demo/signed_packages/vendor/pure_pricing/lib.nk --allow-caps PURE_COMPUTATION
           cargo run --locked -- build --native -o /tmp/cotizador_ci demo/signed_packages/app/main.nk
           /tmp/cotizador_ci
+          cargo run --locked -- fmt --check demo/native_tests
+          cargo run --locked -- test demo/native_tests
 
       - name: Verify docs/api is deterministic and up-to-date
         run: |
@@ -87,10 +89,10 @@ jobs:
 
       - name: Assemble GitHub Pages API Portal + Compiler Rustdoc
         run: |
-          mkdir -p target/pages
+          mkdir -p target/pages/rustdoc
           cargo run --locked -- doc --out target/pages demo
           cargo doc --workspace --no-deps --locked
-          cp -r target/doc target/pages/rustdoc
+          cp -r target/doc/. target/pages/rustdoc/
           touch target/pages/.nojekyll
 
       - name: Upload API Docs artifact

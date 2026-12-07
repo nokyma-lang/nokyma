@@ -79,6 +79,11 @@ fn write_top_decl(out: &mut String, decl: &TopLevelDecl) {
             write_block(out, &t.body);
             out.push(')');
         }
+        TopLevelDecl::Test(t) => {
+            let _ = write!(out, "TEST({:?}", t.name);
+            write_block(out, &t.body);
+            out.push(')');
+        }
     }
 }
 

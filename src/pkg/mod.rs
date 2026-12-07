@@ -4,6 +4,7 @@
 pub mod ast_hash;
 pub mod manifest;
 pub mod policy;
+pub mod registry;
 
 pub use ast_hash::canonical_ast_sha256;
 pub use manifest::{

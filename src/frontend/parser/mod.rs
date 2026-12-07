@@ -73,8 +73,12 @@ impl Parser {
                 node: TopLevelDecl::Struct(self.parse_struct_decl(docs)?),
                 span: start..self.previous_span().end,
             }),
+            Some(Token::KwTest) => Ok(Spanned {
+                node: TopLevelDecl::Test(self.parse_test_decl(docs)?),
+                span: start..self.previous_span().end,
+            }),
             _ => Err(ParseError {
-                message: "Se esperaba 'import', 'interface', 'impl', 'type', 'fn', 'task' o 'struct'".into(),
+                message: "Expected 'import', 'interface', 'impl', 'type', 'fn', 'task', 'struct', or 'test'".into(),
                 span: self.current_span(),
             }),
         }

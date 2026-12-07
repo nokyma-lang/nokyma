@@ -38,6 +38,7 @@ pub fn extract_doctests_from_program(prog: &Program) -> Vec<ExtractedDoctest> {
             }
             TopLevelDecl::Fn(f) => collect_fenced(&f.name, &f.docs, &mut out),
             TopLevelDecl::Task(t) => collect_fenced(&t.name, &t.docs, &mut out),
+            TopLevelDecl::Test(t) => collect_fenced(&t.name, &t.docs, &mut out),
             TopLevelDecl::Import(_) => {}
         }
     }

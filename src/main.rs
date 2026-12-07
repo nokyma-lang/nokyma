@@ -267,6 +267,137 @@ fn handle_pkg_subcommand(args: &[String]) {
                 }
             }
         }
+        "init" => {
+            let mut name = String::from("nokyma-app");
+            let mut dir = String::from(".");
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--name" => {
+                        i += 1;
+                        if let Some(v) = args.get(i) {
+                            name = v.clone();
+                        }
+                    }
+                    "--dir" => {
+                        i += 1;
+                        if let Some(v) = args.get(i) {
+                            dir = v.clone();
+                        }
+                    }
+                    other if !other.starts_with('-') => dir = other.to_string(),
+                    other => {
+                        eprintln!("❌ Unknown option in 'pkg init': {}", other);
+                        process::exit(1);
+                    }
+                }
+                i += 1;
+            }
+            match nokymac::pkg::registry::init_project(Path::new(&dir), &name) {
+                Ok(p) => println!("✅ Initialized Nokyma manifest at '{}'.", p.display()),
+                Err(e) => {
+                    eprintln!("❌ {}", e);
+                    process::exit(1);
+                }
+            }
+        }
+        "publish" => {
+            let mut entry: Option<String> = None;
+            let mut name = String::from("unnamed-pkg");
+            let mut version = String::from("0.1.0");
+            let mut key: Option<String> = None;
+            let mut registry: Option<String> = None;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--name" => {
+                        i += 1;
+                        if let Some(v) = args.get(i) {
+                            name = v.clone();
+                        }
+                    }
+                    "--version" => {
+                        i += 1;
+                        if let Some(v) = args.get(i) {
+                            version = v.clone();
+                        }
+                    }
+                    "--key" => {
+                        i += 1;
+                        key = args.get(i).cloned();
+                    }
+                    "--registry" => {
+                        i += 1;
+                        registry = args.get(i).cloned();
+                    }
+                    p if !p.starts_with('-') => entry = Some(p.to_string()),
+                    other => {
+                        eprintln!("❌ Unknown option in 'pkg publish': {}", other);
+                        process::exit(1);
+                    }
+                }
+                i += 1;
+            }
+            let (Some(entry_file), Some(key_hex), Some(reg_dir)) = (entry, key, registry) else {
+                eprintln!("Usage: nokymac pkg publish <entry.nk> --name <n> --version <v> --key <priv_hex> --registry <dir>");
+                process::exit(1);
+            };
+            match nokymac::pkg::registry::publish_package(
+                Path::new(&entry_file),
+                &name,
+                &version,
+                &key_hex,
+                Path::new(&reg_dir),
+            ) {
+                Ok(m) => println!(
+                    "✅ Published '{}@{}' to registry '{}' (pubkey={}, ast_sha256={}).",
+                    m.name, m.version, reg_dir, m.pubkey, m.ast_sha256
+                ),
+                Err(e) => {
+                    eprintln!("❌ {}", e);
+                    process::exit(1);
+                }
+            }
+        }
+        "fetch" => {
+            let mut dir = String::from(".");
+            let mut registry: Option<String> = None;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--dir" => {
+                        i += 1;
+                        if let Some(v) = args.get(i) {
+                            dir = v.clone();
+                        }
+                    }
+                    "--registry" => {
+                        i += 1;
+                        registry = args.get(i).cloned();
+                    }
+                    other if !other.starts_with('-') => dir = other.to_string(),
+                    other => {
+                        eprintln!("❌ Unknown option in 'pkg fetch': {}", other);
+                        process::exit(1);
+                    }
+                }
+                i += 1;
+            }
+            let Some(reg) = registry else {
+                eprintln!("Usage: nokymac pkg fetch [--dir <project_dir>] --registry <dir|http://url>");
+                process::exit(1);
+            };
+            match nokymac::pkg::registry::fetch_dependencies(Path::new(&dir), &reg) {
+                Ok(locked) => println!(
+                    "✅ Fetched, verified (Ed25519 + AST SHA-256), and locked {} package(s) into nokyma.lock.",
+                    locked.len()
+                ),
+                Err(e) => {
+                    eprintln!("❌ {}", e);
+                    process::exit(1);
+                }
+            }
+        }
         other => {
             eprintln!("❌ Subcomando 'pkg' desconocido: {}", other);
             process::exit(1);
@@ -309,6 +440,157 @@ fn main() {
         if let Err(e) = mcp::run_stdio_server() {
             eprintln!("❌ Error en servidor MCP: {}", e);
             process::exit(1);
+        }
+        return;
+    }
+
+    if command == "lsp" {
+        if let Err(e) = nokymac::lsp::serve_stdio(lang) {
+            eprintln!("❌ LSP server error: {}", e);
+            process::exit(1);
+        }
+        return;
+    }
+
+    if command == "fmt" {
+        let mut check_only = false;
+        let mut to_stdout = false;
+        let mut targets: Vec<String> = Vec::new();
+        for arg in &args[2..] {
+            match arg.as_str() {
+                "--check" => check_only = true,
+                "--stdout" => to_stdout = true,
+                other if other.starts_with('-') => {
+                    eprintln!("❌ Unknown option for 'fmt': {}", other);
+                    process::exit(1);
+                }
+                p => targets.push(p.to_string()),
+            }
+        }
+        if targets.is_empty() {
+            eprintln!("Usage: nokymac fmt [--check] [--stdout] <file-or-dir...>");
+            process::exit(1);
+        }
+        if to_stdout {
+            for t in &targets {
+                let raw = match std::fs::read_to_string(t) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("❌ Could not read '{}': {}", t, e);
+                        process::exit(1);
+                    }
+                };
+                match nokymac::fmt::format_source(&raw) {
+                    Ok(f) => print!("{}", f),
+                    Err(e) => {
+                        eprintln!("❌ {}: {}", t, e);
+                        process::exit(1);
+                    }
+                }
+            }
+            return;
+        }
+        let mut total_checked = 0usize;
+        let mut total_changed = Vec::new();
+        for t in &targets {
+            match nokymac::fmt::format_path(Path::new(t), check_only) {
+                Ok(rep) => {
+                    total_checked += rep.files_checked;
+                    total_changed.extend(rep.files_changed);
+                }
+                Err(e) => {
+                    eprintln!("❌ {}", e);
+                    process::exit(1);
+                }
+            }
+        }
+        if check_only {
+            if !total_changed.is_empty() {
+                for p in &total_changed {
+                    eprintln!("Diff in {}", p.display());
+                }
+                eprintln!(
+                    "❌ {} of {} file(s) need formatting.",
+                    total_changed.len(),
+                    total_checked
+                );
+                process::exit(1);
+            }
+            println!("✅ {} file(s) formatted canonically.", total_checked);
+        } else {
+            println!(
+                "✅ Formatted {} of {} file(s).",
+                total_changed.len(),
+                total_checked
+            );
+        }
+        return;
+    }
+
+    if command == "test" {
+        let mut json_mode = false;
+        let mut junit_out: Option<String> = None;
+        let mut filter: Option<String> = None;
+        let mut targets: Vec<std::path::PathBuf> = Vec::new();
+        let mut i = 2;
+        while i < args.len() {
+            match args[i].as_str() {
+                "--json" => json_mode = true,
+                "--junit" => {
+                    i += 1;
+                    junit_out = args.get(i).cloned();
+                }
+                "--filter" => {
+                    i += 1;
+                    filter = args.get(i).cloned();
+                }
+                other if other.starts_with('-') => {
+                    eprintln!("❌ Unknown option for 'test': {}", other);
+                    process::exit(1);
+                }
+                p => targets.push(std::path::PathBuf::from(p)),
+            }
+            i += 1;
+        }
+        if targets.is_empty() {
+            targets.push(std::path::PathBuf::from("."));
+        }
+        match nokymac::test_runner::run_tests(&targets, filter.as_deref()) {
+            Ok(report) => {
+                if let Some(jpath) = junit_out {
+                    if let Err(e) = std::fs::write(&jpath, report.to_junit_xml()) {
+                        eprintln!("❌ Could not write JUnit XML '{}': {}", jpath, e);
+                        process::exit(1);
+                    }
+                }
+                if json_mode {
+                    println!("{}", report.to_json());
+                } else {
+                    for c in &report.cases {
+                        if c.passed {
+                            println!("  ✓ {} :: {} ({} µs)", c.file, c.name, c.elapsed_us);
+                        } else {
+                            println!(
+                                "  ✗ {} :: {} — {}",
+                                c.file,
+                                c.name,
+                                c.error.as_deref().unwrap_or("failed")
+                            );
+                        }
+                    }
+                    println!(
+                        "Tests: {} passed, {} failed ({} total) in {} µs.",
+                        report.passed, report.failed, report.total, report.elapsed_us
+                    );
+                }
+                if report.failed > 0 {
+                    process::exit(1);
+                }
+            }
+            Err(e) => {
+                eprintln!("❌ {}", e);
+                process::exit(1);
+            }
         }
         return;
     }

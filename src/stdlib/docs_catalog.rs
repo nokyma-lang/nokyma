@@ -23,6 +23,12 @@ pub fn lookup_primitive_doc(name: &str) -> Option<PrimitiveDocMeta> {
 pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
     // --- Polimórficas y Concurrencia Base (9) ---
     PrimitiveDocMeta {
+        name: "assert",
+        param_names: &["cond", "msg"],
+        summary: "Verifies a boolean condition at runtime and aborts with `Assertion failed: <msg>` if false; ideal for `test \"...\" { ... }` blocks.",
+        example: "test \"basic math\" {\n    assert(21 * 2 == 42, \"21 * 2 must equal 42\")\n}",
+    },
+    PrimitiveDocMeta {
         name: "print",
         param_names: &["valor"],
         summary: "Imprime cualquier valor tipado en la salida estándar formateado de forma determinista y devuelve `Unit`.",

@@ -1,0 +1,544 @@
+//! Native zero-dependency Language Server Protocol (LSP 3.17) implementation (`nokymac lsp`).
+//!
+//! Communicates over `stdin`/`stdout` using standard `Content-Length` JSON-RPC 2.0 framing
+//! and provides:
+//! - Live localized diagnostics (`NK0001`–`NK2900`) on `didOpen`/`didChange`/`didSave`
+//! - Rich Markdown `textDocument/hover` for user declarations (contracts, capabilities, `///` docs) and all stdlib primitives
+//! - `textDocument/definition` for local functions, structs, types, interfaces, and tasks
+//! - `textDocument/formatting` powered by [`crate::fmt::format_source`]
+//! - `textDocument/codeAction` with `NKxxxx` remediation hints
+
+use crate::diagnostics::Diagnostic;
+use crate::docgen::stdlib_doc::collect_stdlib_categories;
+use crate::fmt::format_source;
+use crate::frontend::ast::TopLevelDecl;
+use crate::frontend::{lexer, parser};
+use crate::i18n::{help as explain_help, Lang};
+use crate::mcp::introspect::inspect_program;
+use crate::semantic::typecheck::TypeChecker;
+use nokyma_json::{escape_json_str, parse_json_str, JsonVal};
+use std::collections::HashMap;
+use std::io::{self, BufRead, BufReader, Write};
+
+/// Runs the LSP server over standard input and output.
+pub fn serve_stdio(lang: Lang) -> Result<(), String> {
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    serve_io(BufReader::new(stdin.lock()), stdout.lock(), lang)
+}
+
+/// Runs the LSP server over any `BufRead` / `Write` pair (used by both CLI and tests).
+pub fn serve_io<R: BufRead, W: Write>(mut reader: R, mut writer: W, lang: Lang) -> Result<(), String> {
+    let mut docs: HashMap<String, String> = HashMap::new();
+    let mut shutdown_requested = false;
+
+    while let Some(body) = read_lsp_message(&mut reader)? {
+        let parsed = match parse_json_str(&body) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let obj = match parsed {
+            JsonVal::Obj(m) => m,
+            _ => continue,
+        };
+        let method = obj
+            .get("method")
+            .and_then(|v| match v {
+                JsonVal::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .unwrap_or("");
+        let id_raw = obj.get("id").map(json_val_to_raw);
+        let params = obj.get("params");
+
+        match method {
+            "initialize" => {
+                let result = format!(
+                    r#"{{"capabilities":{{"textDocumentSync":1,"hoverProvider":true,"definitionProvider":true,"documentFormattingProvider":true,"codeActionProvider":true}},"serverInfo":{{"name":"nokymac-lsp","version":{}}}}}"#,
+                    escape_json_str(env!("CARGO_PKG_VERSION"))
+                );
+                if let Some(id) = id_raw {
+                    write_lsp_response(&mut writer, &id, &result)?;
+                }
+            }
+            "initialized" => {}
+            "shutdown" => {
+                shutdown_requested = true;
+                if let Some(id) = id_raw {
+                    write_lsp_response(&mut writer, &id, "null")?;
+                }
+            }
+            "exit" => break,
+            "textDocument/didOpen" => {
+                if let Some((uri, text)) = extract_did_open(params) {
+                    docs.insert(uri.clone(), text.clone());
+                    publish_diagnostics(&mut writer, &uri, &text, lang)?;
+                }
+            }
+            "textDocument/didChange" => {
+                if let Some((uri, text)) = extract_did_change(params) {
+                    docs.insert(uri.clone(), text.clone());
+                    publish_diagnostics(&mut writer, &uri, &text, lang)?;
+                }
+            }
+            "textDocument/didSave" => {
+                if let Some(uri) = extract_doc_uri(params) {
+                    if let Some(text) = docs.get(&uri).cloned() {
+                        publish_diagnostics(&mut writer, &uri, &text, lang)?;
+                    }
+                }
+            }
+            "textDocument/didClose" => {
+                if let Some(uri) = extract_doc_uri(params) {
+                    docs.remove(&uri);
+                    let notif = format!(
+                        r#"{{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{{"uri":{},"diagnostics":[]}}}}"#,
+                        escape_json_str(&uri)
+                    );
+                    write_lsp_message(&mut writer, &notif)?;
+                }
+            }
+            "textDocument/hover" => {
+                if let Some(id) = id_raw {
+                    let hover_json = handle_hover(params, &docs).unwrap_or_else(|| "null".into());
+                    write_lsp_response(&mut writer, &id, &hover_json)?;
+                }
+            }
+            "textDocument/definition" => {
+                if let Some(id) = id_raw {
+                    let def_json = handle_definition(params, &docs).unwrap_or_else(|| "null".into());
+                    write_lsp_response(&mut writer, &id, &def_json)?;
+                }
+            }
+            "textDocument/formatting" => {
+                if let Some(id) = id_raw {
+                    let edits_json = handle_formatting(params, &docs);
+                    write_lsp_response(&mut writer, &id, &edits_json)?;
+                }
+            }
+            "textDocument/codeAction" => {
+                if let Some(id) = id_raw {
+                    let actions_json = handle_code_actions(params, lang);
+                    write_lsp_response(&mut writer, &id, &actions_json)?;
+                }
+            }
+            _ => {
+                if let Some(id) = id_raw {
+                    write_lsp_response(&mut writer, &id, "null")?;
+                }
+            }
+        }
+
+        if shutdown_requested && method == "exit" {
+            break;
+        }
+    }
+
+    Ok(())
+}
+
+fn read_lsp_message<R: BufRead>(reader: &mut R) -> Result<Option<String>, String> {
+    let mut content_length: Option<usize> = None;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let n = reader
+            .read_line(&mut line)
+            .map_err(|e| format!("LSP read header error: {}", e))?;
+        if n == 0 {
+            return Ok(None);
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some(rest) = trimmed
+            .strip_prefix("Content-Length:")
+            .or_else(|| trimmed.strip_prefix("content-length:"))
+        {
+            content_length = rest.trim().parse::<usize>().ok();
+        }
+    }
+    let len = match content_length {
+        Some(l) => l,
+        None => return Ok(None),
+    };
+    let mut buf = vec![0u8; len];
+    reader
+        .read_exact(&mut buf)
+        .map_err(|e| format!("LSP read body error: {}", e))?;
+    String::from_utf8(buf)
+        .map(Some)
+        .map_err(|e| format!("LSP UTF-8 error: {}", e))
+}
+
+fn write_lsp_message<W: Write>(writer: &mut W, payload: &str) -> Result<(), String> {
+    let header = format!("Content-Length: {}\r\n\r\n", payload.len());
+    writer
+        .write_all(header.as_bytes())
+        .and_then(|_| writer.write_all(payload.as_bytes()))
+        .and_then(|_| writer.flush())
+        .map_err(|e| format!("LSP write error: {}", e))
+}
+
+fn write_lsp_response<W: Write>(writer: &mut W, id_raw: &str, result_raw: &str) -> Result<(), String> {
+    let payload = format!(
+        r#"{{"jsonrpc":"2.0","id":{},"result":{}}}"#,
+        id_raw, result_raw
+    );
+    write_lsp_message(writer, &payload)
+}
+
+fn json_val_to_raw(v: &JsonVal) -> String {
+    match v {
+        JsonVal::Num(n) => {
+            if n.fract() == 0.0 && *n >= i64::MIN as f64 && *n <= i64::MAX as f64 {
+                (*n as i64).to_string()
+            } else {
+                n.to_string()
+            }
+        }
+        JsonVal::Str(s) => escape_json_str(s),
+        JsonVal::Bool(b) => b.to_string(),
+        JsonVal::Null => "null".into(),
+        _ => "null".into(),
+    }
+}
+
+fn get_obj<'a>(v: Option<&'a JsonVal>) -> Option<&'a std::collections::BTreeMap<String, JsonVal>> {
+    match v {
+        Some(JsonVal::Obj(m)) => Some(m),
+        _ => None,
+    }
+}
+
+fn get_str<'a>(m: &'a std::collections::BTreeMap<String, JsonVal>, k: &str) -> Option<&'a str> {
+    match m.get(k) {
+        Some(JsonVal::Str(s)) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+fn extract_doc_uri(params: Option<&JsonVal>) -> Option<String> {
+    let td = get_obj(get_obj(params)?.get("textDocument"))?;
+    get_str(td, "uri").map(|s| s.to_string())
+}
+
+fn extract_did_open(params: Option<&JsonVal>) -> Option<(String, String)> {
+    let td = get_obj(get_obj(params)?.get("textDocument"))?;
+    let uri = get_str(td, "uri")?.to_string();
+    let text = get_str(td, "text")?.to_string();
+    Some((uri, text))
+}
+
+fn extract_did_change(params: Option<&JsonVal>) -> Option<(String, String)> {
+    let p = get_obj(params)?;
+    let td = get_obj(p.get("textDocument"))?;
+    let uri = get_str(td, "uri")?.to_string();
+    let changes = match p.get("contentChanges") {
+        Some(JsonVal::Arr(arr)) => arr,
+        _ => return None,
+    };
+    let last = changes.last()?;
+    let text = get_str(get_obj(Some(last))?, "text")?.to_string();
+    Some((uri, text))
+}
+
+fn extract_uri_and_pos(params: Option<&JsonVal>) -> Option<(String, usize, usize)> {
+    let p = get_obj(params)?;
+    let td = get_obj(p.get("textDocument"))?;
+    let uri = get_str(td, "uri")?.to_string();
+    let pos = get_obj(p.get("position"))?;
+    let line = match pos.get("line") {
+        Some(JsonVal::Num(n)) => *n as usize,
+        _ => return None,
+    };
+    let ch = match pos.get("character") {
+        Some(JsonVal::Num(n)) => *n as usize,
+        _ => return None,
+    };
+    Some((uri, line, ch))
+}
+
+fn check_document_diagnostics(uri: &str, source: &str, lang: Lang) -> Vec<Diagnostic> {
+    let tokens = match lexer::tokenize(source) {
+        Ok(t) => t,
+        Err((msg, span)) => {
+            return vec![Diagnostic::error_localized(
+                "lex",
+                uri,
+                None,
+                &[],
+                msg,
+                None,
+                lang,
+                Some(source),
+                Some(&span),
+            )];
+        }
+    };
+    let program = match parser::Parser::new(tokens).parse_program() {
+        Ok(p) => p,
+        Err(e) => {
+            return vec![Diagnostic::error_localized(
+                "parse",
+                uri,
+                None,
+                &[],
+                e.message,
+                None,
+                lang,
+                Some(source),
+                Some(&e.span),
+            )];
+        }
+    };
+    let mut checker = TypeChecker::new();
+    if let Err(e) = checker.check_program(&program) {
+        return vec![Diagnostic::error_localized(
+            "typecheck",
+            uri,
+            None,
+            &[],
+            e.message,
+            None,
+            lang,
+            Some(source),
+            Some(&e.span),
+        )];
+    }
+    Vec::new()
+}
+
+fn publish_diagnostics<W: Write>(
+    writer: &mut W,
+    uri: &str,
+    source: &str,
+    lang: Lang,
+) -> Result<(), String> {
+    let diags = check_document_diagnostics(uri, source, lang);
+    let mut items = Vec::with_capacity(diags.len());
+    for d in &diags {
+        let line0 = d.line.unwrap_or(1).saturating_sub(1);
+        let col0 = d.column.unwrap_or(1).saturating_sub(1);
+        let full_msg = match &d.help {
+            Some(h) if !h.is_empty() => format!("{}\nHelp: {}", d.message, h),
+            _ => d.message.clone(),
+        };
+        let code_str = d.code.as_deref().unwrap_or("NK0000");
+        items.push(format!(
+            r#"{{"range":{{"start":{{"line":{},"character":{}}},"end":{{"line":{},"character":{}}}}},"severity":1,"code":{},"source":"nokymac","message":{}}}"#,
+            line0,
+            col0,
+            line0,
+            col0 + 1,
+            escape_json_str(code_str),
+            escape_json_str(&full_msg)
+        ));
+    }
+    let notif = format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{{"uri":{},"diagnostics":[{}]}}}}"#,
+        escape_json_str(uri),
+        items.join(",")
+    );
+    write_lsp_message(writer, &notif)
+}
+
+fn word_at(source: &str, line0: usize, col0: usize) -> Option<String> {
+    let line = source.lines().nth(line0)?;
+    let bytes = line.as_bytes();
+    if bytes.is_empty() {
+        return None;
+    }
+    let idx = col0.min(bytes.len().saturating_sub(1));
+    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    if !is_ident(bytes[idx]) {
+        return None;
+    }
+    let mut start = idx;
+    while start > 0 && is_ident(bytes[start - 1]) {
+        start -= 1;
+    }
+    let mut end = idx + 1;
+    while end < bytes.len() && is_ident(bytes[end]) {
+        end += 1;
+    }
+    Some(line[start..end].to_string())
+}
+
+fn handle_hover(params: Option<&JsonVal>, docs: &HashMap<String, String>) -> Option<String> {
+    let (uri, line0, col0) = extract_uri_and_pos(params)?;
+    let source = docs.get(&uri)?;
+    let word = word_at(source, line0, col0)?;
+
+    // 1. Check user declarations in current document
+    if let Ok(tokens) = lexer::tokenize(source) {
+        if let Ok(prog) = parser::Parser::new(tokens).parse_program() {
+            let manifest = inspect_program(&uri, &prog);
+            for f in &manifest.functions {
+                if f.name == word {
+                    let mut md = format!(
+                        "```nokyma\nfn {}({}) -> {}\n```",
+                        f.name,
+                        f.params.join(", "),
+                        f.return_type
+                    );
+                    if !f.docs.is_empty() {
+                        md.push_str("\n\n");
+                        md.push_str(&f.docs.join("\n"));
+                    }
+                    if !f.requires.is_empty() {
+                        md.push_str(&format!("\n\n**Requires:** `{}`", f.requires.join("`, `")));
+                    }
+                    if !f.ensures.is_empty() {
+                        md.push_str(&format!("\n\n**Ensures:** `{}`", f.ensures.join("`, `")));
+                    }
+                    if !f.capabilities.is_empty() {
+                        md.push_str(&format!(
+                            "\n\n**Capabilities:** `{}`",
+                            f.capabilities.join("`, `")
+                        ));
+                    }
+                    return Some(format!(
+                        r#"{{"contents":{{"kind":"markdown","value":{}}}}}"#,
+                        escape_json_str(&md)
+                    ));
+                }
+            }
+            for decl in &prog.declarations {
+                if let TopLevelDecl::Struct(s) = &decl.node {
+                    if s.name == word {
+                        let fields: Vec<String> = s
+                            .fields
+                            .iter()
+                            .map(|f| f.name.clone())
+                            .collect();
+                        let md = format!(
+                            "```nokyma\nstruct {} {{ {} }}\n```",
+                            s.name,
+                            fields.join(", ")
+                        );
+                        return Some(format!(
+                            r#"{{"contents":{{"kind":"markdown","value":{}}}}}"#,
+                            escape_json_str(&md)
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Check stdlib catalog
+    for cat in collect_stdlib_categories() {
+        for f in cat.functions {
+            if f.name == word {
+                let mut md = format!("```nokyma\n{}\n```\n\n{}", f.signature, f.summary);
+                if !f.linear_note.is_empty() {
+                    md.push_str(&format!("\n\n*Perceus / Capabilities:* {}", f.linear_note));
+                }
+                return Some(format!(
+                    r#"{{"contents":{{"kind":"markdown","value":{}}}}}"#,
+                    escape_json_str(&md)
+                ));
+            }
+        }
+    }
+
+    None
+}
+
+fn byte_offset_to_line_col(source: &str, offset: usize) -> (usize, usize) {
+    let clamped = offset.min(source.len());
+    let prefix = &source[..clamped];
+    let line = prefix.bytes().filter(|&b| b == b'\n').count();
+    let col = prefix
+        .rsplit('\n')
+        .next()
+        .map(|s| s.len())
+        .unwrap_or(0);
+    (line, col)
+}
+
+fn handle_definition(params: Option<&JsonVal>, docs: &HashMap<String, String>) -> Option<String> {
+    let (uri, line0, col0) = extract_uri_and_pos(params)?;
+    let source = docs.get(&uri)?;
+    let word = word_at(source, line0, col0)?;
+
+    let tokens = lexer::tokenize(source).ok()?;
+    let prog = parser::Parser::new(tokens).parse_program().ok()?;
+
+    for decl in &prog.declarations {
+        let matched = match &decl.node {
+            TopLevelDecl::Fn(f) => f.name == word,
+            TopLevelDecl::Struct(s) => s.name == word,
+            TopLevelDecl::Type(t) => t.name == word,
+            TopLevelDecl::Interface(i) => i.name == word,
+            TopLevelDecl::Task(t) => t.name == word,
+            _ => false,
+        };
+        if matched {
+            let (sl, sc) = byte_offset_to_line_col(source, decl.span.start);
+            let (el, ec) = byte_offset_to_line_col(source, decl.span.end);
+            return Some(format!(
+                r#"{{"uri":{},"range":{{"start":{{"line":{},"character":{}}},"end":{{"line":{},"character":{}}}}}}}"#,
+                escape_json_str(&uri),
+                sl,
+                sc,
+                el,
+                ec
+            ));
+        }
+    }
+    None
+}
+
+fn handle_formatting(params: Option<&JsonVal>, docs: &HashMap<String, String>) -> String {
+    let uri = match extract_doc_uri(params) {
+        Some(u) => u,
+        None => return "[]".into(),
+    };
+    let source = match docs.get(&uri) {
+        Some(s) => s,
+        None => return "[]".into(),
+    };
+    let formatted = match format_source(source) {
+        Ok(f) => f,
+        Err(_) => return "[]".into(),
+    };
+    let end_line = source.lines().count();
+    format!(
+        r#"[{{"range":{{"start":{{"line":0,"character":0}},"end":{{"line":{},"character":0}}}},"newText":{}}}]"#,
+        end_line + 1,
+        escape_json_str(&formatted)
+    )
+}
+
+fn handle_code_actions(params: Option<&JsonVal>, lang: Lang) -> String {
+    let p = match get_obj(params) {
+        Some(m) => m,
+        None => return "[]".into(),
+    };
+    let ctx = match get_obj(p.get("context")) {
+        Some(m) => m,
+        None => return "[]".into(),
+    };
+    let diags = match ctx.get("diagnostics") {
+        Some(JsonVal::Arr(arr)) => arr,
+        _ => return "[]".into(),
+    };
+    let mut actions = Vec::new();
+    for d in diags {
+        if let JsonVal::Obj(m) = d {
+            if let Some(code) = get_str(m, "code") {
+                if let Some(h) = explain_help(code, &[], lang) {
+                    let title = format!("Explain {}: {}", code, h);
+                    actions.push(format!(
+                        r#"{{"title":{},"kind":"quickfix"}}"#,
+                        escape_json_str(&title)
+                    ));
+                }
+            }
+        }
+    }
+    format!("[{}]", actions.join(","))
+}

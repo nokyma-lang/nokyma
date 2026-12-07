@@ -1,0 +1,19 @@
+/// Pure helper tested by native `test` blocks.
+fn add(a: Int, b: Int) -> Int {
+    return a + b
+}
+
+test "arithmetic and pipeline" {
+    let total = add(20, 22)
+    assert(total == 42, "20 + 22 must equal 42")
+}
+
+test "deterministic clock and exact ISO 4217 money" {
+    let clk = clock_fixed(1770000000000)
+    let now_ms = clock_now_ms(clk)
+    let iso = i18n_format_iso8601(now_ms, "UTC")
+    assert(iso != "", "ISO timestamp must be non-empty")
+    let eur = money_from_minor(1999, "EUR")
+    let formatted = money_format("en-US", eur, "symbol")
+    assert(formatted == "€19.99", "EUR money must format deterministically")
+}

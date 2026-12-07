@@ -1,42 +1,36 @@
 <p align="right"><a href="README.md">English</a> | <strong>Español</strong></p>
 
-# Nokyma (`nokymac` v0.6.0) — Lenguaje de Sistemas AI-First, Compilador Nativo AOT y Runtime i18n Global
+<p align="center">
+  <img src="assets/logo.jpeg" alt="Nokyma — The LLM-Native Language" width="220" />
+</p>
 
-**Nokyma** (`.nk`) es un **lenguaje de programación de sistemas AI-First** y un Cargo Workspace en Rust sin dependencias superfluas, diseñado para generación determinista de código por agentes LLM y auditoría humana inmediata:
+<h1 align="center">Nokyma (<code>nokymac</code> v0.7.0) — El Lenguaje de Sistemas LLM-Native</h1>
 
-- **Memoria Lineal Perceus**: cero recolector de basura (GC), cero anotaciones manuales de *lifetimes*, limpieza determinista RAII vía `PERCEUS_DROP`.
-- **Contratos de Interfaz Liskov**: `interface` / `impl` con precondiciones `requires`, postcondiciones `ensures` y tipos refinados `where`.
-- **Seguridad por Capacidades Zero-Trust**: sin autoridad ambiental — toda frontera de E/S exige una capacidad explícita (`FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `ClockCap`, `PgCap`, `MongoCap`, `QueueCap`, `SftpCap`, `EmailCap`).
-- **Compilación Nativa AOT (`-O3` SIMD)**: compila `.nk` directamente a binarios ELF nativos con paridad frente a Rust (`98.8 ms` vs `98.9 ms`), `1.8x` más rápido que Go y `52x`–`641x` más rápido que Python 3.12 ([ver benchmarks](docs/human_ready/benchmarks.md)).
-- **i18n Global y Dinero Exacto (`nokyma-i18n`)**: **diagnósticos del compilador en 8 idiomas** (`NK0001`–`NK2900` en `en`, `es`, `fr`, `de`, `pt`, `it`, `ja`, `zh`), `nokymac explain`, `Money` exacto ISO 4217 en enteros, 13 locales CLDR, 22 zonas horarias IANA con DST, plurales CLDR, mensajes ICU y negociación RFC 4647 `Accept-Language`.
-- **Seguridad *Supply-Chain* y Protocolo AI**: paquetes firmados con Ed25519 (RFC 8032) anclados al hash canónico AST + `nokyma.policy.json`, **servidor MCP JSON-RPC 2.0** nativo (`nokymac mcp`) y corpus de entrenamiento LLM autogenerado (`llms-full.txt`, `llm_training_examples.jsonl`).
+<p align="center">
+  <strong>Memoria Lineal Perceus · Capacidades Zero-Trust · Nativo AOT <code>-O3</code> SIMD · i18n Global y Dinero Exacto · <code>fmt</code> / <code>lsp</code> / <code>test</code> · Registro Ed25519 · MCP Nativo</strong>
+</p>
+
+---
+
+## Por qué los LLMs (y Equipos de Ingeniería) Eligen Nokyma
+
+Nokyma (`.nk`) está diseñado desde cero para la **colaboración LLM-a-LLM** y sistemas de **producción auditables por humanos**:
+
+1. **Seguridad de Memoria y Transacciones sin Pelear con *Lifetimes***: la propiedad lineal Perceus (`unique` + `PERCEUS_DROP` determinista) ejecuta `ROLLBACK` automático en `PgTx`/`KvTx`, HTTP `500` en `HttpReply` y reencolado/DLQ en `QueueMsg` — sin recolector de basura ni la fricción de `'a` / `Arc<Mutex<T>>`.
+2. **Protocolo Nativo LLM-a-LLM (Anti *Prompt-Injection*)**: `requires` / `ensures` / `where` + `nokymac inspect --json` + `nokymac mcp` permiten que un Agente A pase a un Agente B **solo interfaces verificadas**, ahorrando ~90% de tokens sin leer código no confiable.
+3. ***Supply Chain* Zero-Trust frente a Código de Otros Agentes**: paquetes firmados con Ed25519 (RFC 8032) anclados al hash canónico AST + `nokyma.toml` / `nokyma.lock` + `allow_caps = ["PURE_COMPUTATION"]` garantizan matemáticamente que una librería externa no puede leer secretos ni abrir sockets.
+4. **Runtime de Producción Completo (Cero Bloat)**: 170 primitivas stdlib en 11 crates con cero dependencias externas (`JsonDoc` `O(1)`, PostgreSQL + Outbox + MongoDB, HTTP, colas, SFTP, Email, `Money` exacto ISO 4217, 13 locales CLDR, 22 zonas IANA con DST) + compilación nativa AOT `-O3` SIMD a velocidad de Rust (`98.8 ms` vs `98.9 ms`, `1.8x` más rápido que Go, `52x`–`641x` más rápido que Python).
+5. **Bucle de Auto-Corrección Determinista y DX Completa**: 39 códigos estables (`NK0001`–`NK2900`) en **8 idiomas**, `nokymac explain --json`, formateador canónico `nokymac fmt`, servidor nativo `nokymac lsp`, ejecutor nativo `nokymac test` (`--json`/`--junit`) y Portal de API navegable estilo Rustdoc/Javadoc.
 
 ---
 
 ## Repositorios de la Organización `nokyma-lang`
 
-El ecosistema [`nokyma-lang`](https://github.com/nokyma-lang) sigue una topología **Híbrida (Monorepo Core + Repositorios Satélite)**:
-
 | Repositorio | Responsabilidad |
 | :--- | :--- |
-| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(este repo)* | Compilador core (`nokymac`), 11 crates zero-dependency de stdlib/runtime (`crates/nokyma-*`), servidor MCP, portal `nokymac doc` y GitHub Releases con binarios `nokymac`. |
-| [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) | Playground Web interactivo independiente en 8 idiomas, servidor sandbox del compilador e imagen Docker que consume releases de `nokymac`. |
-| [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) | Aplicaciones escaparate en `.nk` (PetShop CQRS API con PostgreSQL 16 + Transactional Outbox + MongoDB 7 + i18n en 8 idiomas) consumiendo `nokymac` como un usuario externo. |
-
----
-
-## ¿Qué hace único a Nokyma en Producción y Enjambres Multi-Agente?
-
-| Reto Real en Producción | Lenguajes Tradicionales (C++/Java/Python/JS) | **Nokyma (`nokymac` v0.6.0)** |
-| :--- | :--- | :--- |
-| **Velocidad CPU / Álgebra SIMD** | Python es 50x–600x más lento; C++ sacrifica seguridad de memoria | **`nokymac build --native` (`-O3` SIMD + Perceus Zero-Copy)**: paridad con Rust (`98.8 ms` vs `98.9 ms`), `1.8x` más rápido que Go y `52x`–`641x` más rápido que Python ([ver benchmarks](docs/human_ready/benchmarks.md)) |
-| **Internacionalización y Dinero Exacto** | `Float` rompe céntimos; zonas horarias y plurales exigen librerías pesadas | **`crates/nokyma-i18n` (0 deps)**: 13 locales CLDR, `Money` exacto ISO 4217 (`i64` minor units + `i128` HALF-EVEN + reparto sin pérdida), 22 zonas IANA con DST, `ClockCap`, plurales CLDR, mensajes ICU y `Accept-Language` |
-| **Diagnósticos Multi-Idioma para LLMs** | Mensajes ad-hoc en un solo idioma sin códigos estables | **39 códigos estables `NK0001`–`NK2900` en 8 idiomas** (`en`, `es`, `fr`, `de`, `pt`, `it`, `ja`, `zh`), impresora de tipos legible, `nokymac explain <NKxxxx>` y `nokymac run --json` |
-| **Ataques *Supply-Chain* entre Agentes** | Un paquete `npm`/`pip` malicioso roba secretos al importarse | **Paquetes firmados Ed25519 (RFC 8032) anclados al hash canónico AST + `nokyma.policy.json`** (`allow_caps = ["PURE_COMPUTATION"]` bloquea capacidades no autorizadas antes de compilar) |
-| **Autoridad Ambiental** | Cualquier librería lee `/etc` o abre sockets sin declararlo | **Object-Capability Security** desacoplada en [`crates/nokyma-*`](crates/README.md) con cero dependencias externas |
-| **Rendimiento JSON / SQL y Ergonomía HTTP** | Re-parseos ocultos o cadenas JSON escapadas a mano | **`JsonDoc` de pasada única (`O(log K)` / `O(1)`)** + **`pg_query_doc` sobre pool** + **`reply \|> http_json(status, Struct)`** con schemas OpenAPI 3.1 automáticos |
-| **Fugas de Transacciones / Sockets / Colas** | `try/catch/finally` olvidados dejan bloqueos colgados o pierden mensajes | **Perceus RAII determinista**: un `return` temprano dispara `PERCEUS_DROP`, ejecutando **`ROLLBACK` en `PgTx`/`KvTx`**, **HTTP 500 en `HttpReply`** y **reencolado/DLQ en `QueueMsg`** |
-| **Protocolo con Agentes LLM y Entrenamiento** | Leer miles de líneas (riesgo de *prompt-injection*) y docs desactualizadas | **`nokymac mcp` (con `lang` y `nokyma_explain`) + `nokymac inspect`**, doctests `///` compilados y corpus autogenerado **`llms-full.txt` + `llm_training_examples.jsonl`** |
+| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(este repo)* | Compilador core (`nokymac`), 11 crates stdlib zero-dependency, `fmt`/`lsp`/`test`, registro Ed25519, servidor MCP, Portal API v2 y GitHub Releases. |
+| [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) | Playground Web interactivo independiente en 8 idiomas con sandbox de capacidades consumiendo releases de `nokymac`. |
+| [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) | Aplicaciones escaparate en `.nk` (PetShop CQRS con PostgreSQL 16 + Outbox + MongoDB 7 + i18n en 8 idiomas, paquetes firmados Ed25519 y benchmarks AOT). |
 
 ---
 
@@ -44,61 +38,49 @@ El ecosistema [`nokyma-lang`](https://github.com/nokyma-lang) sigue una topolog�
 
 ```mermaid
 flowchart LR
-    P1["Fase 1 ✅<br/>Core nokymac<br/>(Perceus, Linealidad,<br/>ADTs, Bytecode VM)"] --> P2["Fase 2 ✅<br/>Runtime, CQRS y MCP<br/>(Liskov, Caps, PG+Mongo,<br/>HTTP/Queue/SFTP/Email)"]
-    P2 --> P3["Fase 3 ✅<br/>Ergonomía y Corpus<br/>(http_json + OpenAPI,<br/>ConfigCap, JsonDoc O(1))"]
-    P3 --> P4["Fase 4 ✅<br/>Workspace, AOT y Ed25519<br/>(Crates nokyma-*, -O3 SIMD,<br/>nokyma.policy.json)"]
-    P4 --> P5["Fase 5 ✅<br/>Web Playground<br/>(UI 8 idiomas, Sandbox,<br/>run --json, Docker)"]
-    P5 --> P6["Fase 6 ✅<br/>i18n Global y Money<br/>(NKxxxx 8 idiomas, CLDR,<br/>ISO 4217, 169 stdlib)"]
-    P6 --> P7["Fase 7 🚧<br/>DX y Ecosistema<br/>(fmt, lsp, test,<br/>Registro y GPU)"]
+    P1["Fase 1 ✅<br/>Compilador Core<br/>(Perceus, ADTs, VM)"] --> P2["Fase 2 ✅<br/>Runtime, CQRS y MCP"]
+    P2 --> P3["Fase 3 ✅<br/>OpenAPI, ConfigCap,<br/>JsonDoc y Corpus"]
+    P3 --> P4["Fase 4 ✅<br/>Workspace, AOT -O3<br/>y Política Ed25519"]
+    P4 --> P5["Fase 5 ✅<br/>Web Playground<br/>y CLI Máquina"]
+    P5 --> P6["Fase 6 ✅<br/>i18n Global, Money<br/>y NKxxxx 8 Idiomas"]
+    P6 --> P7["Fase 7 ✅<br/>Portal v2, fmt, lsp,<br/>test y Registro"]
+    P7 --> P8["Fase 8 🚧<br/>Map/Result/?, TLS 1.3,<br/>VS Code e IntelliJ"]
 ```
-
-Consulta la trazabilidad completa en [**`ROADMAP.es.md`**](ROADMAP.es.md) ([English](ROADMAP.md)) y el desglose de crates autónomos en [**`crates/README.md`**](crates/README.md).
 
 ---
 
-## Documentación, Portal de API y Corpus LLM
+## Documentación, Portal de API Navegable y Corpus LLM
 
-### Referencia de API, OpenAPI 3.1 y Corpus LLM ([`docs/api/`](docs/api/)) — *Autogenerado por `nokymac doc` + GitHub Pages*
-- [**Portal Interactivo HTML**](https://nokyma-lang.github.io/nokyma/) ([`docs/api/index.html`](docs/api/index.html)) — Buscador instantáneo de las **169 primitivas stdlib**, contratos `.nk` y rutas REST.
-- [**Especificación OpenAPI 3.1 (`docs/api/openapi.json`)**](docs/api/openapi.json) — Con `components.schemas` extraídos estáticamente de los `struct` de `http_json`.
-- [**Corpus RAG / Fine-Tuning para LLMs (`llms.txt`, `llms-full.txt`, `llm_training_examples.jsonl`)**](docs/api/llms.txt) — Dataset verificado por el compilador (**192 ejemplos JSONL**).
-- [**Referencia Stdlib (`docs/api/stdlib_reference.md`)**](docs/api/stdlib_reference.md) y [**Manifiestos de Módulos (`docs/api/modules_reference.md`)**](docs/api/modules_reference.md).
-
-### Para Humanos ([`docs/human_ready/`](docs/human_ready/))
-- [**Filosofía AI-First**](docs/human_ready/philosophy.md) · [**Tutorial Rápido**](docs/human_ready/tutorial.md) · [**Manual de Referencia del Lenguaje**](docs/human_ready/language_reference.md) · [**Arquitectura Workspace y AOT**](docs/human_ready/architecture.md) · [**Benchmarks vs C/Rust/Go/Python**](docs/human_ready/benchmarks.md) · [**Plan Estratégico y Contribución**](docs/human_ready/roadmap_and_contributing.md).
-
-### Para Agentes de IA y LLMs ([`docs/ai_ready/`](docs/ai_ready/))
-- [**Índice AI-Ready (`docs/ai_ready/README.md`)**](docs/ai_ready/README.md) · [**System Prompt y Stdlib**](docs/ai_ready/system_prompt.md) · [**Gramática EBNF**](docs/ai_ready/grammar.ebnf) · [**Reglas de Memoria Perceus**](docs/ai_ready/memory_rules.md) · [**Contrato CLI, `build`, `pkg` y MCP**](docs/ai_ready/diagnostics_and_cli.md).
+- [**Portal Interactivo API v2 (Menú Lateral + Búsqueda `Ctrl+K`)**](https://nokyma-lang.github.io/nokyma/) — Explora las **170 primitivas stdlib**, contratos `.nk` y rutas OpenAPI 3.1.
+- [**Internos del Compilador (Rustdoc)**](https://nokyma-lang.github.io/nokyma/rustdoc/nokymac/index.html) — Documentación Rust completa de `nokymac` y los 11 crates.
+- [**Corpus LLM RAG / SFT (`llms.txt`, `llms-full.txt`, `llm_training_examples.jsonl`)**](https://nokyma-lang.github.io/nokyma/llms.txt) — Dataset verificado por el compilador.
+- **Guías Humanas**: [`docs/human_ready/`](docs/human_ready/) ([Filosofía](docs/human_ready/philosophy.md) · [Tutorial](docs/human_ready/tutorial.md) · [LRM](docs/human_ready/language_reference.md) · [Benchmarks](docs/human_ready/benchmarks.md)).
+- **Especificaciones AI-Ready**: [`docs/ai_ready/`](docs/ai_ready/) ([System Prompt](docs/ai_ready/system_prompt.md) · [Gramática EBNF](docs/ai_ready/grammar.ebnf) · [Reglas Perceus](docs/ai_ready/memory_rules.md) · [CLI y MCP](docs/ai_ready/diagnostics_and_cli.md)).
 
 ---
 
 ## Inicio Rápido
 
-**Requisitos:** Rust (`cargo`) y compilador C11 (`gcc`/`cc` para `--native`) — **0 dependencias externas** en todos los crates de [`crates/`](crates/README.md) y solo `logos` + `serde` en el compilador raíz.
-
 ```bash
-# 1. Ejecutar todas las pruebas del workspace (25 suites de integración + doctests)
+# 1. Ejecutar todas las pruebas del workspace (28 suites de integración + doctests)
 REQUIRE_DB_TESTS=1 cargo test --workspace --locked
 
-# 2. Comprobar, ejecutar y explicar diagnósticos en 8 idiomas (en, es, fr, de, pt, it, ja, zh)
+# 2. Formatear, ejecutar tests nativos .nk (JSON / JUnit) o iniciar el servidor LSP
+cargo run -- fmt --check demo/native_tests
+cargo run -- test --json demo/native_tests
+cargo run -- lsp
+
+# 3. Comprobar, ejecutar y explicar diagnósticos en 8 idiomas (en, es, fr, de, pt, it, ja, zh)
 cargo run -- --lang es check --json demo/pet_shop/server.nk
 cargo run -- --lang ja explain NK1201
-cargo run -- run --json demo/aot_benchmarks/fib_collatz.nk
 
-# 3. Compilar a binario nativo ELF (-O3 SIMD) y ejecutar benchmarks frente a C, Rust, Go y Python
-cargo run --release -- build --native -o /tmp/fib_aot demo/aot_benchmarks/fib_collatz.nk && /tmp/fib_aot
-bash benches/run_benchmarks.sh
-
-# 4. Verificar paquetes firmados Ed25519 y política de capacidades
+# 4. Inicializar manifiesto, publicar y descargar paquetes firmados Ed25519
+cargo run -- pkg init --name mi-servicio --dir /tmp/mi-servicio
 cargo run -- pkg verify demo/signed_packages/vendor/pure_pricing/lib.nk --allow-caps PURE_COMPUTATION
-cargo run -- run demo/signed_packages/app/main.nk
 
-# 5. Levantar stack completo Docker PetShop CQRS + Web Playground (API :8080, Playground :8090)
-docker compose up -d --build
-
-# 6. Regenerar Portal API Docs + Corpus JSONL o iniciar el servidor MCP JSON-RPC 2.0
+# 5. Compilar a binario nativo ELF (-O3 SIMD) o regenerar el Portal API v2
+cargo run --release -- build --native -o /tmp/fib_aot demo/aot_benchmarks/fib_collatz.nk && /tmp/fib_aot
 cargo run -- doc --out docs/api demo
-cargo run -- mcp
 ```
 
 ## Licencia

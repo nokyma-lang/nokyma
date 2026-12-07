@@ -197,7 +197,7 @@ impl TypeChecker {
                         );
                     }
                 },
-                TopLevelDecl::Impl(_) | TopLevelDecl::Import(_) => {}
+                TopLevelDecl::Impl(_) | TopLevelDecl::Import(_) | TopLevelDecl::Test(_) => {}
             }
         }
 
@@ -256,6 +256,17 @@ impl TypeChecker {
             match &decl.node {
                 TopLevelDecl::Fn(f) => self.check_fn(f, &decl.span)?,
                 TopLevelDecl::Task(t) => self.check_task(t)?,
+                TopLevelDecl::Test(t) => {
+                    let synth = FnDecl {
+                        docs: t.docs.clone(),
+                        name: format!("__test_{}", t.name),
+                        params: Vec::new(),
+                        return_type: None,
+                        contracts: Vec::new(),
+                        body: t.body.clone(),
+                    };
+                    self.check_fn(&synth, &decl.span)?;
+                }
                 _ => {}
             }
         }

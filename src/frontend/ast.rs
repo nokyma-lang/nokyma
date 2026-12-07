@@ -29,6 +29,7 @@ pub enum TopLevelDecl {
     Fn(FnDecl),
     Task(TaskDecl),
     Struct(StructDecl),
+    Test(TestDecl),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -135,6 +136,14 @@ pub struct TaskDecl {
     pub docs: Vec<String>,
     pub name: String,
     pub params: Vec<Param>,
+    pub body: Block,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TestDecl {
+    #[serde(default)]
+    pub docs: Vec<String>,
+    pub name: String,
     pub body: Block,
 }
 

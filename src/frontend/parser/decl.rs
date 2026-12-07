@@ -287,6 +287,27 @@ impl Parser {
         })
     }
 
+    pub(super) fn parse_test_decl(&mut self, docs: Vec<String>) -> Result<TestDecl, ParseError> {
+        self.expect(Token::KwTest)?;
+        let name = match self.peek_token() {
+            Some(Token::StringLit(s)) => {
+                self.advance();
+                s
+            }
+            _ => {
+                return Err(ParseError {
+                    message: "Expected string literal test name after 'test'".into(),
+                    span: self.current_span(),
+                });
+            }
+        };
+        Ok(TestDecl {
+            docs,
+            name,
+            body: self.parse_block()?,
+        })
+    }
+
     fn parse_param(&mut self) -> Result<Param, ParseError> {
         let qualifier = if self.match_token(Token::KwUnique) {
             Some(LinearQualifier::Unique)

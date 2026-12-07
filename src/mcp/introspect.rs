@@ -460,6 +460,9 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                     capabilities,
                 });
             }
+            TopLevelDecl::Test(t) => {
+                scan_block_minted_caps(&t.body, &mut minted_caps);
+            }
         }
     }
 

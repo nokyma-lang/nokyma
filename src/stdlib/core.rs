@@ -62,6 +62,14 @@ pub fn format_value(val: &Value) -> String {
 
 pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, String>> {
     match func_name {
+        "assert" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::Bool(true)), _) => Ok(Value::Unit),
+            (Some(Value::Bool(false)), Some(Value::String(msg))) => {
+                Err(format!("Assertion failed: {}", msg))
+            }
+            (Some(Value::Bool(false)), _) => Err("Assertion failed".to_string()),
+            _ => Err("assert(cond, msg) requires (Bool, String)".to_string()),
+        }),
         "print" => Some(if let Some(val) = eval_args.first() {
             let line = format_value(val);
             let captured = stdout_sink()

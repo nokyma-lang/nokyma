@@ -26,6 +26,7 @@ pub enum Token {
     #[token("Channel")] KwChannel,
     #[token("fn")] KwFn,
     #[token("task")] KwTask,
+    #[token("test")] KwTest,
     #[token("let")] KwLet,
     #[token("mut")] KwMut,
     #[token("if")] KwIf,

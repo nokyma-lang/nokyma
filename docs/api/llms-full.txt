@@ -1504,6 +1504,15 @@ fn demo_i18n_fold() -> String {
 ### Primitivas Base, Strings y Concurrencia
 Funciones polimórficas, manipulación de cadenas para enrutamiento y canales Share-Nothing.
 
+#### `fn assert(cond: Bool, msg: String) -> Unit`
+- **Memoria/Propiedad:** Core testing assertion
+- **Comportamiento:** Verifies a boolean condition at runtime and aborts with `Assertion failed: <msg>` if false; ideal for `test "..." { ... }` blocks.
+```nokyma
+test "basic math" {
+    assert(21 * 2 == 42, "21 * 2 must equal 42")
+}
+```
+
 #### `fn print(valor: T) -> Unit`
 - **Memoria/Propiedad:** Polimórfica
 - **Comportamiento:** Imprime cualquier valor tipado en la salida estándar formateado de forma determinista y devuelve `Unit`.
@@ -1781,6 +1790,14 @@ security_profile: CAPABILITY_GATED (required=[HttpListener, KvStore, QueueCap], 
 task gateway_rest(srv: HttpListener, cola: QueueCap, secreto: String) -> Unit
 fn consumir_cola_en_db(cola: QueueCap, store: KvStore) -> String
 fn main() -> String
+```
+
+### demo/native_tests/math_and_i18n_test.nk
+```nokyma
+# Nokyma AI Contract Header: demo/native_tests/math_and_i18n_test.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Pure helper tested by native `test` blocks.
+fn add(a: Int, b: Int) -> Int
 ```
 
 ### demo/pet_shop/create_pet.nk

@@ -198,6 +198,7 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
 
         if cat == "Primitivas Base, Strings y Concurrencia" {
             let polymorphic = [
+                ("assert", "fn assert(cond: Bool, msg: String) -> Unit", "Core testing assertion"),
                 ("print", "fn print(valor: T) -> Unit", "Polimórfica"),
                 ("to_string", "fn to_string(valor: T) -> String", "Polimórfica"),
                 ("json_stringify", "fn json_stringify(valor: T) -> String", "JSON canónico determinista"),

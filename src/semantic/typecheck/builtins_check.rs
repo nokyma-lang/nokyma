@@ -30,6 +30,32 @@ impl TypeChecker {
             }
             "send" => Some(self.check_builtin_send(args, env, fn_return_type, loop_depth, span)),
             "recv" => Some(self.check_builtin_recv(args, env, fn_return_type, loop_depth, span)),
+            "assert" => {
+                if args.len() != 2 {
+                    return Some(Err(TypeError {
+                        message: format!(
+                            "'assert(cond, msg)' expects 2 arguments, got {}",
+                            args.len()
+                        ),
+                        span: span.clone(),
+                    }));
+                }
+                let cond_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&cond_ty, &Self::simple_type("Bool"), span) {
+                    return Some(Err(e));
+                }
+                let msg_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&msg_ty, &Self::simple_type("String"), span) {
+                    return Some(Err(e));
+                }
+                Some(Ok(Self::simple_type("Unit")))
+            }
             "print" => {
                 if args.len() != 1 {
                     return Some(Err(TypeError {

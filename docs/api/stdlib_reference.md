@@ -1855,6 +1855,17 @@ fn demo_i18n_fold() -> String {
 
 Funciones polimórficas, manipulación de cadenas para enrutamiento y canales Share-Nothing.
 
+#### `fn assert(cond: Bool, msg: String) -> Unit`
+
+- **Descripción:** Verifies a boolean condition at runtime and aborts with `Assertion failed: <msg>` if false; ideal for `test "..." { ... }` blocks.
+- **Memoria / Perceus:** Core testing assertion
+
+```nokyma
+test "basic math" {
+    assert(21 * 2 == 42, "21 * 2 must equal 42")
+}
+```
+
 #### `fn print(valor: T) -> Unit`
 
 - **Descripción:** Imprime cualquier valor tipado en la salida estándar formateado de forma determinista y devuelve `Unit`.

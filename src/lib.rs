@@ -78,10 +78,13 @@
 pub mod codegen;
 pub mod diagnostics;
 pub mod docgen;
+pub mod fmt;
 pub mod i18n;
+pub mod lsp;
 pub mod mcp;
 pub mod pkg;
 pub mod stdlib;
+pub mod test_runner;
 
 /// Análisis léxico, carga de módulos `import` y árbol sintáctico abstracto (AST).
 pub mod frontend {
