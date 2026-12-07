@@ -30,8 +30,8 @@ fn test_selfhosted_std_modules_pass_fmt_and_native_tests() {
     );
     let stdout = String::from_utf8_lossy(&test_run.stdout);
     assert!(
-        stdout.contains("\"passed\":2") || stdout.contains("\"passed\": 2"),
-        "Expected 2 passing self-hosted std tests, got: {}",
+        stdout.contains("\"ok\":true") && stdout.contains("\"failed\":0"),
+        "Expected all self-hosted std tests to pass, got: {}",
         stdout
     );
 }

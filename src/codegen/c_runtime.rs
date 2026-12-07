@@ -617,6 +617,7 @@ static void nk_print_val(NkVal v, bool newline) {
 static NkVal nk_std_print(NkVal v) {
     nk_print_val(v, true);
     if (v.tag == NK_UNIT) printf("()\n");
+    fflush(stdout);
     nk_release(v);
     return nk_unit();
 }
@@ -737,12 +738,37 @@ extern void nk_cabi_jdoc_free(int64_t handle);
 extern char* nk_cabi_money_format(const char* locale, int64_t minor, const char* currency, const char* style);
 extern char* nk_cabi_i18n_format_iso8601(int64_t ms, const char* tz);
 extern char* nk_cabi_http_get(const char* url);
+extern int64_t nk_cabi_http_bind(const char* addr);
+extern char* nk_cabi_http_local_addr(int64_t handle);
+extern char* nk_cabi_http_serve_once(int64_t handle, int64_t status, const char* body);
+extern void nk_cabi_http_close(int64_t handle);
 
 static NkVal nk_cabi_take_str(char* raw) {
     if (!raw) return nk_str_lit("");
     NkVal s = nk_str_lit(raw);
     nk_cabi_str_free(raw);
     return s;
+}
+
+static NkVal nk_std_http_aot_bind(NkVal addr) {
+    int64_t h = nk_cabi_http_bind(addr.u.s->data);
+    nk_release(addr);
+    return nk_int(h);
+}
+
+static NkVal nk_std_http_aot_addr(NkVal handle) {
+    return nk_cabi_take_str(nk_cabi_http_local_addr(handle.u.i));
+}
+
+static NkVal nk_std_http_aot_serve_once(NkVal handle, NkVal status, NkVal body) {
+    NkVal out = nk_cabi_take_str(nk_cabi_http_serve_once(handle.u.i, status.u.i, body.u.s->data));
+    nk_release(body);
+    return out;
+}
+
+static NkVal nk_std_http_aot_close(NkVal handle) {
+    nk_cabi_http_close(handle.u.i);
+    return nk_unit();
 }
 
 static NkVal nk_std_json_parse(NkVal raw) {

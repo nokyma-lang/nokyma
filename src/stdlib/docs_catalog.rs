@@ -21,6 +21,31 @@ pub fn lookup_primitive_doc(name: &str) -> Option<PrimitiveDocMeta> {
 
 /// Catálogo completo de las 121 primitivas nativas y polimórficas de Nokyma.
 pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
+    // --- Native AOT Live HTTP Server Primitives (4) ---
+    PrimitiveDocMeta {
+        name: "http_aot_bind",
+        param_names: &["addr"],
+        summary: "Binds a native TCP HTTP/1.1 listener inside a standalone AOT ELF binary (`libnokyma_rt_cabi.a`) and returns a listener handle.",
+        example: "fn bind_srv() -> Int {\n    return http_aot_bind(\"127.0.0.1:0\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "http_aot_addr",
+        param_names: &["handle"],
+        summary: "Returns the bound local `ip:port` address of an AOT HTTP listener handle.",
+        example: "fn get_addr(h: Int) -> String {\n    return http_aot_addr(h)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "http_aot_serve_once",
+        param_names: &["handle", "status", "body"],
+        summary: "Accepts one live HTTP/1.1 request in a native AOT ELF server, replies with `status` + JSON `body`, and returns `\"METHOD PATH\"`.",
+        example: "fn serve_one(h: Int) -> String {\n    return http_aot_serve_once(h, 200, \"{\\\"ok\\\":true}\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "http_aot_close",
+        param_names: &["handle"],
+        summary: "Closes an AOT HTTP listener handle cleanly.",
+        example: "fn stop_srv(h: Int) {\n    http_aot_close(h)\n}",
+    },
     // --- Declarative Validation & 8-Language i18n Errors (7) ---
     PrimitiveDocMeta {
         name: "str_is_email",

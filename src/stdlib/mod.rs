@@ -1199,6 +1199,26 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_list(t_simple("String")), t_simple("String")],
             return_type: t_simple("String"),
         },
+        StdlibSignature {
+            name: "http_aot_bind",
+            params: vec![t_simple("String")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "http_aot_addr",
+            params: vec![t_simple("Int")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "http_aot_serve_once",
+            params: vec![t_simple("Int"), t_simple("Int"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "http_aot_close",
+            params: vec![t_simple("Int")],
+            return_type: t_simple("Unit"),
+        },
     ]
 }
 

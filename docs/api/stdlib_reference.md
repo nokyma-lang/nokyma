@@ -1450,6 +1450,50 @@ fn demo_req(net: NetCap) -> HttpResult {
 }
 ```
 
+#### `fn http_aot_bind(addr: String) -> Int`
+
+- **Descripción:** Binds a native TCP HTTP/1.1 listener inside a standalone AOT ELF binary (`libnokyma_rt_cabi.a`) and returns a listener handle.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn bind_srv() -> Int {
+    return http_aot_bind("127.0.0.1:0")
+}
+```
+
+#### `fn http_aot_addr(handle: Int) -> String`
+
+- **Descripción:** Returns the bound local `ip:port` address of an AOT HTTP listener handle.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn get_addr(h: Int) -> String {
+    return http_aot_addr(h)
+}
+```
+
+#### `fn http_aot_serve_once(handle: Int, status: Int, body: String) -> String`
+
+- **Descripción:** Accepts one live HTTP/1.1 request in a native AOT ELF server, replies with `status` + JSON `body`, and returns `"METHOD PATH"`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn serve_one(h: Int) -> String {
+    return http_aot_serve_once(h, 200, "{\"ok\":true}")
+}
+```
+
+#### `fn http_aot_close(handle: Int) -> Unit`
+
+- **Descripción:** Closes an AOT HTTP listener handle cleanly.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn stop_srv(h: Int) {
+    http_aot_close(h)
+}
+```
+
 ### Raw NetCap TCP Kernel (Native Protocols)
 
 Minimal OS TCP socket kernel strictly confined by NetCap, enabling real wire protocols (HTTP/1.1, Redis RESP, SMTP) to be written 100% natively in Nokyma.

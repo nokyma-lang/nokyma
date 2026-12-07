@@ -239,6 +239,60 @@ pub extern "C" fn nk_cabi_http_local_addr(handle: i64) -> *mut c_char {
     str_to_c_raw(&addr)
 }
 
+/// Accepts one HTTP/1.1 connection on `handle`, replies with `status` and `body`, and returns `"METHOD PATH"`.
+///
+/// # Safety
+/// `body` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_http_serve_once(
+    handle: i64,
+    status: i64,
+    body: *const c_char,
+) -> *mut c_char {
+    use std::io::{BufRead, BufReader, Write};
+    let body_str = unsafe { cstr_to_str(body) };
+    let listener = {
+        let reg = registry().lock().unwrap();
+        reg.http_listeners
+            .get(&handle)
+            .and_then(|l| l.try_clone().ok())
+    };
+    let Some(listener) = listener else {
+        return str_to_c_raw("ERR:invalid listener handle");
+    };
+    match listener.accept() {
+        Ok((mut stream, _)) => {
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut req_line = String::new();
+            {
+                let mut reader = BufReader::new(&stream);
+                let _ = reader.read_line(&mut req_line);
+            }
+            let mut parts = req_line.split_whitespace();
+            let method = parts.next().unwrap_or("GET");
+            let path = parts.next().unwrap_or("/");
+            let reason = match status {
+                200 => "OK",
+                201 => "Created",
+                400 => "Bad Request",
+                404 => "Not Found",
+                _ => "OK",
+            };
+            let resp = format!(
+                "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                status,
+                reason,
+                body_str.len(),
+                body_str
+            );
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+            str_to_c_raw(&format!("{} {}", method, path))
+        }
+        Err(e) => str_to_c_raw(&format!("ERR:{}", e)),
+    }
+}
+
 /// Closes an HTTP listener handle.
 #[unsafe(no_mangle)]
 pub extern "C" fn nk_cabi_http_close(handle: i64) {

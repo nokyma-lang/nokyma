@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Nokyma v0.9.0 — API Docs &amp; LLM-Native Contract Portal</title>
+  <title>Nokyma v0.10.0 — API Docs &amp; LLM-Native Contract Portal</title>
   <link rel="icon" href="logo.jpeg" />
   <style>
     :root {
@@ -393,7 +393,7 @@
     </div>
   </a>
   <select id="versionSelect" class="ver-pill" aria-label="Documentation Version" title="Switch documentation version">
-    <option value="v0.9.0" selected>v0.9.0</option>
+    <option value="v0.10.0" selected>v0.10.0</option>
   </select>
   <div class="search-wrap">
     <input id="globalSearch" class="search-input" type="search" placeholder="Search primitives, modules, REST endpoints, capabilities..." autocomplete="off" />
@@ -456,9 +456,9 @@
       </div>
     </div>
     <div class="nav-group">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Web, APIs &amp; Protocols (33)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Web, APIs &amp; Protocols (37)</span><span>▾</span></div>
       <div class="nav-items">
-        <button class="nav-item" data-view="cat-8" onclick="showView('cat-8')"><span class="label" title="HTTP/1.1 REST Server &amp; Client (NetCap / unique HttpReply)">HTTP/1.1 REST Server &amp; Client (NetCap / unique HttpReply)</span><span class="count-pill">11</span></button>
+        <button class="nav-item" data-view="cat-8" onclick="showView('cat-8')"><span class="label" title="HTTP/1.1 REST Server &amp; Client (NetCap / unique HttpReply)">HTTP/1.1 REST Server &amp; Client (NetCap / unique HttpReply)</span><span class="count-pill">15</span></button>
         <button class="nav-item" data-view="cat-9" onclick="showView('cat-9')"><span class="label" title="Raw NetCap TCP Kernel (Native Protocols)">Raw NetCap TCP Kernel (Native Protocols)</span><span class="count-pill">4</span></button>
         <button class="nav-item" data-view="cat-10" onclick="showView('cat-10')"><span class="label" title="Multi-Agent Queues with Drop Requeue &amp; DLQ (QueueCap)">Multi-Agent Queues with Drop Requeue &amp; DLQ (QueueCap)</span><span class="count-pill">11</span></button>
         <button class="nav-item" data-view="cat-11" onclick="showView('cat-11')"><span class="label" title="Secure Enterprise Protocols (SftpCap / EmailCap)">Secure Enterprise Protocols (SftpCap / EmailCap)</span><span class="count-pill">7</span></button>
@@ -509,13 +509,13 @@
       <div class="hero">
         <img src="logo.jpeg" alt="Nokyma Logo" />
         <div>
-          <h1>Nokyma (<code>nokymac</code> v0.9.0) — API &amp; Contract Reference</h1>
-          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all 198 primitives, 5 modules, and 0 REST OpenAPI 3.1 endpoints.</p>
+          <h1>Nokyma (<code>nokymac</code> v0.10.0) — API &amp; Contract Reference</h1>
+          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all 202 primitives, 5 modules, and 0 REST OpenAPI 3.1 endpoints.</p>
         </div>
       </div>
 
       <div class="stats">
-        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">198</div><div class="stat-label">Stdlib Primitives (17 categories)</div></div>
+        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">202</div><div class="stat-label">Stdlib Primitives (17 categories)</div></div>
         <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">5</div><div class="stat-label">Audited .nk Modules</div></div>
         <div class="stat-card" onclick="showView('rest-api')"><div class="stat-num">0</div><div class="stat-label">REST OpenAPI 3.1 Endpoints</div></div>
         <div class="stat-card" onclick="window.location.href='rustdoc/nokymac/index.html'"><div class="stat-num">12</div><div class="stat-label">Core Workspace Crates (Rustdoc)</div></div>
@@ -1725,7 +1725,7 @@ fn demo_stringify(e: Evento) -&gt; String {
     </section>
     <section id="view-cat-8" class="view-pane">
       <div class="section-hdr">
-        <h2>HTTP/1.1 REST Server &amp; Client (NetCap / unique HttpReply) <span class="count-pill">11</span></h2>
+        <h2>HTTP/1.1 REST Server &amp; Client (NetCap / unique HttpReply) <span class="count-pill">15</span></h2>
         <p>Real TCP sockets confined by NetCap. unique HttpReply guarantees automatic HTTP 500 on Drop if a handler returns early without replying.</p>
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · HTTP/1.1 REST Server &amp; Client (NetCap / unique HttpReply)" data-title="fn http_json(reply: unique HttpReply, status: Int, payload: Struct | List[Struct]) -&gt; Unit">
@@ -1825,6 +1825,38 @@ fn demo_accept(srv: HttpListener) {
         <div class="fn-note">Borrowed (`borrow` — no ownership transfer)</div>
         <details><summary>Verified .nk example</summary><pre>fn demo_req(net: NetCap) -&gt; HttpResult {
     return http_request(net, &quot;GET&quot;, &quot;http://127.0.0.1:8080/health&quot;, &quot;&quot;, &quot;&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · HTTP/1.1 REST Server &amp; Client (NetCap / unique HttpReply)" data-title="fn http_aot_bind(addr: String) -&gt; Int">
+        <div class="fn-sig-row"><span class="fn-sig">fn http_aot_bind(addr: String) -&gt; Int</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn http_aot_bind(addr: String) -&gt; Int">Copy</button></div>
+        <div class="fn-desc">Binds a native TCP HTTP/1.1 listener inside a standalone AOT ELF binary (`libnokyma_rt_cabi.a`) and returns a listener handle.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>fn bind_srv() -&gt; Int {
+    return http_aot_bind(&quot;127.0.0.1:0&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · HTTP/1.1 REST Server &amp; Client (NetCap / unique HttpReply)" data-title="fn http_aot_addr(handle: Int) -&gt; String">
+        <div class="fn-sig-row"><span class="fn-sig">fn http_aot_addr(handle: Int) -&gt; String</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn http_aot_addr(handle: Int) -&gt; String">Copy</button></div>
+        <div class="fn-desc">Returns the bound local `ip:port` address of an AOT HTTP listener handle.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>fn get_addr(h: Int) -&gt; String {
+    return http_aot_addr(h)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · HTTP/1.1 REST Server &amp; Client (NetCap / unique HttpReply)" data-title="fn http_aot_serve_once(handle: Int, status: Int, body: String) -&gt; String">
+        <div class="fn-sig-row"><span class="fn-sig">fn http_aot_serve_once(handle: Int, status: Int, body: String) -&gt; String</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn http_aot_serve_once(handle: Int, status: Int, body: String) -&gt; String">Copy</button></div>
+        <div class="fn-desc">Accepts one live HTTP/1.1 request in a native AOT ELF server, replies with `status` + JSON `body`, and returns `&quot;METHOD PATH&quot;`.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>fn serve_one(h: Int) -&gt; String {
+    return http_aot_serve_once(h, 200, &quot;{\&quot;ok\&quot;:true}&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · HTTP/1.1 REST Server &amp; Client (NetCap / unique HttpReply)" data-title="fn http_aot_close(handle: Int) -&gt; Unit">
+        <div class="fn-sig-row"><span class="fn-sig">fn http_aot_close(handle: Int) -&gt; Unit</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn http_aot_close(handle: Int) -&gt; Unit">Copy</button></div>
+        <div class="fn-desc">Closes an AOT HTTP listener handle cleanly.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>fn stop_srv(h: Int) {
+    http_aot_close(h)
 }</pre></details>
       </div>
     </section>

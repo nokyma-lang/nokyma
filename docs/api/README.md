@@ -6,14 +6,14 @@ Esta carpeta es generada de forma determinista por el propio compilador **`nokym
 
 - [`index.html`](index.html) — Portal interactivo HTML (GitHub Pages) con buscador en tiempo real, parámetros nombrados y ejemplos `.nk`.
 - [`openapi.json`](openapi.json) — Especificación **OpenAPI 3.1.0** con `components.schemas` tipados autodescubiertos desde el AST (0 endpoints).
-- [`stdlib_reference.md`](stdlib_reference.md) — Referencia completa de las 198 primitivas de la librería estándar con descripción y ejemplo compilado.
+- [`stdlib_reference.md`](stdlib_reference.md) — Referencia completa de las 202 primitivas de la librería estándar con descripción y ejemplo compilado.
 - [`modules_reference.md`](modules_reference.md) — Manifiestos de contratos Liskov, comentarios `///` y 0 doctests compilados en 5 módulos `.nk`.
 
 ## Artefactos AI-Ready (Entrenamiento SFT & Contexto RAG para LLMs)
 
 - [`llms.txt`](llms.txt) — Índice estándar `llms.txt` para descubrimiento por agentes.
 - [`llms-full.txt`](llms-full.txt) — Contexto autocontenido de un solo archivo con gramática, reglas Perceus y todos los ejemplos.
-- [`llm_training_examples.jsonl`](llm_training_examples.jsonl) — Dataset JSON Lines con **203 ejemplos verificados por el compilador** listos para *fine-tuning* o RAG.
+- [`llm_training_examples.jsonl`](llm_training_examples.jsonl) — Dataset JSON Lines con **207 ejemplos verificados por el compilador** listos para *fine-tuning* o RAG.
 
 ## Regeneración Local
 

@@ -55,29 +55,29 @@ dependencies = [
 
 [[package]]
 name = "nokyma-email"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "nokyma-sec",
 ]
 
 [[package]]
 name = "nokyma-http"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "nokyma-sec",
 ]
 
 [[package]]
 name = "nokyma-i18n"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "nokyma-json"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "nokyma-kv"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "nokyma-json",
  "nokyma-sec",
@@ -85,7 +85,7 @@ dependencies = [
 
 [[package]]
 name = "nokyma-mongodb"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "nokyma-json",
  "nokyma-sec",
@@ -93,7 +93,7 @@ dependencies = [
 
 [[package]]
 name = "nokyma-postgres"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "nokyma-json",
  "nokyma-sec",
@@ -101,11 +101,11 @@ dependencies = [
 
 [[package]]
 name = "nokyma-queue"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "nokyma-rt-cabi"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "nokyma-http",
  "nokyma-i18n",
@@ -115,25 +115,25 @@ dependencies = [
 
 [[package]]
 name = "nokyma-sec"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "nokyma-json",
 ]
 
 [[package]]
 name = "nokyma-sftp"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "nokyma-sec",
 ]
 
 [[package]]
 name = "nokyma-tensor"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "nokymac"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "logos",
  "nokyma-email",

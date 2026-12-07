@@ -36,6 +36,10 @@ const AOT_STDLIB_MAP: &[(&str, &str)] = &[
     ("i18n_format_iso8601", "nk_std_i18n_format_iso8601"),
     ("clock_fixed", "nk_std_clock_fixed"),
     ("clock_now_ms", "nk_std_clock_now_ms"),
+    ("http_aot_bind", "nk_std_http_aot_bind"),
+    ("http_aot_addr", "nk_std_http_aot_addr"),
+    ("http_aot_serve_once", "nk_std_http_aot_serve_once"),
+    ("http_aot_close", "nk_std_http_aot_close"),
     ("matrix_zeros", "nk_std_matrix_zeros"),
     ("matrix_fill", "nk_std_matrix_fill"),
     ("matrix_identity", "nk_std_matrix_identity"),
@@ -1162,6 +1166,10 @@ fn module_uses_cabi(module: &IrModule) -> bool {
         "\"i18n_format_iso8601\"",
         "\"clock_fixed\"",
         "\"clock_now_ms\"",
+        "\"http_aot_bind\"",
+        "\"http_aot_addr\"",
+        "\"http_aot_serve_once\"",
+        "\"http_aot_close\"",
     ]
     .iter()
     .any(|needle| dbg.contains(needle))

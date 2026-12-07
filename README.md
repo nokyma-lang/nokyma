@@ -4,7 +4,7 @@
   <img src="assets/logo.jpeg" alt="Nokyma — The LLM-Native Language" width="220" />
 </p>
 
-<h1 align="center">Nokyma (<code>nokymac</code> v0.9.0) — The LLM-Native Systems Language</h1>
+<h1 align="center">Nokyma (<code>nokymac</code> v0.10.0) — The LLM-Native Systems Language</h1>
 
 <p align="center">
   <strong>Perceus Linear Memory · Zero-Trust Capabilities · Native AOT <code>-O3</code> SIMD · Global i18n &amp; Exact Money · Canonical <code>fmt</code> / <code>lsp</code> / <code>test</code> · Ed25519 Registry · Native MCP</strong>
@@ -53,14 +53,14 @@ flowchart LR
     P6 --> P7["Phase 7 ✅<br/>Portal v2, fmt, lsp,<br/>test & Registry"]
     P7 --> P8["Phase 8 ✅<br/>Map/Result/?, TLS 1.3,<br/>VS Code & IntelliJ"]
     P8 --> P9["Phase 9 ✅<br/>Full-Stack AOT, PgPool,<br/>Observability & std.nk"]
-    P9 --> P10["Phase 10 🚧<br/>Native Protocols, i18n<br/>Validation & Live AOT HTTP"]
+    P9 --> P10["Phase 10 ✅<br/>Native Protocols, i18n<br/>Validation & Live AOT HTTP"]
 ```
 
 ---
 
 ## Documentation, Versioned API Portal & LLM Corpus
 
-- [**Interactive Versioned API Portal (Sidebar + `Ctrl+K` + EN/ES + Version Switcher)**](https://nokyma-lang.github.io/nokyma/) — Browse all **179 stdlib primitives**, Language Guide, `.nk` module contracts, and OpenAPI 3.1 endpoints across releases (`/v0.9.0/`, `/v0.8.0/`, `/v0.7.0/`, `/latest/`).
+- [**Interactive Versioned API Portal (6 Domains + `Ctrl+K` + EN/ES + Version Switcher)**](https://nokyma-lang.github.io/nokyma/) — Browse all **202 stdlib primitives**, Language Guide, Don't Panic Error Cookbook, and self-hosted `std/*.nk` modules across releases (`/v0.10.0/`, `/v0.9.0/`, `/v0.8.0/`, `/v0.7.0/`, `/latest/`).
 - [**Compiler Internals (Rustdoc)**](https://nokyma-lang.github.io/nokyma/rustdoc/nokymac/index.html) — Full Rust API documentation for `nokymac` and all 11 crates.
 - [**LLM RAG / SFT Corpus (`llms.txt`, `llms-full.txt`, `llm_training_examples.jsonl`)**](https://nokyma-lang.github.io/nokyma/llms.txt) — Compiler-verified training dataset.
 - **Human Guides**: [`docs/human_ready/`](docs/human_ready/) ([Philosophy](docs/human_ready/philosophy.md) · [Tutorial](docs/human_ready/tutorial.md) · [LRM](docs/human_ready/language_reference.md) · [Benchmarks](docs/human_ready/benchmarks.md)).

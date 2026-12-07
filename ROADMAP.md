@@ -6,7 +6,7 @@
 
 ---
 
-## Executive Overview (Phases 1–9 Completed ✅)
+## Executive Overview (Phases 1–10 Completed ✅)
 
 ```mermaid
 flowchart TD
@@ -18,11 +18,12 @@ flowchart TD
     P6 --> P7["Phase 7 ✅ COMPLETED (Milestone #5)<br/>Brand Identity, Portal v2.1 (WCAG AA + Basics Guide),<br/>nokymac fmt, nokymac lsp, nokymac test & Ed25519 Registry"]
     P7 --> P8["Phase 8 ✅ COMPLETED (Milestone #6)<br/>Production Readiness & IDE Plugins<br/>(8.1 Map & ? Operator, 8.2 TLS 1.3 + Concurrent HTTP + AOT,<br/>8.3 VS Code & IntelliJ Plugins, 8.4 Multi-LLM Evals)"]
     P8 --> P9["Phase 9 ✅ COMPLETED (Milestone #7)<br/>Enterprise AOT, Observability & Self-Hosted std/*.nk<br/>(Versioned Docs, libnokyma_rt_cabi.a, JSON Logs/Prometheus,<br/>PgPool, GracefulShutdown, err_context & Distroless 1.4MB ELF)"]
+    P9 --> P10["Phase 10 ✅ COMPLETED (Milestone #8)<br/>Core Docs Decoupling (6 Domains), Minimal NetCap TCP Kernel,<br/>Native Protocols in .nk (HTTP/1.1 + Redis RESP2),<br/>Zero-Reflection 8-Lang i18n Validation & Live AOT HTTP Server"]
 ```
 
 ---
 
-## Completed Milestones (Phases 1–9 ✅)
+## Completed Milestones (Phases 1–10 ✅)
 
 | Phase / Milestone | Verified Deliverables | Test Suites |
 | :--- | :--- | :--- |
@@ -32,3 +33,4 @@ flowchart TD
 | **Phase 7 (`#16`–`#20`)** | Official brand identity (`assets/logo.jpeg`), navigable **`nokymac doc` Portal v2.1** (WCAG AA+, Language Guide Basics, EN/ES selector, sidebar, `Ctrl+K`), **`nokymac fmt`**, native **`nokymac lsp`**, **`test "..."` + `assert` + `nokymac test`**, and **`nokyma.toml` / `nokyma.lock` + HTTP Ed25519 Registry**. | [`tests/p7_01_formatter.rs`](tests/p7_01_formatter.rs) .. [`tests/p7_04_manifest_and_registry.rs`](tests/p7_04_manifest_and_registry.rs) |
 | **Phase 8 (`#21`–`#24`)** | Native ordered **`Map[String, V]`** (7 stdlib primitives + `m[k]` + `m.length` + canonical JSON), **`?` early-propagation operator** (`Ok`/`Err`/`JsonOk`/`JsonInvalid` with Perceus Drop safety), **TLS 1.3 `https://`** confined by `NetCap` + **`ConcurrentHttpAcceptor`** + AOT `assert`, official **VS Code / Cursor** (`editors/vscode/`) & **IntelliJ IDEA LSP4IJ** (`editors/intellij/`) plugins, and **Multi-LLM Eval Harness** (`evals/tasks.json` + `<1.5k` token compact prompt). | [`tests/p8_01_ergonomics_map_result_try.rs`](tests/p8_01_ergonomics_map_result_try.rs) .. [`tests/p8_04_llm_eval_harness.rs`](tests/p8_04_llm_eval_harness.rs) |
 | **Phase 9 (`#25`–`#29`)** | **Versioned GitHub Pages Docs** (`/v0.7.0/`, `/v0.8.0/`, `/v0.9.0/`, `/latest/` + `versions.json` + topbar switcher) & Error Handling Guide, **Full-Stack Native AOT Runtime** (`crates/nokyma-rt-cabi` + C11 Perceus `Map`, 1.4 MB stripped ELF, 8 ms / 1,000 quotes), **Enterprise Observability** (`log_json`, `metric_inc`, `metric_observe`, `metrics_prometheus`), **`GracefulShutdown` RAII drainer**, **`PgPoolConfig`/`pg_pool_stats`**, **`err_context`** with `?`, first **self-hosted `std/result.nk` & `std/collections.nk`**, and **Distroless `Dockerfile.aot`**. | [`tests/p9_01_fullstack_aot_native.rs`](tests/p9_01_fullstack_aot_native.rs) .. [`tests/p9_03_concurrency_and_selfhosted_std.rs`](tests/p9_03_concurrency_and_selfhosted_std.rs) |
+| **Phase 10 (`#30`–`#33`)** | **Core Docs Decoupled from Demo** (`std/` only, **6 Functional Domains**, Don't Panic Java/TS/Python Error Cookbook), **Minimal `NetCap` TCP Kernel** (`tcp_connect/write/read/close` + `str_contains/index_of/trim/split`) + **`import "std/..."`** + **100% Native Protocols in Nokyma** (`std/http_client.nk`, `std/resp.nk`), **Zero-Reflection Declarative Validation** (inline `where` on `struct` fields → OpenAPI 3.1 + 8-language i18n `val_errors_json_i18n` + `std/validation.nk`), and **Live Native AOT HTTP Server** (`http_aot_bind/addr/serve_once/close`). | [`tests/p10_02_native_protocols_and_std_imports.rs`](tests/p10_02_native_protocols_and_std_imports.rs) .. [`tests/p10_04_aot_live_http_server.rs`](tests/p10_04_aot_live_http_server.rs) |
