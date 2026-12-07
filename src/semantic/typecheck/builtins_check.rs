@@ -158,6 +158,31 @@ impl TypeChecker {
                 }
                 Some(Ok(Self::simple_type("Int")))
             }
+            "err_context" => {
+                if args.len() != 2 {
+                    return Some(Err(TypeError {
+                        message: format!(
+                            "'err_context(result, msg)' expects 2 arguments, got {}",
+                            args.len()
+                        ),
+                        span: span.clone(),
+                    }));
+                }
+                let res_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)
+                {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                let msg_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)
+                {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&Self::simple_type("String"), &msg_ty, span) {
+                    return Some(Err(e));
+                }
+                Some(Ok(res_ty))
+            }
             "assert" => {
                 if args.len() != 2 {
                     return Some(Err(TypeError {

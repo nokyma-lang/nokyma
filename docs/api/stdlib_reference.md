@@ -41,6 +41,22 @@
 
 Polymorphic core primitives, string routing helpers, and Share-Nothing channels.
 
+#### `fn err_context(result: R, context: String) -> R`
+
+- **Descripción:** Wraps an `Err`/`JsonInvalid` value with a business context prefix while leaving `Ok`/`JsonOk` untouched; ideal before `?`.
+- **Memoria / Perceus:** Enriches Err/JsonInvalid before ? propagation
+
+```nokyma
+test "err context" {
+    let r = err_context(json_parse("bad"), "loading config")
+    let msg = match r {
+        JsonParseResult::JsonOk(_) => "",
+        JsonParseResult::JsonInvalid(e) => e
+    }
+    assert(str_starts_with(msg, "loading config:"), "wrapped")
+}
+```
+
 #### `fn map_new() -> Map[String, V]`
 
 - **Descripción:** Creates an empty deterministic ordered `Map[String, V]` backed by `BTreeMap`.

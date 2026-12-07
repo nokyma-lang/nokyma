@@ -203,6 +203,7 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
 
         if cat == "Core Primitives, Strings & Concurrency" {
             let polymorphic = [
+                ("err_context", "fn err_context(result: R, context: String) -> R", "Enriches Err/JsonInvalid before ? propagation"),
                 ("map_new", "fn map_new() -> Map[String, V]", "Deterministic ordered BTreeMap"),
                 ("map_set", "fn map_set(map: Map[String, V], key: String, value: V) -> Map[String, V]", "Immutable copy-on-write update"),
                 ("map_get", "fn map_get(map: Map[String, V], key: String, default: V) -> V", "Typed lookup with default"),

@@ -15,6 +15,20 @@
 ### Core Primitives, Strings & Concurrency
 Polymorphic core primitives, string routing helpers, and Share-Nothing channels.
 
+#### `fn err_context(result: R, context: String) -> R`
+- **Memoria/Propiedad:** Enriches Err/JsonInvalid before ? propagation
+- **Comportamiento:** Wraps an `Err`/`JsonInvalid` value with a business context prefix while leaving `Ok`/`JsonOk` untouched; ideal before `?`.
+```nokyma
+test "err context" {
+    let r = err_context(json_parse("bad"), "loading config")
+    let msg = match r {
+        JsonParseResult::JsonOk(_) => "",
+        JsonParseResult::JsonInvalid(e) => e
+    }
+    assert(str_starts_with(msg, "loading config:"), "wrapped")
+}
+```
+
 #### `fn map_new() -> Map[String, V]`
 - **Memoria/Propiedad:** Deterministic ordered BTreeMap
 - **Comportamiento:** Creates an empty deterministic ordered `Map[String, V]` backed by `BTreeMap`.

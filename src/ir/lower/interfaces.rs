@@ -225,7 +225,13 @@ impl MethodResolver {
                 let base_ty = self.resolve_alias(&self.infer_expr_type_name(base)?);
                 self.struct_fields.get(&base_ty)?.get(field).cloned()
             }
-            Expr::Call { callee, .. } => match &**callee {
+            Expr::Call { callee, args } => match &**callee {
+                Expr::Variable(fn_name) if fn_name == "err_context" && !args.is_empty() => {
+                    self.infer_expr_type_name(&args[0])
+                }
+                Expr::Variable(fn_name) if fn_name == "json_parse" => {
+                    Some("JsonParseResult".into())
+                }
                 Expr::Variable(fn_name) => self.fn_return_types.get(fn_name).cloned(),
                 Expr::FieldAccess { base, field } => {
                     let recv = self.resolve_receiver_type(base, field);

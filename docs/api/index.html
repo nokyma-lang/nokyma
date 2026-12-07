@@ -434,9 +434,9 @@
     </div>
 
     <div class="nav-group">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span data-i18n="navStdlib">Stdlib Reference (178)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span data-i18n="navStdlib">Stdlib Reference (179)</span><span>▾</span></div>
       <div class="nav-items">
-        <button class="nav-item" data-view="cat-0" onclick="showView('cat-0')"><span class="label" title="Core Primitives, Strings &amp; Concurrency">Core Primitives, Strings &amp; Concurrency</span><span class="count-pill">21</span></button>
+        <button class="nav-item" data-view="cat-0" onclick="showView('cat-0')"><span class="label" title="Core Primitives, Strings &amp; Concurrency">Core Primitives, Strings &amp; Concurrency</span><span class="count-pill">22</span></button>
         <button class="nav-item" data-view="cat-1" onclick="showView('cat-1')"><span class="label" title="Zero-Trust Capabilities (FsCap, NetCap, EnvCap)">Zero-Trust Capabilities (FsCap, NetCap, EnvCap)</span><span class="count-pill">9</span></button>
         <button class="nav-item" data-view="cat-2" onclick="showView('cat-2')"><span class="label" title="Multi-Stage CI/CD Configuration (ConfigCap)">Multi-Stage CI/CD Configuration (ConfigCap)</span><span class="count-pill">7</span></button>
         <button class="nav-item" data-view="cat-3" onclick="showView('cat-3')"><span class="label" title="Global i18n, Exact ISO 4217 Money &amp; ClockCap">Global i18n, Exact ISO 4217 Money &amp; ClockCap</span><span class="count-pill">27</span></button>
@@ -503,12 +503,12 @@
         <img src="logo.jpeg" alt="Nokyma Logo" />
         <div>
           <h1>Nokyma (<code>nokymac</code> v0.8.0) — API &amp; Contract Reference</h1>
-          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all 178 primitives, 24 modules, and 8 REST OpenAPI 3.1 endpoints.</p>
+          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all 179 primitives, 24 modules, and 8 REST OpenAPI 3.1 endpoints.</p>
         </div>
       </div>
 
       <div class="stats">
-        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">178</div><div class="stat-label">Stdlib Primitives (14 categories)</div></div>
+        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">179</div><div class="stat-label">Stdlib Primitives (14 categories)</div></div>
         <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">24</div><div class="stat-label">Audited .nk Modules</div></div>
         <div class="stat-card" onclick="showView('rest-api')"><div class="stat-num">8</div><div class="stat-label">REST OpenAPI 3.1 Endpoints</div></div>
         <div class="stat-card" onclick="window.location.href='rustdoc/nokymac/index.html'"><div class="stat-num">12</div><div class="stat-label">Core Workspace Crates (Rustdoc)</div></div>
@@ -773,8 +773,21 @@ fn boot(raw_json: String) -> Int {
     </section>
     <section id="view-cat-0" class="view-pane">
       <div class="section-hdr">
-        <h2>Core Primitives, Strings &amp; Concurrency <span class="count-pill">21</span></h2>
+        <h2>Core Primitives, Strings &amp; Concurrency <span class="count-pill">22</span></h2>
         <p>Polymorphic core primitives, string routing helpers, and Share-Nothing channels.</p>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn err_context(result: R, context: String) -&gt; R">
+        <div class="fn-sig-row"><span class="fn-sig">fn err_context(result: R, context: String) -&gt; R</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn err_context(result: R, context: String) -&gt; R">Copy</button></div>
+        <div class="fn-desc">Wraps an `Err`/`JsonInvalid` value with a business context prefix while leaving `Ok`/`JsonOk` untouched; ideal before `?`.</div>
+        <div class="fn-note">Enriches Err/JsonInvalid before ? propagation</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;err context&quot; {
+    let r = err_context(json_parse(&quot;bad&quot;), &quot;loading config&quot;)
+    let msg = match r {
+        JsonParseResult::JsonOk(_) =&gt; &quot;&quot;,
+        JsonParseResult::JsonInvalid(e) =&gt; e
+    }
+    assert(str_starts_with(msg, &quot;loading config:&quot;), &quot;wrapped&quot;)
+}</pre></details>
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn map_new() -&gt; Map[String, V]">
         <div class="fn-sig-row"><span class="fn-sig">fn map_new() -&gt; Map[String, V]</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn map_new() -&gt; Map[String, V]">Copy</button></div>

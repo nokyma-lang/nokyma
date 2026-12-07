@@ -106,6 +106,37 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             Some(Value::Map(m)) => Ok(Value::Int(m.len() as i64)),
             _ => Err("map_len(map) requires (Map)".into()),
         }),
+        "err_context" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (
+                Some(Value::Enum {
+                    enum_name,
+                    variant,
+                    args,
+                }),
+                Some(Value::String(ctx)),
+            ) => {
+                if variant == "Err" || variant == "JsonErr" || variant == "JsonInvalid" {
+                    let prev = args.first().map(format_value).unwrap_or_default();
+                    let wrapped = if prev.is_empty() {
+                        ctx.clone()
+                    } else {
+                        format!("{}: {}", ctx, prev)
+                    };
+                    Ok(Value::Enum {
+                        enum_name: enum_name.clone(),
+                        variant: variant.clone(),
+                        args: vec![Value::String(wrapped)],
+                    })
+                } else {
+                    Ok(Value::Enum {
+                        enum_name: enum_name.clone(),
+                        variant: variant.clone(),
+                        args: args.clone(),
+                    })
+                }
+            }
+            _ => Err("err_context(result, msg) requires (Result/JsonParseResult, String)".into()),
+        }),
         "assert" => Some(match (eval_args.first(), eval_args.get(1)) {
             (Some(Value::Bool(true)), _) => Ok(Value::Unit),
             (Some(Value::Bool(false)), Some(Value::String(msg))) => {

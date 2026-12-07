@@ -156,7 +156,11 @@ impl LoweringContext {
 
         self.current_fn_return_enum = f.return_type.as_ref().and_then(|rt| {
             if let TypeExpr::Simple { name, .. } = rt {
-                let err_var = if self.resolver.is_enum_variant(name, "JsonErr") {
+                let err_var = if name == "JsonParseResult"
+                    || self.resolver.is_enum_variant(name, "JsonInvalid")
+                {
+                    "JsonInvalid".to_string()
+                } else if self.resolver.is_enum_variant(name, "JsonErr") {
                     "JsonErr".to_string()
                 } else {
                     "Err".to_string()

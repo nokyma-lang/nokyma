@@ -1,0 +1,37 @@
+type StdResult = Ok(String) | Err(String)
+
+/// Returns true if the result is Ok.
+fn result_is_ok(r: StdResult) -> Bool {
+    return match r {
+        StdResult::Ok(_) => true,
+        StdResult::Err(_) => false
+    }
+}
+
+/// Unwraps Ok(v) or returns `fallback` on Err.
+fn result_unwrap_or(r: StdResult, fallback: String) -> String {
+    return match r {
+        StdResult::Ok(v) => v,
+        StdResult::Err(_) => fallback
+    }
+}
+
+/// Enriches an Err with a context prefix before propagating with `?`.
+fn result_with_context(r: StdResult, ctx: String) -> StdResult {
+    return err_context(r, ctx)
+}
+
+test "std/result Ok and Err helpers" {
+    let ok_val = StdResult::Ok("ready")
+    let err_val = StdResult::Err("timeout")
+    assert(result_is_ok(ok_val), "Ok should be true")
+    assert(not result_is_ok(err_val), "Err should be false")
+    assert(result_unwrap_or(ok_val, "default") == "ready", "unwrap Ok")
+    assert(result_unwrap_or(err_val, "default") == "default", "unwrap Err fallback")
+    let wrapped = result_with_context(StdResult::Err("connection refused"), "pg_connect")
+    let msg = match wrapped {
+        StdResult::Ok(_) => "",
+        StdResult::Err(e) => e
+    }
+    assert(msg == "pg_connect: connection refused", "context prefix preserved")
+}

@@ -1,0 +1,48 @@
+/// Sums all integers in a list deterministically.
+fn list_sum(xs: List[Int]) -> Int {
+    let mut total = 0
+    let mut i = 0
+    while i < xs.length {
+        total = total + xs[i]
+        i = i + 1
+    }
+    return total
+}
+
+/// Returns true if `target` is present in `xs`.
+fn list_contains_str(xs: List[String], target: String) -> Bool {
+    let mut i = 0
+    while i < xs.length {
+        if xs[i] == target {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+/// Merges two string maps, with keys from `override_map` taking precedence.
+fn map_merge_str(base: Map[String, String], override_map: Map[String, String]) -> Map[String, String] {
+    let ks = map_keys(override_map)
+    let mut acc = base
+    let mut i = 0
+    while i < ks.length {
+        let k = ks[i]
+        acc = map_set(acc, k, map_get(override_map, k, ""))
+        i = i + 1
+    }
+    return acc
+}
+
+test "std/collections list_sum, list_contains_str and map_merge_str" {
+    assert(list_sum([10, 20, 12]) == 42, "list_sum")
+    assert(list_contains_str(["eur", "usd", "jpy"], "usd"), "contains usd")
+    assert(not list_contains_str(["eur", "usd"], "gbp"), "missing gbp")
+    let a = map_new() |> map_set("env", "dev") |> map_set("port", "8080")
+    let b = map_new() |> map_set("env", "prod") |> map_set("tls", "1.3")
+    let merged = map_merge_str(a, b)
+    assert(merged.length == 3, "merged map length")
+    assert(merged["env"] == "prod", "override wins")
+    assert(merged["port"] == "8080", "base preserved")
+    assert(merged["tls"] == "1.3", "new key added")
+}

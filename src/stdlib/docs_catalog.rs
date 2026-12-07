@@ -52,7 +52,13 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         summary: "Returns a `Map` with live PostgreSQL pool metrics (`idle`, `max_conns`, `total_checkouts`) for `/readyz` probes.",
         example: "fn check_pool(pg: PgCap) -> Int {\n    let st = pg_pool_stats(pg)\n    return map_get(st, \"max_conns\", 0)\n}",
     },
-    // --- Polimórficas y Concurrencia Base (9) ---
+    // --- Polimórficas y Concurrencia Base (10) ---
+    PrimitiveDocMeta {
+        name: "err_context",
+        param_names: &["result", "context"],
+        summary: "Wraps an `Err`/`JsonInvalid` value with a business context prefix while leaving `Ok`/`JsonOk` untouched; ideal before `?`.",
+        example: "test \"err context\" {\n    let r = err_context(json_parse(\"bad\"), \"loading config\")\n    let msg = match r {\n        JsonParseResult::JsonOk(_) => \"\",\n        JsonParseResult::JsonInvalid(e) => e\n    }\n    assert(str_starts_with(msg, \"loading config:\"), \"wrapped\")\n}",
+    },
     PrimitiveDocMeta {
         name: "map_new",
         param_names: &[],
