@@ -21,6 +21,49 @@ pub fn lookup_primitive_doc(name: &str) -> Option<PrimitiveDocMeta> {
 
 /// Catálogo completo de las 121 primitivas nativas y polimórficas de Nokyma.
 pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
+    // --- Enterprise AuthN & AuthZ (7) ---
+    PrimitiveDocMeta {
+        name: "jwt_sign_hs256",
+        param_names: &["secret", "sub", "roles", "scopes", "ttl_secs", "clk"],
+        summary: "Signs an RFC 7519 JWT with `HS256` (`HMAC-SHA256`) using deterministic `ClockCap` timestamps.",
+        example: "test \"jwt hs256\" {\n    let clk = clock_fixed(1770000000000)\n    let tok = jwt_sign_hs256(\"s3cr3t\", \"usr_1\", \"ADMIN\", \"pets:write\", 3600, clk)\n    assert(str_contains(tok, \".\"), \"jwt format\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "jwt_verify_hs256",
+        param_names: &["secret", "token", "clk"],
+        summary: "Verifies an `HS256` JWT in constant time and checks `exp` against `ClockCap`, returning a claims `Map` (`ok`, `sub`, `roles`, `scopes`, `error`).",
+        example: "test \"jwt verify hs256\" {\n    let clk = clock_fixed(1770000000000)\n    let tok = jwt_sign_hs256(\"s3cr3t\", \"usr_1\", \"ADMIN\", \"pets:write\", 3600, clk)\n    let m = jwt_verify_hs256(\"s3cr3t\", tok, clk)\n    assert(map_get(m, \"ok\", \"\") == \"true\", \"valid token\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "jwt_sign_eddsa",
+        param_names: &["seed_hex", "sub", "roles", "scopes", "ttl_secs", "clk"],
+        summary: "Signs an RFC 7519 JWT with asymmetric `EdDSA` (`Ed25519` RFC 8032) using a 32-byte hex private seed.",
+        example: "fn sign_ed(seed: String, clk: ClockCap) -> String {\n    return jwt_sign_eddsa(seed, \"svc_a\", \"SERVICE\", \"read\", 600, clk)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "jwt_verify_eddsa",
+        param_names: &["pub_hex", "token", "clk"],
+        summary: "Verifies an asymmetric `EdDSA` (`Ed25519`) JWT against a 32-byte hex public key and `ClockCap`, returning a claims `Map`.",
+        example: "fn verify_ed(pk: String, tok: String, clk: ClockCap) -> String {\n    let m = jwt_verify_eddsa(pk, tok, clk)\n    return map_get(m, \"sub\", \"\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "password_hash",
+        param_names: &["plain", "salt", "iterations"],
+        summary: "Hashes a password with RFC 2898 `PBKDF2-HMAC-SHA256` into a self-contained `pbkdf2_sha256$<iter>$<salt>$<dk>` string.",
+        example: "test \"password hash\" {\n    let h = password_hash(\"hunter2\", \"salt_123\", 1000)\n    assert(str_starts_with(h, \"pbkdf2_sha256$\"), \"encoded\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "password_verify",
+        param_names: &["plain", "encoded"],
+        summary: "Verifies a plaintext password against a `PBKDF2-HMAC-SHA256` hash in constant time.",
+        example: "test \"password verify\" {\n    let h = password_hash(\"hunter2\", \"salt_123\", 1000)\n    assert(password_verify(\"hunter2\", h), \"matches\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "auth_error_json_i18n",
+        param_names: &["status", "code", "lang"],
+        summary: "Renders a canonical HTTP `401`/`403` JSON auth error localized in `lang` (`en`, `es`, `fr`, `de`, `pt`, `it`, `ja`, `zh`).",
+        example: "test \"auth error i18n\" {\n    let j = auth_error_json_i18n(403, \"FORBIDDEN\", \"es\")\n    assert(str_contains(j, \"Permisos insuficientes\"), \"spanish 403\")\n}",
+    },
     // --- Native AOT Live HTTP Server Primitives (4) ---
     PrimitiveDocMeta {
         name: "http_aot_bind",

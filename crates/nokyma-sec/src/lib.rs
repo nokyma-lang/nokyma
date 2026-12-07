@@ -9,6 +9,7 @@ pub mod config;
 pub mod crypto;
 pub mod ed25519;
 pub mod envelope;
+pub mod jwt;
 
 pub use caps::{EnvCapData, FsCapData, NetCapData};
 pub use config::{load_and_validate_stage_config, lookup_dotted, ConfigCapData};
@@ -19,3 +20,7 @@ pub use ed25519::{
     ed25519_public_from_seed, ed25519_sign_bytes, ed25519_verify_bytes, sha512_bytes,
 };
 pub use envelope::{seal_envelope_str, verify_envelope_str, EnvelopeOutcome};
+pub use jwt::{
+    base64url_decode, base64url_encode, jwt_sign_eddsa, jwt_sign_hs256, jwt_verify_eddsa,
+    jwt_verify_hs256, pbkdf2_sha256_hash, pbkdf2_sha256_verify, JwtClaims,
+};

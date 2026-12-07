@@ -1,3 +1,4 @@
+pub mod auth;
 pub mod caps;
 pub mod config;
 pub mod core;
@@ -1219,6 +1220,55 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_simple("Int")],
             return_type: t_simple("Unit"),
         },
+        StdlibSignature {
+            name: "jwt_sign_hs256",
+            params: vec![
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("Int"),
+                t_simple("ClockCap"),
+            ],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "jwt_verify_hs256",
+            params: vec![t_simple("String"), t_simple("String"), t_simple("ClockCap")],
+            return_type: t_simple("Map"),
+        },
+        StdlibSignature {
+            name: "jwt_sign_eddsa",
+            params: vec![
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("Int"),
+                t_simple("ClockCap"),
+            ],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "jwt_verify_eddsa",
+            params: vec![t_simple("String"), t_simple("String"), t_simple("ClockCap")],
+            return_type: t_simple("Map"),
+        },
+        StdlibSignature {
+            name: "password_hash",
+            params: vec![t_simple("String"), t_simple("String"), t_simple("Int")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "password_verify",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "auth_error_json_i18n",
+            params: vec![t_simple("Int"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
     ]
 }
 
@@ -1231,6 +1281,9 @@ pub fn call_stdlib(
     limits: &VmLimits,
 ) -> Result<Value, String> {
     if let Some(res) = core::try_call(func_name, &eval_args) {
+        return res;
+    }
+    if let Some(res) = auth::try_call_auth(func_name, &eval_args) {
         return res;
     }
     if let Some(res) = validation::try_call_validation(func_name, &eval_args) {

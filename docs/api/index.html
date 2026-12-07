@@ -465,28 +465,30 @@
       </div>
     </div>
     <div class="nav-group">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Security, Capabilities &amp; Config (24)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Security, Capabilities &amp; Config (31)</span><span>▾</span></div>
       <div class="nav-items">
         <button class="nav-item" data-view="cat-12" onclick="showView('cat-12')"><span class="label" title="Zero-Trust Capabilities (FsCap, NetCap, EnvCap)">Zero-Trust Capabilities (FsCap, NetCap, EnvCap)</span><span class="count-pill">9</span></button>
-        <button class="nav-item" data-view="cat-13" onclick="showView('cat-13')"><span class="label" title="Cryptography &amp; Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)">Cryptography &amp; Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)</span><span class="count-pill">8</span></button>
-        <button class="nav-item" data-view="cat-14" onclick="showView('cat-14')"><span class="label" title="Multi-Stage CI/CD Configuration (ConfigCap)">Multi-Stage CI/CD Configuration (ConfigCap)</span><span class="count-pill">7</span></button>
+        <button class="nav-item" data-view="cat-13" onclick="showView('cat-13')"><span class="label" title="Authentication &amp; Authorization (JWT, PBKDF2 &amp; RBAC)">Authentication &amp; Authorization (JWT, PBKDF2 &amp; RBAC)</span><span class="count-pill">7</span></button>
+        <button class="nav-item" data-view="cat-14" onclick="showView('cat-14')"><span class="label" title="Cryptography &amp; Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)">Cryptography &amp; Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)</span><span class="count-pill">8</span></button>
+        <button class="nav-item" data-view="cat-15" onclick="showView('cat-15')"><span class="label" title="Multi-Stage CI/CD Configuration (ConfigCap)">Multi-Stage CI/CD Configuration (ConfigCap)</span><span class="count-pill">7</span></button>
       </div>
     </div>
     <div class="nav-group">
       <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Observability &amp; Global i18n (31)</span><span>▾</span></div>
       <div class="nav-items">
-        <button class="nav-item" data-view="cat-15" onclick="showView('cat-15')"><span class="label" title="Enterprise Observability (Structured JSON Logs &amp; Prometheus)">Enterprise Observability (Structured JSON Logs &amp; Prometheus)</span><span class="count-pill">4</span></button>
-        <button class="nav-item" data-view="cat-16" onclick="showView('cat-16')"><span class="label" title="Global i18n, Exact ISO 4217 Money &amp; ClockCap">Global i18n, Exact ISO 4217 Money &amp; ClockCap</span><span class="count-pill">27</span></button>
+        <button class="nav-item" data-view="cat-16" onclick="showView('cat-16')"><span class="label" title="Enterprise Observability (Structured JSON Logs &amp; Prometheus)">Enterprise Observability (Structured JSON Logs &amp; Prometheus)</span><span class="count-pill">4</span></button>
+        <button class="nav-item" data-view="cat-17" onclick="showView('cat-17')"><span class="label" title="Global i18n, Exact ISO 4217 Money &amp; ClockCap">Global i18n, Exact ISO 4217 Money &amp; ClockCap</span><span class="count-pill">27</span></button>
       </div>
     </div>
     <div class="nav-group collapsed">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Modules &amp; Contracts (5)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Modules &amp; Contracts (6)</span><span>▾</span></div>
       <div class="nav-items">
-        <button class="nav-item" data-view="mod-0" onclick="showView('mod-0')"><span class="label" title="std/collections.nk">std/collections.nk</span></button>
-        <button class="nav-item" data-view="mod-1" onclick="showView('mod-1')"><span class="label" title="std/http_client.nk">std/http_client.nk</span></button>
-        <button class="nav-item" data-view="mod-2" onclick="showView('mod-2')"><span class="label" title="std/resp.nk">std/resp.nk</span></button>
-        <button class="nav-item" data-view="mod-3" onclick="showView('mod-3')"><span class="label" title="std/result.nk">std/result.nk</span></button>
-        <button class="nav-item" data-view="mod-4" onclick="showView('mod-4')"><span class="label" title="std/validation.nk">std/validation.nk</span></button>
+        <button class="nav-item" data-view="mod-0" onclick="showView('mod-0')"><span class="label" title="std/auth.nk">std/auth.nk</span></button>
+        <button class="nav-item" data-view="mod-1" onclick="showView('mod-1')"><span class="label" title="std/collections.nk">std/collections.nk</span></button>
+        <button class="nav-item" data-view="mod-2" onclick="showView('mod-2')"><span class="label" title="std/http_client.nk">std/http_client.nk</span></button>
+        <button class="nav-item" data-view="mod-3" onclick="showView('mod-3')"><span class="label" title="std/resp.nk">std/resp.nk</span></button>
+        <button class="nav-item" data-view="mod-4" onclick="showView('mod-4')"><span class="label" title="std/result.nk">std/result.nk</span></button>
+        <button class="nav-item" data-view="mod-5" onclick="showView('mod-5')"><span class="label" title="std/validation.nk">std/validation.nk</span></button>
       </div>
     </div>
 
@@ -510,13 +512,13 @@
         <img src="logo.jpeg" alt="Nokyma Logo" />
         <div>
           <h1>Nokyma (<code>nokymac</code> v0.10.0) — API &amp; Contract Reference</h1>
-          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all 202 primitives, 5 modules, and 0 REST OpenAPI 3.1 endpoints.</p>
+          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all 209 primitives, 6 modules, and 0 REST OpenAPI 3.1 endpoints.</p>
         </div>
       </div>
 
       <div class="stats">
-        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">202</div><div class="stat-label">Stdlib Primitives (17 categories)</div></div>
-        <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">5</div><div class="stat-label">Audited .nk Modules</div></div>
+        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">209</div><div class="stat-label">Stdlib Primitives (18 categories)</div></div>
+        <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">6</div><div class="stat-label">Audited .nk Modules</div></div>
         <div class="stat-card" onclick="showView('rest-api')"><div class="stat-num">0</div><div class="stat-label">REST OpenAPI 3.1 Endpoints</div></div>
         <div class="stat-card" onclick="window.location.href='rustdoc/nokymac/index.html'"><div class="stat-num">12</div><div class="stat-label">Core Workspace Crates (Rustdoc)</div></div>
       </div>
@@ -2137,6 +2139,77 @@ fn demo_accept(srv: HttpListener) {
     </section>
     <section id="view-cat-13" class="view-pane">
       <div class="section-hdr">
+        <h2>Authentication &amp; Authorization (JWT, PBKDF2 &amp; RBAC) <span class="count-pill">7</span></h2>
+        <p>Polymorphic core primitives, string routing helpers, and Share-Nothing channels.</p>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Authentication &amp; Authorization (JWT, PBKDF2 &amp; RBAC)" data-title="fn jwt_sign_hs256(secret: String, sub: String, roles: String, scopes: String, ttl_secs: Int, clk: ClockCap) -&gt; String">
+        <div class="fn-sig-row"><span class="fn-sig">fn jwt_sign_hs256(secret: String, sub: String, roles: String, scopes: String, ttl_secs: Int, clk: ClockCap) -&gt; String</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn jwt_sign_hs256(secret: String, sub: String, roles: String, scopes: String, ttl_secs: Int, clk: ClockCap) -&gt; String">Copy</button></div>
+        <div class="fn-desc">Signs an RFC 7519 JWT with `HS256` (`HMAC-SHA256`) using deterministic `ClockCap` timestamps.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;jwt hs256&quot; {
+    let clk = clock_fixed(1770000000000)
+    let tok = jwt_sign_hs256(&quot;s3cr3t&quot;, &quot;usr_1&quot;, &quot;ADMIN&quot;, &quot;pets:write&quot;, 3600, clk)
+    assert(str_contains(tok, &quot;.&quot;), &quot;jwt format&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Authentication &amp; Authorization (JWT, PBKDF2 &amp; RBAC)" data-title="fn jwt_verify_hs256(secret: String, token: String, clk: ClockCap) -&gt; Map">
+        <div class="fn-sig-row"><span class="fn-sig">fn jwt_verify_hs256(secret: String, token: String, clk: ClockCap) -&gt; Map</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn jwt_verify_hs256(secret: String, token: String, clk: ClockCap) -&gt; Map">Copy</button></div>
+        <div class="fn-desc">Verifies an `HS256` JWT in constant time and checks `exp` against `ClockCap`, returning a claims `Map` (`ok`, `sub`, `roles`, `scopes`, `error`).</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;jwt verify hs256&quot; {
+    let clk = clock_fixed(1770000000000)
+    let tok = jwt_sign_hs256(&quot;s3cr3t&quot;, &quot;usr_1&quot;, &quot;ADMIN&quot;, &quot;pets:write&quot;, 3600, clk)
+    let m = jwt_verify_hs256(&quot;s3cr3t&quot;, tok, clk)
+    assert(map_get(m, &quot;ok&quot;, &quot;&quot;) == &quot;true&quot;, &quot;valid token&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Authentication &amp; Authorization (JWT, PBKDF2 &amp; RBAC)" data-title="fn jwt_sign_eddsa(seed_hex: String, sub: String, roles: String, scopes: String, ttl_secs: Int, clk: ClockCap) -&gt; String">
+        <div class="fn-sig-row"><span class="fn-sig">fn jwt_sign_eddsa(seed_hex: String, sub: String, roles: String, scopes: String, ttl_secs: Int, clk: ClockCap) -&gt; String</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn jwt_sign_eddsa(seed_hex: String, sub: String, roles: String, scopes: String, ttl_secs: Int, clk: ClockCap) -&gt; String">Copy</button></div>
+        <div class="fn-desc">Signs an RFC 7519 JWT with asymmetric `EdDSA` (`Ed25519` RFC 8032) using a 32-byte hex private seed.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>fn sign_ed(seed: String, clk: ClockCap) -&gt; String {
+    return jwt_sign_eddsa(seed, &quot;svc_a&quot;, &quot;SERVICE&quot;, &quot;read&quot;, 600, clk)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Authentication &amp; Authorization (JWT, PBKDF2 &amp; RBAC)" data-title="fn jwt_verify_eddsa(pub_hex: String, token: String, clk: ClockCap) -&gt; Map">
+        <div class="fn-sig-row"><span class="fn-sig">fn jwt_verify_eddsa(pub_hex: String, token: String, clk: ClockCap) -&gt; Map</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn jwt_verify_eddsa(pub_hex: String, token: String, clk: ClockCap) -&gt; Map">Copy</button></div>
+        <div class="fn-desc">Verifies an asymmetric `EdDSA` (`Ed25519`) JWT against a 32-byte hex public key and `ClockCap`, returning a claims `Map`.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>fn verify_ed(pk: String, tok: String, clk: ClockCap) -&gt; String {
+    let m = jwt_verify_eddsa(pk, tok, clk)
+    return map_get(m, &quot;sub&quot;, &quot;&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Authentication &amp; Authorization (JWT, PBKDF2 &amp; RBAC)" data-title="fn password_hash(plain: String, salt: String, iterations: Int) -&gt; String">
+        <div class="fn-sig-row"><span class="fn-sig">fn password_hash(plain: String, salt: String, iterations: Int) -&gt; String</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn password_hash(plain: String, salt: String, iterations: Int) -&gt; String">Copy</button></div>
+        <div class="fn-desc">Hashes a password with RFC 2898 `PBKDF2-HMAC-SHA256` into a self-contained `pbkdf2_sha256$&lt;iter&gt;$&lt;salt&gt;$&lt;dk&gt;` string.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;password hash&quot; {
+    let h = password_hash(&quot;hunter2&quot;, &quot;salt_123&quot;, 1000)
+    assert(str_starts_with(h, &quot;pbkdf2_sha256$&quot;), &quot;encoded&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Authentication &amp; Authorization (JWT, PBKDF2 &amp; RBAC)" data-title="fn password_verify(plain: String, encoded: String) -&gt; Bool">
+        <div class="fn-sig-row"><span class="fn-sig">fn password_verify(plain: String, encoded: String) -&gt; Bool</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn password_verify(plain: String, encoded: String) -&gt; Bool">Copy</button></div>
+        <div class="fn-desc">Verifies a plaintext password against a `PBKDF2-HMAC-SHA256` hash in constant time.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;password verify&quot; {
+    let h = password_hash(&quot;hunter2&quot;, &quot;salt_123&quot;, 1000)
+    assert(password_verify(&quot;hunter2&quot;, h), &quot;matches&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Authentication &amp; Authorization (JWT, PBKDF2 &amp; RBAC)" data-title="fn auth_error_json_i18n(status: Int, code: String, lang: String) -&gt; String">
+        <div class="fn-sig-row"><span class="fn-sig">fn auth_error_json_i18n(status: Int, code: String, lang: String) -&gt; String</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn auth_error_json_i18n(status: Int, code: String, lang: String) -&gt; String">Copy</button></div>
+        <div class="fn-desc">Renders a canonical HTTP `401`/`403` JSON auth error localized in `lang` (`en`, `es`, `fr`, `de`, `pt`, `it`, `ja`, `zh`).</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;auth error i18n&quot; {
+    let j = auth_error_json_i18n(403, &quot;FORBIDDEN&quot;, &quot;es&quot;)
+    assert(str_contains(j, &quot;Permisos insuficientes&quot;), &quot;spanish 403&quot;)
+}</pre></details>
+      </div>
+    </section>
+    <section id="view-cat-14" class="view-pane">
+      <div class="section-hdr">
         <h2>Cryptography &amp; Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC) <span class="count-pill">8</span></h2>
         <p>Deterministic pure-Rust cryptographic primitives for constant-time authentication and anti-replay signed envelopes between agents.</p>
       </div>
@@ -2208,7 +2281,7 @@ fn demo_accept(srv: HttpListener) {
 }</pre></details>
       </div>
     </section>
-    <section id="view-cat-14" class="view-pane">
+    <section id="view-cat-15" class="view-pane">
       <div class="section-hdr">
         <h2>Multi-Stage CI/CD Configuration (ConfigCap) <span class="count-pill">7</span></h2>
         <p>Deterministic hierarchical merge (default.json + &lt;stage&gt;.json + EnvCap overrides) with strict schema validation across CI/CD stages (dev, staging, prod).</p>
@@ -2270,7 +2343,7 @@ fn demo_accept(srv: HttpListener) {
 }</pre></details>
       </div>
     </section>
-    <section id="view-cat-15" class="view-pane">
+    <section id="view-cat-16" class="view-pane">
       <div class="section-hdr">
         <h2>Enterprise Observability (Structured JSON Logs &amp; Prometheus) <span class="count-pill">4</span></h2>
         <p>Production-grade structured JSON logging with automatic trace_id correlation and in-process Prometheus counters/summaries ready for /metrics scraping.</p>
@@ -2314,7 +2387,7 @@ fn demo_accept(srv: HttpListener) {
 }</pre></details>
       </div>
     </section>
-    <section id="view-cat-16" class="view-pane">
+    <section id="view-cat-17" class="view-pane">
       <div class="section-hdr">
         <h2>Global i18n, Exact ISO 4217 Money &amp; ClockCap <span class="count-pill">27</span></h2>
         <p>CLDR locales, exact integer minor-unit ISO 4217 Money (zero Float drift), 22 IANA time zones with DST, deterministic ClockCap, CLDR plurals, ICU messages, and RFC 4647 Accept-Language negotiation.</p>
@@ -2554,6 +2627,29 @@ fn demo_accept(srv: HttpListener) {
     </section>
     <section id="view-mod-0" class="view-pane">
       <div class="section-hdr">
+        <h2><code>std/auth.nk</code></h2>
+        <p><span class="badge badge-cap">CAPABILITY_GATED: req=[ClockCap] mint=[]</span></p>
+      </div>
+      <div class="card searchable-item" data-kind="Module" data-title="std/auth.nk">
+        <pre># Nokyma AI Contract Header: std/auth.nk
+security_profile: CAPABILITY_GATED (required=[ClockCap], minted=[])
+struct AuthPrincipal = { sub: String, roles: String, scopes: String }
+adt AuthResult = AuthOk(AuthPrincipal) | AuthErr(String)
+/// Extracts the raw JWT from an `Authorization: Bearer &lt;token&gt;` header.
+fn auth_extract_bearer(header: String) -&gt; String
+/// Verifies an HS256 JWT against `ClockCap` and returns a typed `AuthResult`.
+fn auth_verify_hs256(secret: String, token: String, clk: ClockCap) -&gt; AuthResult
+/// Verifies an asymmetric Ed25519 (EdDSA) JWT against `ClockCap` and returns a typed `AuthResult`.
+fn auth_verify_eddsa(pub_hex: String, token: String, clk: ClockCap) -&gt; AuthResult
+/// Checks whether `principal` holds `role` in its comma-separated roles claim.
+fn auth_has_role(p: AuthPrincipal, role: String) -&gt; Bool
+/// Checks whether `principal` holds `scope` in its comma-separated scopes claim.
+fn auth_has_scope(p: AuthPrincipal, scope: String) -&gt; Bool
+</pre>
+      </div>
+    </section>
+    <section id="view-mod-1" class="view-pane">
+      <div class="section-hdr">
         <h2><code>std/collections.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
       </div>
@@ -2569,7 +2665,7 @@ fn map_merge_str(base: Map[String, String], override_map: Map[String, String]) -
 </pre>
       </div>
     </section>
-    <section id="view-mod-1" class="view-pane">
+    <section id="view-mod-2" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/http_client.nk</code></h2>
         <p><span class="badge badge-cap">CAPABILITY_GATED: req=[NetCap] mint=[]</span></p>
@@ -2585,7 +2681,7 @@ fn http_native_get(net: NetCap, host_port: String, path: String) -&gt; NativeHtt
 </pre>
       </div>
     </section>
-    <section id="view-mod-2" class="view-pane">
+    <section id="view-mod-3" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/resp.nk</code></h2>
         <p><span class="badge badge-cap">CAPABILITY_GATED: req=[NetCap] mint=[]</span></p>
@@ -2604,7 +2700,7 @@ fn resp_get(net: NetCap, addr: String, key: String) -&gt; String
 </pre>
       </div>
     </section>
-    <section id="view-mod-3" class="view-pane">
+    <section id="view-mod-4" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/result.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
@@ -2622,7 +2718,7 @@ fn result_with_context(r: StdResult, ctx: String) -&gt; StdResult
 </pre>
       </div>
     </section>
-    <section id="view-mod-4" class="view-pane">
+    <section id="view-mod-5" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/validation.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>

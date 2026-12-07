@@ -1503,6 +1503,81 @@ fn demo_env_get(env: EnvCap) -> String {
 }
 ```
 
+### Authentication & Authorization (JWT, PBKDF2 & RBAC)
+Polymorphic core primitives, string routing helpers, and Share-Nothing channels.
+
+#### `fn jwt_sign_hs256(secret: String, sub: String, roles: String, scopes: String, ttl_secs: Int, clk: ClockCap) -> String`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Signs an RFC 7519 JWT with `HS256` (`HMAC-SHA256`) using deterministic `ClockCap` timestamps.
+```nokyma
+test "jwt hs256" {
+    let clk = clock_fixed(1770000000000)
+    let tok = jwt_sign_hs256("s3cr3t", "usr_1", "ADMIN", "pets:write", 3600, clk)
+    assert(str_contains(tok, "."), "jwt format")
+}
+```
+
+#### `fn jwt_verify_hs256(secret: String, token: String, clk: ClockCap) -> Map`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Verifies an `HS256` JWT in constant time and checks `exp` against `ClockCap`, returning a claims `Map` (`ok`, `sub`, `roles`, `scopes`, `error`).
+```nokyma
+test "jwt verify hs256" {
+    let clk = clock_fixed(1770000000000)
+    let tok = jwt_sign_hs256("s3cr3t", "usr_1", "ADMIN", "pets:write", 3600, clk)
+    let m = jwt_verify_hs256("s3cr3t", tok, clk)
+    assert(map_get(m, "ok", "") == "true", "valid token")
+}
+```
+
+#### `fn jwt_sign_eddsa(seed_hex: String, sub: String, roles: String, scopes: String, ttl_secs: Int, clk: ClockCap) -> String`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Signs an RFC 7519 JWT with asymmetric `EdDSA` (`Ed25519` RFC 8032) using a 32-byte hex private seed.
+```nokyma
+fn sign_ed(seed: String, clk: ClockCap) -> String {
+    return jwt_sign_eddsa(seed, "svc_a", "SERVICE", "read", 600, clk)
+}
+```
+
+#### `fn jwt_verify_eddsa(pub_hex: String, token: String, clk: ClockCap) -> Map`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Verifies an asymmetric `EdDSA` (`Ed25519`) JWT against a 32-byte hex public key and `ClockCap`, returning a claims `Map`.
+```nokyma
+fn verify_ed(pk: String, tok: String, clk: ClockCap) -> String {
+    let m = jwt_verify_eddsa(pk, tok, clk)
+    return map_get(m, "sub", "")
+}
+```
+
+#### `fn password_hash(plain: String, salt: String, iterations: Int) -> String`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Hashes a password with RFC 2898 `PBKDF2-HMAC-SHA256` into a self-contained `pbkdf2_sha256$<iter>$<salt>$<dk>` string.
+```nokyma
+test "password hash" {
+    let h = password_hash("hunter2", "salt_123", 1000)
+    assert(str_starts_with(h, "pbkdf2_sha256$"), "encoded")
+}
+```
+
+#### `fn password_verify(plain: String, encoded: String) -> Bool`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Verifies a plaintext password against a `PBKDF2-HMAC-SHA256` hash in constant time.
+```nokyma
+test "password verify" {
+    let h = password_hash("hunter2", "salt_123", 1000)
+    assert(password_verify("hunter2", h), "matches")
+}
+```
+
+#### `fn auth_error_json_i18n(status: Int, code: String, lang: String) -> String`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Renders a canonical HTTP `401`/`403` JSON auth error localized in `lang` (`en`, `es`, `fr`, `de`, `pt`, `it`, `ja`, `zh`).
+```nokyma
+test "auth error i18n" {
+    let j = auth_error_json_i18n(403, "FORBIDDEN", "es")
+    assert(str_contains(j, "Permisos insuficientes"), "spanish 403")
+}
+```
+
 ### Cryptography & Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)
 Deterministic pure-Rust cryptographic primitives for constant-time authentication and anti-replay signed envelopes between agents.
 
@@ -1955,6 +2030,24 @@ fn demo_i18n_fold() -> String {
 ```
 
 ## 4. Manifiestos de Módulos de Referencia (.nk)
+
+### std/auth.nk
+```nokyma
+# Nokyma AI Contract Header: std/auth.nk
+security_profile: CAPABILITY_GATED (required=[ClockCap], minted=[])
+struct AuthPrincipal = { sub: String, roles: String, scopes: String }
+adt AuthResult = AuthOk(AuthPrincipal) | AuthErr(String)
+/// Extracts the raw JWT from an `Authorization: Bearer <token>` header.
+fn auth_extract_bearer(header: String) -> String
+/// Verifies an HS256 JWT against `ClockCap` and returns a typed `AuthResult`.
+fn auth_verify_hs256(secret: String, token: String, clk: ClockCap) -> AuthResult
+/// Verifies an asymmetric Ed25519 (EdDSA) JWT against `ClockCap` and returns a typed `AuthResult`.
+fn auth_verify_eddsa(pub_hex: String, token: String, clk: ClockCap) -> AuthResult
+/// Checks whether `principal` holds `role` in its comma-separated roles claim.
+fn auth_has_role(p: AuthPrincipal, role: String) -> Bool
+/// Checks whether `principal` holds `scope` in its comma-separated scopes claim.
+fn auth_has_scope(p: AuthPrincipal, scope: String) -> Bool
+```
 
 ### std/collections.nk
 ```nokyma

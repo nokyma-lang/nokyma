@@ -1854,6 +1854,96 @@ fn demo_env_get(env: EnvCap) -> String {
 }
 ```
 
+### Authentication & Authorization (JWT, PBKDF2 & RBAC)
+
+Polymorphic core primitives, string routing helpers, and Share-Nothing channels.
+
+#### `fn jwt_sign_hs256(secret: String, sub: String, roles: String, scopes: String, ttl_secs: Int, clk: ClockCap) -> String`
+
+- **Descripción:** Signs an RFC 7519 JWT with `HS256` (`HMAC-SHA256`) using deterministic `ClockCap` timestamps.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "jwt hs256" {
+    let clk = clock_fixed(1770000000000)
+    let tok = jwt_sign_hs256("s3cr3t", "usr_1", "ADMIN", "pets:write", 3600, clk)
+    assert(str_contains(tok, "."), "jwt format")
+}
+```
+
+#### `fn jwt_verify_hs256(secret: String, token: String, clk: ClockCap) -> Map`
+
+- **Descripción:** Verifies an `HS256` JWT in constant time and checks `exp` against `ClockCap`, returning a claims `Map` (`ok`, `sub`, `roles`, `scopes`, `error`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "jwt verify hs256" {
+    let clk = clock_fixed(1770000000000)
+    let tok = jwt_sign_hs256("s3cr3t", "usr_1", "ADMIN", "pets:write", 3600, clk)
+    let m = jwt_verify_hs256("s3cr3t", tok, clk)
+    assert(map_get(m, "ok", "") == "true", "valid token")
+}
+```
+
+#### `fn jwt_sign_eddsa(seed_hex: String, sub: String, roles: String, scopes: String, ttl_secs: Int, clk: ClockCap) -> String`
+
+- **Descripción:** Signs an RFC 7519 JWT with asymmetric `EdDSA` (`Ed25519` RFC 8032) using a 32-byte hex private seed.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn sign_ed(seed: String, clk: ClockCap) -> String {
+    return jwt_sign_eddsa(seed, "svc_a", "SERVICE", "read", 600, clk)
+}
+```
+
+#### `fn jwt_verify_eddsa(pub_hex: String, token: String, clk: ClockCap) -> Map`
+
+- **Descripción:** Verifies an asymmetric `EdDSA` (`Ed25519`) JWT against a 32-byte hex public key and `ClockCap`, returning a claims `Map`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn verify_ed(pk: String, tok: String, clk: ClockCap) -> String {
+    let m = jwt_verify_eddsa(pk, tok, clk)
+    return map_get(m, "sub", "")
+}
+```
+
+#### `fn password_hash(plain: String, salt: String, iterations: Int) -> String`
+
+- **Descripción:** Hashes a password with RFC 2898 `PBKDF2-HMAC-SHA256` into a self-contained `pbkdf2_sha256$<iter>$<salt>$<dk>` string.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "password hash" {
+    let h = password_hash("hunter2", "salt_123", 1000)
+    assert(str_starts_with(h, "pbkdf2_sha256$"), "encoded")
+}
+```
+
+#### `fn password_verify(plain: String, encoded: String) -> Bool`
+
+- **Descripción:** Verifies a plaintext password against a `PBKDF2-HMAC-SHA256` hash in constant time.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "password verify" {
+    let h = password_hash("hunter2", "salt_123", 1000)
+    assert(password_verify("hunter2", h), "matches")
+}
+```
+
+#### `fn auth_error_json_i18n(status: Int, code: String, lang: String) -> String`
+
+- **Descripción:** Renders a canonical HTTP `401`/`403` JSON auth error localized in `lang` (`en`, `es`, `fr`, `de`, `pt`, `it`, `ja`, `zh`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "auth error i18n" {
+    let j = auth_error_json_i18n(403, "FORBIDDEN", "es")
+    assert(str_contains(j, "Permisos insuficientes"), "spanish 403")
+}
+```
+
 ### Cryptography & Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)
 
 Deterministic pure-Rust cryptographic primitives for constant-time authentication and anti-replay signed envelopes between agents.

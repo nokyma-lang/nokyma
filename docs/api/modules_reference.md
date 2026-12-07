@@ -4,6 +4,28 @@
 
 ## 2. Manifiestos Semánticos y Ejemplos Compilados por Módulo
 
+### `std/auth.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `ClockCap`
+- **Capacidades instanciadas:** `ninguna`
+
+```nokyma
+# Nokyma AI Contract Header: std/auth.nk
+security_profile: CAPABILITY_GATED (required=[ClockCap], minted=[])
+struct AuthPrincipal = { sub: String, roles: String, scopes: String }
+adt AuthResult = AuthOk(AuthPrincipal) | AuthErr(String)
+/// Extracts the raw JWT from an `Authorization: Bearer <token>` header.
+fn auth_extract_bearer(header: String) -> String
+/// Verifies an HS256 JWT against `ClockCap` and returns a typed `AuthResult`.
+fn auth_verify_hs256(secret: String, token: String, clk: ClockCap) -> AuthResult
+/// Verifies an asymmetric Ed25519 (EdDSA) JWT against `ClockCap` and returns a typed `AuthResult`.
+fn auth_verify_eddsa(pub_hex: String, token: String, clk: ClockCap) -> AuthResult
+/// Checks whether `principal` holds `role` in its comma-separated roles claim.
+fn auth_has_role(p: AuthPrincipal, role: String) -> Bool
+/// Checks whether `principal` holds `scope` in its comma-separated scopes claim.
+fn auth_has_scope(p: AuthPrincipal, scope: String) -> Bool
+```
+
 ### `std/collections.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
 
 ```nokyma

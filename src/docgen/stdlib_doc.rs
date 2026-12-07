@@ -44,6 +44,8 @@ fn categorize_fn(name: &str) -> &'static str {
             | "env_get_or"
     ) {
         "Zero-Trust Capabilities (FsCap, NetCap, EnvCap)"
+    } else if name.starts_with("jwt_") || name.starts_with("password_") || name.starts_with("auth_") {
+        "Authentication & Authorization (JWT, PBKDF2 & RBAC)"
     } else if name.starts_with("ed25519_")
         || matches!(
             name,
@@ -188,6 +190,7 @@ fn category_domain(cat: &str) -> &'static str {
         | "Multi-Agent Queues with Drop Requeue & DLQ (QueueCap)"
         | "Secure Enterprise Protocols (SftpCap / EmailCap)" => "Web, APIs & Protocols",
         "Zero-Trust Capabilities (FsCap, NetCap, EnvCap)"
+        | "Authentication & Authorization (JWT, PBKDF2 & RBAC)"
         | "Cryptography & Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)"
         | "Multi-Stage CI/CD Configuration (ConfigCap)" => "Security, Capabilities & Config",
         _ => "Observability & Global i18n",
@@ -209,6 +212,7 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
         "Multi-Agent Queues with Drop Requeue & DLQ (QueueCap)",
         "Secure Enterprise Protocols (SftpCap / EmailCap)",
         "Zero-Trust Capabilities (FsCap, NetCap, EnvCap)",
+        "Authentication & Authorization (JWT, PBKDF2 & RBAC)",
         "Cryptography & Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)",
         "Multi-Stage CI/CD Configuration (ConfigCap)",
         "Enterprise Observability (Structured JSON Logs & Prometheus)",

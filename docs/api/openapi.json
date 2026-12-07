@@ -7,6 +7,7 @@
   },
   "components": {
     "schemas": {
+      "AuthPrincipal": {"properties":{"roles": {"type":"string"}, "scopes": {"type":"string"}, "sub": {"type":"string"}},"required":["roles", "scopes", "sub"],"type":"object"},
       "NativeHttpResponse": {"properties":{"body": {"type":"string"}, "status": {"type":"integer"}},"required":["body", "status"],"type":"object"}
     },
     "securitySchemes": {
