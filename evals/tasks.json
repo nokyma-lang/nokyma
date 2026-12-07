@@ -1,0 +1,36 @@
+{
+  "suite": "nokyma-multi-llm-evals-v1",
+  "system_prompt": "docs/ai_ready/system_prompt_compact.md",
+  "tasks": [
+    {
+      "id": "eval_01_pipeline_contracts",
+      "category": "contracts",
+      "prompt": "Write a refined Positive type and a function with requires/ensures using |> pipeline, plus a native test.",
+      "reference": "type Positive = Int where value > 0\n\nfn double_pos(x: Positive) -> Int\n    requires x > 0\n    ensures result == x * 2\n{\n    return x * 2\n}\n\ntest \"pipeline contracts\" {\n    assert((21 |> double_pos) == 42, \"21 * 2 == 42\")\n}\n"
+    },
+    {
+      "id": "eval_02_map_and_json",
+      "category": "collections",
+      "prompt": "Create an ordered Map[String, Int], insert two keys, test indexing and canonical json_stringify.",
+      "reference": "test \"map and canonical json\" {\n    let m = map_new() |> map_set(\"b\", 2) |> map_set(\"a\", 1)\n    assert(m[\"a\"] == 1, \"index a\")\n    assert(m.length == 2, \"length 2\")\n    assert(json_stringify(m) == \"{\\\"a\\\":1,\\\"b\\\":2}\", \"canonical json\")\n}\n"
+    },
+    {
+      "id": "eval_03_try_propagation",
+      "category": "error_handling",
+      "prompt": "Parse JSON using the ? operator inside a Result-returning function and verify both Ok and Err paths.",
+      "reference": "type QtyResult = Ok(Int) | Err(String)\n\nfn parse_qty(raw: String) -> QtyResult {\n    let doc = json_parse(raw)?\n    let q = jdoc_int(doc, \"qty\")\n    if q <= 0 {\n        return QtyResult::Err(\"non_positive\")\n    }\n    return QtyResult::Ok(q)\n}\n\ntest \"try operator ok and err\" {\n    let ok_v = match parse_qty(\"{\\\"qty\\\":5}\") {\n        QtyResult::Ok(n) => n,\n        QtyResult::Err(_) => 0\n    }\n    let err_v = match parse_qty(\"{invalid\") {\n        QtyResult::Ok(_) => \"ok\",\n        QtyResult::Err(_) => \"err\"\n    }\n    assert(ok_v == 5, \"ok 5\")\n    assert(err_v == \"err\", \"propagated json err\")\n}\n"
+    },
+    {
+      "id": "eval_04_exact_money_i18n",
+      "category": "i18n_money",
+      "prompt": "Use exact ISO 4217 Money and deterministic ClockCap in a native test.",
+      "reference": "test \"exact money and clock\" {\n    let clk = clock_fixed(1770000000000)\n    let iso = i18n_format_iso8601(clock_now_ms(clk), \"UTC\")\n    assert(iso != \"\", \"non-empty iso\")\n    let a = money_from_minor(1250, \"EUR\")\n    let b = money_from_minor(750, \"EUR\")\n    let sum = money_add(a, b)\n    assert(money_format(\"en-US\", sum, \"symbol\") == \"€20.00\", \"exact 20.00 EUR\")\n}\n"
+    },
+    {
+      "id": "eval_05_interface_adt_match",
+      "category": "polymorphism",
+      "prompt": "Define an interface, implement it on a struct, and match exhaustively over an ADT.",
+      "reference": "interface Discount {\n    fn apply(base: Int) -> Int\n}\n\nstruct FlatTen {}\n\nimpl Discount for FlatTen {\n    fn apply(base: Int) -> Int {\n        return base - 10\n    }\n}\n\ntype Tier = Free | Pro(Int)\n\nfn tier_price(t: Tier) -> Int {\n    return match t {\n        Tier::Free => 0,\n        Tier::Pro(p) => FlatTen::apply(p)\n    }\n}\n\ntest \"interface and adt\" {\n    assert(tier_price(Tier::Free) == 0, \"free\")\n    assert(tier_price(Tier::Pro(100)) == 90, \"pro discounted\")\n}\n"
+    }
+  ]
+}

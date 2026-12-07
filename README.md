@@ -4,7 +4,7 @@
   <img src="assets/logo.jpeg" alt="Nokyma — The LLM-Native Language" width="220" />
 </p>
 
-<h1 align="center">Nokyma (<code>nokymac</code> v0.7.0) — The LLM-Native Systems Language</h1>
+<h1 align="center">Nokyma (<code>nokymac</code> v0.8.0) — The LLM-Native Systems Language</h1>
 
 <p align="center">
   <strong>Perceus Linear Memory · Zero-Trust Capabilities · Native AOT <code>-O3</code> SIMD · Global i18n &amp; Exact Money · Canonical <code>fmt</code> / <code>lsp</code> / <code>test</code> · Ed25519 Registry · Native MCP</strong>
