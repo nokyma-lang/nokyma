@@ -502,6 +502,18 @@ static NkVal nk_std_matrix_dot(NkVal a, NkVal b) {
 
 /* ================= Primitivas Base y Conversión ================= */
 
+static NkVal nk_std_assert(NkVal cond, NkVal msg) {
+    if (cond.tag != NK_BOOL || !cond.u.b) {
+        fprintf(stderr, "Assertion failed: %s\n", (msg.tag == NK_STR && msg.u.s) ? msg.u.s->data : "");
+        nk_release(cond);
+        nk_release(msg);
+        exit(2);
+    }
+    nk_release(cond);
+    nk_release(msg);
+    return nk_unit();
+}
+
 static NkVal nk_std_to_string(NkVal v) {
     char buf[64];
     switch (v.tag) {

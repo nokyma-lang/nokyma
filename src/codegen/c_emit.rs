@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
 const AOT_STDLIB_MAP: &[(&str, &str)] = &[
+    ("assert", "nk_std_assert"),
     ("print", "nk_std_print"),
     ("to_string", "nk_std_to_string"),
     ("to_int", "nk_std_to_int"),

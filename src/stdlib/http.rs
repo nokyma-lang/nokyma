@@ -184,14 +184,26 @@ pub fn try_call_http(
                     Some(Value::String(token)),
                 ) => {
                     let body_opt = if body.is_empty() { None } else { Some(body.as_str()) };
-                    Ok(outcome_to_val(send_http_request(
-                        cap,
-                        method,
-                        url,
-                        body_opt,
-                        Some(token),
-                        max_bytes,
-                    )))
+                    if url.starts_with("https://") {
+                        Ok(outcome_to_val(nokyma_http::send_https_request(
+                            cap,
+                            method,
+                            url,
+                            body_opt,
+                            Some(token),
+                            None,
+                            max_bytes,
+                        )))
+                    } else {
+                        Ok(outcome_to_val(send_http_request(
+                            cap,
+                            method,
+                            url,
+                            body_opt,
+                            Some(token),
+                            max_bytes,
+                        )))
+                    }
                 }
                 _ => Err("http_request espera (NetCap, String, String, String, String)".into()),
             }
