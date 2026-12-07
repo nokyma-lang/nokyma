@@ -1,0 +1,21 @@
+<idea-plugin>
+  <id>org.nokymac.intellij</id>
+  <name>Nokyma (The LLM-Native Language)</name>
+  <vendor url="https://github.com/nokyma-lang/nokyma">nokyma-lang</vendor>
+  <description><![CDATA[
+    Official IntelliJ IDEA / JetBrains plugin for Nokyma (.nk):
+    live 8-language NKxxxx diagnostics, contract hover, go-to-definition, and canonical formatting via nokymac lsp (LSP4IJ).
+  ]]></description>
+
+  <depends>com.intellij.modules.platform</depends>
+  <depends>com.redhat.devtools.lsp4ij</depends>
+
+  <extensions defaultExtensionNs="com.redhat.devtools.lsp4ij">
+    <server id="nokymaLspServer"
+            name="Nokyma Language Server (nokymac lsp)"
+            factoryClass="org.nokymac.intellij.NokymaLspServerFactory">
+      <description><![CDATA[Native zero-dependency LSP 3.17 server provided by nokymac.]]></description>
+    </server>
+    <fileNamePatternMapping patterns="*.nk" serverId="nokymaLspServer" languageId="nokyma"/>
+  </extensions>
+</idea-plugin>

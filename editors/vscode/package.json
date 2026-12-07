@@ -1,0 +1,88 @@
+{
+  "name": "nokyma-lang",
+  "displayName": "Nokyma (The LLM-Native Language)",
+  "description": "Syntax highlighting, live 8-language NKxxxx diagnostics, hover contracts, go-to-definition, canonical formatting, and native test runner for Nokyma (.nk) via nokymac lsp.",
+  "version": "0.8.0",
+  "publisher": "nokyma-lang",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nokyma-lang/nokyma"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "activationEvents": [
+    "onLanguage:nokyma"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "nokyma",
+        "aliases": [
+          "Nokyma",
+          "nokyma"
+        ],
+        "extensions": [
+          ".nk"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "nokyma",
+        "scopeName": "source.nokyma",
+        "path": "./syntaxes/nokyma.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "nokyma.runFile",
+        "title": "Nokyma: Run Current File"
+      },
+      {
+        "command": "nokyma.testFile",
+        "title": "Nokyma: Run Native Tests in Current File"
+      },
+      {
+        "command": "nokyma.formatFile",
+        "title": "Nokyma: Format Current File (nokymac fmt)"
+      }
+    ],
+    "configuration": {
+      "title": "Nokyma",
+      "properties": {
+        "nokyma.compilerPath": {
+          "type": "string",
+          "default": "nokymac",
+          "description": "Path to the nokymac compiler binary."
+        },
+        "nokyma.diagnosticsLanguage": {
+          "type": "string",
+          "default": "en",
+          "enum": [
+            "en",
+            "es",
+            "fr",
+            "de",
+            "pt",
+            "it",
+            "ja",
+            "zh"
+          ],
+          "description": "Language for localized NKxxxx compiler diagnostics."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}
