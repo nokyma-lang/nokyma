@@ -17,10 +17,16 @@
 Nokyma (`.nk`) is engineered from first principles for **LLM-to-LLM collaboration** and **human-auditable production systems**:
 
 1. **Memory & Transaction Safety Without Lifetime Wrestling**: Perceus linear ownership (`unique` + deterministic `PERCEUS_DROP`) automatically issues `ROLLBACK` on `PgTx`/`KvTx`, HTTP `500` on `HttpReply`, and requeue/DLQ on `QueueMsg` — zero garbage collector and zero `'a` / `Arc<Mutex<T>>` friction.
-2. **Native LLM-to-LLM Contract Protocol (Anti Prompt-Injection)**: `requires` / `ensures` / `where` + `nokymac inspect --json` + `nokymac mcp` let Agent A hand Agent B **only verified interfaces** — cutting context tokens by ~90% without reading untrusted implementations.
-3. **Zero-Trust Supply Chain Against Untrusted Agent Code**: Ed25519 (RFC 8032) AST-anchored packages + `nokyma.toml` / `nokyma.lock` + `allow_caps = ["PURE_COMPUTATION"]` mathematically guarantee a third-party package cannot read secrets or open sockets.
-4. **Batteries-Included Production Runtime (Zero Bloat)**: 170 stdlib primitives across 11 zero-dependency crates (`JsonDoc` `O(1)`, PostgreSQL + Outbox + MongoDB, HTTP, Queue, SFTP, Email, exact ISO 4217 `Money`, 13 CLDR locales, 22 IANA TZs with DST) + Native AOT `-O3` SIMD matching Rust (`98.8 ms` vs `98.9 ms`, `1.8x` faster than Go, `52x`–`641x` faster than Python).
-5. **Deterministic Self-Healing Loop & Complete DX**: 39 stable diagnostic codes (`NK0001`–`NK2900`) in **8 languages**, `nokymac explain --json`, canonical `nokymac fmt`, native `nokymac lsp`, first-class `nokymac test` (`--json`/`--junit`), and a navigable Javadoc/Rustdoc-style API Portal.
+2. **Explicit Errors (`Result` + `?` + Exhaustive `match`) — Zero Hidden Exceptions**: Nokyma intentionally omits `try/catch/throw`. Every recoverable failure is visible in the function signature, checked exhaustively at compile time, and propagated with `?` without stack-unwinding overhead.
+3. **Native LLM-to-LLM Contract Protocol (Anti Prompt-Injection)**: `requires` / `ensures` / `where` + `nokymac inspect --json` + `nokymac mcp` let Agent A hand Agent B **only verified interfaces** — cutting context tokens by ~90% without reading untrusted implementations.
+4. **Zero-Drift Code, OpenAPI & LLM Corpus**: `nokymac doc` emits the versioned human API Portal, OpenAPI 3.1 spec, and `llms.txt` directly from the verified AST — making stale documentation structurally impossible.
+5. **Zero-Trust Supply Chain & Deterministic Auditing**: Ed25519 (RFC 8032) AST-anchored packages + `nokyma.toml` / `nokyma.lock` + `allow_caps = ["PURE_COMPUTATION"]` + CI-verified multi-stage `ConfigCap` (`check-config`) + canonical JSON ensure deterministic, auditable builds for regulated industries.
+6. **Batteries-Included Production Runtime (Zero Bloat)**: **177 stdlib primitives** across 11 zero-dependency crates (`Map`, `JsonDoc` `O(1)`, PostgreSQL + Outbox + MongoDB, HTTP + TLS 1.3, Queue, SFTP, Email, exact ISO 4217 `Money`, 13 CLDR locales, 22 IANA TZs with DST) + Native AOT `-O3` SIMD matching Rust (`98.8 ms` vs `98.9 ms`, `1.8x` faster than Go, `52x`–`641x` faster than Python).
+7. **Deterministic Self-Healing Loop & Complete DX**: 39 stable diagnostic codes (`NK0001`–`NK2900`) in **8 languages**, `nokymac explain --json`, canonical `nokymac fmt`, native `nokymac lsp`, VS Code & IntelliJ plugins, first-class `nokymac test` (`--json`/`--junit`), and a versioned Javadoc/Rustdoc-style API Portal.
+
+### Architecture: Host Compiler (Rust) vs Applications (Nokyma `.nk`)
+- **Implemented in Rust**: The `nokymac` compiler (lexer, parser, type & Perceus checker, VM, C11 AOT backend), CLI tooling (`fmt`, `lsp`, `test`, `doc`, `mcp`, `pkg`), and the 11 zero-dependency low-level runtime crates (`crates/nokyma-*`) — just as CPython is written in C and V8 in C++.
+- **Written in Nokyma (`.nk`)**: Business applications, PetShop CQRS microservices, signed vendor libraries, native `test "..."` suites, LLM eval tasks, and (starting in Phase 9) self-hosted `std/*.nk` modules.
 
 ---
 
@@ -28,7 +34,7 @@ Nokyma (`.nk`) is engineered from first principles for **LLM-to-LLM collaboratio
 
 | Repository | Role |
 | :--- | :--- |
-| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(this repo)* | Core compiler (`nokymac`), 11 zero-dependency stdlib crates, `fmt`/`lsp`/`test`, Ed25519 registry, MCP server, API Portal v2, and GitHub Releases. |
+| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(this repo)* | Core compiler (`nokymac`), 11 zero-dependency stdlib crates, `fmt`/`lsp`/`test`, Ed25519 registry, IDE plugins (VS Code & IntelliJ), MCP server, Versioned API Portal, and GitHub Releases. |
 | [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) | Standalone 8-language interactive Web Playground & sandboxed execution server consuming `nokymac` releases. |
 | [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) | Production `.nk` applications (PetShop CQRS with PostgreSQL 16 + Outbox + MongoDB 7 + 8-language i18n, Ed25519 signed packages, AOT benchmarks). |
 
@@ -44,18 +50,19 @@ flowchart LR
     P4 --> P5["Phase 5 ✅<br/>Web Playground<br/>& Machine CLI"]
     P5 --> P6["Phase 6 ✅<br/>Global i18n, Money<br/>& 8-Lang NKxxxx"]
     P6 --> P7["Phase 7 ✅<br/>Portal v2, fmt, lsp,<br/>test & Registry"]
-    P7 --> P8["Phase 8 🚧<br/>Map/Result/?, TLS 1.3,<br/>VS Code & IntelliJ"]
+    P7 --> P8["Phase 8 ✅<br/>Map/Result/?, TLS 1.3,<br/>VS Code & IntelliJ"]
+    P8 --> P9["Phase 9 🚧<br/>Full-Stack AOT, PgPool,<br/>Observability & std.nk"]
 ```
 
 ---
 
-## Documentation, Navigable API Portal & LLM Corpus
+## Documentation, Versioned API Portal & LLM Corpus
 
-- [**Interactive API Portal v2 (Sidebar + `Ctrl+K` Search)**](https://nokyma-lang.github.io/nokyma/) — Browse all **170 stdlib primitives**, `.nk` module contracts, and OpenAPI 3.1 endpoints.
+- [**Interactive Versioned API Portal (Sidebar + `Ctrl+K` + EN/ES + Version Switcher)**](https://nokyma-lang.github.io/nokyma/) — Browse all **177 stdlib primitives**, Language Guide, `.nk` module contracts, and OpenAPI 3.1 endpoints across releases (`/v0.8.0/`, `/v0.7.0/`, `/latest/`).
 - [**Compiler Internals (Rustdoc)**](https://nokyma-lang.github.io/nokyma/rustdoc/nokymac/index.html) — Full Rust API documentation for `nokymac` and all 11 crates.
 - [**LLM RAG / SFT Corpus (`llms.txt`, `llms-full.txt`, `llm_training_examples.jsonl`)**](https://nokyma-lang.github.io/nokyma/llms.txt) — Compiler-verified training dataset.
 - **Human Guides**: [`docs/human_ready/`](docs/human_ready/) ([Philosophy](docs/human_ready/philosophy.md) · [Tutorial](docs/human_ready/tutorial.md) · [LRM](docs/human_ready/language_reference.md) · [Benchmarks](docs/human_ready/benchmarks.md)).
-- **AI Agent Specs**: [`docs/ai_ready/`](docs/ai_ready/) ([System Prompt](docs/ai_ready/system_prompt.md) · [EBNF Grammar](docs/ai_ready/grammar.ebnf) · [Perceus Rules](docs/ai_ready/memory_rules.md) · [CLI & MCP](docs/ai_ready/diagnostics_and_cli.md)).
+- **AI Agent Specs**: [`docs/ai_ready/`](docs/ai_ready/) ([Compact Prompt <1.5k tok](docs/ai_ready/system_prompt_compact.md) · [Full Prompt](docs/ai_ready/system_prompt.md) · [EBNF Grammar](docs/ai_ready/grammar.ebnf) · [Perceus Rules](docs/ai_ready/memory_rules.md) · [CLI & MCP](docs/ai_ready/diagnostics_and_cli.md)).
 
 ---
 

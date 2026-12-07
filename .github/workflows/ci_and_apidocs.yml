@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -48,6 +48,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -87,13 +89,64 @@ jobs:
           cargo run --locked -- doc --out docs/api demo
           git diff --exit-code docs/api
 
-      - name: Assemble GitHub Pages API Portal + Compiler Rustdoc
+      - name: Assemble Versioned GitHub Pages API Portal + Compiler Rustdoc
         run: |
-          mkdir -p target/pages/rustdoc
-          cargo run --locked -- doc --out target/pages demo
+          set -euo pipefail
+          VER="v$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          echo "Assembling versioned docs for ${VER}..."
+
+          rm -rf target/pages target/current_site target/docs_archive
+          mkdir -p target/current_site/rustdoc target/pages
+
+          # Build current version portal + rustdoc
+          cargo run --locked -- doc --out target/current_site demo
           cargo doc --workspace --no-deps --locked
-          cp -r target/doc/. target/pages/rustdoc/
+          cp -r target/doc/. target/current_site/rustdoc/
+
+          # Restore previous version snapshots from docs-versions branch if it exists
+          if git ls-remote --exit-code --heads origin docs-versions >/dev/null 2>&1; then
+            git fetch origin docs-versions --depth=1
+            git archive origin/docs-versions | tar -x -C target/pages
+          fi
+
+          # Seed v0.7.0 snapshot from git tag v0.7.0 if not already archived
+          if [ ! -d target/pages/v0.7.0 ] && git rev-parse v0.7.0 >/dev/null 2>&1; then
+            mkdir -p target/pages/v0.7.0
+            git archive v0.7.0 docs/api | tar -x --strip-components=2 -C target/pages/v0.7.0
+            cp -f assets/logo.jpeg target/pages/v0.7.0/logo.jpeg 2>/dev/null || true
+          fi
+
+          # Place current version into /vX.Y.Z/, /latest/, and root /
+          rm -rf "target/pages/${VER}" target/pages/latest
+          mkdir -p "target/pages/${VER}" target/pages/latest
+          cp -r target/current_site/. "target/pages/${VER}/"
+          cp -r target/current_site/. target/pages/latest/
+          cp -r target/current_site/. target/pages/
+
+          # Generate versions.json sorted newest-first
+          VERS_JSON=$(find target/pages -maxdepth 1 -mindepth 1 -type d -name 'v*.*.*' -printf '%f\n' | sort -Vr | jq -R . | jq -s --arg latest "$VER" '{latest: $latest, versions: .}')
+          echo "$VERS_JSON" > target/pages/versions.json
+          cat target/pages/versions.json
           touch target/pages/.nojekyll
+
+      - name: Persist Versioned Docs Snapshots (docs-versions branch)
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          VER="v$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          TMP_ARCHIVE=$(mktemp -d)
+          for d in target/pages/v*.*.*; do
+            [ -d "$d" ] && cp -r "$d" "$TMP_ARCHIVE/"
+          done
+          cp target/pages/versions.json "$TMP_ARCHIVE/"
+          cd "$TMP_ARCHIVE"
+          git init -b docs-versions
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "docs: archive versioned API portal (${VER})"
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git push --force origin docs-versions
 
       - name: Upload API Docs artifact
         uses: actions/upload-artifact@v4
@@ -102,14 +155,14 @@ jobs:
           path: target/pages
 
       - name: Upload GitHub Pages artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
           path: target/pages
 
   deploy-pages:
     name: Publish API Docs to GitHub Pages
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: verify-and-build-apidocs
     runs-on: ubuntu-latest
     environment:

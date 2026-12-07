@@ -392,7 +392,9 @@
       <div class="brand-sub">The LLM-Native Language</div>
     </div>
   </a>
-  <span class="ver-pill">v0.8.0</span>
+  <select id="versionSelect" class="ver-pill" aria-label="Documentation Version" title="Switch documentation version">
+    <option value="v0.8.0" selected>v0.8.0</option>
+  </select>
   <div class="search-wrap">
     <input id="globalSearch" class="search-input" type="search" placeholder="Search primitives, modules, REST endpoints, capabilities..." autocomplete="off" />
     <span class="kbd-hint">Ctrl+K</span>
@@ -427,6 +429,7 @@
         <button class="nav-item" data-view="guide-types" onclick="showView('guide-types')"><span class="label" data-i18n="gTypes">4. Structs, ADTs &amp; match</span></button>
         <button class="nav-item" data-view="guide-linearity" onclick="showView('guide-linearity')"><span class="label" data-i18n="gLin">5. Interfaces, Perceus &amp; Caps</span></button>
         <button class="nav-item" data-view="guide-testing" onclick="showView('guide-testing')"><span class="label" data-i18n="gTest">6. Native Tests &amp; Tooling</span></button>
+        <button class="nav-item" data-view="guide-errors" onclick="showView('guide-errors')"><span class="label" data-i18n="gErrors">7. Error Handling (Result &amp; ?)</span></button>
       </div>
     </div>
 
@@ -684,6 +687,43 @@ fn read_config(fs: FsCap) -> String {
 // nokymac fmt --check .
 // nokymac test --json --junit report.xml demo/native_tests
 // nokymac lsp</pre>
+      </div>
+    </section>
+
+    <section id="view-guide-errors" class="view-pane">
+      <div class="section-hdr">
+        <h2 data-i18n="gErrorsTitle">7. Error Handling (Result, ? &amp; Why No Exceptions)</h2>
+        <p data-i18n="gErrorsDesc">Nokyma intentionally has <strong>no <code>try/catch/throw</code> exceptions</strong>. Recoverable failures are explicit values (<code>Result</code> / <code>JsonParseResult</code>) checked exhaustively by the compiler, while <code>?</code> propagates errors early and triggers deterministic Perceus <code>Drop</code> cleanup.</p>
+      </div>
+      <div class="card searchable-item" data-kind="Language Guide" data-title="Error Handling Result Try Operator No Exceptions">
+        <pre>// Why NO exceptions?
+// 1. Perceus Linearity: unique resources (PgTx, HttpReply) get deterministic
+//    ROLLBACK / HTTP 500 on early return without stack-unwinding tables.
+// 2. AI-First Clarity: Every failure path is visible in the function signature.
+// 3. Minimal AOT Footprint: Zero RTTI / unwinding overhead in C11 native binaries.
+
+fn parse_port(raw_json: String) -> Result {
+    // `?` unwraps JsonOk(doc) or returns JsonInvalid(...) immediately
+    let doc = json_parse(raw_json)?
+    let port = jdoc_int(doc, "port")
+    if port &lt;= 0 {
+        return Err("port must be positive")
+    }
+    return Ok(port)
+}
+
+fn boot(raw_json: String) -> Int {
+    return match parse_port(raw_json) {
+        Ok(p) =&gt; p,
+        Err(reason) =&gt; {
+            print("Invalid config: " + reason)
+            return 8080
+        }
+    }
+}
+
+// For unrecoverable programming bugs / violated invariants, use contracts or assert:
+// requires x &gt; 0   /   assert(cond, "invariant broken")</pre>
       </div>
     </section>
     <section id="view-search" class="view-pane">
@@ -2857,17 +2897,23 @@ fn main() -&gt; String
       navStart: 'Getting Started', navOverview: 'Overview & Artifacts', navGuide: 'Language Guide (Basics)',
       gBasics: '1. Types & Variables', gControl: '2. Control Flow (if / while)', gFn: '3. Functions, Pipelines & Contracts',
       gTypes: '4. Structs, ADTs & match', gLin: '5. Interfaces, Perceus & Caps', gTest: '6. Native Tests & Tooling',
+      gErrors: '7. Error Handling (Result & ?)',
       gBasicsTitle: '1. Basic Data Types & Variables', gControlTitle: '2. Control Flow (if / else, while, break, continue)',
       gFnTitle: '3. Functions, Pipelines (|>) & Contracts', gTypesTitle: '4. Structs, Sum Types (ADTs) & Exhaustive match',
-      gLinTitle: '5. Interfaces, Perceus Linear Memory & Capabilities', gTestTitle: '6. First-Class Native Tests & CLI Tooling'
+      gLinTitle: '5. Interfaces, Perceus Linear Memory & Capabilities', gTestTitle: '6. First-Class Native Tests & CLI Tooling',
+      gErrorsTitle: '7. Error Handling (Result, ? & Why No Exceptions)',
+      gErrorsDesc: 'Nokyma intentionally has no try/catch/throw exceptions. Recoverable failures are explicit values (Result / JsonParseResult) checked exhaustively by the compiler, while ? propagates errors early with deterministic Perceus Drop cleanup.'
     },
     es: {
       navStart: 'Primeros Pasos', navOverview: 'Resumen y Artefactos', navGuide: 'Guía del Lenguaje (Básicos)',
       gBasics: '1. Tipos y Variables', gControl: '2. Control de Flujo (if / while)', gFn: '3. Funciones, Pipelines y Contratos',
       gTypes: '4. Structs, ADTs y match', gLin: '5. Interfaces, Perceus y Caps', gTest: '6. Tests Nativos y Herramientas',
+      gErrors: '7. Manejo de Errores (Result y ?)',
       gBasicsTitle: '1. Tipos de Datos Básicos y Variables', gControlTitle: '2. Control de Flujo (if / else, while, break, continue)',
       gFnTitle: '3. Funciones, Pipelines (|>) y Contratos', gTypesTitle: '4. Structs, Tipos Suma (ADTs) y match Exhaustivo',
-      gLinTitle: '5. Interfaces, Memoria Lineal Perceus y Capacidades', gTestTitle: '6. Tests Nativos de Primera Clase y CLI'
+      gLinTitle: '5. Interfaces, Memoria Lineal Perceus y Capacidades', gTestTitle: '6. Tests Nativos de Primera Clase y CLI',
+      gErrorsTitle: '7. Manejo de Errores (Result, ? y por qué NO hay excepciones)',
+      gErrorsDesc: 'Nokyma omite deliberadamente try/catch/throw. Los errores recuperables son valores explícitos (Result / JsonParseResult) verificados exhaustivamente por el compilador, y ? los propaga temprano con limpieza determinista Perceus.'
     }
   };
   const langSelect = document.getElementById('langSelect');
@@ -2885,6 +2931,33 @@ fn main() -&gt; String
     const savedLang = localStorage.getItem('nokyma_doc_lang');
     if (savedLang && I18N[savedLang]) { langSelect.value = savedLang; applyLang(savedLang); }
   } catch (_) {}
+
+  // Multi-version documentation switcher (reads versions.json from site root)
+  (function initVersionSwitcher() {
+    const sel = document.getElementById('versionSelect');
+    if (!sel) return;
+    const currentVer = sel.value;
+    const path = location.pathname;
+    const inSubdir = /\/(v\d+\.\d+\.\d+|latest)\/?/.test(path);
+    const rootBase = inSubdir ? path.replace(/\/(v\d+\.\d+\.\d+|latest)\/.*$/, '/') : path.replace(/\/[^/]*$/, '/');
+    const jsonUrl = rootBase + 'versions.json';
+    fetch(jsonUrl).then(r => r.ok ? r.json() : null).then(data => {
+      if (!data || !Array.isArray(data.versions) || !data.versions.length) return;
+      sel.innerHTML = '';
+      data.versions.forEach(v => {
+        const opt = document.createElement('option');
+        opt.value = v;
+        opt.textContent = (v === data.latest) ? (v + ' (latest)') : v;
+        if (v === currentVer) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      sel.addEventListener('change', () => {
+        const targetVer = sel.value;
+        const hash = location.hash || '';
+        location.href = rootBase + targetVer + '/' + hash;
+      });
+    }).catch(() => {});
+  })();
 
   // Restore hash route on load
   if (location.hash && location.hash.length > 1) {
