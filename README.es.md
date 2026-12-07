@@ -4,7 +4,7 @@
   <img src="assets/logo.jpeg" alt="Nokyma — The LLM-Native Language" width="220" />
 </p>
 
-<h1 align="center">Nokyma (<code>nokymac</code> v0.8.0) — El Lenguaje de Sistemas LLM-Native</h1>
+<h1 align="center">Nokyma (<code>nokymac</code> v0.9.0) — El Lenguaje de Sistemas LLM-Native</h1>
 
 <p align="center">
   <strong>Memoria Lineal Perceus · Capacidades Zero-Trust · Nativo AOT <code>-O3</code> SIMD · i18n Global y Dinero Exacto · <code>fmt</code> / <code>lsp</code> / <code>test</code> · Registro Ed25519 · MCP Nativo</strong>
@@ -51,14 +51,14 @@ flowchart LR
     P5 --> P6["Fase 6 ✅<br/>i18n Global, Money<br/>y NKxxxx 8 Idiomas"]
     P6 --> P7["Fase 7 ✅<br/>Portal v2, fmt, lsp,<br/>test y Registro"]
     P7 --> P8["Fase 8 ✅<br/>Map/Result/?, TLS 1.3,<br/>VS Code e IntelliJ"]
-    P8 --> P9["Fase 9 🚧<br/>AOT Completo, PgPool,<br/>Observabilidad y std.nk"]
+    P8 --> P9["Fase 9 ✅<br/>AOT Completo, PgPool,<br/>Observabilidad y std.nk"]
 ```
 
 ---
 
 ## Documentación, Portal API Versionado y Corpus LLM
 
-- [**Portal Interactivo API Versionado (Menú Lateral + `Ctrl+K` + EN/ES + Selector de Versión)**](https://nokyma-lang.github.io/nokyma/) — Explora las **177 primitivas stdlib**, Guía del Lenguaje, contratos `.nk` y rutas OpenAPI 3.1 entre versiones (`/v0.8.0/`, `/v0.7.0/`, `/latest/`).
+- [**Portal Interactivo API Versionado (Menú Lateral + `Ctrl+K` + EN/ES + Selector de Versión)**](https://nokyma-lang.github.io/nokyma/) — Explora las **179 primitivas stdlib**, Guía del Lenguaje, contratos `.nk` y rutas OpenAPI 3.1 entre versiones (`/v0.9.0/`, `/v0.8.0/`, `/v0.7.0/`, `/latest/`).
 - [**Internos del Compilador (Rustdoc)**](https://nokyma-lang.github.io/nokyma/rustdoc/nokymac/index.html) — Documentación Rust completa de `nokymac` y los 11 crates.
 - [**Corpus LLM RAG / SFT (`llms.txt`, `llms-full.txt`, `llm_training_examples.jsonl`)**](https://nokyma-lang.github.io/nokyma/llms.txt) — Dataset verificado por el compilador.
 - **Guías Humanas**: [`docs/human_ready/`](docs/human_ready/) ([Filosofía](docs/human_ready/philosophy.md) · [Tutorial](docs/human_ready/tutorial.md) · [LRM](docs/human_ready/language_reference.md) · [Benchmarks](docs/human_ready/benchmarks.md)).

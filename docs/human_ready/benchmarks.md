@@ -50,3 +50,15 @@ cargo run --release -- build --emit-c demo/aot_benchmarks/matmul_simd.nk
 # Ejecutar la comparativa completa frente a C, Rust, Go y Python
 bash benches/run_benchmarks.sh
 ```
+
+---
+
+## Phase 9.4 — Full-Stack Enterprise AOT Binary Benchmark (`v0.9.0`)
+
+Workload: [`benchmarks/microservice_aot/order_pricing_aot.nk`](../../benchmarks/microservice_aot/order_pricing_aot.nk) — 1,000 iterations of RFC 8259 `json_parse` + `?` + `Map[String, String]` pipeline + exact ISO 4217 `Money` CLDR formatting + IANA timezone ISO-8601 formatting, compiled to a standalone native ELF binary (`nokymac build --native` + `libnokyma_rt_cabi.a` + `strip`):
+
+| Metric | Measured Result (`nokymac` v0.9.0 AOT `-O3`) |
+| :--- | :--- |
+| **Stripped ELF Binary Size** | **1.4 MB** (`1,451,264` bytes) |
+| **1,000 Enterprise Quotes Total** | **8 ms** (`~8 µs/quote`, ~125k quotes/sec single-thread) |
+| **Container Target** | `gcr.io/distroless/cc-debian12:nonroot` ([`demo/pet_shop/Dockerfile.aot`](../../demo/pet_shop/Dockerfile.aot)) |

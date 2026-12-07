@@ -1,0 +1,43 @@
+// Enterprise AOT Benchmark Workload: JSON + Map + Exact ISO 4217 Money + i18n
+// Compiled to a standalone native ELF binary via `nokymac build --native`.
+
+type QuoteResult = Ok(String) | Err(String)
+
+fn parse_payload(raw: String) -> JsonParseResult {
+    let doc = json_parse(raw)?
+    return JsonParseResult::JsonOk(doc)
+}
+
+fn quote_once(raw: String) -> QuoteResult {
+    let doc = match parse_payload(raw) {
+        JsonParseResult::JsonOk(d) => d,
+        JsonParseResult::JsonInvalid(e) => { return QuoteResult::Err(e) }
+    }
+    let cur = jdoc_str(doc, "currency")
+    let cents = jdoc_int(doc, "cents")
+    let rates = map_new()
+        |> map_set("EUR", "1.00")
+        |> map_set("USD", "1.08")
+        |> map_set("GBP", "0.85")
+        |> map_set("JPY", "162.5")
+    let m = money_from_minor(cents, cur)
+    let fmt = money_format("en-US", m, "symbol")
+    let clk = clock_fixed(1770000000000)
+    let ts = i18n_format_iso8601(clock_now_ms(clk), "UTC")
+    return QuoteResult::Ok(fmt + "|" + map_get(rates, cur, "1.0") + "|" + ts)
+}
+
+fn main() -> Int {
+    let payload = "{\"item\":\"Royal Kibble\",\"cents\":4995,\"currency\":\"EUR\"}"
+    let mut i = 0
+    let mut last = ""
+    while i < 1000 {
+        last = match quote_once(payload) {
+            QuoteResult::Ok(s) => s,
+            QuoteResult::Err(e) => "ERR:" + e
+        }
+        i = i + 1
+    }
+    print(last)
+    return 0
+}
