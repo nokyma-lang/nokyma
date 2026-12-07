@@ -52,7 +52,7 @@ jobs:
           mkdir -p dist/pkg
           cp target/release/nokymac dist/pkg/nokymac
           cp README.md dist/pkg/README.md
-          tar -czf "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" -C dist/pkg .
+          tar -czf "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" -C dist/pkg nokymac README.md
           cp "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" "dist/nokymac-linux-x86_64.tar.gz"
           (
             cd dist

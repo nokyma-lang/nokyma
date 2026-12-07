@@ -15,4 +15,4 @@ Cada directorio bajo `crates/` es un crate Rust autónomo con **cero dependencia
 | `nokyma-email` | `nokyma-sec` | Pasarela SMTP/spool anti-exfiltración con lista blanca de dominios y bloqueo CRLF. |
 | `nokyma-kv` | `nokyma-sec`, `nokyma-json` | Almacén clave-valor transaccional con `KvTxHandle` (`ROLLBACK` en `Drop`) y snapshots verificados. |
 | `nokyma-i18n` | *(ninguna)* | Internacionalización CLDR (13 locales), `Money` exacto ISO 4217, fechas/22 zonas IANA con DST, plurales CLDR, mensajes ICU, negociación `Accept-Language` y Unicode. |
-| `nokyma-playground` | *(ninguna)* | Servidor HTTP/1.1 embebido (UI 8 idiomas) con sandbox de compilador (`nokymac`), comparativa Native AOT vs VM, i18n Studio y proxy inverso hacia PetShop CQRS. |
+| [`nokyma-playground`](https://github.com/nokyma-lang/nokyma-playground) | *(extraído a repo propio)* | Servidor HTTP/1.1 embebido (UI 8 idiomas) con sandbox de compilador (`nokymac`), comparativa Native AOT vs VM, i18n Studio y proxy inverso hacia PetShop CQRS. |

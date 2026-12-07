@@ -42,16 +42,5 @@ services:
     ports:
       - "8080:8080"
 
-  playground:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: nokyma-playground
-    depends_on:
-      - petshop-api
-    entrypoint: ["nokyma-playground"]
-    command: ["--bind", "0.0.0.0:8090", "--nokymac", "/usr/local/bin/nokymac", "--petshop", "http://petshop-api:8080"]
-    environment:
-      PETSHOP_TOKEN: "nokyma-petshop-hmac-secret-2026"
-    ports:
-      - "8090:8090"
+  # The interactive 8-language Web Playground now lives in its own repository:
+  # https://github.com/nokyma-lang/nokyma-playground

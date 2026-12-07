@@ -92,10 +92,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nokyma-playground"
-version = "0.6.0"
-
-[[package]]
 name = "nokyma-postgres"
 version = "0.6.0"
 dependencies = [
@@ -136,7 +132,6 @@ dependencies = [
  "nokyma-json",
  "nokyma-kv",
  "nokyma-mongodb",
- "nokyma-playground",
  "nokyma-postgres",
  "nokyma-queue",
  "nokyma-sec",
