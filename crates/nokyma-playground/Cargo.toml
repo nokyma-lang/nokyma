@@ -1,8 +1,10 @@
 [package]
 name = "nokyma-playground"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 description = "Servidor Playground de Nokyma: frontend web multi-idioma, sandbox del compilador en subproceso y proxy hacia la demo PetShop CQRS."
-license = "MIT OR Apache-2.0"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 
 [dependencies]

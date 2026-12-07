@@ -1,8 +1,10 @@
 [package]
 name = "nokyma-queue"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 description = "Cola transaccional multi-agente con lease lineal (unique QueueMsg), reencolado automático en Drop y Dead-Letter Queue."
-license = "MIT OR Apache-2.0"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 
 [dependencies]

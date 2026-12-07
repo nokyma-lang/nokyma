@@ -1,8 +1,10 @@
 [package]
 name = "nokyma-tensor"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 description = "Motor matricial 2D y tensorial N-dimensional contiguo con reutilización cero-copia Perceus y kernels SIMD por bloques."
-license = "MIT OR Apache-2.0"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 
 [dependencies]

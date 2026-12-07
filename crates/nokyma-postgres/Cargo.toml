@@ -1,9 +1,11 @@
 [package]
 name = "nokyma-postgres"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 description = "Driver nativo PostgreSQL v3.0 (SCRAM-SHA-256, pool de conexiones y unique PgTx con auto-ROLLBACK en Drop) para Nokyma."
-license = "MIT OR Apache-2.0"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 
 [dependencies]
 nokyma-json = { path = "../nokyma-json" }

@@ -16,10 +16,21 @@ members = [
 ]
 resolver = "2"
 
+[workspace.package]
+version = "0.6.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nokyma-lang/nokyma"
+homepage = "https://nokyma-lang.github.io/nokyma/"
+
 [package]
 name = "nokymac"
-version = "0.1.0"
-edition = "2024"
+description = "Nokyma AI-First systems programming language compiler, Perceus runtime, Native AOT backend, global i18n stdlib, and MCP server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 
 [dependencies]
 logos = "0.14"

@@ -1,9 +1,11 @@
 [package]
 name = "nokyma-sftp"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 description = "Adaptador SFTP confinado por NetCap + FsCap con verificación de integridad SHA-256 sidecar."
-license = "MIT OR Apache-2.0"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 
 [dependencies]
 nokyma-sec = { path = "../nokyma-sec" }

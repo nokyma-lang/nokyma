@@ -1,0 +1,83 @@
+name: Release nokymac Binary
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.6.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish nokymac (linux-x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build nokymac release binary
+        run: cargo build --release --locked -p nokymac
+
+      - name: Smoke test binary
+        run: |
+          ./target/release/nokymac version --json
+          ./target/release/nokymac --lang en explain NK1201 --json > /dev/null
+
+      - name: Package tarball & SHA-256 checksums
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p dist/pkg
+          cp target/release/nokymac dist/pkg/nokymac
+          cp README.md dist/pkg/README.md
+          tar -czf "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" -C dist/pkg .
+          cp "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" "dist/nokymac-linux-x86_64.tar.gz"
+          (
+            cd dist
+            sha256sum "nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" > "nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz.sha256"
+            sha256sum "nokymac-linux-x86_64.tar.gz" > "nokymac-linux-x86_64.tar.gz.sha256"
+          )
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" \
+              "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz.sha256" \
+              "dist/nokymac-linux-x86_64.tar.gz" \
+              "dist/nokymac-linux-x86_64.tar.gz.sha256" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" \
+              "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz.sha256" \
+              "dist/nokymac-linux-x86_64.tar.gz" \
+              "dist/nokymac-linux-x86_64.tar.gz.sha256" \
+              --title "Nokyma ${TAG}" \
+              --generate-notes
+          fi

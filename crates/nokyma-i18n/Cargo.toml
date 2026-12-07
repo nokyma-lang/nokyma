@@ -1,8 +1,10 @@
 [package]
 name = "nokyma-i18n"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 description = "Internacionalización Zero-Dependency: locales CLDR, Money exacto ISO 4217, fechas/zonas horarias con DST, plurales, mensajes ICU y negociación Accept-Language."
-license = "MIT OR Apache-2.0"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 
 [dependencies]

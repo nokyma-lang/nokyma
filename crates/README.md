@@ -1,6 +1,6 @@
 # Crates Oficiales Desacoplados del Ecosistema Nokyma (`crates/nokyma-*`)
 
-Cada directorio bajo `crates/` es un crate Rust autónomo con **cero dependencias externas (`0` crates de terceros)** y grafo acíclico estricto, diseñado para poder publicarse o extraerse directamente a su propio repositorio Git (`matienzar/nokyma-*`) sin tocar una sola línea de lógica:
+Cada directorio bajo `crates/` es un crate Rust autónomo con **cero dependencias externas (`0` crates de terceros)** y grafo acíclico estricto, diseñado para poder publicarse en `crates.io` o extraerse directamente bajo la organización [`nokyma-lang`](https://github.com/nokyma-lang) sin tocar una sola línea de lógica:
 
 | Crate | Dependencias Internas | Responsabilidad |
 | :--- | :--- | :--- |

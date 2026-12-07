@@ -1,9 +1,11 @@
 [package]
 name = "nokyma-kv"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 description = "Almacén clave-valor transaccional en memoria con unique KvTx (ROLLBACK automático en Drop) y snapshots verificados."
-license = "MIT OR Apache-2.0"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 
 [dependencies]
 nokyma-json = { path = "../nokyma-json" }
