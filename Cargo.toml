@@ -12,6 +12,7 @@ members = [
     "crates/nokyma-email",
     "crates/nokyma-kv",
     "crates/nokyma-i18n",
+    "crates/nokyma-rt-cabi",
 ]
 resolver = "2"
 

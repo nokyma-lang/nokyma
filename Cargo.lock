@@ -104,6 +104,16 @@ name = "nokyma-queue"
 version = "0.8.0"
 
 [[package]]
+name = "nokyma-rt-cabi"
+version = "0.8.0"
+dependencies = [
+ "nokyma-http",
+ "nokyma-i18n",
+ "nokyma-json",
+ "nokyma-sec",
+]
+
+[[package]]
 name = "nokyma-sec"
 version = "0.8.0"
 dependencies = [

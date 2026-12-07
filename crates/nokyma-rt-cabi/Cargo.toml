@@ -1,0 +1,18 @@
+[package]
+name = "nokyma-rt-cabi"
+description = "Zero-dependency C ABI staticlib runtime bridging Nokyma AOT C11 binaries to nokyma-json, nokyma-i18n, nokyma-http, and nokyma-postgres."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lib]
+name = "nokyma_rt_cabi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+nokyma-json = { path = "../nokyma-json" }
+nokyma-i18n = { path = "../nokyma-i18n" }
+nokyma-http = { path = "../nokyma-http" }
+nokyma-sec = { path = "../nokyma-sec" }

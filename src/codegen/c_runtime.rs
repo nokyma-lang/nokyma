@@ -17,7 +17,8 @@ typedef enum {
     NK_LIST = 5,
     NK_STRUCT = 6,
     NK_ENUM = 7,
-    NK_MAT = 8
+    NK_MAT = 8,
+    NK_MAP = 9
 } NkTag;
 
 typedef struct NkVal NkVal;
@@ -26,6 +27,7 @@ typedef struct NkList NkList;
 typedef struct NkStruct NkStruct;
 typedef struct NkEnum NkEnum;
 typedef struct NkMat NkMat;
+typedef struct NkMap NkMap;
 
 struct NkVal {
     uint8_t tag;
@@ -38,6 +40,7 @@ struct NkVal {
         NkStruct* st;
         NkEnum* en;
         NkMat* mat;
+        NkMap* map;
     } u;
 };
 
@@ -81,6 +84,18 @@ struct NkMat {
     double* data;
 };
 
+typedef struct {
+    NkVal key;
+    NkVal val;
+} NkMapEntry;
+
+struct NkMap {
+    uint32_t rc;
+    size_t len;
+    size_t cap;
+    NkMapEntry* entries;
+};
+
 static uint64_t nk_in_place_reuses = 0;
 
 static inline NkVal nk_unit(void) {
@@ -118,6 +133,7 @@ static inline NkVal nk_retain(NkVal v) {
         case NK_STRUCT: v.u.st->rc++; break;
         case NK_ENUM: v.u.en->rc++; break;
         case NK_MAT: v.u.mat->rc++; break;
+        case NK_MAP: v.u.map->rc++; break;
         default: break;
     }
     return v;
@@ -153,6 +169,16 @@ static void nk_release(NkVal v) {
             if (--v.u.mat->rc == 0) {
                 free(v.u.mat->data);
                 free(v.u.mat);
+            }
+            break;
+        case NK_MAP:
+            if (--v.u.map->rc == 0) {
+                for (size_t i = 0; i < v.u.map->len; i++) {
+                    nk_release(v.u.map->entries[i].key);
+                    nk_release(v.u.map->entries[i].val);
+                }
+                free(v.u.map->entries);
+                free(v.u.map);
             }
             break;
         default: break;
@@ -270,6 +296,18 @@ static void nk_list_push(NkVal* target, NkVal elem) {
 }
 
 static NkVal nk_list_index(NkVal base, NkVal idx) {
+    if (base.tag == NK_MAP && idx.tag == NK_STR) {
+        for (size_t i = 0; i < base.u.map->len; i++) {
+            if (nk_val_eq(base.u.map->entries[i].key, idx)) {
+                NkVal res = nk_retain(base.u.map->entries[i].val);
+                nk_release(base);
+                nk_release(idx);
+                return res;
+            }
+        }
+        fprintf(stderr, "Clave de mapa no encontrada: %s\n", idx.u.s->data);
+        exit(3);
+    }
     if (idx.u.i < 0 || (size_t)idx.u.i >= base.u.list->len) {
         fprintf(stderr, "Índice de lista fuera de rango: %lld\n", (long long)idx.u.i);
         exit(3);
@@ -295,6 +333,7 @@ static NkVal nk_field_get(NkVal base, const char* field) {
         if (base.tag == NK_STR) { size_t n = base.u.s->len; nk_release(base); return nk_int((int64_t)n); }
         if (base.tag == NK_LIST) { size_t n = base.u.list->len; nk_release(base); return nk_int((int64_t)n); }
         if (base.tag == NK_MAT) { size_t n = base.u.mat->rows * base.u.mat->cols; nk_release(base); return nk_int((int64_t)n); }
+        if (base.tag == NK_MAP) { size_t n = base.u.map->len; nk_release(base); return nk_int((int64_t)n); }
     }
     if (base.tag == NK_STRUCT) {
         for (size_t i = 0; i < base.u.st->field_count; i++) {
@@ -580,5 +619,182 @@ static NkVal nk_std_print(NkVal v) {
     if (v.tag == NK_UNIT) printf("()\n");
     nk_release(v);
     return nk_unit();
+}
+
+/* ================= Native Map[String, V] (Perceus COW / In-Place) ================= */
+
+static NkVal nk_std_map_new(void) {
+    NkMap* m = (NkMap*)malloc(sizeof(NkMap));
+    m->rc = 1;
+    m->len = 0;
+    m->cap = 8;
+    m->entries = (NkMapEntry*)malloc(sizeof(NkMapEntry) * m->cap);
+    NkVal v; v.tag = NK_MAP; v.u.map = m;
+    return v;
+}
+
+static NkMap* nk_map_ensure_unique(NkVal* mv) {
+    NkMap* m = mv->u.map;
+    if (m->rc == 1) {
+        nk_in_place_reuses++;
+        return m;
+    }
+    NkMap* copy = (NkMap*)malloc(sizeof(NkMap));
+    copy->rc = 1;
+    copy->len = m->len;
+    copy->cap = m->cap > 8 ? m->cap : 8;
+    copy->entries = (NkMapEntry*)malloc(sizeof(NkMapEntry) * copy->cap);
+    for (size_t i = 0; i < m->len; i++) {
+        copy->entries[i].key = nk_retain(m->entries[i].key);
+        copy->entries[i].val = nk_retain(m->entries[i].val);
+    }
+    m->rc--;
+    mv->u.map = copy;
+    return copy;
+}
+
+static NkVal nk_std_map_set(NkVal mv, NkVal key, NkVal val) {
+    NkMap* m = nk_map_ensure_unique(&mv);
+    for (size_t i = 0; i < m->len; i++) {
+        if (nk_val_eq(m->entries[i].key, key)) {
+            nk_release(m->entries[i].val);
+            m->entries[i].val = val;
+            nk_release(key);
+            return mv;
+        }
+    }
+    if (m->len == m->cap) {
+        m->cap = m->cap * 2 + 4;
+        m->entries = (NkMapEntry*)realloc(m->entries, sizeof(NkMapEntry) * m->cap);
+    }
+    m->entries[m->len].key = key;
+    m->entries[m->len].val = val;
+    m->len++;
+    return mv;
+}
+
+static NkVal nk_std_map_get(NkVal mv, NkVal key, NkVal def) {
+    for (size_t i = 0; i < mv.u.map->len; i++) {
+        if (nk_val_eq(mv.u.map->entries[i].key, key)) {
+            NkVal res = nk_retain(mv.u.map->entries[i].val);
+            nk_release(mv); nk_release(key); nk_release(def);
+            return res;
+        }
+    }
+    nk_release(mv); nk_release(key);
+    return def;
+}
+
+static NkVal nk_std_map_has(NkVal mv, NkVal key) {
+    bool found = false;
+    for (size_t i = 0; i < mv.u.map->len; i++) {
+        if (nk_val_eq(mv.u.map->entries[i].key, key)) { found = true; break; }
+    }
+    nk_release(mv); nk_release(key);
+    return nk_bool(found);
+}
+
+static NkVal nk_std_map_remove(NkVal mv, NkVal key) {
+    NkMap* m = nk_map_ensure_unique(&mv);
+    for (size_t i = 0; i < m->len; i++) {
+        if (nk_val_eq(m->entries[i].key, key)) {
+            nk_release(m->entries[i].key);
+            nk_release(m->entries[i].val);
+            for (size_t j = i + 1; j < m->len; j++) m->entries[j - 1] = m->entries[j];
+            m->len--;
+            break;
+        }
+    }
+    nk_release(key);
+    return mv;
+}
+
+static NkVal nk_std_map_keys(NkVal mv) {
+    NkVal list = nk_list_new(0, NULL);
+    for (size_t i = 0; i < mv.u.map->len; i++) {
+        nk_list_push(&list, nk_retain(mv.u.map->entries[i].key));
+    }
+    nk_release(mv);
+    return list;
+}
+
+static NkVal nk_std_map_len(NkVal mv) {
+    int64_t n = (int64_t)mv.u.map->len;
+    nk_release(mv);
+    return nk_int(n);
+}
+"#;
+
+/// Declaraciones C ABI opcionales enlazadas con `libnokyma_rt_cabi.a` cuando un programa AOT
+/// utiliza primitivas de runtime empresarial (`JsonDoc`, `Money`, `i18n`, `Clock`, `HTTP`).
+pub const C11_RT_CABI_BRIDGE: &str = r#"
+/* ================= Full-Stack Native AOT Bridge (libnokyma_rt_cabi.a) ================= */
+extern void nk_cabi_str_free(char* ptr);
+extern int64_t nk_cabi_json_parse(const char* raw);
+extern char* nk_cabi_jdoc_str(int64_t handle, const char* key);
+extern int64_t nk_cabi_jdoc_int(int64_t handle, const char* key);
+extern void nk_cabi_jdoc_free(int64_t handle);
+extern char* nk_cabi_money_format(const char* locale, int64_t minor, const char* currency, const char* style);
+extern char* nk_cabi_i18n_format_iso8601(int64_t ms, const char* tz);
+extern char* nk_cabi_http_get(const char* url);
+
+static NkVal nk_cabi_take_str(char* raw) {
+    if (!raw) return nk_str_lit("");
+    NkVal s = nk_str_lit(raw);
+    nk_cabi_str_free(raw);
+    return s;
+}
+
+static NkVal nk_std_json_parse(NkVal raw) {
+    int64_t h = nk_cabi_json_parse(raw.u.s->data);
+    nk_release(raw);
+    if (h >= 1) {
+        NkVal args[1] = { nk_int(h) };
+        return nk_enum_new("JsonParseResult", "JsonOk", 1, args);
+    }
+    NkVal args[1] = { nk_str_lit("invalid JSON") };
+    return nk_enum_new("JsonParseResult", "JsonInvalid", 1, args);
+}
+
+static NkVal nk_std_jdoc_str(NkVal doc, NkVal key) {
+    NkVal res = nk_cabi_take_str(nk_cabi_jdoc_str(doc.u.i, key.u.s->data));
+    nk_release(doc); nk_release(key);
+    return res;
+}
+
+static NkVal nk_std_jdoc_int(NkVal doc, NkVal key) {
+    int64_t res = nk_cabi_jdoc_int(doc.u.i, key.u.s->data);
+    nk_release(doc); nk_release(key);
+    return nk_int(res);
+}
+
+static NkVal nk_std_money_from_minor(NkVal minor, NkVal currency) {
+    NkField fields[2] = {
+        { "minor", minor },
+        { "currency", currency }
+    };
+    return nk_struct_new("Money", 2, fields);
+}
+
+static NkVal nk_std_money_format(NkVal locale, NkVal money, NkVal style) {
+    NkVal minor = nk_field_get(nk_retain(money), "minor");
+    NkVal cur = nk_field_get(money, "currency");
+    NkVal out = nk_cabi_take_str(nk_cabi_money_format(locale.u.s->data, minor.u.i, cur.u.s->data, style.u.s->data));
+    nk_release(locale); nk_release(cur); nk_release(style);
+    return out;
+}
+
+static NkVal nk_std_i18n_format_iso8601(NkVal ms, NkVal tz) {
+    NkVal out = nk_cabi_take_str(nk_cabi_i18n_format_iso8601(ms.u.i, tz.u.s->data));
+    nk_release(tz);
+    return out;
+}
+
+static NkVal nk_std_clock_fixed(NkVal ms) {
+    return ms;
+}
+
+static NkVal nk_std_clock_now_ms(NkVal clk) {
+    return clk;
 }
 "#;

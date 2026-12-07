@@ -7,7 +7,7 @@
 //! 2. **Motor General Perceus (`nk_fn_*`):** soporta `String`, `List[T]`, `Struct`, `Enum` + `match` anidado y
 //!    `Matrix` 2D contigua con reutilización *in-place* cero-copia (`rc == 1`) y kernels SIMD por bloques.
 
-use super::c_runtime::C11_PERCEUS_RUNTIME;
+use super::c_runtime::{C11_PERCEUS_RUNTIME, C11_RT_CABI_BRIDGE};
 use crate::frontend::ast::{BinaryOp, Literal, UnaryOp};
 use crate::ir::{IrExpr, IrFunction, IrModule, IrPattern, IrStmt, IrType};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -21,6 +21,21 @@ const AOT_STDLIB_MAP: &[(&str, &str)] = &[
     ("to_float", "nk_std_to_float"),
     ("str_starts_with", "nk_std_str_starts_with"),
     ("str_slice", "nk_std_str_slice"),
+    ("map_new", "nk_std_map_new"),
+    ("map_set", "nk_std_map_set"),
+    ("map_get", "nk_std_map_get"),
+    ("map_has", "nk_std_map_has"),
+    ("map_remove", "nk_std_map_remove"),
+    ("map_keys", "nk_std_map_keys"),
+    ("map_len", "nk_std_map_len"),
+    ("json_parse", "nk_std_json_parse"),
+    ("jdoc_str", "nk_std_jdoc_str"),
+    ("jdoc_int", "nk_std_jdoc_int"),
+    ("money_from_minor", "nk_std_money_from_minor"),
+    ("money_format", "nk_std_money_format"),
+    ("i18n_format_iso8601", "nk_std_i18n_format_iso8601"),
+    ("clock_fixed", "nk_std_clock_fixed"),
+    ("clock_now_ms", "nk_std_clock_now_ms"),
     ("matrix_zeros", "nk_std_matrix_zeros"),
     ("matrix_fill", "nk_std_matrix_fill"),
     ("matrix_identity", "nk_std_matrix_identity"),
@@ -1136,6 +1151,22 @@ impl<'a> GeneralEmitter<'a> {
     }
 }
 
+fn module_uses_cabi(module: &IrModule) -> bool {
+    let dbg = format!("{:?}", module.functions);
+    [
+        "\"json_parse\"",
+        "\"jdoc_str\"",
+        "\"jdoc_int\"",
+        "\"money_from_minor\"",
+        "\"money_format\"",
+        "\"i18n_format_iso8601\"",
+        "\"clock_fixed\"",
+        "\"clock_now_ms\"",
+    ]
+    .iter()
+    .any(|needle| dbg.contains(needle))
+}
+
 pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
     if !module.functions.iter().any(|f| f.name == "main") {
         return Err("Error AOT: no se encontró la función de entrada 'main'".into());
@@ -1145,8 +1176,12 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
     let user_fns: HashSet<String> = module.functions.iter().map(|f| f.name.clone()).collect();
     let stdlib_map: HashMap<&'static str, &'static str> = AOT_STDLIB_MAP.iter().copied().collect();
 
+    let needs_cabi = module_uses_cabi(module);
     let mut code = String::with_capacity(32768);
     code.push_str(C11_PERCEUS_RUNTIME);
+    if needs_cabi {
+        code.push_str(C11_RT_CABI_BRIDGE);
+    }
     code.push('\n');
 
     // 1. Prototipos de funciones escalares directas y envoltorios NkVal

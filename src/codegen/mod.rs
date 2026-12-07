@@ -65,16 +65,21 @@ pub fn compile_native_binary(
     }
 
     let compiler = std::env::var("CC").unwrap_or_else(|_| "gcc".into());
-    let status = Command::new(&compiler)
-        .arg("-std=c11")
+    let mut cmd = Command::new(&compiler);
+    cmd.arg("-std=c11")
         .arg("-O3")
         .arg("-march=native")
         .arg("-fno-math-errno")
         .arg(&temp_c)
         .arg("-o")
-        .arg(output_bin)
-        .arg("-lm")
-        .output();
+        .arg(output_bin);
+
+    if c_source.contains("nk_cabi_") {
+        let rt_lib = resolve_or_build_rt_cabi()?;
+        cmd.arg(&rt_lib).arg("-lpthread").arg("-ldl");
+    }
+
+    let status = cmd.arg("-lm").output();
 
     if emit_c_path.is_none() {
         let _ = fs::remove_file(&temp_c);
@@ -102,4 +107,40 @@ pub fn compile_native_binary(
         compiler_used: compiler,
         c_bytes,
     })
+}
+
+fn resolve_or_build_rt_cabi() -> Result<PathBuf, String> {
+    if let Ok(explicit) = std::env::var("NOKYMA_RT_CABI_LIB") {
+        let p = PathBuf::from(explicit);
+        if p.exists() {
+            return Ok(p);
+        }
+    }
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let candidates = [
+        manifest_dir.join("target/release/libnokyma_rt_cabi.a"),
+        manifest_dir.join("target/debug/libnokyma_rt_cabi.a"),
+    ];
+    for c in &candidates {
+        if c.exists() {
+            return Ok(c.clone());
+        }
+    }
+    let build = Command::new("cargo")
+        .args(["build", "-p", "nokyma-rt-cabi"])
+        .current_dir(&manifest_dir)
+        .output()
+        .map_err(|e| format!("Error compilando libnokyma_rt_cabi.a: {}", e))?;
+    if !build.status.success() {
+        return Err(format!(
+            "Fallo compilando libnokyma_rt_cabi.a:\n{}",
+            String::from_utf8_lossy(&build.stderr)
+        ));
+    }
+    let debug_lib = manifest_dir.join("target/debug/libnokyma_rt_cabi.a");
+    if debug_lib.exists() {
+        Ok(debug_lib)
+    } else {
+        Err("No se encontró libnokyma_rt_cabi.a tras compilar nokyma-rt-cabi".into())
+    }
 }
