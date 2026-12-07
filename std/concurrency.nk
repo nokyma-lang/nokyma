@@ -1,0 +1,61 @@
+/// Worker task that pulls integer jobs from `jobs`, computes `x * x`, and sends results to `results`.
+/// Stops cleanly when it receives sentinel `-1`.
+task square_worker(jobs: Channel[Int], results: Channel[Int]) {
+    let mut running = true
+    while running {
+        let item = recv(jobs)
+        if item < 0 {
+            running = false
+        } else {
+            send(results, item * item)
+        }
+    }
+}
+
+/// Feeder task that pushes `inputs` into bounded `jobs` (exercising backpressure) followed by `worker_count` sentinels.
+task square_feeder(inputs: List[Int], worker_count: Int, jobs: Channel[Int]) {
+    let mut i = 0
+    while i < inputs.length {
+        send(jobs, inputs[i])
+        i = i + 1
+    }
+    let mut s = 0
+    while s < worker_count {
+        send(jobs, -1)
+        s = s + 1
+    }
+}
+
+/// Runs a bounded Share-Nothing fan-out/fan-in worker pool across `worker_count` OS threads,
+/// returning the deterministic sum of squares of `inputs`.
+fn parallel_sum_of_squares(inputs: List[Int], worker_count: Int, queue_cap: Int) -> Int
+    requires worker_count > 0
+    requires queue_cap > 0
+{
+    let jobs: Channel[Int] = channel_bounded(queue_cap)
+    let results: Channel[Int] = channel_bounded(queue_cap)
+    let count = inputs.length
+    let mut total = 0
+    sync {
+        spawn square_feeder(inputs, worker_count, jobs)
+        let mut w = 0
+        while w < worker_count {
+            spawn square_worker(jobs, results)
+            w = w + 1
+        }
+        let mut r = 0
+        while r < count {
+            total = total + recv(results)
+            r = r + 1
+        }
+    }
+    return total
+}
+
+test "std/concurrency bounded worker pool backpressure and recv_timeout_or" {
+    let sum = parallel_sum_of_squares([1, 2, 3, 4, 5, 6], 3, 2)
+    assert(sum == 91, "parallel sum of squares across 3 bounded workers")
+    let empty_ch: Channel[Int] = channel_bounded(1)
+    let timed_out = recv_timeout_or(empty_ch, 10, -999)
+    assert(timed_out == -999, "recv_timeout_or returns fallback on empty channel")
+}

@@ -19,6 +19,12 @@ const AOT_STDLIB_MAP: &[(&str, &str)] = &[
     ("to_string", "nk_std_to_string"),
     ("to_int", "nk_std_to_int"),
     ("to_float", "nk_std_to_float"),
+    ("channel", "nk_std_channel"),
+    ("channel_bounded", "nk_std_channel_bounded"),
+    ("send", "nk_std_send"),
+    ("recv", "nk_std_recv"),
+    ("recv_timeout_or", "nk_std_recv_timeout_or"),
+    ("sleep_ms", "nk_std_sleep_ms"),
     ("str_starts_with", "nk_std_str_starts_with"),
     ("str_slice", "nk_std_str_slice"),
     ("map_new", "nk_std_map_new"),
@@ -697,6 +703,9 @@ fn collect_expr_locals(expr: &IrExpr, out: &mut BTreeSet<String>) {
 
 struct GeneralEmitter<'a> {
     out: &'a mut String,
+    trampolines: &'a mut String,
+    tramp_seq: &'a mut usize,
+    sync_stack: Vec<String>,
     user_fns: &'a HashSet<String>,
     stdlib_map: &'a HashMap<&'static str, &'static str>,
     all_locals: &'a BTreeSet<String>,
@@ -822,11 +831,85 @@ impl<'a> GeneralEmitter<'a> {
                     let _ = writeln!(self.out, "    nk_release({});", v);
                 }
             }
-            IrStmt::Spawn(_) | IrStmt::Sync(_) => {
-                return Err(
-                    "Backend AOT nativo: 'spawn'/'sync' requiere el planificador de hilos de 'nokymac run'"
-                        .into(),
+            IrStmt::Sync(body) => {
+                let scope_var = format!("_sync_{}", self.tmp_seq);
+                self.tmp_seq += 1;
+                let _ = writeln!(self.out, "    NkSyncScope {} = {{ NULL, 0, 0 }};", scope_var);
+                self.sync_stack.push(scope_var.clone());
+                self.emit_block(body, dst)?;
+                self.sync_stack.pop();
+                let _ = writeln!(self.out, "    nk_sync_join_all(&{});", scope_var);
+            }
+            IrStmt::Spawn(expr) => {
+                let IrExpr::Call { callee, args } = expr else {
+                    return Err("Backend AOT: 'spawn' requiere una llamada a 'task' o función".into());
+                };
+                let IrExpr::Var(fname) = &**callee else {
+                    return Err("Backend AOT: 'spawn' requiere una función directa".into());
+                };
+                let target_c = if self.user_fns.contains(fname) {
+                    mangle_ident("nk_fn", fname)
+                } else {
+                    return Err(format!("Backend AOT: task/función '{}' no encontrada en spawn", fname));
+                };
+
+                let mut evaled = Vec::with_capacity(args.len());
+                for a in args {
+                    let v = self.emit_expr(a)?;
+                    let t = self.fresh_tmp();
+                    let _ = writeln!(self.out, "    {} = {};", t, v);
+                    evaled.push(t);
+                }
+
+                let tid = *self.tramp_seq;
+                *self.tramp_seq += 1;
+                let struct_ty = format!("_nk_sp_args_{}", tid);
+                let tramp_fn = format!("_nk_sp_tramp_{}", tid);
+
+                let _ = writeln!(self.trampolines, "typedef struct {{");
+                if evaled.is_empty() {
+                    let _ = writeln!(self.trampolines, "    int _dummy;");
+                } else {
+                    for i in 0..evaled.len() {
+                        let _ = writeln!(self.trampolines, "    NkVal a{};", i);
+                    }
+                }
+                let _ = writeln!(self.trampolines, "}} {};", struct_ty);
+                let _ = writeln!(self.trampolines, "static void* {}(void* raw) {{", tramp_fn);
+                let _ = writeln!(self.trampolines, "    {}* p = ({}*)raw;", struct_ty, struct_ty);
+                let call_args: Vec<String> = (0..evaled.len()).map(|i| format!("p->a{}", i)).collect();
+                let _ = writeln!(
+                    self.trampolines,
+                    "    NkVal r = {}({});",
+                    target_c,
+                    call_args.join(", ")
                 );
+                let _ = writeln!(self.trampolines, "    nk_release(r);");
+                let _ = writeln!(self.trampolines, "    free(p);");
+                let _ = writeln!(self.trampolines, "    return NULL;\n}}\n");
+
+                let sp_var = format!("_sp_{}", self.tmp_seq);
+                let pt_var = format!("_pt_{}", self.tmp_seq);
+                self.tmp_seq += 1;
+                let _ = writeln!(
+                    self.out,
+                    "    {}* {} = ({}*)malloc(sizeof({}));",
+                    struct_ty, sp_var, struct_ty, struct_ty
+                );
+                for (i, t) in evaled.iter().enumerate() {
+                    let _ = writeln!(self.out, "    {}->a{} = {};", sp_var, i, t);
+                }
+                let _ = writeln!(self.out, "    pthread_t {};", pt_var);
+                let _ = writeln!(
+                    self.out,
+                    "    if (pthread_create(&{}, NULL, {}, {}) != 0) {{ fprintf(stderr, \"pthread_create failed\\n\"); exit(3); }}",
+                    pt_var, tramp_fn, sp_var
+                );
+                if let Some(scope_var) = self.sync_stack.last() {
+                    let _ = writeln!(self.out, "    nk_sync_push(&{}, {});", scope_var, pt_var);
+                } else {
+                    let _ = writeln!(self.out, "    pthread_detach({});", pt_var);
+                }
             }
         }
         Ok(())
@@ -1196,14 +1279,8 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
     }
     code.push('\n');
 
-    // 1. Prototipos de funciones escalares directas y envoltorios NkVal
+    // 1. Prototipos de funciones escalares directas y envoltorios NkVal (incluyendo tasks pthreads)
     for f in &module.functions {
-        if f.is_task {
-            return Err(format!(
-                "Backend AOT nativo: 'task {}' requiere el planificador concurrente de 'nokymac run'",
-                f.name
-            ));
-        }
         if let Some((p_tys, ret_ty, _)) = scalar_fns.get(&f.name) {
             let params_c: Vec<String> = f
                 .params
@@ -1238,15 +1315,27 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
     }
     code.push('\n');
 
-    // 2. Definición de funciones escalares desempacadas + envoltorios NkVal
+    // 2. Definición de funciones escalares desempacadas + envoltorios NkVal + trampolines pthreads
+    let mut fn_bodies = String::new();
+    let mut trampolines = String::new();
+    let mut tramp_seq = 0usize;
     for f in &module.functions {
         if let Some((p_tys, ret_ty, vars)) = scalar_fns.get(&f.name) {
-            emit_scalar_fn(&mut code, f, p_tys, *ret_ty, vars);
-            emit_scalar_wrapper(&mut code, f, p_tys, *ret_ty);
+            emit_scalar_fn(&mut fn_bodies, f, p_tys, *ret_ty, vars);
+            emit_scalar_wrapper(&mut fn_bodies, f, p_tys, *ret_ty);
         } else {
-            emit_general_fn(&mut code, f, &user_fns, &stdlib_map)?;
+            emit_general_fn(
+                &mut fn_bodies,
+                &mut trampolines,
+                &mut tramp_seq,
+                f,
+                &user_fns,
+                &stdlib_map,
+            )?;
         }
     }
+    code.push_str(&trampolines);
+    code.push_str(&fn_bodies);
 
     // 3. Punto de entrada nativo C11 `int main(void)`
     code.push_str(
@@ -1348,6 +1437,8 @@ fn emit_scalar_wrapper(
 
 fn emit_general_fn(
     code: &mut String,
+    trampolines: &mut String,
+    tramp_seq: &mut usize,
     f: &IrFunction,
     user_fns: &HashSet<String>,
     stdlib_map: &HashMap<&'static str, &'static str>,
@@ -1384,6 +1475,9 @@ fn emit_general_fn(
 
     let mut emitter = GeneralEmitter {
         out: code,
+        trampolines,
+        tramp_seq,
+        sync_stack: Vec::new(),
         user_fns,
         stdlib_map,
         all_locals: &all_locals,

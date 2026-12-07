@@ -310,6 +310,12 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         example: "fn demo_channel() -> Int {\n    let ch: Channel[Int] = channel()\n    send(ch, 7)\n    return recv(ch)\n}",
     },
     PrimitiveDocMeta {
+        name: "channel_bounded",
+        param_names: &["cap"],
+        summary: "Creates a bounded Share-Nothing `Channel[T]` with capacity `cap` that applies deterministic backpressure when full.",
+        example: "fn demo_channel_bounded() -> Int {\n    let ch: Channel[Int] = channel_bounded(4)\n    send(ch, 42)\n    return recv(ch)\n}",
+    },
+    PrimitiveDocMeta {
         name: "send",
         param_names: &["canal", "mensaje"],
         summary: "Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).",
@@ -320,6 +326,18 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         param_names: &["canal"],
         summary: "Bloquea la tarea actual hasta recibir el siguiente valor tipado `T` desde `canal`.",
         example: "fn demo_recv(ch: Channel[Int]) -> Int {\n    return recv(ch)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "recv_timeout_or",
+        param_names: &["ch", "timeout_ms", "default"],
+        summary: "Waits up to `timeout_ms` milliseconds for a value from `ch`, returning `default` if the deadline elapses.",
+        example: "fn demo_recv_timeout() -> Int {\n    let ch: Channel[Int] = channel()\n    return recv_timeout_or(ch, 5, -1)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "sleep_ms",
+        param_names: &["ms"],
+        summary: "Suspends the current thread/task for `ms` milliseconds.",
+        example: "fn demo_sleep() {\n    sleep_ms(1)\n}",
     },
     // --- Tensores Legacy v1.0 (3) ---
     PrimitiveDocMeta {

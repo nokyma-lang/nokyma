@@ -1,40 +1,115 @@
 use super::{MemoryStats, Value};
 use crate::ir::{IrExpr, IrStmt};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
-/// Canal Share-Nothing tipado y thread-safe (multi-productor, consumidor sincronizado).
+struct ChanInner {
+    queue: Mutex<VecDeque<Value>>,
+    not_empty: Condvar,
+    not_full: Condvar,
+    cap: Option<usize>,
+}
+
+/// Canal Share-Nothing tipado y thread-safe (unbounded o bounded con backpressure y timeout).
 #[derive(Clone)]
 pub struct ChannelHandle {
-    tx: mpsc::Sender<Value>,
-    rx: Arc<Mutex<mpsc::Receiver<Value>>>,
+    inner: Arc<ChanInner>,
 }
 
 impl ChannelHandle {
     pub fn new() -> Self {
-        let (tx, rx) = mpsc::channel();
         Self {
-            tx,
-            rx: Arc::new(Mutex::new(rx)),
+            inner: Arc::new(ChanInner {
+                queue: Mutex::new(VecDeque::new()),
+                not_empty: Condvar::new(),
+                not_full: Condvar::new(),
+                cap: None,
+            }),
+        }
+    }
+
+    pub fn bounded(cap: usize) -> Self {
+        Self {
+            inner: Arc::new(ChanInner {
+                queue: Mutex::new(VecDeque::with_capacity(cap.max(1))),
+                not_empty: Condvar::new(),
+                not_full: Condvar::new(),
+                cap: Some(cap.max(1)),
+            }),
         }
     }
 
     pub fn send(&self, val: Value) -> Result<(), String> {
-        self.tx
-            .send(val)
-            .map_err(|_| "Error en Channel: el receptor fue cerrado antes de enviar".into())
+        let mut q = self
+            .inner
+            .queue
+            .lock()
+            .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+        if let Some(cap) = self.inner.cap {
+            while q.len() >= cap {
+                q = self
+                    .inner
+                    .not_full
+                    .wait(q)
+                    .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+            }
+        }
+        q.push_back(val);
+        self.inner.not_empty.notify_one();
+        Ok(())
     }
 
     pub fn recv(&self) -> Result<Value, String> {
-        let guard = self
-            .rx
+        let mut q = self
+            .inner
+            .queue
             .lock()
             .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
-        guard
-            .recv()
-            .map_err(|_| "Error en Channel: todos los emisores fueron cerrados sin mensajes".into())
+        while q.is_empty() {
+            q = self
+                .inner
+                .not_empty
+                .wait(q)
+                .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+        }
+        let v = q.pop_front().unwrap();
+        self.inner.not_full.notify_one();
+        Ok(v)
+    }
+
+    pub fn recv_timeout_or(&self, timeout_ms: u64, default: Value) -> Result<Value, String> {
+        let mut q = self
+            .inner
+            .queue
+            .lock()
+            .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+        if let Some(v) = q.pop_front() {
+            self.inner.not_full.notify_one();
+            return Ok(v);
+        }
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        while q.is_empty() {
+            let now = Instant::now();
+            if now >= deadline {
+                return Ok(default);
+            }
+            let remaining = deadline - now;
+            let (guard, wait_res) = self
+                .inner
+                .not_empty
+                .wait_timeout(q, remaining)
+                .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+            q = guard;
+            if wait_res.timed_out() && q.is_empty() {
+                return Ok(default);
+            }
+        }
+        let v = q.pop_front().unwrap();
+        self.inner.not_full.notify_one();
+        Ok(v)
     }
 }
 

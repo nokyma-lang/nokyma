@@ -77,6 +77,8 @@ pub fn compile_native_binary(
     if c_source.contains("nk_cabi_") {
         let rt_lib = resolve_or_build_rt_cabi()?;
         cmd.arg(&rt_lib).arg("-lpthread").arg("-ldl");
+    } else if c_source.contains("pthread_create") || c_source.contains("pthread_mutex_init") {
+        cmd.arg("-pthread");
     }
 
     let status = cmd.arg("-lm").output();

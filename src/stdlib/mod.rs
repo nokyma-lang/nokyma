@@ -193,8 +193,10 @@ pub fn all_builtin_names() -> Vec<&'static str> {
         "to_int",
         "to_float",
         "channel",
+        "channel_bounded",
         "send",
         "recv",
+        "recv_timeout_or",
     ];
     for sig in fixed_signatures() {
         names.push(sig.name);
@@ -205,6 +207,11 @@ pub fn all_builtin_names() -> Vec<&'static str> {
 /// Firmas estáticas exactas de las primitivas de stdlib.
 pub fn fixed_signatures() -> Vec<StdlibSignature> {
     vec![
+        StdlibSignature {
+            name: "sleep_ms",
+            params: vec![t_simple("Int")],
+            return_type: t_simple("Unit"),
+        },
         // Tensores legacy (v1.0)
         StdlibSignature {
             name: "normalize",

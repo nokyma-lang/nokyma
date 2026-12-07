@@ -257,8 +257,10 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
                 ("to_int", "fn to_int(value: Int | Float | Bool | String) -> Int", "Explicit conversion"),
                 ("to_float", "fn to_float(value: Int | Float | String) -> Float", "Explicit conversion"),
                 ("channel", "fn channel[T]() -> Channel[T]", "Share-Nothing channel between tasks"),
+                ("channel_bounded", "fn channel_bounded[T](cap: Int) -> Channel[T]", "Bounded Share-Nothing channel with backpressure"),
                 ("send", "fn send(channel: Channel[T], msg: unique T) -> Unit", "Transfers ownership into channel"),
                 ("recv", "fn recv(channel: Channel[T]) -> T", "Typed blocking receive"),
+                ("recv_timeout_or", "fn recv_timeout_or(channel: Channel[T], timeout_ms: Int, default: T) -> T", "Typed receive with millisecond timeout fallback"),
             ];
             for (n, s, note) in polymorphic.into_iter().rev() {
                 fns.insert(0, build_poly_doc(n, s, note));

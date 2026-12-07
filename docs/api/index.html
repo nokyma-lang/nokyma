@@ -431,12 +431,13 @@
         <button class="nav-item" data-view="guide-errors" onclick="showView('guide-errors')"><span class="label" data-i18n="gErrors">7. Error Handling (Don't Panic)</span></button>
         <button class="nav-item" data-view="guide-validation" onclick="showView('guide-validation')"><span class="label" data-i18n="gVal">8. Declarative Validation (i18n)</span></button>
         <button class="nav-item" data-view="guide-auth" onclick="showView('guide-auth')"><span class="label" data-i18n="gAuth">9. Auth, RBAC &amp; Stateless Lifecycle</span></button>
+        <button class="nav-item" data-view="guide-concurrency" onclick="showView('guide-concurrency')"><span class="label" data-i18n="gConc">10. Multithreading &amp; Backpressure</span></button>
       </div>
     </div>
     <div class="nav-group">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Core, Collections &amp; Concurrency (44)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Core, Collections &amp; Concurrency (47)</span><span>▾</span></div>
       <div class="nav-items">
-        <button class="nav-item" data-view="cat-0" onclick="showView('cat-0')"><span class="label" title="Core Primitives, Strings &amp; Concurrency">Core Primitives, Strings &amp; Concurrency</span><span class="count-pill">26</span></button>
+        <button class="nav-item" data-view="cat-0" onclick="showView('cat-0')"><span class="label" title="Core Primitives, Strings &amp; Concurrency">Core Primitives, Strings &amp; Concurrency</span><span class="count-pill">29</span></button>
         <button class="nav-item" data-view="cat-1" onclick="showView('cat-1')"><span class="label" title="2D Contiguous Matrix &amp; Perceus Zero-Copy (unique Matrix)">2D Contiguous Matrix &amp; Perceus Zero-Copy (unique Matrix)</span><span class="count-pill">18</span></button>
       </div>
     </div>
@@ -482,16 +483,17 @@
       </div>
     </div>
     <div class="nav-group collapsed">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Modules &amp; Contracts (8)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Modules &amp; Contracts (9)</span><span>▾</span></div>
       <div class="nav-items">
         <button class="nav-item" data-view="mod-0" onclick="showView('mod-0')"><span class="label" title="std/auth.nk">std/auth.nk</span></button>
         <button class="nav-item" data-view="mod-1" onclick="showView('mod-1')"><span class="label" title="std/collections.nk">std/collections.nk</span></button>
-        <button class="nav-item" data-view="mod-2" onclick="showView('mod-2')"><span class="label" title="std/context.nk">std/context.nk</span></button>
-        <button class="nav-item" data-view="mod-3" onclick="showView('mod-3')"><span class="label" title="std/http_client.nk">std/http_client.nk</span></button>
-        <button class="nav-item" data-view="mod-4" onclick="showView('mod-4')"><span class="label" title="std/resp.nk">std/resp.nk</span></button>
-        <button class="nav-item" data-view="mod-5" onclick="showView('mod-5')"><span class="label" title="std/result.nk">std/result.nk</span></button>
-        <button class="nav-item" data-view="mod-6" onclick="showView('mod-6')"><span class="label" title="std/session.nk">std/session.nk</span></button>
-        <button class="nav-item" data-view="mod-7" onclick="showView('mod-7')"><span class="label" title="std/validation.nk">std/validation.nk</span></button>
+        <button class="nav-item" data-view="mod-2" onclick="showView('mod-2')"><span class="label" title="std/concurrency.nk">std/concurrency.nk</span></button>
+        <button class="nav-item" data-view="mod-3" onclick="showView('mod-3')"><span class="label" title="std/context.nk">std/context.nk</span></button>
+        <button class="nav-item" data-view="mod-4" onclick="showView('mod-4')"><span class="label" title="std/http_client.nk">std/http_client.nk</span></button>
+        <button class="nav-item" data-view="mod-5" onclick="showView('mod-5')"><span class="label" title="std/resp.nk">std/resp.nk</span></button>
+        <button class="nav-item" data-view="mod-6" onclick="showView('mod-6')"><span class="label" title="std/result.nk">std/result.nk</span></button>
+        <button class="nav-item" data-view="mod-7" onclick="showView('mod-7')"><span class="label" title="std/session.nk">std/session.nk</span></button>
+        <button class="nav-item" data-view="mod-8" onclick="showView('mod-8')"><span class="label" title="std/validation.nk">std/validation.nk</span></button>
       </div>
     </div>
 
@@ -515,13 +517,13 @@
         <img src="logo.jpeg" alt="Nokyma Logo" />
         <div>
           <h1>Nokyma (<code>nokymac</code> v1.0.0-rc1) — API &amp; Contract Reference</h1>
-          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all 209 primitives, 8 modules, and 0 REST OpenAPI 3.1 endpoints.</p>
+          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all 212 primitives, 9 modules, and 0 REST OpenAPI 3.1 endpoints.</p>
         </div>
       </div>
 
       <div class="stats">
-        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">209</div><div class="stat-label">Stdlib Primitives (18 categories)</div></div>
-        <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">8</div><div class="stat-label">Audited .nk Modules</div></div>
+        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">212</div><div class="stat-label">Stdlib Primitives (18 categories)</div></div>
+        <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">9</div><div class="stat-label">Audited .nk Modules</div></div>
         <div class="stat-card" onclick="showView('rest-api')"><div class="stat-num">0</div><div class="stat-label">REST OpenAPI 3.1 Endpoints</div></div>
         <div class="stat-card" onclick="window.location.href='rustdoc/nokymac/index.html'"><div class="stat-num">12</div><div class="stat-label">Core Workspace Crates (Rustdoc)</div></div>
       </div>
@@ -780,6 +782,49 @@ fn delete_order(ctx: RequestContext, principal: AuthPrincipal, id: String) -> St
       </div>
       <div id="searchResults"></div>
     </section>
+    <section id="view-guide-concurrency" class="view-pane">
+      <div class="section-hdr">
+        <h2>10. Multithreading, Channels &amp; Backpressure</h2>
+        <p>Structured Share-Nothing concurrency with <code>sync</code>, <code>spawn</code>, bounded channels (<code>channel_bounded</code>) and timeouts (<code>recv_timeout_or</code>) — running on real OS threads in both the VM and Native AOT C11 (POSIX <code>pthreads</code>).</p>
+      </div>
+      <div class="card">
+        <h3>Fan-Out / Fan-In Worker Pool with Bounded Backpressure</h3>
+        <p>Nokyma forbids sharing mutable references across threads at compile time (no <code>Mutex</code> deadlocks, no data races). Tasks communicate exclusively via typed <code>Channel[T]</code> and are automatically joined at the end of every <code>sync &#123; ... &#125;</code> block.</p>
+        <pre><code>task square_worker(jobs: Channel[Int], results: Channel[Int]) {
+    let mut running = true
+    while running {
+        let item = recv(jobs)
+        if item &lt; 0 {
+            running = false
+        } else {
+            send(results, item * item)
+        }
+    }
+}
+
+fn parallel_sum(inputs: List[Int]) -> Int {
+    let jobs: Channel[Int] = channel_bounded(4)
+    let results: Channel[Int] = channel_bounded(4)
+    let mut total = 0
+    sync {
+        spawn square_worker(jobs, results)
+        spawn square_worker(jobs, results)
+        let mut i = 0
+        while i &lt; inputs.length { send(jobs, inputs[i]); i = i + 1 }
+        send(jobs, -1)
+        send(jobs, -1)
+        let mut r = 0
+        while r &lt; inputs.length { total = total + recv(results); r = r + 1 }
+    }
+    return total
+}</code></pre>
+      </div>
+      <div class="card">
+        <h3>Non-Blocking Deadlines with <code>recv_timeout_or</code></h3>
+        <pre><code>let ch: Channel[Int] = channel_bounded(2)
+let val = recv_timeout_or(ch, 50, -1)  // waits up to 50ms, returns -1 on timeout</code></pre>
+      </div>
+    </section>
     <section id="view-rest-api" class="view-pane">
       <div class="section-hdr">
         <h2>REST OpenAPI 3.1 Endpoints</h2>
@@ -788,7 +833,7 @@ fn delete_order(ctx: RequestContext, principal: AuthPrincipal, id: String) -> St
     </section>
     <section id="view-cat-0" class="view-pane">
       <div class="section-hdr">
-        <h2>Core Primitives, Strings &amp; Concurrency <span class="count-pill">26</span></h2>
+        <h2>Core Primitives, Strings &amp; Concurrency <span class="count-pill">29</span></h2>
         <p>Polymorphic core primitives, string routing helpers, and Share-Nothing channels.</p>
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn err_context(result: R, context: String) -&gt; R">
@@ -926,6 +971,16 @@ fn demo_stringify(e: Evento) -&gt; String {
     return recv(ch)
 }</pre></details>
       </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn channel_bounded[T](cap: Int) -&gt; Channel[T]">
+        <div class="fn-sig-row"><span class="fn-sig">fn channel_bounded[T](cap: Int) -&gt; Channel[T]</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn channel_bounded[T](cap: Int) -&gt; Channel[T]">Copy</button></div>
+        <div class="fn-desc">Creates a bounded Share-Nothing `Channel[T]` with capacity `cap` that applies deterministic backpressure when full.</div>
+        <div class="fn-note">Bounded Share-Nothing channel with backpressure</div>
+        <details><summary>Verified .nk example</summary><pre>fn demo_channel_bounded() -&gt; Int {
+    let ch: Channel[Int] = channel_bounded(4)
+    send(ch, 42)
+    return recv(ch)
+}</pre></details>
+      </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn send(channel: Channel[T], msg: unique T) -&gt; Unit">
         <div class="fn-sig-row"><span class="fn-sig">fn send(channel: Channel[T], msg: unique T) -&gt; Unit</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn send(channel: Channel[T], msg: unique T) -&gt; Unit">Copy</button></div>
         <div class="fn-desc">Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).</div>
@@ -940,6 +995,23 @@ fn demo_stringify(e: Evento) -&gt; String {
         <div class="fn-note">Typed blocking receive</div>
         <details><summary>Verified .nk example</summary><pre>fn demo_recv(ch: Channel[Int]) -&gt; Int {
     return recv(ch)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn recv_timeout_or(channel: Channel[T], timeout_ms: Int, default: T) -&gt; T">
+        <div class="fn-sig-row"><span class="fn-sig">fn recv_timeout_or(channel: Channel[T], timeout_ms: Int, default: T) -&gt; T</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn recv_timeout_or(channel: Channel[T], timeout_ms: Int, default: T) -&gt; T">Copy</button></div>
+        <div class="fn-desc">Waits up to `timeout_ms` milliseconds for a value from `ch`, returning `default` if the deadline elapses.</div>
+        <div class="fn-note">Typed receive with millisecond timeout fallback</div>
+        <details><summary>Verified .nk example</summary><pre>fn demo_recv_timeout() -&gt; Int {
+    let ch: Channel[Int] = channel()
+    return recv_timeout_or(ch, 5, -1)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn sleep_ms(ms: Int) -&gt; Unit">
+        <div class="fn-sig-row"><span class="fn-sig">fn sleep_ms(ms: Int) -&gt; Unit</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn sleep_ms(ms: Int) -&gt; Unit">Copy</button></div>
+        <div class="fn-desc">Suspends the current thread/task for `ms` milliseconds.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>fn demo_sleep() {
+    sleep_ms(1)
 }</pre></details>
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn normalize(tensor: unique Tensor) -&gt; unique Tensor">
@@ -2698,6 +2770,27 @@ fn list_filter(xs: List[T], pred: Fn) -&gt; List[T]
     </section>
     <section id="view-mod-2" class="view-pane">
       <div class="section-hdr">
+        <h2><code>std/concurrency.nk</code></h2>
+        <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
+      </div>
+      <div class="card searchable-item" data-kind="Module" data-title="std/concurrency.nk">
+        <pre># Nokyma AI Contract Header: std/concurrency.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Worker task that pulls integer jobs from `jobs`, computes `x * x`, and sends results to `results`.
+/// Stops cleanly when it receives sentinel `-1`.
+task square_worker(jobs: Channel[Int], results: Channel[Int]) -&gt; Unit
+/// Feeder task that pushes `inputs` into bounded `jobs` (exercising backpressure) followed by `worker_count` sentinels.
+task square_feeder(inputs: List[Int], worker_count: Int, jobs: Channel[Int]) -&gt; Unit
+/// Runs a bounded Share-Nothing fan-out/fan-in worker pool across `worker_count` OS threads,
+/// returning the deterministic sum of squares of `inputs`.
+fn parallel_sum_of_squares(inputs: List[Int], worker_count: Int, queue_cap: Int) -&gt; Int
+  requires worker_count &gt; 0
+  requires queue_cap &gt; 0
+</pre>
+      </div>
+    </section>
+    <section id="view-mod-3" class="view-pane">
+      <div class="section-hdr">
         <h2><code>std/context.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
       </div>
@@ -2714,7 +2807,7 @@ fn req_log(ctx: RequestContext, level: String, msg: String, extra: Map[String, S
 </pre>
       </div>
     </section>
-    <section id="view-mod-3" class="view-pane">
+    <section id="view-mod-4" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/http_client.nk</code></h2>
         <p><span class="badge badge-cap">CAPABILITY_GATED: req=[NetCap] mint=[]</span></p>
@@ -2730,7 +2823,7 @@ fn http_native_get(net: NetCap, host_port: String, path: String) -&gt; NativeHtt
 </pre>
       </div>
     </section>
-    <section id="view-mod-4" class="view-pane">
+    <section id="view-mod-5" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/resp.nk</code></h2>
         <p><span class="badge badge-cap">CAPABILITY_GATED: req=[NetCap] mint=[]</span></p>
@@ -2749,7 +2842,7 @@ fn resp_get(net: NetCap, addr: String, key: String) -&gt; String
 </pre>
       </div>
     </section>
-    <section id="view-mod-5" class="view-pane">
+    <section id="view-mod-6" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/result.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
@@ -2767,7 +2860,7 @@ fn result_with_context(r: StdResult, ctx: String) -&gt; StdResult
 </pre>
       </div>
     </section>
-    <section id="view-mod-6" class="view-pane">
+    <section id="view-mod-7" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/session.nk</code></h2>
         <p><span class="badge badge-cap">CAPABILITY_GATED: req=[ClockCap, KvStore] mint=[KvStore]</span></p>
@@ -2784,7 +2877,7 @@ fn session_revoke(kv: KvStore, sid: String) -&gt; Unit
 </pre>
       </div>
     </section>
-    <section id="view-mod-7" class="view-pane">
+    <section id="view-mod-8" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/validation.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>

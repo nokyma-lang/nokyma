@@ -194,6 +194,15 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             _ => Err("to_float espera Int, Float o String".into()),
         }),
         "channel" => Some(Ok(Value::Channel(ChannelHandle::new()))),
+        "channel_bounded" => Some(if let Some(Value::Int(cap)) = eval_args.first() {
+            if *cap <= 0 {
+                Err("channel_bounded(cap) requires cap > 0".into())
+            } else {
+                Ok(Value::Channel(ChannelHandle::bounded(*cap as usize)))
+            }
+        } else {
+            Err("channel_bounded expects (Int)".into())
+        }),
         "send" => Some(
             if let (Some(Value::Channel(ch)), Some(val)) = (eval_args.first(), eval_args.get(1)) {
                 ch.send(val.clone()).map(|_| Value::Unit)
@@ -205,6 +214,24 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             ch.recv()
         } else {
             Err("recv espera un Channel[T]".into())
+        }),
+        "recv_timeout_or" => Some(
+            if let (Some(Value::Channel(ch)), Some(Value::Int(ms)), Some(default)) =
+                (eval_args.first(), eval_args.get(1), eval_args.get(2))
+            {
+                let timeout = if *ms < 0 { 0u64 } else { *ms as u64 };
+                ch.recv_timeout_or(timeout, default.clone())
+            } else {
+                Err("recv_timeout_or expects (Channel[T], Int, T)".into())
+            },
+        ),
+        "sleep_ms" => Some(if let Some(Value::Int(ms)) = eval_args.first() {
+            if *ms > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(*ms as u64));
+            }
+            Ok(Value::Unit)
+        } else {
+            Err("sleep_ms expects (Int)".into())
         }),
         "calculate_metrics" => {
             println!("  [VM-NATIVE] calculate_metrics() ejecutado en background.");

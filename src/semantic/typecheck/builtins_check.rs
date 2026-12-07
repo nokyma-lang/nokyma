@@ -28,8 +28,69 @@ impl TypeChecker {
                 }
                 Some(Ok(TypeExpr::Channel(Box::new(Self::simple_type("Unknown")))))
             }
+            "channel_bounded" => {
+                if args.len() != 1 {
+                    return Some(Err(TypeError {
+                        message: format!(
+                            "'channel_bounded(cap)' expects 1 argument, got {}",
+                            args.len()
+                        ),
+                        span: span.clone(),
+                    }));
+                }
+                let cap_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&Self::simple_type("Int"), &cap_ty, span) {
+                    return Some(Err(e));
+                }
+                Some(Ok(TypeExpr::Channel(Box::new(Self::simple_type("Unknown")))))
+            }
             "send" => Some(self.check_builtin_send(args, env, fn_return_type, loop_depth, span)),
             "recv" => Some(self.check_builtin_recv(args, env, fn_return_type, loop_depth, span)),
+            "recv_timeout_or" => {
+                if args.len() != 3 {
+                    return Some(Err(TypeError {
+                        message: format!(
+                            "'recv_timeout_or(ch, timeout_ms, default)' expects 3 arguments, got {}",
+                            args.len()
+                        ),
+                        span: span.clone(),
+                    }));
+                }
+                let ch_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => self.resolve_base_type(&t),
+                    Err(e) => return Some(Err(e)),
+                };
+                let inner_ty = match ch_ty {
+                    TypeExpr::Channel(inner) => *inner,
+                    other => {
+                        return Some(Err(TypeError {
+                            message: format!(
+                                "'recv_timeout_or' requires Channel[T] as 1st argument, found {:?}",
+                                other
+                            ),
+                            span: span.clone(),
+                        }));
+                    }
+                };
+                let ms_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&Self::simple_type("Int"), &ms_ty, span) {
+                    return Some(Err(e));
+                }
+                let def_ty = match self.infer_expr(&args[2], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&inner_ty, &def_ty, span) {
+                    return Some(Err(e));
+                }
+                Some(Ok(def_ty))
+            }
             "map_new" => {
                 if !args.is_empty() {
                     return Some(Err(TypeError {

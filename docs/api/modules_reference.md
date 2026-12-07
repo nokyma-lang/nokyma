@@ -47,6 +47,23 @@ fn list_map(xs: List[A], f: Fn) -> List[B]
 fn list_filter(xs: List[T], pred: Fn) -> List[T]
 ```
 
+### `std/concurrency.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: std/concurrency.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Worker task that pulls integer jobs from `jobs`, computes `x * x`, and sends results to `results`.
+/// Stops cleanly when it receives sentinel `-1`.
+task square_worker(jobs: Channel[Int], results: Channel[Int]) -> Unit
+/// Feeder task that pushes `inputs` into bounded `jobs` (exercising backpressure) followed by `worker_count` sentinels.
+task square_feeder(inputs: List[Int], worker_count: Int, jobs: Channel[Int]) -> Unit
+/// Runs a bounded Share-Nothing fan-out/fan-in worker pool across `worker_count` OS threads,
+/// returning the deterministic sum of squares of `inputs`.
+fn parallel_sum_of_squares(inputs: List[Int], worker_count: Int, queue_cap: Int) -> Int
+  requires worker_count > 0
+  requires queue_cap > 0
+```
+
 ### `std/context.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
 
 ```nokyma

@@ -1,0 +1,82 @@
+use nokymac::codegen;
+use nokymac::frontend::{lexer, parser};
+use nokymac::ir::{lower, perceus};
+use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
+use nokymac::runtime::vm::Value;
+use nokymac::semantic::typecheck::TypeChecker;
+use std::process::Command;
+
+#[test]
+fn p12_01_multithreaded_worker_pool_runs_identically_in_vm_and_native_aot_pthreads() {
+    let src = std::fs::read_to_string("demo/concurrency_pool/main.nk")
+        .expect("read demo/concurrency_pool/main.nk");
+    let tokens = lexer::tokenize(&src).expect("tokenize");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    TypeChecker::new().check_program(&ast).expect("typecheck");
+
+    let mut ir = lower::LoweringContext::new().lower_program(&ast);
+    perceus::PerceusPass::transform_module(&mut ir);
+
+    // 1. Run in Bytecode VM
+    let compiled = BytecodeCompiler::compile_module(&ir).expect("compile bytecode");
+    let mut vm = BytecodeVm::new(compiled);
+    let vm_res = vm.execute_function("main", vec![]).expect("vm run");
+    assert!(matches!(vm_res, Value::Int(220)), "expected 220 in VM, got {:?}", vm_res);
+
+    // 2. Compile to Native AOT C11 pthreads ELF and execute!
+    let tmp_bin = std::env::temp_dir().join("nokyma_p12_01_worker_pool_aot");
+    let report = codegen::compile_native_binary(&ir, &tmp_bin, None).expect("AOT pthreads compile");
+    assert!(report.output_path.exists());
+
+    let out = Command::new(&tmp_bin)
+        .output()
+        .expect("execute native AOT pthreads binary");
+    assert!(
+        out.status.success(),
+        "AOT binary failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    assert_eq!(stdout, "220", "AOT pthreads binary must print 220");
+
+    let _ = std::fs::remove_file(&tmp_bin);
+}
+
+#[test]
+fn p12_01_recv_timeout_and_sleep_ms_in_aot_and_vm() {
+    let src = r#"
+task delayed_sender(ch: Channel[Int]) {
+    sleep_ms(25)
+    send(ch, 77)
+}
+
+fn main() -> Int {
+    let ch: Channel[Int] = channel_bounded(2)
+    let early = recv_timeout_or(ch, 5, -1)
+    let mut late = 0
+    sync {
+        spawn delayed_sender(ch)
+        late = recv_timeout_or(ch, 500, -2)
+    }
+    // early = -1, late = 77 -> 76
+    return early + late
+}
+"#;
+    let tokens = lexer::tokenize(src).expect("tokenize");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    TypeChecker::new().check_program(&ast).expect("typecheck");
+    let mut ir = lower::LoweringContext::new().lower_program(&ast);
+    perceus::PerceusPass::transform_module(&mut ir);
+
+    let compiled = BytecodeCompiler::compile_module(&ir).expect("compile");
+    let mut vm = BytecodeVm::new(compiled);
+    let vm_res = vm.execute_function("main", vec![]).expect("vm run");
+    assert!(matches!(vm_res, Value::Int(76)), "expected 76 in VM, got {:?}", vm_res);
+
+    let tmp_bin = std::env::temp_dir().join("nokyma_p12_01_timeout_aot");
+    codegen::compile_native_binary(&ir, &tmp_bin, None).expect("AOT timeout compile");
+    let out = Command::new(&tmp_bin).output().expect("execute AOT timeout");
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "76");
+    let _ = std::fs::remove_file(&tmp_bin);
+}

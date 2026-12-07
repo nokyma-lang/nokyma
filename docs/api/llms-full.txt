@@ -165,6 +165,17 @@ fn demo_channel() -> Int {
 }
 ```
 
+#### `fn channel_bounded[T](cap: Int) -> Channel[T]`
+- **Memoria/Propiedad:** Bounded Share-Nothing channel with backpressure
+- **Comportamiento:** Creates a bounded Share-Nothing `Channel[T]` with capacity `cap` that applies deterministic backpressure when full.
+```nokyma
+fn demo_channel_bounded() -> Int {
+    let ch: Channel[Int] = channel_bounded(4)
+    send(ch, 42)
+    return recv(ch)
+}
+```
+
 #### `fn send(channel: Channel[T], msg: unique T) -> Unit`
 - **Memoria/Propiedad:** Transfers ownership into channel
 - **Comportamiento:** Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).
@@ -180,6 +191,25 @@ fn demo_send(ch: Channel[String]) {
 ```nokyma
 fn demo_recv(ch: Channel[Int]) -> Int {
     return recv(ch)
+}
+```
+
+#### `fn recv_timeout_or(channel: Channel[T], timeout_ms: Int, default: T) -> T`
+- **Memoria/Propiedad:** Typed receive with millisecond timeout fallback
+- **Comportamiento:** Waits up to `timeout_ms` milliseconds for a value from `ch`, returning `default` if the deadline elapses.
+```nokyma
+fn demo_recv_timeout() -> Int {
+    let ch: Channel[Int] = channel()
+    return recv_timeout_or(ch, 5, -1)
+}
+```
+
+#### `fn sleep_ms(ms: Int) -> Unit`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Suspends the current thread/task for `ms` milliseconds.
+```nokyma
+fn demo_sleep() {
+    sleep_ms(1)
 }
 ```
 
@@ -2067,6 +2097,22 @@ fn first_or(xs: List[T], fallback: T) -> T
 fn list_map(xs: List[A], f: Fn) -> List[B]
 /// Keeps only elements of `xs` for which predicate closure `pred` returns true.
 fn list_filter(xs: List[T], pred: Fn) -> List[T]
+```
+
+### std/concurrency.nk
+```nokyma
+# Nokyma AI Contract Header: std/concurrency.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Worker task that pulls integer jobs from `jobs`, computes `x * x`, and sends results to `results`.
+/// Stops cleanly when it receives sentinel `-1`.
+task square_worker(jobs: Channel[Int], results: Channel[Int]) -> Unit
+/// Feeder task that pushes `inputs` into bounded `jobs` (exercising backpressure) followed by `worker_count` sentinels.
+task square_feeder(inputs: List[Int], worker_count: Int, jobs: Channel[Int]) -> Unit
+/// Runs a bounded Share-Nothing fan-out/fan-in worker pool across `worker_count` OS threads,
+/// returning the deterministic sum of squares of `inputs`.
+fn parallel_sum_of_squares(inputs: List[Int], worker_count: Int, queue_cap: Int) -> Int
+  requires worker_count > 0
+  requires queue_cap > 0
 ```
 
 ### std/context.nk

@@ -223,6 +223,19 @@ fn demo_channel() -> Int {
 }
 ```
 
+#### `fn channel_bounded[T](cap: Int) -> Channel[T]`
+
+- **Descripción:** Creates a bounded Share-Nothing `Channel[T]` with capacity `cap` that applies deterministic backpressure when full.
+- **Memoria / Perceus:** Bounded Share-Nothing channel with backpressure
+
+```nokyma
+fn demo_channel_bounded() -> Int {
+    let ch: Channel[Int] = channel_bounded(4)
+    send(ch, 42)
+    return recv(ch)
+}
+```
+
 #### `fn send(channel: Channel[T], msg: unique T) -> Unit`
 
 - **Descripción:** Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).
@@ -242,6 +255,29 @@ fn demo_send(ch: Channel[String]) {
 ```nokyma
 fn demo_recv(ch: Channel[Int]) -> Int {
     return recv(ch)
+}
+```
+
+#### `fn recv_timeout_or(channel: Channel[T], timeout_ms: Int, default: T) -> T`
+
+- **Descripción:** Waits up to `timeout_ms` milliseconds for a value from `ch`, returning `default` if the deadline elapses.
+- **Memoria / Perceus:** Typed receive with millisecond timeout fallback
+
+```nokyma
+fn demo_recv_timeout() -> Int {
+    let ch: Channel[Int] = channel()
+    return recv_timeout_or(ch, 5, -1)
+}
+```
+
+#### `fn sleep_ms(ms: Int) -> Unit`
+
+- **Descripción:** Suspends the current thread/task for `ms` milliseconds.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_sleep() {
+    sleep_ms(1)
 }
 ```
 

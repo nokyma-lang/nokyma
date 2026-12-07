@@ -1,12 +1,16 @@
 //! Runtime C11 minimalista con conteo de referencias **Perceus** (`Dup`/`Drop`/`Move` in-place)
 //! y kernels matriciales 2D por bloques (`32x32`) con punteros `restrict` para auto-vectorización SIMD/FMA.
 
-pub const C11_PERCEUS_RUNTIME: &str = r#"#include <stdint.h>
+pub const C11_PERCEUS_RUNTIME: &str = r#"#define _POSIX_C_SOURCE 200809L
+#include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <pthread.h>
+#include <time.h>
+#include <errno.h>
 
 typedef enum {
     NK_UNIT = 0,
@@ -18,7 +22,8 @@ typedef enum {
     NK_STRUCT = 6,
     NK_ENUM = 7,
     NK_MAT = 8,
-    NK_MAP = 9
+    NK_MAP = 9,
+    NK_CHAN = 10
 } NkTag;
 
 typedef struct NkVal NkVal;
@@ -28,6 +33,7 @@ typedef struct NkStruct NkStruct;
 typedef struct NkEnum NkEnum;
 typedef struct NkMat NkMat;
 typedef struct NkMap NkMap;
+typedef struct NkChan NkChan;
 
 struct NkVal {
     uint8_t tag;
@@ -41,6 +47,7 @@ struct NkVal {
         NkEnum* en;
         NkMat* mat;
         NkMap* map;
+        NkChan* ch;
     } u;
 };
 
@@ -96,6 +103,18 @@ struct NkMap {
     NkMapEntry* entries;
 };
 
+struct NkChan {
+    uint32_t rc;
+    pthread_mutex_t mu;
+    pthread_cond_t not_empty;
+    pthread_cond_t not_full;
+    size_t max_cap;
+    size_t len;
+    size_t buf_cap;
+    size_t head;
+    NkVal* buf;
+};
+
 static uint64_t nk_in_place_reuses = 0;
 
 static inline NkVal nk_unit(void) {
@@ -128,12 +147,13 @@ static inline NkVal nk_str_lit(const char* raw) {
 
 static inline NkVal nk_retain(NkVal v) {
     switch (v.tag) {
-        case NK_STR: v.u.s->rc++; break;
-        case NK_LIST: v.u.list->rc++; break;
-        case NK_STRUCT: v.u.st->rc++; break;
-        case NK_ENUM: v.u.en->rc++; break;
-        case NK_MAT: v.u.mat->rc++; break;
-        case NK_MAP: v.u.map->rc++; break;
+        case NK_STR: __atomic_add_fetch(&v.u.s->rc, 1, __ATOMIC_RELAXED); break;
+        case NK_LIST: __atomic_add_fetch(&v.u.list->rc, 1, __ATOMIC_RELAXED); break;
+        case NK_STRUCT: __atomic_add_fetch(&v.u.st->rc, 1, __ATOMIC_RELAXED); break;
+        case NK_ENUM: __atomic_add_fetch(&v.u.en->rc, 1, __ATOMIC_RELAXED); break;
+        case NK_MAT: __atomic_add_fetch(&v.u.mat->rc, 1, __ATOMIC_RELAXED); break;
+        case NK_MAP: __atomic_add_fetch(&v.u.map->rc, 1, __ATOMIC_RELAXED); break;
+        case NK_CHAN: __atomic_add_fetch(&v.u.ch->rc, 1, __ATOMIC_RELAXED); break;
         default: break;
     }
     return v;
@@ -142,37 +162,37 @@ static inline NkVal nk_retain(NkVal v) {
 static void nk_release(NkVal v) {
     switch (v.tag) {
         case NK_STR:
-            if (--v.u.s->rc == 0) free(v.u.s);
+            if (__atomic_sub_fetch(&v.u.s->rc, 1, __ATOMIC_ACQ_REL) == 0) free(v.u.s);
             break;
         case NK_LIST:
-            if (--v.u.list->rc == 0) {
+            if (__atomic_sub_fetch(&v.u.list->rc, 1, __ATOMIC_ACQ_REL) == 0) {
                 for (size_t i = 0; i < v.u.list->len; i++) nk_release(v.u.list->items[i]);
                 free(v.u.list->items);
                 free(v.u.list);
             }
             break;
         case NK_STRUCT:
-            if (--v.u.st->rc == 0) {
+            if (__atomic_sub_fetch(&v.u.st->rc, 1, __ATOMIC_ACQ_REL) == 0) {
                 for (size_t i = 0; i < v.u.st->field_count; i++) nk_release(v.u.st->fields[i].val);
                 free(v.u.st->fields);
                 free(v.u.st);
             }
             break;
         case NK_ENUM:
-            if (--v.u.en->rc == 0) {
+            if (__atomic_sub_fetch(&v.u.en->rc, 1, __ATOMIC_ACQ_REL) == 0) {
                 for (size_t i = 0; i < v.u.en->argc; i++) nk_release(v.u.en->args[i]);
                 free(v.u.en->args);
                 free(v.u.en);
             }
             break;
         case NK_MAT:
-            if (--v.u.mat->rc == 0) {
+            if (__atomic_sub_fetch(&v.u.mat->rc, 1, __ATOMIC_ACQ_REL) == 0) {
                 free(v.u.mat->data);
                 free(v.u.mat);
             }
             break;
         case NK_MAP:
-            if (--v.u.map->rc == 0) {
+            if (__atomic_sub_fetch(&v.u.map->rc, 1, __ATOMIC_ACQ_REL) == 0) {
                 for (size_t i = 0; i < v.u.map->len; i++) {
                     nk_release(v.u.map->entries[i].key);
                     nk_release(v.u.map->entries[i].val);
@@ -181,8 +201,158 @@ static void nk_release(NkVal v) {
                 free(v.u.map);
             }
             break;
+        case NK_CHAN:
+            if (__atomic_sub_fetch(&v.u.ch->rc, 1, __ATOMIC_ACQ_REL) == 0) {
+                NkChan* c = v.u.ch;
+                for (size_t i = 0; i < c->len; i++) {
+                    nk_release(c->buf[(c->head + i) % c->buf_cap]);
+                }
+                free(c->buf);
+                pthread_cond_destroy(&c->not_empty);
+                pthread_cond_destroy(&c->not_full);
+                pthread_mutex_destroy(&c->mu);
+                free(c);
+            }
+            break;
         default: break;
     }
+}
+
+static NkVal nk_chan_create(size_t max_cap) {
+    NkChan* c = (NkChan*)malloc(sizeof(NkChan));
+    if (!c) { fprintf(stderr, "OOM NkChan\n"); exit(3); }
+    c->rc = 1;
+    pthread_mutex_init(&c->mu, NULL);
+    pthread_cond_init(&c->not_empty, NULL);
+    pthread_cond_init(&c->not_full, NULL);
+    c->max_cap = max_cap;
+    c->len = 0;
+    c->head = 0;
+    c->buf_cap = max_cap > 0 ? max_cap : 16;
+    c->buf = (NkVal*)malloc(sizeof(NkVal) * c->buf_cap);
+    if (!c->buf) { fprintf(stderr, "OOM NkChan buf\n"); exit(3); }
+    NkVal v; v.tag = NK_CHAN; v.u.ch = c;
+    return v;
+}
+
+static NkVal nk_std_channel(void) {
+    return nk_chan_create(0);
+}
+
+static NkVal nk_std_channel_bounded(NkVal cap) {
+    size_t c = cap.u.i > 0 ? (size_t)cap.u.i : 1;
+    return nk_chan_create(c);
+}
+
+static NkVal nk_std_send(NkVal ch, NkVal msg) {
+    NkChan* c = ch.u.ch;
+    pthread_mutex_lock(&c->mu);
+    if (c->max_cap > 0) {
+        while (c->len >= c->max_cap) {
+            pthread_cond_wait(&c->not_full, &c->mu);
+        }
+    } else if (c->len == c->buf_cap) {
+        size_t new_cap = c->buf_cap * 2;
+        NkVal* nb = (NkVal*)malloc(sizeof(NkVal) * new_cap);
+        if (!nb) { fprintf(stderr, "OOM NkChan grow\n"); exit(3); }
+        for (size_t i = 0; i < c->len; i++) {
+            nb[i] = c->buf[(c->head + i) % c->buf_cap];
+        }
+        free(c->buf);
+        c->buf = nb;
+        c->head = 0;
+        c->buf_cap = new_cap;
+    }
+    c->buf[(c->head + c->len) % c->buf_cap] = msg;
+    c->len++;
+    pthread_cond_signal(&c->not_empty);
+    pthread_mutex_unlock(&c->mu);
+    nk_release(ch);
+    return nk_unit();
+}
+
+static NkVal nk_std_recv(NkVal ch) {
+    NkChan* c = ch.u.ch;
+    pthread_mutex_lock(&c->mu);
+    while (c->len == 0) {
+        pthread_cond_wait(&c->not_empty, &c->mu);
+    }
+    NkVal out = c->buf[c->head];
+    c->head = (c->head + 1) % c->buf_cap;
+    c->len--;
+    pthread_cond_signal(&c->not_full);
+    pthread_mutex_unlock(&c->mu);
+    nk_release(ch);
+    return out;
+}
+
+static NkVal nk_std_recv_timeout_or(NkVal ch, NkVal ms, NkVal def) {
+    NkChan* c = ch.u.ch;
+    pthread_mutex_lock(&c->mu);
+    if (c->len == 0) {
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        int64_t wait_ms = ms.u.i > 0 ? ms.u.i : 0;
+        ts.tv_sec += wait_ms / 1000;
+        ts.tv_nsec += (wait_ms % 1000) * 1000000L;
+        if (ts.tv_nsec >= 1000000000L) {
+            ts.tv_sec += 1;
+            ts.tv_nsec -= 1000000000L;
+        }
+        while (c->len == 0) {
+            int rc = pthread_cond_timedwait(&c->not_empty, &c->mu, &ts);
+            if (rc == ETIMEDOUT) break;
+        }
+    }
+    if (c->len > 0) {
+        NkVal out = c->buf[c->head];
+        c->head = (c->head + 1) % c->buf_cap;
+        c->len--;
+        pthread_cond_signal(&c->not_full);
+        pthread_mutex_unlock(&c->mu);
+        nk_release(ch);
+        nk_release(def);
+        return out;
+    }
+    pthread_mutex_unlock(&c->mu);
+    nk_release(ch);
+    return def;
+}
+
+static NkVal nk_std_sleep_ms(NkVal ms) {
+    if (ms.u.i > 0) {
+        struct timespec ts;
+        ts.tv_sec = ms.u.i / 1000;
+        ts.tv_nsec = (ms.u.i % 1000) * 1000000L;
+        nanosleep(&ts, NULL);
+    }
+    return nk_unit();
+}
+
+typedef struct {
+    pthread_t* threads;
+    size_t len;
+    size_t cap;
+} NkSyncScope;
+
+static void nk_sync_push(NkSyncScope* sc, pthread_t t) {
+    if (sc->len == sc->cap) {
+        size_t nc = sc->cap ? sc->cap * 2 : 8;
+        sc->threads = (pthread_t*)realloc(sc->threads, sizeof(pthread_t) * nc);
+        if (!sc->threads) { fprintf(stderr, "OOM NkSyncScope\n"); exit(3); }
+        sc->cap = nc;
+    }
+    sc->threads[sc->len++] = t;
+}
+
+static void nk_sync_join_all(NkSyncScope* sc) {
+    for (size_t i = 0; i < sc->len; i++) {
+        pthread_join(sc->threads[i], NULL);
+    }
+    free(sc->threads);
+    sc->threads = NULL;
+    sc->len = 0;
+    sc->cap = 0;
 }
 
 static inline NkVal nk_move(NkVal* slot) {

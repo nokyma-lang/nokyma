@@ -456,6 +456,7 @@ pub fn render_portal_html(
         <button class="nav-item" data-view="guide-errors" onclick="showView('guide-errors')"><span class="label" data-i18n="gErrors">7. Error Handling (Don't Panic)</span></button>
         <button class="nav-item" data-view="guide-validation" onclick="showView('guide-validation')"><span class="label" data-i18n="gVal">8. Declarative Validation (i18n)</span></button>
         <button class="nav-item" data-view="guide-auth" onclick="showView('guide-auth')"><span class="label" data-i18n="gAuth">9. Auth, RBAC &amp; Stateless Lifecycle</span></button>
+        <button class="nav-item" data-view="guide-concurrency" onclick="showView('guide-concurrency')"><span class="label" data-i18n="gConc">10. Multithreading &amp; Backpressure</span></button>
       </div>
     </div>
 "##,
@@ -833,7 +834,50 @@ fn delete_order(ctx: RequestContext, principal: AuthPrincipal, id: String) -> St
 
     // 3. REST OpenAPI 3.1 Pane
     html.push_str(
-        r##"    <section id="view-rest-api" class="view-pane">
+        r##"    <section id="view-guide-concurrency" class="view-pane">
+      <div class="section-hdr">
+        <h2>10. Multithreading, Channels &amp; Backpressure</h2>
+        <p>Structured Share-Nothing concurrency with <code>sync</code>, <code>spawn</code>, bounded channels (<code>channel_bounded</code>) and timeouts (<code>recv_timeout_or</code>) — running on real OS threads in both the VM and Native AOT C11 (POSIX <code>pthreads</code>).</p>
+      </div>
+      <div class="card">
+        <h3>Fan-Out / Fan-In Worker Pool with Bounded Backpressure</h3>
+        <p>Nokyma forbids sharing mutable references across threads at compile time (no <code>Mutex</code> deadlocks, no data races). Tasks communicate exclusively via typed <code>Channel[T]</code> and are automatically joined at the end of every <code>sync &#123; ... &#125;</code> block.</p>
+        <pre><code>task square_worker(jobs: Channel[Int], results: Channel[Int]) {
+    let mut running = true
+    while running {
+        let item = recv(jobs)
+        if item &lt; 0 {
+            running = false
+        } else {
+            send(results, item * item)
+        }
+    }
+}
+
+fn parallel_sum(inputs: List[Int]) -> Int {
+    let jobs: Channel[Int] = channel_bounded(4)
+    let results: Channel[Int] = channel_bounded(4)
+    let mut total = 0
+    sync {
+        spawn square_worker(jobs, results)
+        spawn square_worker(jobs, results)
+        let mut i = 0
+        while i &lt; inputs.length { send(jobs, inputs[i]); i = i + 1 }
+        send(jobs, -1)
+        send(jobs, -1)
+        let mut r = 0
+        while r &lt; inputs.length { total = total + recv(results); r = r + 1 }
+    }
+    return total
+}</code></pre>
+      </div>
+      <div class="card">
+        <h3>Non-Blocking Deadlines with <code>recv_timeout_or</code></h3>
+        <pre><code>let ch: Channel[Int] = channel_bounded(2)
+let val = recv_timeout_or(ch, 50, -1)  // waits up to 50ms, returns -1 on timeout</code></pre>
+      </div>
+    </section>
+    <section id="view-rest-api" class="view-pane">
       <div class="section-hdr">
         <h2>REST OpenAPI 3.1 Endpoints</h2>
         <p>Auto-discovered HTTP/1.1 routes with static <code>http_json</code> schemas. Download full spec: <a href="openapi.json"><code>openapi.json</code></a>.</p>
