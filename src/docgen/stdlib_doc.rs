@@ -21,13 +21,13 @@ pub struct StdlibFnDoc {
 
 fn categorize_fn(name: &str) -> &'static str {
     if name.starts_with("pg_") {
-        "PostgreSQL v3.0 & Outbox Lineal (`PgCap` / `unique PgTx`)"
+        "PostgreSQL v3.0 & Linear Outbox (PgCap / unique PgTx)"
     } else if name.starts_with("mongo_") {
-        "MongoDB 7 CQRS Read Model (`MongoCap` / `OP_MSG` + `BSON`)"
+        "MongoDB 7 CQRS Read Model (MongoCap / OP_MSG + BSON)"
     } else if name.starts_with("config_") {
-        "Configuración Multi-Stage CI/CD (`ConfigCap`)"
+        "Multi-Stage CI/CD Configuration (ConfigCap)"
     } else if name.starts_with("http_") {
-        "Servidor y Cliente HTTP/1.1 REST (`NetCap` / `unique HttpReply`)"
+        "HTTP/1.1 REST Server & Client (NetCap / unique HttpReply)"
     } else if matches!(
         name,
         "fs_sandbox"
@@ -40,75 +40,75 @@ fn categorize_fn(name: &str) -> &'static str {
             | "env_sandbox"
             | "env_get_or"
     ) {
-        "Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)"
+        "Zero-Trust Capabilities (FsCap, NetCap, EnvCap)"
     } else if name.starts_with("ed25519_")
         || matches!(
             name,
             "sha256" | "hmac_sha256" | "constant_time_eq" | "seal_envelope" | "verify_envelope"
         )
     {
-        "Criptografía e Integridad Multi-Agente (FIPS 180-4 / RFC 2104)"
+        "Cryptography & Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)"
     } else if name.starts_with("matrix_") {
-        "Motor Matricial 2D Contiguo + Perceus Zero-Copy (`unique Matrix`)"
+        "2D Contiguous Matrix & Perceus Zero-Copy (unique Matrix)"
     } else if name.starts_with("fs_") {
-        "Sistema de Ficheros Atómico Confinado (`FsCap`)"
+        "Atomic Sandboxed Filesystem (FsCap)"
     } else if name.starts_with("json_") || name.starts_with("jdoc_") {
-        "JSON Canónico Determinista y Árbol `JsonDoc` de Pasada Única (RFC 8259)"
+        "Canonical JSON & Single-Pass JsonDoc Tree (RFC 8259)"
     } else if name.starts_with("kv_") {
-        "Almacén Transaccional en Memoria (`KvStore` / `unique KvTx`)"
+        "Transactional In-Memory KV Store (KvStore / unique KvTx)"
     } else if name.starts_with("queue_") {
-        "Colas Multi-Agente con Ack/Nack en Drop + DLQ (`QueueCap`)"
+        "Multi-Agent Queues with Drop Requeue & DLQ (QueueCap)"
     } else if name.starts_with("sftp_") || name.starts_with("email_") {
-        "Protocolos Empresariales Seguros (`SftpCap` / `EmailCap`)"
+        "Secure Enterprise Protocols (SftpCap / EmailCap)"
     } else if name.starts_with("clock_") || name.starts_with("money_") || name.starts_with("i18n_") {
-        "Internacionalización, Dinero Exacto ISO 4217 y Reloj (`ClockCap` / `Money` / `i18n_*`)"
+        "Global i18n, Exact ISO 4217 Money & ClockCap"
     } else {
-        "Primitivas Base, Strings y Concurrencia"
+        "Core Primitives, Strings & Concurrency"
     }
 }
 
 fn category_description(cat: &str) -> &'static str {
     match cat {
-        "Internacionalización, Dinero Exacto ISO 4217 y Reloj (`ClockCap` / `Money` / `i18n_*`)" => {
-            "Locales CLDR, dinero exacto en unidades menores ISO 4217 sin `Float`, fechas/zonas horarias IANA con DST, reloj determinista `ClockCap`, plurales CLDR, mensajes ICU y negociación `Accept-Language`."
+        "Global i18n, Exact ISO 4217 Money & ClockCap" => {
+            "CLDR locales, exact integer minor-unit ISO 4217 Money (zero Float drift), 22 IANA time zones with DST, deterministic ClockCap, CLDR plurals, ICU messages, and RFC 4647 Accept-Language negotiation."
         }
-        "Configuración Multi-Stage CI/CD (`ConfigCap`)" => {
-            "Fusión jerárquica determinista (`default.json` + `<stage>.json` + overrides `EnvCap`) con validación estricta de esquema entre stages CI/CD (`dev`, `staging`, `prod`)."
+        "Multi-Stage CI/CD Configuration (ConfigCap)" => {
+            "Deterministic hierarchical merge (default.json + <stage>.json + EnvCap overrides) with strict schema validation across CI/CD stages (dev, staging, prod)."
         }
-        "PostgreSQL v3.0 & Outbox Lineal (`PgCap` / `unique PgTx`)" => {
-            "Driver nativo sobre protocolo binario PostgreSQL v3.0 con autenticación SCRAM-SHA-256, consultas parametrizadas anti-SQLi ($1..$n) y ROLLBACK automático cuando Perceus libera `unique PgTx` sin `pg_commit`."
+        "PostgreSQL v3.0 & Linear Outbox (PgCap / unique PgTx)" => {
+            "Native PostgreSQL v3.0 wire-protocol driver with SCRAM-SHA-256, parameterized anti-SQLi queries ($1..$n), and automatic ROLLBACK when Perceus drops unique PgTx without pg_commit."
         }
-        "MongoDB 7 CQRS Read Model (`MongoCap` / `OP_MSG` + `BSON`)" => {
-            "Driver nativo BSON + OP_MSG (opCode 2013) confinado por `NetCap` para proyecciones de lectura CQRS idempotentes (`_id` upsert)."
+        "MongoDB 7 CQRS Read Model (MongoCap / OP_MSG + BSON)" => {
+            "Native BSON + OP_MSG (opCode 2013) driver confined by NetCap for idempotent CQRS read projections (_id upsert)."
         }
-        "Servidor y Cliente HTTP/1.1 REST (`NetCap` / `unique HttpReply`)" => {
-            "Sockets TCP reales confinados por `NetCap`. `unique HttpReply` garantiza envío automático de HTTP 500 en `Drop` si un handler aborta sin responder."
+        "HTTP/1.1 REST Server & Client (NetCap / unique HttpReply)" => {
+            "Real TCP sockets confined by NetCap. unique HttpReply guarantees automatic HTTP 500 on Drop if a handler returns early without replying."
         }
-        "Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)" => {
-            "Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita."
+        "Zero-Trust Capabilities (FsCap, NetCap, EnvCap)" => {
+            "Object-capability security with zero ambient authority: no module can access files, sockets, or environment variables without an explicit capability token."
         }
-        "Criptografía e Integridad Multi-Agente (FIPS 180-4 / RFC 2104)" => {
-            "Primitivas criptográficas deterministas en Rust puro para autenticación en tiempo constante y sobres firmados anti-replay entre agentes."
+        "Cryptography & Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)" => {
+            "Deterministic pure-Rust cryptographic primitives for constant-time authentication and anti-replay signed envelopes between agents."
         }
-        "Motor Matricial 2D Contiguo + Perceus Zero-Copy (`unique Matrix`)" => {
-            "Álgebra lineal 2D sobre buffers `f64` contiguos con mutación in-place cuando `Arc::strong_count == 1`."
+        "2D Contiguous Matrix & Perceus Zero-Copy (unique Matrix)" => {
+            "2D linear algebra over contiguous f64 buffers with in-place Perceus zero-copy mutation when Arc::strong_count == 1."
         }
-        "Sistema de Ficheros Atómico Confinado (`FsCap`)" => {
-            "Lectura y escritura atómica (`tmp + rename`) resistente a path traversal (`..`) y escapes por enlaces simbólicos."
+        "Atomic Sandboxed Filesystem (FsCap)" => {
+            "Atomic read/write (tmp + rename) resistant to path traversal (..) and symlink escapes."
         }
-        "JSON Canónico Determinista y Árbol `JsonDoc` de Pasada Única (RFC 8259)" => {
-            "Parseo único `O(|raw|)` hacia árbol inmutable `JsonDoc` con consultas en memoria `O(log K)` / `O(1)` (`jdoc_*`, cero re-parseo) y serialización canónica (`BTreeMap`)."
+        "Canonical JSON & Single-Pass JsonDoc Tree (RFC 8259)" => {
+            "Single-pass O(|raw|) parser into immutable JsonDoc with O(log K) / O(1) in-memory accessors (jdoc_*, zero re-parse) and canonical BTreeMap serialization."
         }
-        "Almacén Transaccional en Memoria (`KvStore` / `unique KvTx`)" => {
-            "Transacciones ACID en memoria con reversión automática en `PERCEUS_DROP` y snapshots verificados sobre `FsCap`."
+        "Transactional In-Memory KV Store (KvStore / unique KvTx)" => {
+            "In-memory ACID transactions with automatic rollback on PERCEUS_DROP and verified FsCap snapshots."
         }
-        "Colas Multi-Agente con Ack/Nack en Drop + DLQ (`QueueCap`)" => {
-            "Mensajería con lease lineal `unique QueueMsg`: un fallo antes de `queue_ack` reencola automáticamente hasta derivar a la Dead-Letter Queue."
+        "Multi-Agent Queues with Drop Requeue & DLQ (QueueCap)" => {
+            "Linear-lease messaging (unique QueueMsg): any failure before queue_ack automatically requeues until routed to the Dead-Letter Queue."
         }
-        "Protocolos Empresariales Seguros (`SftpCap` / `EmailCap`)" => {
-            "Transferencia con verificación SHA-256 sidecar y pasarela SMTP con lista blanca estricta de dominios anti-exfiltración."
+        "Secure Enterprise Protocols (SftpCap / EmailCap)" => {
+            "SHA-256 sidecar verified file transfers and anti-exfiltration SMTP gateway with strict recipient domain allowlists."
         }
-        _ => "Funciones polimórficas, manipulación de cadenas para enrutamiento y canales Share-Nothing.",
+        _ => "Polymorphic core primitives, string routing helpers, and Share-Nothing channels.",
     }
 }
 
@@ -131,17 +131,17 @@ fn format_sig(sig: &StdlibSignature) -> StdlibFnDoc {
     let full = format!("fn {}({}) -> {}", sig.name, params_str.join(", "), ret_str);
     let has_unique = full.contains("unique ");
     let linear_note = if has_unique {
-        "Lineal (`unique` — movido/consumido o `Drop` automático Perceus)"
+        "Linear (`unique` — moved/consumed or automatic Perceus Drop)"
     } else if full.contains("borrow ") {
-        "Préstamo (`borrow` — sin transferencia de propiedad)"
+        "Borrowed (`borrow` — no ownership transfer)"
     } else {
-        "Valor puro / inmutable"
+        "Pure / immutable value"
     };
     StdlibFnDoc {
         name: sig.name.to_string(),
         signature: full,
         linear_note,
-        summary: meta.map(|m| m.summary).unwrap_or("Primitiva nativa de la librería estándar."),
+        summary: meta.map(|m| m.summary).unwrap_or("Native standard library primitive."),
         example: meta.map(|m| m.example).unwrap_or(""),
     }
 }
@@ -152,27 +152,27 @@ fn build_poly_doc(name: &'static str, sig: &'static str, linear_note: &'static s
         name: name.into(),
         signature: sig.into(),
         linear_note,
-        summary: meta.map(|m| m.summary).unwrap_or("Primitiva polimórfica."),
+        summary: meta.map(|m| m.summary).unwrap_or("Polymorphic primitive."),
         example: meta.map(|m| m.example).unwrap_or(""),
     }
 }
 
 pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
     let ordered_cats = [
-        "Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)",
-        "Configuración Multi-Stage CI/CD (`ConfigCap`)",
-        "Criptografía e Integridad Multi-Agente (FIPS 180-4 / RFC 2104)",
-        "PostgreSQL v3.0 & Outbox Lineal (`PgCap` / `unique PgTx`)",
-        "MongoDB 7 CQRS Read Model (`MongoCap` / `OP_MSG` + `BSON`)",
-        "Servidor y Cliente HTTP/1.1 REST (`NetCap` / `unique HttpReply`)",
-        "JSON Canónico Determinista y Árbol `JsonDoc` de Pasada Única (RFC 8259)",
-        "Sistema de Ficheros Atómico Confinado (`FsCap`)",
-        "Almacén Transaccional en Memoria (`KvStore` / `unique KvTx`)",
-        "Colas Multi-Agente con Ack/Nack en Drop + DLQ (`QueueCap`)",
-        "Protocolos Empresariales Seguros (`SftpCap` / `EmailCap`)",
-        "Motor Matricial 2D Contiguo + Perceus Zero-Copy (`unique Matrix`)",
-        "Internacionalización, Dinero Exacto ISO 4217 y Reloj (`ClockCap` / `Money` / `i18n_*`)",
-        "Primitivas Base, Strings y Concurrencia",
+        "Core Primitives, Strings & Concurrency",
+        "Zero-Trust Capabilities (FsCap, NetCap, EnvCap)",
+        "Multi-Stage CI/CD Configuration (ConfigCap)",
+        "Global i18n, Exact ISO 4217 Money & ClockCap",
+        "Canonical JSON & Single-Pass JsonDoc Tree (RFC 8259)",
+        "HTTP/1.1 REST Server & Client (NetCap / unique HttpReply)",
+        "PostgreSQL v3.0 & Linear Outbox (PgCap / unique PgTx)",
+        "MongoDB 7 CQRS Read Model (MongoCap / OP_MSG + BSON)",
+        "Cryptography & Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)",
+        "Atomic Sandboxed Filesystem (FsCap)",
+        "Transactional In-Memory KV Store (KvStore / unique KvTx)",
+        "Multi-Agent Queues with Drop Requeue & DLQ (QueueCap)",
+        "Secure Enterprise Protocols (SftpCap / EmailCap)",
+        "2D Contiguous Matrix & Perceus Zero-Copy (unique Matrix)",
     ];
 
     let all_sigs = stdlib::fixed_signatures();
@@ -185,28 +185,28 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
             .map(format_sig)
             .collect();
 
-        if cat == "Servidor y Cliente HTTP/1.1 REST (`NetCap` / `unique HttpReply`)" {
+        if cat == "HTTP/1.1 REST Server & Client (NetCap / unique HttpReply)" {
             fns.insert(
                 0,
                 build_poly_doc(
                     "http_json",
                     "fn http_json(reply: unique HttpReply, status: Int, payload: Struct | List[Struct]) -> Unit",
-                    "Lineal + Polimórfica (`unique` consumido, serializa `struct` a JSON canónico y genera schema OpenAPI 3.1)",
+                    "Linear + Polymorphic (consumes unique HttpReply, serializes struct to canonical JSON & OpenAPI 3.1 schema)",
                 ),
             );
         }
 
-        if cat == "Primitivas Base, Strings y Concurrencia" {
+        if cat == "Core Primitives, Strings & Concurrency" {
             let polymorphic = [
                 ("assert", "fn assert(cond: Bool, msg: String) -> Unit", "Core testing assertion"),
-                ("print", "fn print(valor: T) -> Unit", "Polimórfica"),
-                ("to_string", "fn to_string(valor: T) -> String", "Polimórfica"),
-                ("json_stringify", "fn json_stringify(valor: T) -> String", "JSON canónico determinista"),
-                ("to_int", "fn to_int(valor: Int | Float | Bool | String) -> Int", "Conversión explícita"),
-                ("to_float", "fn to_float(valor: Int | Float | String) -> Float", "Conversión explícita"),
-                ("channel", "fn channel[T]() -> Channel[T]", "Canal Share-Nothing entre tasks"),
-                ("send", "fn send(canal: Channel[T], mensaje: unique T) -> Unit", "Transfiere propiedad al canal"),
-                ("recv", "fn recv(canal: Channel[T]) -> T", "Recepción bloqueante tipada"),
+                ("print", "fn print(value: T) -> Unit", "Polymorphic"),
+                ("to_string", "fn to_string(value: T) -> String", "Polymorphic"),
+                ("json_stringify", "fn json_stringify(value: T) -> String", "Canonical deterministic JSON"),
+                ("to_int", "fn to_int(value: Int | Float | Bool | String) -> Int", "Explicit conversion"),
+                ("to_float", "fn to_float(value: Int | Float | String) -> Float", "Explicit conversion"),
+                ("channel", "fn channel[T]() -> Channel[T]", "Share-Nothing channel between tasks"),
+                ("send", "fn send(channel: Channel[T], msg: unique T) -> Unit", "Transfers ownership into channel"),
+                ("recv", "fn recv(channel: Channel[T]) -> T", "Typed blocking receive"),
             ];
             for (n, s, note) in polymorphic.into_iter().rev() {
                 fns.insert(0, build_poly_doc(n, s, note));

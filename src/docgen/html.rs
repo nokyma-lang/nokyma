@@ -32,24 +32,24 @@ pub fn render_portal_html(
   <link rel="icon" href="logo.jpeg" />
   <style>
     :root {{
-      --bg: #121318;
-      --sidebar: #171921;
-      --panel: #1c1f29;
-      --panel-hover: #232736;
-      --code-bg: #0c0d12;
-      --text: #eef0f6;
-      --muted: #98a0b3;
-      --accent: #d9232e;
-      --accent-soft: rgba(217, 35, 46, 0.16);
-      --ok: #2dd4bf;
-      --ok-soft: rgba(45, 212, 191, 0.14);
-      --warn: #f59e0b;
-      --warn-soft: rgba(245, 158, 11, 0.16);
-      --info: #60a5fa;
-      --info-soft: rgba(96, 165, 250, 0.16);
-      --border: #2a2e3d;
+      --bg: #111318;
+      --sidebar: #161922;
+      --panel: #1b1f2b;
+      --panel-hover: #242938;
+      --code-bg: #0c0e14;
+      --text: #f3f5fa;
+      --muted: #b6bece;
+      --accent: #ff6b72;
+      --accent-soft: rgba(255, 107, 114, 0.16);
+      --ok: #5eead4;
+      --ok-soft: rgba(94, 234, 212, 0.14);
+      --warn: #fcd34d;
+      --warn-soft: rgba(252, 211, 77, 0.16);
+      --info: #93c5fd;
+      --info-soft: rgba(147, 197, 253, 0.16);
+      --border: #2e3446;
       --topbar-h: 58px;
-      --sidebar-w: 290px;
+      --sidebar-w: 296px;
     }}
     [data-theme="light"] {{
       --bg: #f8f9fc;
@@ -57,17 +57,17 @@ pub fn render_portal_html(
       --panel: #ffffff;
       --panel-hover: #f1f4f9;
       --code-bg: #f3f5f9;
-      --text: #141722;
-      --muted: #5a6378;
-      --accent: #c81e28;
-      --accent-soft: rgba(200, 30, 40, 0.10);
-      --ok: #0d9488;
-      --ok-soft: rgba(13, 148, 136, 0.12);
-      --warn: #b45309;
-      --warn-soft: rgba(180, 83, 9, 0.12);
-      --info: #2563eb;
-      --info-soft: rgba(37, 99, 235, 0.12);
-      --border: #dfe4ee;
+      --text: #111827;
+      --muted: #475569;
+      --accent: #b91c25;
+      --accent-soft: rgba(185, 28, 37, 0.10);
+      --ok: #0f766e;
+      --ok-soft: rgba(15, 118, 110, 0.12);
+      --warn: #92400e;
+      --warn-soft: rgba(146, 64, 14, 0.12);
+      --info: #1d4ed8;
+      --info-soft: rgba(29, 78, 216, 0.12);
+      --border: #d5dce8;
     }}
     * {{ box-sizing: border-box; }}
     html, body {{ margin: 0; padding: 0; height: 100%; }}
@@ -423,6 +423,10 @@ pub fn render_portal_html(
     <span class="kbd-hint">Ctrl+K</span>
   </div>
   <div class="topbar-actions">
+    <select id="langSelect" class="icon-btn" aria-label="Documentation Language">
+      <option value="en">EN</option>
+      <option value="es">ES</option>
+    </select>
     <button class="icon-btn" id="themeToggle" title="Toggle light/dark theme">☀ / ☾</button>
     <a class="icon-btn" href="rustdoc/nokymac/index.html">Rustdoc</a>
     <a class="icon-btn" href="https://github.com/nokyma-lang/nokyma" target="_blank" rel="noopener">GitHub</a>
@@ -432,15 +436,27 @@ pub fn render_portal_html(
 <div class="shell">
   <aside class="sidebar" id="sidebar">
     <div class="nav-group">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Getting Started</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span data-i18n="navStart">Getting Started</span><span>▾</span></div>
       <div class="nav-items">
-        <button class="nav-item active" data-view="overview" onclick="showView('overview')"><span class="label">Overview &amp; Artifacts</span></button>
+        <button class="nav-item active" data-view="overview" onclick="showView('overview')"><span class="label" data-i18n="navOverview">Overview &amp; Artifacts</span></button>
         <button class="nav-item" data-view="rest-api" onclick="showView('rest-api')"><span class="label">REST OpenAPI 3.1</span><span class="count-pill">{ep_count}</span></button>
       </div>
     </div>
 
     <div class="nav-group">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Stdlib Reference ({prim_count})</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span data-i18n="navGuide">Language Guide (Basics)</span><span>▾</span></div>
+      <div class="nav-items">
+        <button class="nav-item" data-view="guide-basics" onclick="showView('guide-basics')"><span class="label" data-i18n="gBasics">1. Types &amp; Variables</span></button>
+        <button class="nav-item" data-view="guide-control" onclick="showView('guide-control')"><span class="label" data-i18n="gControl">2. Control Flow (if / while)</span></button>
+        <button class="nav-item" data-view="guide-functions" onclick="showView('guide-functions')"><span class="label" data-i18n="gFn">3. Functions, Pipelines &amp; Contracts</span></button>
+        <button class="nav-item" data-view="guide-types" onclick="showView('guide-types')"><span class="label" data-i18n="gTypes">4. Structs, ADTs &amp; match</span></button>
+        <button class="nav-item" data-view="guide-linearity" onclick="showView('guide-linearity')"><span class="label" data-i18n="gLin">5. Interfaces, Perceus &amp; Caps</span></button>
+        <button class="nav-item" data-view="guide-testing" onclick="showView('guide-testing')"><span class="label" data-i18n="gTest">6. Native Tests &amp; Tooling</span></button>
+      </div>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span data-i18n="navStdlib">Stdlib Reference ({prim_count})</span><span>▾</span></div>
       <div class="nav-items">
 "##,
         version = version,
@@ -525,12 +541,12 @@ pub fn render_portal_html(
         <p>Machine-readable specs and compiler-verified training corpora generated deterministically by <code>nokymac doc</code>.</p>
       </div>
       <div class="quick-grid">
+        <a class="quick-card" href="#guide-basics" onclick="showView('guide-basics');return false;"><strong>Language Guide (Basics)</strong><span>Learn Int, Float, String, if/while, functions, structs, ADTs, match, Perceus &amp; tests.</span></a>
         <a class="quick-card" href="llms-full.txt"><strong>llms-full.txt</strong><span>Single-file context with grammar, Perceus rules &amp; all verified examples.</span></a>
         <a class="quick-card" href="llm_training_examples.jsonl"><strong>llm_training_examples.jsonl</strong><span>Compiler-verified JSONL dataset for SFT and RAG pipelines.</span></a>
         <a class="quick-card" href="openapi.json"><strong>openapi.json</strong><span>OpenAPI 3.1.0 specification with static schemas extracted from structs.</span></a>
         <a class="quick-card" href="rustdoc/nokymac/index.html"><strong>Compiler Rustdoc</strong><span>Internal Rust API documentation for nokymac and all 11 stdlib crates.</span></a>
         <a class="quick-card" href="https://github.com/nokyma-lang/nokyma-playground" target="_blank" rel="noopener"><strong>Nokyma Web Playground</strong><span>8-language interactive browser lab with capability sandbox &amp; PetShop Live.</span></a>
-        <a class="quick-card" href="https://github.com/nokyma-lang/nokyma-examples" target="_blank" rel="noopener"><strong>Official Examples</strong><span>PetShop CQRS (PostgreSQL + MongoDB), Ed25519 signed packages &amp; AOT benchmarks.</span></a>
       </div>
     </section>
 "##,
@@ -540,6 +556,172 @@ pub fn render_portal_html(
         mod_count = manifests.len(),
         ep_count = endpoints.len(),
     ));
+
+    html.push_str(
+        r##"
+    <section id="view-guide-basics" class="view-pane">
+      <div class="section-hdr">
+        <h2 data-i18n="gBasicsTitle">1. Basic Data Types &amp; Variables</h2>
+        <p data-i18n="gBasicsDesc">Nokyma uses immutable bindings by default (<code>let</code>), explicit mutability (<code>let mut</code>), no semicolons, and strict static typing (<code>Int</code>, <code>Float</code>, <code>String</code>, <code>Bool</code>, <code>Unit</code>, <code>List[T]</code>).</p>
+      </div>
+      <div class="card searchable-item" data-kind="Language Guide" data-title="Types and Variables">
+        <pre>fn main() -> Int {
+    let count: Int = 42
+    let ratio: Float = 3.14
+    let greeting: String = "Hello, Nokyma"
+    let active: Bool = true
+
+    // Mutable bindings require `mut`
+    let mut total = count
+    total = total + 8
+
+    // Typed lists &amp; indexing
+    let scores: List[Int] = [10, 20, 30]
+    let first = scores[0]
+
+    // Explicit scalar discard (`_` is forbidden on `unique` linear resources)
+    let _ = to_string(ratio)
+    print(greeting)
+    return total + first
+}</pre>
+      </div>
+    </section>
+
+    <section id="view-guide-control" class="view-pane">
+      <div class="section-hdr">
+        <h2 data-i18n="gControlTitle">2. Control Flow (if / else, while, break, continue)</h2>
+        <p data-i18n="gControlDesc">Boolean conditions use <code>and</code>, <code>or</code>, <code>not</code> and structured <code>if</code> / <code>while</code> blocks.</p>
+      </div>
+      <div class="card searchable-item" data-kind="Language Guide" data-title="Control Flow if while">
+        <pre>fn classify(n: Int) -> String {
+    if n &lt; 0 {
+        return "negative"
+    } else {
+        if n == 0 {
+            return "zero"
+        }
+    }
+    return "positive"
+}
+
+fn sum_even_up_to(limit: Int) -> Int {
+    let mut i = 0
+    let mut acc = 0
+    while i &lt;= limit {
+        i = i + 1
+        if i % 2 != 0 {
+            continue
+        }
+        if i &gt; limit {
+            break
+        }
+        acc = acc + i
+    }
+    return acc
+}</pre>
+      </div>
+    </section>
+
+    <section id="view-guide-functions" class="view-pane">
+      <div class="section-hdr">
+        <h2 data-i18n="gFnTitle">3. Functions, Pipelines (|&gt;) &amp; Contracts</h2>
+        <p data-i18n="gFnDesc">Functions declare explicit parameter and return types, optional <code>requires</code>/<code>ensures</code> contracts, refined <code>where</code> types, and left-to-right <code>|&gt;</code> pipelines.</p>
+      </div>
+      <div class="card searchable-item" data-kind="Language Guide" data-title="Functions Pipelines Contracts">
+        <pre>type Positive = Int where value &gt; 0
+
+/// Applies a percentage discount while guaranteeing a positive total.
+fn apply_discount(price: Positive, pct: Int) -> Int
+    requires pct &gt;= 0 and pct &lt;= 50
+    ensures result &gt; 0
+{
+    return price - (price * pct / 100)
+}
+
+fn double(x: Int) -> Int {
+    return x * 2
+}
+
+fn main() -> Int {
+    return 100 |&gt; apply_discount(20) |&gt; double
+}</pre>
+      </div>
+    </section>
+
+    <section id="view-guide-types" class="view-pane">
+      <div class="section-hdr">
+        <h2 data-i18n="gTypesTitle">4. Structs, Sum Types (ADTs) &amp; Exhaustive match</h2>
+        <p data-i18n="gTypesDesc">Model domain states with named <code>struct</code> records and algebraic sum types checked for exhaustiveness at compile time.</p>
+      </div>
+      <div class="card searchable-item" data-kind="Language Guide" data-title="Structs ADTs match">
+        <pre>struct Pet {
+    id: String,
+    name: String,
+    price_cents: Int
+}
+
+type PaymentStatus = Pending | Paid(Int) | Failed(String)
+
+fn describe(status: PaymentStatus) -> String {
+    return match status {
+        PaymentStatus::Pending =&gt; "awaiting payment",
+        PaymentStatus::Paid(cents) =&gt; "paid " + to_string(cents) + " cents",
+        PaymentStatus::Failed(reason) =&gt; "failed: " + reason
+    }
+}</pre>
+      </div>
+    </section>
+
+    <section id="view-guide-linearity" class="view-pane">
+      <div class="section-hdr">
+        <h2 data-i18n="gLinTitle">5. Interfaces, Perceus Linear Memory &amp; Capabilities</h2>
+        <p data-i18n="gLinDesc">Zero garbage collector and zero ambient authority: <code>unique</code> resources trigger deterministic RAII cleanup on early <code>return</code> (automatic PostgreSQL <code>ROLLBACK</code>, HTTP 500, or Queue requeue).</p>
+      </div>
+      <div class="card searchable-item" data-kind="Language Guide" data-title="Interfaces Perceus unique Capabilities">
+        <pre>interface Pricing {
+    fn quote(base: Int) -> Int
+        requires base &gt; 0
+        ensures result &gt;= base
+}
+
+struct StandardPricing {}
+
+impl Pricing for StandardPricing {
+    fn quote(base: Int) -> Int {
+        return base + (base / 10)
+    }
+}
+
+// Capabilities must be passed explicitly (no global hidden I/O)
+fn read_config(fs: FsCap) -> String {
+    return fs_read_text(fs, "default.json")
+}</pre>
+      </div>
+    </section>
+
+    <section id="view-guide-testing" class="view-pane">
+      <div class="section-hdr">
+        <h2 data-i18n="gTestTitle">6. First-Class Native Tests &amp; CLI Tooling</h2>
+        <p data-i18n="gTestDesc">Write isolated <code>test "name" { ... }</code> blocks directly in <code>.nk</code> files and run them with <code>nokymac test</code>, format canonically with <code>nokymac fmt</code>, or connect your editor via <code>nokymac lsp</code>.</p>
+      </div>
+      <div class="card searchable-item" data-kind="Language Guide" data-title="Native Tests fmt lsp">
+        <pre>test "exact ISO 4217 money &amp; deterministic clock" {
+    let clk = clock_fixed(1770000000000)
+    let iso = i18n_format_iso8601(clock_now_ms(clk), "UTC")
+    assert(iso != "", "ISO timestamp must be non-empty")
+
+    let eur = money_from_minor(1999, "EUR")
+    assert(money_format("en-US", eur, "symbol") == "€19.99", "exact EUR")
+}
+
+// CLI commands:
+// nokymac fmt --check .
+// nokymac test --json --junit report.xml demo/native_tests
+// nokymac lsp</pre>
+      </div>
+    </section>
+"##,
+    );
 
     // 2. Search Results Pane (populated dynamically by JS)
     html.push_str(
@@ -730,6 +912,41 @@ pub fn render_portal_html(
   document.getElementById('menuToggle').addEventListener('click', () => {
     document.getElementById('sidebar').classList.toggle('open');
   });
+
+  // EN / ES UI & Language Guide switcher
+  const I18N = {
+    en: {
+      navStart: 'Getting Started', navOverview: 'Overview & Artifacts', navGuide: 'Language Guide (Basics)',
+      gBasics: '1. Types & Variables', gControl: '2. Control Flow (if / while)', gFn: '3. Functions, Pipelines & Contracts',
+      gTypes: '4. Structs, ADTs & match', gLin: '5. Interfaces, Perceus & Caps', gTest: '6. Native Tests & Tooling',
+      gBasicsTitle: '1. Basic Data Types & Variables', gControlTitle: '2. Control Flow (if / else, while, break, continue)',
+      gFnTitle: '3. Functions, Pipelines (|>) & Contracts', gTypesTitle: '4. Structs, Sum Types (ADTs) & Exhaustive match',
+      gLinTitle: '5. Interfaces, Perceus Linear Memory & Capabilities', gTestTitle: '6. First-Class Native Tests & CLI Tooling'
+    },
+    es: {
+      navStart: 'Primeros Pasos', navOverview: 'Resumen y Artefactos', navGuide: 'Guía del Lenguaje (Básicos)',
+      gBasics: '1. Tipos y Variables', gControl: '2. Control de Flujo (if / while)', gFn: '3. Funciones, Pipelines y Contratos',
+      gTypes: '4. Structs, ADTs y match', gLin: '5. Interfaces, Perceus y Caps', gTest: '6. Tests Nativos y Herramientas',
+      gBasicsTitle: '1. Tipos de Datos Básicos y Variables', gControlTitle: '2. Control de Flujo (if / else, while, break, continue)',
+      gFnTitle: '3. Funciones, Pipelines (|>) y Contratos', gTypesTitle: '4. Structs, Tipos Suma (ADTs) y match Exhaustivo',
+      gLinTitle: '5. Interfaces, Memoria Lineal Perceus y Capacidades', gTestTitle: '6. Tests Nativos de Primera Clase y CLI'
+    }
+  };
+  const langSelect = document.getElementById('langSelect');
+  function applyLang(l) {
+    const dict = I18N[l] || I18N.en;
+    document.documentElement.lang = l;
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const k = el.getAttribute('data-i18n');
+      if (dict[k]) el.textContent = dict[k];
+    });
+    try { localStorage.setItem('nokyma_doc_lang', l); } catch (_) {}
+  }
+  langSelect.addEventListener('change', () => applyLang(langSelect.value));
+  try {
+    const savedLang = localStorage.getItem('nokyma_doc_lang');
+    if (savedLang && I18N[savedLang]) { langSelect.value = savedLang; applyLang(savedLang); }
+  } catch (_) {}
 
   // Restore hash route on load
   if (location.hash && location.hash.length > 1) {

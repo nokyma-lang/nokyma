@@ -37,14 +37,175 @@
 
 ## 3. Catálogo Detallado de Primitivas y Ejemplos de Uso
 
-### Capacidades Zero-Trust (`FsCap`, `NetCap`, `EnvCap`)
+### Core Primitives, Strings & Concurrency
 
-Modelo de capacidades de objeto sin autoridad ambiental: ningún módulo puede abrir ficheros, sockets ni leer variables de entorno sin recibir la capacidad explícita.
+Polymorphic core primitives, string routing helpers, and Share-Nothing channels.
+
+#### `fn assert(cond: Bool, msg: String) -> Unit`
+
+- **Descripción:** Verifies a boolean condition at runtime and aborts with `Assertion failed: <msg>` if false; ideal for `test "..." { ... }` blocks.
+- **Memoria / Perceus:** Core testing assertion
+
+```nokyma
+test "basic math" {
+    assert(21 * 2 == 42, "21 * 2 must equal 42")
+}
+```
+
+#### `fn print(value: T) -> Unit`
+
+- **Descripción:** Imprime cualquier valor tipado en la salida estándar formateado de forma determinista y devuelve `Unit`.
+- **Memoria / Perceus:** Polymorphic
+
+```nokyma
+fn demo_print() {
+    print("Hola Nokyma")
+}
+```
+
+#### `fn to_string(value: T) -> String`
+
+- **Descripción:** Convierte explícitamente cualquier valor primitivo, colección o estructura a su representación `String`.
+- **Memoria / Perceus:** Polymorphic
+
+```nokyma
+fn demo_to_string(n: Int) -> String {
+    return "total=" + to_string(n)
+}
+```
+
+#### `fn json_stringify(value: T) -> String`
+
+- **Descripción:** Serializa cualquier valor, `struct` o lista a JSON RFC 8259 canónico con claves ordenadas lexicográficamente.
+- **Memoria / Perceus:** Canonical deterministic JSON
+
+```nokyma
+struct Evento { id: String, ok: Bool }
+fn demo_stringify(e: Evento) -> String {
+    return json_stringify(e)
+}
+```
+
+#### `fn to_int(value: Int | Float | Bool | String) -> Int`
+
+- **Descripción:** Convierte un `Int`, `Float` (truncado), `Bool` (1/0) o `String` numérico a `Int`; falla en runtime si el texto no es entero válido.
+- **Memoria / Perceus:** Explicit conversion
+
+```nokyma
+fn demo_to_int() -> Int {
+    return to_int("42")
+}
+```
+
+#### `fn to_float(value: Int | Float | String) -> Float`
+
+- **Descripción:** Convierte un `Int`, `Float` o `String` decimal a `Float` IEEE-754 de 64 bits.
+- **Memoria / Perceus:** Explicit conversion
+
+```nokyma
+fn demo_to_float() -> Float {
+    return to_float("19.95")
+}
+```
+
+#### `fn channel[T]() -> Channel[T]`
+
+- **Descripción:** Crea un canal tipado `Channel[T]` seguro entre hilos para concurrencia Share-Nothing sin `Mutex` expuestos.
+- **Memoria / Perceus:** Share-Nothing channel between tasks
+
+```nokyma
+fn demo_channel() -> Int {
+    let ch: Channel[Int] = channel()
+    send(ch, 7)
+    return recv(ch)
+}
+```
+
+#### `fn send(channel: Channel[T], msg: unique T) -> Unit`
+
+- **Descripción:** Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).
+- **Memoria / Perceus:** Transfers ownership into channel
+
+```nokyma
+fn demo_send(ch: Channel[String]) {
+    send(ch, "listo")
+}
+```
+
+#### `fn recv(channel: Channel[T]) -> T`
+
+- **Descripción:** Bloquea la tarea actual hasta recibir el siguiente valor tipado `T` desde `canal`.
+- **Memoria / Perceus:** Typed blocking receive
+
+```nokyma
+fn demo_recv(ch: Channel[Int]) -> Int {
+    return recv(ch)
+}
+```
+
+#### `fn normalize(tensor: unique Tensor) -> unique Tensor`
+
+- **Descripción:** Normaliza un `unique Tensor` unidimensional consumiendo y devolviendo su propiedad exclusiva.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn demo_norm(unique t: Tensor) -> unique Tensor {
+    return normalize(t)
+}
+```
+
+#### `fn compute(tensor: unique Tensor, factor: Int) -> unique Tensor`
+
+- **Descripción:** Aplica transformación escalar por `factor` sobre un `unique Tensor` reutilizando su memoria lineal.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn demo_compute(unique t: Tensor) -> unique Tensor {
+    return compute(t, 3)
+}
+```
+
+#### `fn calculate_metrics(tensor: borrow Tensor) -> Unit`
+
+- **Descripción:** Inspecciona métricas de un `Tensor` en modo lectura (`borrow`) sin consumir su propiedad.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_metrics(borrow t: Tensor) {
+    calculate_metrics(t)
+}
+```
+
+#### `fn str_starts_with(texto: String, prefijo: String) -> Bool`
+
+- **Descripción:** Devuelve `true` si `texto` comienza exactamente por `prefijo` (ideal para enrutadores HTTP verticales).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_starts(ruta: String) -> Bool {
+    return str_starts_with(ruta, "/pets/")
+}
+```
+
+#### `fn str_slice(texto: String, inicio_char: Int, fin_char: Int) -> String`
+
+- **Descripción:** Extrae de forma segura sobre caracteres UTF-8 la subcadena `[inicio_char..fin_char)` acotando índices fuera de rango.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_slice() -> String {
+    return str_slice("/pets/pet-01", 6, 12)
+}
+```
+
+### Zero-Trust Capabilities (FsCap, NetCap, EnvCap)
+
+Object-capability security with zero ambient authority: no module can access files, sockets, or environment variables without an explicit capability token.
 
 #### `fn fs_sandbox(ruta_raiz: String) -> FsCap`
 
 - **Descripción:** Instancia una capacidad `FsCap` confinada al directorio canónico `ruta_raiz` bloqueando escapes `..` y symlinks externos.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Memoria / Perceus:** Pure / immutable value
 
 ```nokyma
 fn demo_fs() -> FsCap {
@@ -55,7 +216,7 @@ fn demo_fs() -> FsCap {
 #### `fn fs_narrow(cap_padre: borrow FsCap, subdirectorio: String) -> FsCap`
 
 - **Descripción:** Deriva una capacidad `FsCap` aún más restringida confinada a un subdirectorio dentro de `cap_padre` (atenuación monótona).
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_fs_narrow(cap: FsCap) -> FsCap {
@@ -66,7 +227,7 @@ fn demo_fs_narrow(cap: FsCap) -> FsCap {
 #### `fn fs_readonly(cap: borrow FsCap) -> FsCap`
 
 - **Descripción:** Transforma una capacidad `FsCap` en inmutable de solo lectura; cualquier intento posterior de escritura o borrado fallará.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_fs_ro(cap: FsCap) -> FsCap {
@@ -77,7 +238,7 @@ fn demo_fs_ro(cap: FsCap) -> FsCap {
 #### `fn fs_is_readonly(cap: borrow FsCap) -> Bool`
 
 - **Descripción:** Consulta si la capacidad `FsCap` está marcada en modo de solo lectura.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_is_ro(cap: FsCap) -> Bool {
@@ -88,7 +249,7 @@ fn demo_is_ro(cap: FsCap) -> Bool {
 #### `fn net_sandbox(endpoints_permitidos: List[String]) -> NetCap`
 
 - **Descripción:** Crea una capacidad de red `NetCap` que autoriza únicamente conexiones o escuchas hacia los `host:puerto` o `host:*` indicados.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Memoria / Perceus:** Pure / immutable value
 
 ```nokyma
 fn demo_net() -> NetCap {
@@ -99,7 +260,7 @@ fn demo_net() -> NetCap {
 #### `fn net_narrow(cap_padre: borrow NetCap, subconjunto_endpoints: List[String]) -> NetCap`
 
 - **Descripción:** Restringe un `NetCap` a un subconjunto estricto de sus endpoints; aborta si se intenta escalar privilegios hacia un host nuevo.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_net_narrow(net: NetCap) -> NetCap {
@@ -110,7 +271,7 @@ fn demo_net_narrow(net: NetCap) -> NetCap {
 #### `fn net_allows(cap: borrow NetCap, endpoint: String) -> Bool`
 
 - **Descripción:** Verifica sin abrir socket si `endpoint` (`host:puerto`) está autorizado por `cap`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_net_allows(net: NetCap) -> Bool {
@@ -121,7 +282,7 @@ fn demo_net_allows(net: NetCap) -> Bool {
 #### `fn env_sandbox(variables_permitidas: List[String]) -> EnvCap`
 
 - **Descripción:** Crea una capacidad `EnvCap` que impide exfiltrar variables de entorno del sistema salvo las declaradas en `variables_permitidas`.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Memoria / Perceus:** Pure / immutable value
 
 ```nokyma
 fn demo_env() -> EnvCap {
@@ -132,7 +293,7 @@ fn demo_env() -> EnvCap {
 #### `fn env_get_or(env_cap: borrow EnvCap, nombre_var: String, valor_defecto: String) -> String`
 
 - **Descripción:** Lee `nombre_var` si está autorizada en `env_cap` (devolviendo `valor_defecto` si no está definida); falla si `nombre_var` no fue autorizada.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_env_get(env: EnvCap) -> String {
@@ -140,14 +301,14 @@ fn demo_env_get(env: EnvCap) -> String {
 }
 ```
 
-### Configuración Multi-Stage CI/CD (`ConfigCap`)
+### Multi-Stage CI/CD Configuration (ConfigCap)
 
-Fusión jerárquica determinista (`default.json` + `<stage>.json` + overrides `EnvCap`) con validación estricta de esquema entre stages CI/CD (`dev`, `staging`, `prod`).
+Deterministic hierarchical merge (default.json + <stage>.json + EnvCap overrides) with strict schema validation across CI/CD stages (dev, staging, prod).
 
 #### `fn config_load(fs_config_dir: borrow FsCap, env_cap: borrow EnvCap, stage: String) -> ConfigCap`
 
 - **Descripción:** Fusiona jerárquicamente `default.json` + `<stage>.json` + overrides `NOKYMA_CFG__*` de `env_cap`, abortando si hay conflictos de tipo entre stages.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_cfg(fs: FsCap, env: EnvCap) -> ConfigCap {
@@ -158,7 +319,7 @@ fn demo_cfg(fs: FsCap, env: EnvCap) -> ConfigCap {
 #### `fn config_stage(cfg: borrow ConfigCap) -> String`
 
 - **Descripción:** Devuelve el identificador del stage activo (`dev`, `staging`, `prod`, etc.) cargado en `cfg`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_cfg_stage(cfg: ConfigCap) -> String {
@@ -169,7 +330,7 @@ fn demo_cfg_stage(cfg: ConfigCap) -> String {
 #### `fn config_has(cfg: borrow ConfigCap, ruta_clave: String) -> Bool`
 
 - **Descripción:** Comprueba si existe la ruta jerárquica separada por puntos (ej. `"postgres.endpoint"`) en `cfg`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_cfg_has(cfg: ConfigCap) -> Bool {
@@ -180,7 +341,7 @@ fn demo_cfg_has(cfg: ConfigCap) -> Bool {
 #### `fn config_str(cfg: borrow ConfigCap, ruta_clave: String) -> String`
 
 - **Descripción:** Extrae un parámetro `String` por ruta punteada desde `cfg`; falla descriptivamente si falta o tiene otro tipo.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_cfg_str(cfg: ConfigCap) -> String {
@@ -191,7 +352,7 @@ fn demo_cfg_str(cfg: ConfigCap) -> String {
 #### `fn config_int(cfg: borrow ConfigCap, ruta_clave: String) -> Int`
 
 - **Descripción:** Extrae un parámetro entero `Int` por ruta punteada desde `cfg`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_cfg_int(cfg: ConfigCap) -> Int {
@@ -202,7 +363,7 @@ fn demo_cfg_int(cfg: ConfigCap) -> Int {
 #### `fn config_float(cfg: borrow ConfigCap, ruta_clave: String) -> Float`
 
 - **Descripción:** Extrae un parámetro numérico `Float` por ruta punteada desde `cfg`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_cfg_float(cfg: ConfigCap) -> Float {
@@ -213,7 +374,7 @@ fn demo_cfg_float(cfg: ConfigCap) -> Float {
 #### `fn config_bool(cfg: borrow ConfigCap, ruta_clave: String) -> Bool`
 
 - **Descripción:** Extrae un flag booleano `Bool` por ruta punteada desde `cfg`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_cfg_bool(cfg: ConfigCap) -> Bool {
@@ -221,287 +382,602 @@ fn demo_cfg_bool(cfg: ConfigCap) -> Bool {
 }
 ```
 
-### Criptografía e Integridad Multi-Agente (FIPS 180-4 / RFC 2104)
+### Global i18n, Exact ISO 4217 Money & ClockCap
 
-Primitivas criptográficas deterministas en Rust puro para autenticación en tiempo constante y sobres firmados anti-replay entre agentes.
+CLDR locales, exact integer minor-unit ISO 4217 Money (zero Float drift), 22 IANA time zones with DST, deterministic ClockCap, CLDR plurals, ICU messages, and RFC 4647 Accept-Language negotiation.
 
-#### `fn sha256(mensaje: String) -> String`
+#### `fn clock_system() -> ClockCap`
 
-- **Descripción:** Calcula el resumen criptográfico SHA-256 (FIPS 180-4) en hexadecimal minúsculas.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Mints a `ClockCap` backed by the host wall clock (UTC epoch milliseconds).
+- **Memoria / Perceus:** Pure / immutable value
 
 ```nokyma
-fn demo_sha() -> String {
-    return sha256("payload-canonico")
+fn demo_clock_sys() -> Int {
+    let clk = clock_system()
+    return clock_now_ms(clk)
 }
 ```
 
-#### `fn hmac_sha256(clave_secreta: String, mensaje: String) -> String`
+#### `fn clock_fixed(epoch_ms: Int) -> ClockCap`
 
-- **Descripción:** Calcula el código de autenticación HMAC-SHA256 (RFC 2104) en hexadecimal.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Creates a pure deterministic `ClockCap` pinned to `epoch_ms` for reproducible tests.
+- **Memoria / Perceus:** Pure / immutable value
 
 ```nokyma
-fn demo_hmac() -> String {
-    return hmac_sha256("clave-secreta-segura", "orden:100")
+fn demo_clock_fixed() -> Int {
+    let clk = clock_fixed(1764860356000)
+    return clock_now_ms(clk)
 }
 ```
 
-#### `fn constant_time_eq(a: String, b: String) -> Bool`
+#### `fn clock_now_ms(clk: borrow ClockCap) -> Int`
 
-- **Descripción:** Compara dos cadenas en tiempo constante mitigando ataques de canal lateral por temporización sobre tokens o firmas.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Reads UTC epoch milliseconds from a borrowed `ClockCap`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_ct_eq(tok: String, esperado: String) -> Bool {
-    return constant_time_eq(tok, esperado)
+fn demo_clock_now(borrow clk: ClockCap) -> Int {
+    return clock_now_ms(clk)
 }
 ```
 
-#### `fn seal_envelope(secreto: String, emisor_id: String, secuencia: Int, payload: String) -> String`
+#### `fn money_parse(amount: String, currency: String) -> Money`
 
-- **Descripción:** Empaqueta y firma con HMAC-SHA256 un sobre inter-agente con número de secuencia monótono anti-replay (`secreto.length >= 8`).
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Parses an exact decimal amount string into an ISO 4217 `Money` value (minor-unit integer, never `Float`).
+- **Memoria / Perceus:** Pure / immutable value
 
 ```nokyma
-fn demo_seal() -> String {
-    return seal_envelope("secreto-malla-01", "agente-a", 1, "{\"cmd\":\"ping\"}")
+fn demo_money_parse() -> Int {
+    let m = money_parse("19.95", "EUR")
+    return money_minor(m)
 }
 ```
 
-#### `fn verify_envelope(secreto: String, sobre_json: String, min_secuencia: Int) -> EnvelopeResult`
+#### `fn money_from_minor(minor: Int, currency: String) -> Money`
 
-- **Descripción:** Verifica autenticidad HMAC y que `seq >= min_secuencia`, devolviendo `EnvelopeResult::Verified(emisor, seq, payload)` o `Rejected(motivo)`.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Constructs an exact ISO 4217 `Money` directly from integer minor units (e.g. cents or yen).
+- **Memoria / Perceus:** Pure / immutable value
 
 ```nokyma
-fn demo_verify(sobre: String) -> String {
-    return match verify_envelope("secreto-malla-01", sobre, 1) {
-        EnvelopeResult::Verified(emisor, _seq, carga) => emisor + ":" + carga,
-        EnvelopeResult::Rejected(err) => "ERR:" + err,
+fn demo_money_minor_ctor() -> String {
+    let m = money_from_minor(1500, "JPY")
+    return money_to_decimal(m)
+}
+```
+
+#### `fn money_minor(m: borrow Money) -> Int`
+
+- **Descripción:** Returns the signed integer minor units stored inside a `Money` value.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_m_minor(borrow m: Money) -> Int {
+    return money_minor(m)
+}
+```
+
+#### `fn money_currency(m: borrow Money) -> String`
+
+- **Descripción:** Returns the ISO 4217 3-letter currency code of a `Money` value.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_m_cur(borrow m: Money) -> String {
+    return money_currency(m)
+}
+```
+
+#### `fn money_add(a: borrow Money, b: borrow Money) -> Money`
+
+- **Descripción:** Adds two `Money` values of the same currency with exact integer overflow checks.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_m_add() -> String {
+    let a = money_parse("10.25", "EUR")
+    let b = money_parse("4.75", "EUR")
+    return money_to_decimal(money_add(a, b))
+}
+```
+
+#### `fn money_sub(a: borrow Money, b: borrow Money) -> Money`
+
+- **Descripción:** Subtracts two `Money` values of the same currency with exact integer overflow checks.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_m_sub() -> String {
+    let a = money_parse("10.00", "USD")
+    let b = money_parse("2.50", "USD")
+    return money_to_decimal(money_sub(a, b))
+}
+```
+
+#### `fn money_mul(m: borrow Money, factor: String) -> Money`
+
+- **Descripción:** Multiplies `Money` by an exact decimal string factor (e.g. `"1.21"` VAT) using HALF-EVEN rounding.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_m_mul() -> String {
+    let m = money_parse("100.00", "EUR")
+    return money_to_decimal(money_mul(m, "1.21"))
+}
+```
+
+#### `fn money_convert(m: borrow Money, rate: String, target: String) -> Money`
+
+- **Descripción:** Converts `Money` to `target` ISO 4217 currency at an exact decimal rate with HALF-EVEN rounding.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_m_conv() -> String {
+    let usd = money_parse("10.00", "USD")
+    let jpy = money_convert(usd, "150.25", "JPY")
+    return money_to_decimal(jpy)
+}
+```
+
+#### `fn money_to_decimal(m: borrow Money) -> String`
+
+- **Descripción:** Formats `Money` as a canonical plain decimal string (`"19.95"`, `"1500"`, `"3.350"`).
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_m_dec(borrow m: Money) -> String {
+    return money_to_decimal(m)
+}
+```
+
+#### `fn money_format(locale: String, m: borrow Money, style: String) -> String`
+
+- **Descripción:** Formats `Money` per CLDR locale rules with style `"symbol"`, `"code"`, or `"name"`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_m_fmt() -> String {
+    let m = money_parse("1234.56", "EUR")
+    return money_format("es-ES", m, "symbol")
+}
+```
+
+#### `fn i18n_format_int(locale: String, n: Int) -> String`
+
+- **Descripción:** Formats an `Int` using CLDR digit grouping for `locale` (including Indian 3-then-2 grouping in `en-IN`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_int() -> String {
+    return i18n_format_int("en-IN", 1234567)
+}
+```
+
+#### `fn i18n_format_decimal(locale: String, x: Float, min_frac: Int, max_frac: Int) -> String`
+
+- **Descripción:** Formats a `Float` with locale separators and HALF-EVEN rounding.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_dec() -> String {
+    return i18n_format_decimal("de-DE", 1234.5, 2, 2)
+}
+```
+
+#### `fn i18n_format_percent(locale: String, ratio: Float, max_frac: Int) -> String`
+
+- **Descripción:** Formats a ratio (`0.125` -> `12.5%`) according to `locale` percent spacing rules.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_pct() -> String {
+    return i18n_format_percent("fr-FR", 0.125, 1)
+}
+```
+
+#### `fn i18n_parse_iso8601(iso: String) -> Int`
+
+- **Descripción:** Parses an ISO 8601 date or timestamp into UTC epoch milliseconds, rejecting invalid calendar dates.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_parse_iso() -> Int {
+    return i18n_parse_iso8601("2026-12-04T14:59:16Z")
+}
+```
+
+#### `fn i18n_format_iso8601(ms: Int, tz: String) -> String`
+
+- **Descripción:** Formats UTC epoch milliseconds as ISO 8601 with the IANA/fixed timezone offset active at `ms`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_fmt_iso() -> String {
+    let ms = i18n_parse_iso8601("2026-12-04T14:59:16Z")
+    return i18n_format_iso8601(ms, "Europe/Madrid")
+}
+```
+
+#### `fn i18n_format_date(locale: String, ms: Int, tz: String, style: String) -> String`
+
+- **Descripción:** Formats a date in `locale` and `tz` using `"short"`, `"medium"`, `"long"`, or `"full"` CLDR presets.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_date() -> String {
+    let ms = i18n_parse_iso8601("2026-12-04T14:59:16Z")
+    return i18n_format_date("es-ES", ms, "Europe/Madrid", "long")
+}
+```
+
+#### `fn i18n_format_datetime(locale: String, ms: Int, tz: String, style: String) -> String`
+
+- **Descripción:** Formats both date and time in `locale` and `tz`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_dt() -> String {
+    let ms = i18n_parse_iso8601("2026-12-04T14:59:16Z")
+    return i18n_format_datetime("en-US", ms, "America/New_York", "long")
+}
+```
+
+#### `fn i18n_relative_time(locale: String, delta_seconds: Int) -> String`
+
+- **Descripción:** Formats a signed delta in seconds into localized relative time (e.g. `"hace 3 días"`, `"in 3 days"`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_rel() -> String {
+    return i18n_relative_time("es-ES", -259200)
+}
+```
+
+#### `fn i18n_tz_offset(tz: String, ms: Int) -> Int`
+
+- **Descripción:** Returns the UTC offset in minutes for an IANA time zone at `ms`, applying DST transition rules.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_tz() -> Int {
+    let ms = i18n_parse_iso8601("2026-07-01T12:00:00Z")
+    return i18n_tz_offset("Europe/Madrid", ms)
+}
+```
+
+#### `fn i18n_plural_category(locale: String, n_str: String) -> String`
+
+- **Descripción:** Evaluates the CLDR cardinal plural category (`zero`, `one`, `two`, `few`, `many`, `other`) from a decimal string.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_plural() -> String {
+    return i18n_plural_category("fr", "1.5")
+}
+```
+
+#### `fn i18n_format_message(locale: String, pattern: String, args_json: String) -> String`
+
+- **Descripción:** Formats an ICU MessageFormat pattern (`plural`, `select`, `number`) using a JSON object of arguments.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_msg() -> String {
+    return i18n_format_message("en-US", "{n, plural, one {# pet} other {# pets}}", "{\"n\":3}")
+}
+```
+
+#### `fn i18n_negotiate_lang(header: String, available: List[String], default_lang: String) -> String`
+
+- **Descripción:** Negotiates the best language tag from an HTTP `Accept-Language` header using RFC 4647 Lookup.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_neg() -> String {
+    return i18n_negotiate_lang("fr-CA;q=0.9, en;q=0.8", ["en", "es", "fr"], "en")
+}
+```
+
+#### `fn i18n_collate_cmp(locale: String, a: String, b: String) -> Int`
+
+- **Descripción:** Compares two strings using locale-aware collation (returns `-1`, `0`, or `1`; Spanish sorts `ñ` after `n`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_col() -> Int {
+    return i18n_collate_cmp("es", "nube", "ñandú")
+}
+```
+
+#### `fn i18n_fold_diacritics(s: String) -> String`
+
+- **Descripción:** Strips combining marks and folds common Latin diacritics (`ñ` -> `n`, `ß` -> `ss`, `œ` -> `oe`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_i18n_fold() -> String {
+    return i18n_fold_diacritics("Niño, Straße")
+}
+```
+
+### Canonical JSON & Single-Pass JsonDoc Tree (RFC 8259)
+
+Single-pass O(|raw|) parser into immutable JsonDoc with O(log K) / O(1) in-memory accessors (jdoc_*, zero re-parse) and canonical BTreeMap serialization.
+
+#### `fn json_valid(json_raw: String) -> Bool`
+
+- **Descripción:** Devuelve `true` si `json_raw` cumple estrictamente la gramática RFC 8259 sin lanzar error en caso negativo.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_jvalid(s: String) -> Bool {
+    return json_valid(s)
+}
+```
+
+#### `fn json_canonicalize(json_raw: String) -> String`
+
+- **Descripción:** Parsea y re-serializa `json_raw` sin espacios superfluos y con todas las claves ordenadas alfabéticamente (ideal antes de firmar con HMAC).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_jcanon() -> String {
+    return json_canonicalize("{\"b\":1,\"a\":2}")
+}
+```
+
+#### `fn json_has_key(json_objeto: String, clave: String) -> Bool`
+
+- **Descripción:** Devuelve `true` si el objeto JSON raíz contiene la propiedad `clave`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_jhas(doc: String) -> Bool {
+    return json_has_key(doc, "price")
+}
+```
+
+#### `fn json_get_str(json_objeto: String, clave: String) -> String`
+
+- **Descripción:** Extrae con validación de tipo el campo `String` asociado a `clave`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_jstr(doc: String) -> String {
+    return json_get_str(doc, "name")
+}
+```
+
+#### `fn json_get_int(json_objeto: String, clave: String) -> Int`
+
+- **Descripción:** Extrae como `Int` el campo numérico asociado a `clave`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_jint(doc: String) -> Int {
+    return json_get_int(doc, "id")
+}
+```
+
+#### `fn json_get_float(json_objeto: String, clave: String) -> Float`
+
+- **Descripción:** Extrae como `Float` el campo numérico asociado a `clave`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_jfloat(doc: String) -> Float {
+    return json_get_float(doc, "price")
+}
+```
+
+#### `fn json_get_bool(json_objeto: String, clave: String) -> Bool`
+
+- **Descripción:** Extrae el valor booleano `Bool` asociado a `clave`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_jbool(doc: String) -> Bool {
+    return json_get_bool(doc, "published")
+}
+```
+
+#### `fn json_array_len(json_array: String) -> Int`
+
+- **Descripción:** Devuelve el número de elementos de un array JSON (`"[...]"`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_jarrlen(filas: String) -> Int {
+    return json_array_len(filas)
+}
+```
+
+#### `fn json_array_get(json_array: String, indice: Int) -> String`
+
+- **Descripción:** Devuelve como JSON canónico el elemento en la posición `indice` (`0 <= indice < len`) de un array JSON.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_jarrget(filas: String) -> String {
+    return json_array_get(filas, 0)
+}
+```
+
+#### `fn json_parse(json_raw: String) -> JsonParseResult`
+
+- **Descripción:** Parsea `json_raw` en una única pasada `O(|raw|)` devolviendo `JsonParseResult::JsonOk(JsonDoc)` o `JsonInvalid(motivo)` sin volver a parsear en cada acceso.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_jparse(raw: String) -> String {
+    return match json_parse(raw) {
+        JsonParseResult::JsonOk(doc) => jdoc_str_or(doc, "name", "anon"),
+        JsonParseResult::JsonInvalid(err) => "ERR:" + err,
     }
 }
 ```
 
-#### `fn ed25519_public_key(semilla_privada_hex: String) -> String`
+#### `fn jdoc_has(doc: borrow JsonDoc, clave: String) -> Bool`
 
-- **Descripción:** Deriva la clave pública Ed25519 (RFC 8032, 64 hex chars) desde una semilla privada de 32 bytes.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Consulta en memoria `O(log K)` si el objeto `JsonDoc` contiene `clave` (cero re-parseo).
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_ed_pub(seed_hex: String) -> String {
-    return ed25519_public_key(seed_hex)
+fn demo_jdoc_has(borrow doc: JsonDoc) -> Bool {
+    return jdoc_has(doc, "id")
 }
 ```
 
-#### `fn ed25519_sign(semilla_privada_hex: String, mensaje: String) -> String`
+#### `fn jdoc_has_all(doc: borrow JsonDoc, claves_requeridas: List[String]) -> Bool`
 
-- **Descripción:** Genera una firma asimétrica determinista Ed25519 (RFC 8032, 128 hex chars) sin requerir secreto compartido en los verificadores.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Verifica en una sola llamada sobre el árbol ya parseado que todas las `claves_requeridas` existan en `doc`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_ed_sign(seed_hex: String, msg: String) -> String {
-    return ed25519_sign(seed_hex, msg)
+fn demo_jdoc_all(borrow doc: JsonDoc) -> Bool {
+    return jdoc_has_all(doc, ["name", "category", "price"])
 }
 ```
 
-#### `fn ed25519_verify(clave_publica_hex: String, mensaje: String, firma_hex: String) -> Bool`
+#### `fn jdoc_str(doc: borrow JsonDoc, clave: String) -> String`
 
-- **Descripción:** Verifica criptográficamente una firma Ed25519 (RFC 8032) usando únicamente la clave pública del emisor.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Extrae en `O(log K)` el campo `String` de `doc` sin re-parsear texto.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_ed_ver(pub_hex: String, msg: String, sig_hex: String) -> Bool {
-    return ed25519_verify(pub_hex, msg, sig_hex)
+fn demo_jdoc_str(borrow doc: JsonDoc) -> String {
+    return jdoc_str(doc, "name")
 }
 ```
 
-### PostgreSQL v3.0 & Outbox Lineal (`PgCap` / `unique PgTx`)
+#### `fn jdoc_str_or(doc: borrow JsonDoc, clave: String, defecto: String) -> String`
 
-Driver nativo sobre protocolo binario PostgreSQL v3.0 con autenticación SCRAM-SHA-256, consultas parametrizadas anti-SQLi ($1..$n) y ROLLBACK automático cuando Perceus libera `unique PgTx` sin `pg_commit`.
-
-#### `fn pg_connect(net_cap: borrow NetCap, endpoint: String, usuario: String, password: String, base_datos: String) -> PgCap`
-
-- **Descripción:** Autentica contra PostgreSQL v3.0 (Cleartext o SCRAM-SHA-256) tras verificar `net_cap` y devuelve `PgCap`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Descripción:** Extrae el campo `String` de `doc`, o devuelve `defecto` si la clave está ausente o es `null`; falla si existe con otro tipo.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_pg_conn(net: NetCap, pass: String) -> PgCap {
-    return pg_connect(net, "127.0.0.1:5432", "nokyma", pass, "petshop")
+fn demo_jdoc_str_or(borrow doc: JsonDoc) -> String {
+    return jdoc_str_or(doc, "status", "available")
 }
 ```
 
-#### `fn pg_exec(pg_cap: borrow PgCap, sql_parametrizado: String, parametros: List[String]) -> Int`
+#### `fn jdoc_int(doc: borrow JsonDoc, clave: String) -> Int`
 
-- **Descripción:** Ejecuta DDL/DML con parámetros separados (`$1..$n` anti-inyección SQL) y devuelve el número de filas afectadas.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Descripción:** Extrae en `O(log K)` el campo entero `Int` de `doc`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_pg_exec(pg: PgCap) -> Int {
-    return pg_exec(pg, "UPDATE outbox_events SET published = TRUE WHERE id = CAST($1 AS INTEGER)", ["1"])
+fn demo_jdoc_int(borrow doc: JsonDoc) -> Int {
+    return jdoc_int(doc, "id")
 }
 ```
 
-#### `fn pg_query_json(pg_cap: borrow PgCap, sql_select: String, parametros: List[String]) -> String`
+#### `fn jdoc_int_or(doc: borrow JsonDoc, clave: String, defecto: Int) -> Int`
 
-- **Descripción:** Ejecuta un `SELECT` parametrizado decodificando tipos nativos de PostgreSQL en un array JSON canónico `"[{...}]"`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Descripción:** Extrae el campo `Int` de `doc` o devuelve `defecto` si no está presente.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_pg_query(pg: PgCap) -> String {
-    return pg_query_json(pg, "SELECT id, name FROM pets WHERE status = $1", ["available"])
+fn demo_jdoc_int_or(borrow doc: JsonDoc) -> Int {
+    return jdoc_int_or(doc, "limit", 50)
 }
 ```
 
-#### `fn pg_begin(pg_cap: borrow PgCap) -> unique PgTx`
+#### `fn jdoc_float(doc: borrow JsonDoc, clave: String) -> Float`
 
-- **Descripción:** Abre una transacción SQL real (`BEGIN`) devolviendo `unique PgTx`; cualquier salida sin `pg_commit` dispara `ROLLBACK` automático en `PERCEUS_DROP`.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Descripción:** Extrae en `O(log K)` el campo numérico `Float` de `doc`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_pg_begin(pg: PgCap) -> Bool {
-    let tx = pg_begin(pg)
-    return pg_commit(tx)
+fn demo_jdoc_float(borrow doc: JsonDoc) -> Float {
+    return jdoc_float(doc, "price")
 }
 ```
 
-#### `fn pg_tx_exec(tx: unique PgTx, sql_parametrizado: String, parametros: List[String]) -> unique PgTx`
+#### `fn jdoc_float_or(doc: borrow JsonDoc, clave: String, defecto: Float) -> Float`
 
-- **Descripción:** Ejecuta una sentencia parametrizada dentro de la transacción lineal `unique PgTx` y devuelve el handle `unique PgTx`.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Descripción:** Extrae el campo `Float` de `doc` o devuelve `defecto` si está ausente o es `null`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_pg_tx_exec(pg: PgCap) -> Bool {
-    let tx = pg_begin(pg)
-    let tx = pg_tx_exec(tx, "DELETE FROM pets WHERE id = $1", ["pet-1"])
-    return pg_commit(tx)
+fn demo_jdoc_float_or(borrow doc: JsonDoc) -> Float {
+    return jdoc_float_or(doc, "discount", 0.0)
 }
 ```
 
-#### `fn pg_tx_query_json(tx: borrow PgTx, sql_select: String, parametros: List[String]) -> String`
+#### `fn jdoc_bool(doc: borrow JsonDoc, clave: String) -> Bool`
 
-- **Descripción:** Ejecuta un `SELECT` en préstamo (`borrow PgTx`) viendo los cambios propios no confirmados de la transacción activa.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Descripción:** Extrae en `O(log K)` el campo booleano `Bool` de `doc`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_pg_tx_q(borrow tx: PgTx) -> String {
-    return pg_tx_query_json(tx, "SELECT id FROM pets WHERE id = $1", ["pet-1"])
+fn demo_jdoc_bool(borrow doc: JsonDoc) -> Bool {
+    return jdoc_bool(doc, "published")
 }
 ```
 
-#### `fn pg_commit(tx: unique PgTx) -> Bool`
+#### `fn jdoc_bool_or(doc: borrow JsonDoc, clave: String, defecto: Bool) -> Bool`
 
-- **Descripción:** Envía `COMMIT` a PostgreSQL y consume definitivamente `unique PgTx` (impidiendo doble commit en compilación).
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Descripción:** Extrae el campo `Bool` de `doc` o devuelve `defecto` si está ausente o es `null`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_pg_commit(unique tx: PgTx) -> Bool {
-    return pg_commit(tx)
+fn demo_jdoc_bool_or(borrow doc: JsonDoc) -> Bool {
+    return jdoc_bool_or(doc, "published", false)
 }
 ```
 
-#### `fn pg_rollback(tx: unique PgTx) -> Bool`
+#### `fn jdoc_len(doc: borrow JsonDoc) -> Int`
 
-- **Descripción:** Envía `ROLLBACK` explícito a PostgreSQL y consume `unique PgTx`.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Descripción:** Devuelve en tiempo constante `O(1)` la longitud de un `JsonDoc` de tipo Array u Object.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_pg_rb(unique tx: PgTx) -> Bool {
-    return pg_rollback(tx)
+fn demo_jdoc_len(borrow doc: JsonDoc) -> Int {
+    return jdoc_len(doc)
 }
 ```
 
-#### `fn pg_query_doc(pg_cap: borrow PgCap, sql_select: String, parametros: List[String]) -> JsonDoc`
+#### `fn jdoc_get(doc: borrow JsonDoc, clave: String) -> JsonDoc`
 
-- **Descripción:** Ejecuta un `SELECT` parametrizado devolviendo las filas directamente como `JsonDoc` en memoria (cero serialización/parseo intermedio).
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Descripción:** Obtiene en `O(log K)` el subdocumento `JsonDoc` anidado (objeto o array) asociado a `clave` sin re-parsear.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_pg_qdoc(pg: PgCap) -> Int {
-    let filas = pg_query_doc(pg, "SELECT id FROM pets WHERE status = $1", ["available"])
-    return jdoc_len(filas)
+fn demo_jdoc_get(borrow doc: JsonDoc) -> JsonDoc {
+    return jdoc_get(doc, "meta")
 }
 ```
 
-#### `fn pg_tx_query_doc(tx: borrow PgTx, sql_select: String, parametros: List[String]) -> JsonDoc`
+#### `fn jdoc_at(doc_array: borrow JsonDoc, indice: Int) -> JsonDoc`
 
-- **Descripción:** Ejecuta un `SELECT` parametrizado dentro de `borrow PgTx` devolviendo `JsonDoc` directo en memoria sin pasar por texto JSON.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Descripción:** Obtiene en `O(1)` el subdocumento `JsonDoc` en la posición `indice` de un array sin serializar ni re-parsear.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_pg_tx_qdoc(borrow tx: PgTx) -> Int {
-    let filas = pg_tx_query_doc(tx, "SELECT id FROM pets WHERE id = $1", ["pet-1"])
-    return jdoc_len(filas)
+fn demo_jdoc_at(borrow filas: JsonDoc) -> JsonDoc {
+    return jdoc_at(filas, 0)
 }
 ```
 
-### MongoDB 7 CQRS Read Model (`MongoCap` / `OP_MSG` + `BSON`)
+#### `fn jdoc_to_json(doc: borrow JsonDoc) -> String`
 
-Driver nativo BSON + OP_MSG (opCode 2013) confinado por `NetCap` para proyecciones de lectura CQRS idempotentes (`_id` upsert).
-
-#### `fn mongo_connect(net_cap: borrow NetCap, endpoint: String, base_datos: String) -> MongoCap`
-
-- **Descripción:** Verifica `net_cap`, ejecuta `ping` sobre protocolo binario MongoDB `OP_MSG` (2013) y devuelve `MongoCap`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Descripción:** Serializa un `JsonDoc` en memoria a texto JSON RFC 8259 canónico.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_mongo_conn(net: NetCap) -> MongoCap {
-    return mongo_connect(net, "127.0.0.1:27017", "petshop_cqrs")
+fn demo_jdoc_str_out(borrow doc: JsonDoc) -> String {
+    return jdoc_to_json(doc)
 }
 ```
 
-#### `fn mongo_upsert_doc(mongo_cap: borrow MongoCap, coleccion: String, id_documento: String, documento_json: String) -> Bool`
+### HTTP/1.1 REST Server & Client (NetCap / unique HttpReply)
 
-- **Descripción:** Realiza un `upsert` idempotente (`_id = id_documento`) codificando `documento_json` a BSON binario (ideal para proyectar eventos Outbox).
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_mongo_up(m: MongoCap, payload: String) -> Bool {
-    return mongo_upsert_doc(m, "pets_view", "pet-1", payload)
-}
-```
-
-#### `fn mongo_find_one(mongo_cap: borrow MongoCap, coleccion: String, id_documento: String) -> String`
-
-- **Descripción:** Recupera por `_id` un documento de `coleccion` decodificado como JSON canónico (o `""` si no existe).
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_mongo_one(m: MongoCap) -> String {
-    return mongo_find_one(m, "pets_view", "pet-1")
-}
-```
-
-#### `fn mongo_find_all(mongo_cap: borrow MongoCap, coleccion: String, filtro_json: String) -> String`
-
-- **Descripción:** Consulta todos los documentos que cumplan `filtro_json` (`"{}"` para catálogo completo) devolviendo un array JSON canónico.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_mongo_all(m: MongoCap) -> String {
-    return mongo_find_all(m, "pets_view", "{}")
-}
-```
-
-#### `fn mongo_delete_one(mongo_cap: borrow MongoCap, coleccion: String, id_documento: String) -> Bool`
-
-- **Descripción:** Elimina por `_id` un documento de la proyección CQRS en `coleccion`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_mongo_del(m: MongoCap) -> Bool {
-    return mongo_delete_one(m, "pets_view", "pet-1")
-}
-```
-
-### Servidor y Cliente HTTP/1.1 REST (`NetCap` / `unique HttpReply`)
-
-Sockets TCP reales confinados por `NetCap`. `unique HttpReply` garantiza envío automático de HTTP 500 en `Drop` si un handler aborta sin responder.
+Real TCP sockets confined by NetCap. unique HttpReply guarantees automatic HTTP 500 on Drop if a handler returns early without replying.
 
 #### `fn http_json(reply: unique HttpReply, status: Int, payload: Struct | List[Struct]) -> Unit`
 
 - **Descripción:** Consume el token lineal `unique HttpReply` enviando un `struct` o `List[Struct]` serializado a JSON canónico sin escapes manuales y registra su esquema en OpenAPI 3.1.
-- **Memoria / Perceus:** Lineal + Polimórfica (`unique` consumido, serializa `struct` a JSON canónico y genera schema OpenAPI 3.1)
+- **Memoria / Perceus:** Linear + Polymorphic (consumes unique HttpReply, serializes struct to canonical JSON & OpenAPI 3.1 schema)
 
 ```nokyma
 struct RespOk { ok: Bool }
@@ -513,7 +989,7 @@ fn demo_http_json(unique reply: HttpReply) {
 #### `fn http_listen(net_cap: borrow NetCap, direccion_bind: String) -> HttpListener`
 
 - **Descripción:** Abre un socket TCP servidor HTTP/1.1 en `direccion_bind` (ej. `"127.0.0.1:0"` o `"0.0.0.0:8080"`) previa validación de `net_cap`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_listen(net: NetCap) -> HttpListener {
@@ -524,7 +1000,7 @@ fn demo_listen(net: NetCap) -> HttpListener {
 #### `fn http_listener_addr(listener: borrow HttpListener) -> String`
 
 - **Descripción:** Devuelve el `host:puerto` real asignado por el sistema operativo a `listener`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_addr(srv: HttpListener) -> String {
@@ -535,7 +1011,7 @@ fn demo_addr(srv: HttpListener) -> String {
 #### `fn http_accept_once(listener: borrow HttpListener) -> HttpInbound`
 
 - **Descripción:** Acepta una petición HTTP/1.1 devolviendo `HttpInbound::HttpReq(metodo, ruta, token_nokyma, cuerpo, unique HttpReply)`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 struct Pong { ok: Bool }
@@ -551,7 +1027,7 @@ fn demo_accept(srv: HttpListener) {
 #### `fn http_accept_req(srv: borrow HttpListener) -> HttpInboundReq`
 
 - **Descripción:** Accepts an incoming HTTP/1.1 request returning `HttpInboundReq::HttpReqFull(method, path, token, accept_language, body, unique HttpReply)`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_accept_req(borrow srv: HttpListener) -> Bool {
@@ -567,7 +1043,7 @@ fn demo_accept_req(borrow srv: HttpListener) -> Bool {
 #### `fn http_respond(reply: unique HttpReply, status: Int, cuerpo_json_raw: String) -> Bool`
 
 - **Descripción:** Consume `unique HttpReply` enviando un cuerpo JSON ya serializado (ej. proyecciones leídas directamente de MongoDB CQRS).
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_respond(unique reply: HttpReply, doc: String) -> Bool {
@@ -578,7 +1054,7 @@ fn demo_respond(unique reply: HttpReply, doc: String) -> Bool {
 #### `fn http_get(net_cap: borrow NetCap, url: String) -> HttpResult`
 
 - **Descripción:** Ejecuta una petición cliente `GET` hacia `url` verificando `net_cap` contra SSRF y devolviendo `HttpResult`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_get(net: NetCap) -> HttpResult {
@@ -589,7 +1065,7 @@ fn demo_get(net: NetCap) -> HttpResult {
 #### `fn http_post_json(net_cap: borrow NetCap, url: String, cuerpo_json: String, token_nokyma: String) -> HttpResult`
 
 - **Descripción:** Ejecuta `POST` con `Content-Type: application/json` y cabecera `X-Nokyma-Token`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_post(net: NetCap, body: String, tok: String) -> HttpResult {
@@ -600,7 +1076,7 @@ fn demo_post(net: NetCap, body: String, tok: String) -> HttpResult {
 #### `fn http_put_json(net_cap: borrow NetCap, url: String, cuerpo_json: String, token_nokyma: String) -> HttpResult`
 
 - **Descripción:** Ejecuta `PUT` con payload JSON y cabecera de autenticación `X-Nokyma-Token`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_put(net: NetCap, body: String, tok: String) -> HttpResult {
@@ -611,7 +1087,7 @@ fn demo_put(net: NetCap, body: String, tok: String) -> HttpResult {
 #### `fn http_delete(net_cap: borrow NetCap, url: String, token_nokyma: String) -> HttpResult`
 
 - **Descripción:** Ejecuta `DELETE` sobre un recurso REST incluyendo `X-Nokyma-Token`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_del(net: NetCap, tok: String) -> HttpResult {
@@ -622,7 +1098,7 @@ fn demo_del(net: NetCap, tok: String) -> HttpResult {
 #### `fn http_request(net_cap: borrow NetCap, metodo: String, url: String, cuerpo_opcional: String, token_nokyma: String) -> HttpResult`
 
 - **Descripción:** Ejecuta cualquier verbo HTTP/1.1 (`PATCH`, `HEAD`, etc.) confinado por `net_cap`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_req(net: NetCap) -> HttpResult {
@@ -630,285 +1106,287 @@ fn demo_req(net: NetCap) -> HttpResult {
 }
 ```
 
-### JSON Canónico Determinista y Árbol `JsonDoc` de Pasada Única (RFC 8259)
+### PostgreSQL v3.0 & Linear Outbox (PgCap / unique PgTx)
 
-Parseo único `O(|raw|)` hacia árbol inmutable `JsonDoc` con consultas en memoria `O(log K)` / `O(1)` (`jdoc_*`, cero re-parseo) y serialización canónica (`BTreeMap`).
+Native PostgreSQL v3.0 wire-protocol driver with SCRAM-SHA-256, parameterized anti-SQLi queries ($1..$n), and automatic ROLLBACK when Perceus drops unique PgTx without pg_commit.
 
-#### `fn json_valid(json_raw: String) -> Bool`
+#### `fn pg_connect(net_cap: borrow NetCap, endpoint: String, usuario: String, password: String, base_datos: String) -> PgCap`
 
-- **Descripción:** Devuelve `true` si `json_raw` cumple estrictamente la gramática RFC 8259 sin lanzar error en caso negativo.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Autentica contra PostgreSQL v3.0 (Cleartext o SCRAM-SHA-256) tras verificar `net_cap` y devuelve `PgCap`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_jvalid(s: String) -> Bool {
-    return json_valid(s)
+fn demo_pg_conn(net: NetCap, pass: String) -> PgCap {
+    return pg_connect(net, "127.0.0.1:5432", "nokyma", pass, "petshop")
 }
 ```
 
-#### `fn json_canonicalize(json_raw: String) -> String`
+#### `fn pg_exec(pg_cap: borrow PgCap, sql_parametrizado: String, parametros: List[String]) -> Int`
 
-- **Descripción:** Parsea y re-serializa `json_raw` sin espacios superfluos y con todas las claves ordenadas alfabéticamente (ideal antes de firmar con HMAC).
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Ejecuta DDL/DML con parámetros separados (`$1..$n` anti-inyección SQL) y devuelve el número de filas afectadas.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_jcanon() -> String {
-    return json_canonicalize("{\"b\":1,\"a\":2}")
+fn demo_pg_exec(pg: PgCap) -> Int {
+    return pg_exec(pg, "UPDATE outbox_events SET published = TRUE WHERE id = CAST($1 AS INTEGER)", ["1"])
 }
 ```
 
-#### `fn json_has_key(json_objeto: String, clave: String) -> Bool`
+#### `fn pg_query_json(pg_cap: borrow PgCap, sql_select: String, parametros: List[String]) -> String`
 
-- **Descripción:** Devuelve `true` si el objeto JSON raíz contiene la propiedad `clave`.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Ejecuta un `SELECT` parametrizado decodificando tipos nativos de PostgreSQL en un array JSON canónico `"[{...}]"`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_jhas(doc: String) -> Bool {
-    return json_has_key(doc, "price")
+fn demo_pg_query(pg: PgCap) -> String {
+    return pg_query_json(pg, "SELECT id, name FROM pets WHERE status = $1", ["available"])
 }
 ```
 
-#### `fn json_get_str(json_objeto: String, clave: String) -> String`
+#### `fn pg_begin(pg_cap: borrow PgCap) -> unique PgTx`
 
-- **Descripción:** Extrae con validación de tipo el campo `String` asociado a `clave`.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Abre una transacción SQL real (`BEGIN`) devolviendo `unique PgTx`; cualquier salida sin `pg_commit` dispara `ROLLBACK` automático en `PERCEUS_DROP`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
-fn demo_jstr(doc: String) -> String {
-    return json_get_str(doc, "name")
+fn demo_pg_begin(pg: PgCap) -> Bool {
+    let tx = pg_begin(pg)
+    return pg_commit(tx)
 }
 ```
 
-#### `fn json_get_int(json_objeto: String, clave: String) -> Int`
+#### `fn pg_tx_exec(tx: unique PgTx, sql_parametrizado: String, parametros: List[String]) -> unique PgTx`
 
-- **Descripción:** Extrae como `Int` el campo numérico asociado a `clave`.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Ejecuta una sentencia parametrizada dentro de la transacción lineal `unique PgTx` y devuelve el handle `unique PgTx`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
-fn demo_jint(doc: String) -> Int {
-    return json_get_int(doc, "id")
+fn demo_pg_tx_exec(pg: PgCap) -> Bool {
+    let tx = pg_begin(pg)
+    let tx = pg_tx_exec(tx, "DELETE FROM pets WHERE id = $1", ["pet-1"])
+    return pg_commit(tx)
 }
 ```
 
-#### `fn json_get_float(json_objeto: String, clave: String) -> Float`
+#### `fn pg_tx_query_json(tx: borrow PgTx, sql_select: String, parametros: List[String]) -> String`
 
-- **Descripción:** Extrae como `Float` el campo numérico asociado a `clave`.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Ejecuta un `SELECT` en préstamo (`borrow PgTx`) viendo los cambios propios no confirmados de la transacción activa.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_jfloat(doc: String) -> Float {
-    return json_get_float(doc, "price")
+fn demo_pg_tx_q(borrow tx: PgTx) -> String {
+    return pg_tx_query_json(tx, "SELECT id FROM pets WHERE id = $1", ["pet-1"])
 }
 ```
 
-#### `fn json_get_bool(json_objeto: String, clave: String) -> Bool`
+#### `fn pg_commit(tx: unique PgTx) -> Bool`
 
-- **Descripción:** Extrae el valor booleano `Bool` asociado a `clave`.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Envía `COMMIT` a PostgreSQL y consume definitivamente `unique PgTx` (impidiendo doble commit en compilación).
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
-fn demo_jbool(doc: String) -> Bool {
-    return json_get_bool(doc, "published")
+fn demo_pg_commit(unique tx: PgTx) -> Bool {
+    return pg_commit(tx)
 }
 ```
 
-#### `fn json_array_len(json_array: String) -> Int`
+#### `fn pg_rollback(tx: unique PgTx) -> Bool`
 
-- **Descripción:** Devuelve el número de elementos de un array JSON (`"[...]"`).
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Envía `ROLLBACK` explícito a PostgreSQL y consume `unique PgTx`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
-fn demo_jarrlen(filas: String) -> Int {
-    return json_array_len(filas)
+fn demo_pg_rb(unique tx: PgTx) -> Bool {
+    return pg_rollback(tx)
 }
 ```
 
-#### `fn json_array_get(json_array: String, indice: Int) -> String`
+#### `fn pg_query_doc(pg_cap: borrow PgCap, sql_select: String, parametros: List[String]) -> JsonDoc`
 
-- **Descripción:** Devuelve como JSON canónico el elemento en la posición `indice` (`0 <= indice < len`) de un array JSON.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Ejecuta un `SELECT` parametrizado devolviendo las filas directamente como `JsonDoc` en memoria (cero serialización/parseo intermedio).
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_jarrget(filas: String) -> String {
-    return json_array_get(filas, 0)
+fn demo_pg_qdoc(pg: PgCap) -> Int {
+    let filas = pg_query_doc(pg, "SELECT id FROM pets WHERE status = $1", ["available"])
+    return jdoc_len(filas)
 }
 ```
 
-#### `fn json_parse(json_raw: String) -> JsonParseResult`
+#### `fn pg_tx_query_doc(tx: borrow PgTx, sql_select: String, parametros: List[String]) -> JsonDoc`
 
-- **Descripción:** Parsea `json_raw` en una única pasada `O(|raw|)` devolviendo `JsonParseResult::JsonOk(JsonDoc)` o `JsonInvalid(motivo)` sin volver a parsear en cada acceso.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Descripción:** Ejecuta un `SELECT` parametrizado dentro de `borrow PgTx` devolviendo `JsonDoc` directo en memoria sin pasar por texto JSON.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
-fn demo_jparse(raw: String) -> String {
-    return match json_parse(raw) {
-        JsonParseResult::JsonOk(doc) => jdoc_str_or(doc, "name", "anon"),
-        JsonParseResult::JsonInvalid(err) => "ERR:" + err,
+fn demo_pg_tx_qdoc(borrow tx: PgTx) -> Int {
+    let filas = pg_tx_query_doc(tx, "SELECT id FROM pets WHERE id = $1", ["pet-1"])
+    return jdoc_len(filas)
+}
+```
+
+### MongoDB 7 CQRS Read Model (MongoCap / OP_MSG + BSON)
+
+Native BSON + OP_MSG (opCode 2013) driver confined by NetCap for idempotent CQRS read projections (_id upsert).
+
+#### `fn mongo_connect(net_cap: borrow NetCap, endpoint: String, base_datos: String) -> MongoCap`
+
+- **Descripción:** Verifica `net_cap`, ejecuta `ping` sobre protocolo binario MongoDB `OP_MSG` (2013) y devuelve `MongoCap`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_mongo_conn(net: NetCap) -> MongoCap {
+    return mongo_connect(net, "127.0.0.1:27017", "petshop_cqrs")
+}
+```
+
+#### `fn mongo_upsert_doc(mongo_cap: borrow MongoCap, coleccion: String, id_documento: String, documento_json: String) -> Bool`
+
+- **Descripción:** Realiza un `upsert` idempotente (`_id = id_documento`) codificando `documento_json` a BSON binario (ideal para proyectar eventos Outbox).
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_mongo_up(m: MongoCap, payload: String) -> Bool {
+    return mongo_upsert_doc(m, "pets_view", "pet-1", payload)
+}
+```
+
+#### `fn mongo_find_one(mongo_cap: borrow MongoCap, coleccion: String, id_documento: String) -> String`
+
+- **Descripción:** Recupera por `_id` un documento de `coleccion` decodificado como JSON canónico (o `""` si no existe).
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_mongo_one(m: MongoCap) -> String {
+    return mongo_find_one(m, "pets_view", "pet-1")
+}
+```
+
+#### `fn mongo_find_all(mongo_cap: borrow MongoCap, coleccion: String, filtro_json: String) -> String`
+
+- **Descripción:** Consulta todos los documentos que cumplan `filtro_json` (`"{}"` para catálogo completo) devolviendo un array JSON canónico.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_mongo_all(m: MongoCap) -> String {
+    return mongo_find_all(m, "pets_view", "{}")
+}
+```
+
+#### `fn mongo_delete_one(mongo_cap: borrow MongoCap, coleccion: String, id_documento: String) -> Bool`
+
+- **Descripción:** Elimina por `_id` un documento de la proyección CQRS en `coleccion`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_mongo_del(m: MongoCap) -> Bool {
+    return mongo_delete_one(m, "pets_view", "pet-1")
+}
+```
+
+### Cryptography & Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)
+
+Deterministic pure-Rust cryptographic primitives for constant-time authentication and anti-replay signed envelopes between agents.
+
+#### `fn sha256(mensaje: String) -> String`
+
+- **Descripción:** Calcula el resumen criptográfico SHA-256 (FIPS 180-4) en hexadecimal minúsculas.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_sha() -> String {
+    return sha256("payload-canonico")
+}
+```
+
+#### `fn hmac_sha256(clave_secreta: String, mensaje: String) -> String`
+
+- **Descripción:** Calcula el código de autenticación HMAC-SHA256 (RFC 2104) en hexadecimal.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_hmac() -> String {
+    return hmac_sha256("clave-secreta-segura", "orden:100")
+}
+```
+
+#### `fn constant_time_eq(a: String, b: String) -> Bool`
+
+- **Descripción:** Compara dos cadenas en tiempo constante mitigando ataques de canal lateral por temporización sobre tokens o firmas.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_ct_eq(tok: String, esperado: String) -> Bool {
+    return constant_time_eq(tok, esperado)
+}
+```
+
+#### `fn seal_envelope(secreto: String, emisor_id: String, secuencia: Int, payload: String) -> String`
+
+- **Descripción:** Empaqueta y firma con HMAC-SHA256 un sobre inter-agente con número de secuencia monótono anti-replay (`secreto.length >= 8`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_seal() -> String {
+    return seal_envelope("secreto-malla-01", "agente-a", 1, "{\"cmd\":\"ping\"}")
+}
+```
+
+#### `fn verify_envelope(secreto: String, sobre_json: String, min_secuencia: Int) -> EnvelopeResult`
+
+- **Descripción:** Verifica autenticidad HMAC y que `seq >= min_secuencia`, devolviendo `EnvelopeResult::Verified(emisor, seq, payload)` o `Rejected(motivo)`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_verify(sobre: String) -> String {
+    return match verify_envelope("secreto-malla-01", sobre, 1) {
+        EnvelopeResult::Verified(emisor, _seq, carga) => emisor + ":" + carga,
+        EnvelopeResult::Rejected(err) => "ERR:" + err,
     }
 }
 ```
 
-#### `fn jdoc_has(doc: borrow JsonDoc, clave: String) -> Bool`
+#### `fn ed25519_public_key(semilla_privada_hex: String) -> String`
 
-- **Descripción:** Consulta en memoria `O(log K)` si el objeto `JsonDoc` contiene `clave` (cero re-parseo).
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Descripción:** Deriva la clave pública Ed25519 (RFC 8032, 64 hex chars) desde una semilla privada de 32 bytes.
+- **Memoria / Perceus:** Pure / immutable value
 
 ```nokyma
-fn demo_jdoc_has(borrow doc: JsonDoc) -> Bool {
-    return jdoc_has(doc, "id")
+fn demo_ed_pub(seed_hex: String) -> String {
+    return ed25519_public_key(seed_hex)
 }
 ```
 
-#### `fn jdoc_has_all(doc: borrow JsonDoc, claves_requeridas: List[String]) -> Bool`
+#### `fn ed25519_sign(semilla_privada_hex: String, mensaje: String) -> String`
 
-- **Descripción:** Verifica en una sola llamada sobre el árbol ya parseado que todas las `claves_requeridas` existan en `doc`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Descripción:** Genera una firma asimétrica determinista Ed25519 (RFC 8032, 128 hex chars) sin requerir secreto compartido en los verificadores.
+- **Memoria / Perceus:** Pure / immutable value
 
 ```nokyma
-fn demo_jdoc_all(borrow doc: JsonDoc) -> Bool {
-    return jdoc_has_all(doc, ["name", "category", "price"])
+fn demo_ed_sign(seed_hex: String, msg: String) -> String {
+    return ed25519_sign(seed_hex, msg)
 }
 ```
 
-#### `fn jdoc_str(doc: borrow JsonDoc, clave: String) -> String`
+#### `fn ed25519_verify(clave_publica_hex: String, mensaje: String, firma_hex: String) -> Bool`
 
-- **Descripción:** Extrae en `O(log K)` el campo `String` de `doc` sin re-parsear texto.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Descripción:** Verifica criptográficamente una firma Ed25519 (RFC 8032) usando únicamente la clave pública del emisor.
+- **Memoria / Perceus:** Pure / immutable value
 
 ```nokyma
-fn demo_jdoc_str(borrow doc: JsonDoc) -> String {
-    return jdoc_str(doc, "name")
+fn demo_ed_ver(pub_hex: String, msg: String, sig_hex: String) -> Bool {
+    return ed25519_verify(pub_hex, msg, sig_hex)
 }
 ```
 
-#### `fn jdoc_str_or(doc: borrow JsonDoc, clave: String, defecto: String) -> String`
+### Atomic Sandboxed Filesystem (FsCap)
 
-- **Descripción:** Extrae el campo `String` de `doc`, o devuelve `defecto` si la clave está ausente o es `null`; falla si existe con otro tipo.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_jdoc_str_or(borrow doc: JsonDoc) -> String {
-    return jdoc_str_or(doc, "status", "available")
-}
-```
-
-#### `fn jdoc_int(doc: borrow JsonDoc, clave: String) -> Int`
-
-- **Descripción:** Extrae en `O(log K)` el campo entero `Int` de `doc`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_jdoc_int(borrow doc: JsonDoc) -> Int {
-    return jdoc_int(doc, "id")
-}
-```
-
-#### `fn jdoc_int_or(doc: borrow JsonDoc, clave: String, defecto: Int) -> Int`
-
-- **Descripción:** Extrae el campo `Int` de `doc` o devuelve `defecto` si no está presente.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_jdoc_int_or(borrow doc: JsonDoc) -> Int {
-    return jdoc_int_or(doc, "limit", 50)
-}
-```
-
-#### `fn jdoc_float(doc: borrow JsonDoc, clave: String) -> Float`
-
-- **Descripción:** Extrae en `O(log K)` el campo numérico `Float` de `doc`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_jdoc_float(borrow doc: JsonDoc) -> Float {
-    return jdoc_float(doc, "price")
-}
-```
-
-#### `fn jdoc_float_or(doc: borrow JsonDoc, clave: String, defecto: Float) -> Float`
-
-- **Descripción:** Extrae el campo `Float` de `doc` o devuelve `defecto` si está ausente o es `null`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_jdoc_float_or(borrow doc: JsonDoc) -> Float {
-    return jdoc_float_or(doc, "discount", 0.0)
-}
-```
-
-#### `fn jdoc_bool(doc: borrow JsonDoc, clave: String) -> Bool`
-
-- **Descripción:** Extrae en `O(log K)` el campo booleano `Bool` de `doc`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_jdoc_bool(borrow doc: JsonDoc) -> Bool {
-    return jdoc_bool(doc, "published")
-}
-```
-
-#### `fn jdoc_bool_or(doc: borrow JsonDoc, clave: String, defecto: Bool) -> Bool`
-
-- **Descripción:** Extrae el campo `Bool` de `doc` o devuelve `defecto` si está ausente o es `null`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_jdoc_bool_or(borrow doc: JsonDoc) -> Bool {
-    return jdoc_bool_or(doc, "published", false)
-}
-```
-
-#### `fn jdoc_len(doc: borrow JsonDoc) -> Int`
-
-- **Descripción:** Devuelve en tiempo constante `O(1)` la longitud de un `JsonDoc` de tipo Array u Object.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_jdoc_len(borrow doc: JsonDoc) -> Int {
-    return jdoc_len(doc)
-}
-```
-
-#### `fn jdoc_get(doc: borrow JsonDoc, clave: String) -> JsonDoc`
-
-- **Descripción:** Obtiene en `O(log K)` el subdocumento `JsonDoc` anidado (objeto o array) asociado a `clave` sin re-parsear.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_jdoc_get(borrow doc: JsonDoc) -> JsonDoc {
-    return jdoc_get(doc, "meta")
-}
-```
-
-#### `fn jdoc_at(doc_array: borrow JsonDoc, indice: Int) -> JsonDoc`
-
-- **Descripción:** Obtiene en `O(1)` el subdocumento `JsonDoc` en la posición `indice` de un array sin serializar ni re-parsear.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_jdoc_at(borrow filas: JsonDoc) -> JsonDoc {
-    return jdoc_at(filas, 0)
-}
-```
-
-#### `fn jdoc_to_json(doc: borrow JsonDoc) -> String`
-
-- **Descripción:** Serializa un `JsonDoc` en memoria a texto JSON RFC 8259 canónico.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_jdoc_str_out(borrow doc: JsonDoc) -> String {
-    return jdoc_to_json(doc)
-}
-```
-
-### Sistema de Ficheros Atómico Confinado (`FsCap`)
-
-Lectura y escritura atómica (`tmp + rename`) resistente a path traversal (`..`) y escapes por enlaces simbólicos.
+Atomic read/write (tmp + rename) resistant to path traversal (..) and symlink escapes.
 
 #### `fn fs_write_text(fs_cap: borrow FsCap, ruta_relativa: String, contenido: String) -> Bool`
 
 - **Descripción:** Escribe `contenido` de forma atómica (`.tmp` + `rename`) dentro del sandbox `fs_cap`; rechaza capacidades de solo lectura.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_fswrite(fs: FsCap) -> Bool {
@@ -919,7 +1397,7 @@ fn demo_fswrite(fs: FsCap) -> Bool {
 #### `fn fs_append_text(fs_cap: borrow FsCap, ruta_relativa: String, fragmento: String) -> Bool`
 
 - **Descripción:** Añade `fragmento` al final de un fichero confinado dentro de `fs_cap`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_fsappend(fs: FsCap) -> Bool {
@@ -930,7 +1408,7 @@ fn demo_fsappend(fs: FsCap) -> Bool {
 #### `fn fs_read_text(fs_cap: borrow FsCap, ruta_relativa: String) -> String`
 
 - **Descripción:** Lee el contenido UTF-8 de `ruta_relativa` dentro de `fs_cap` respetando cuotas de memoria `VmLimits`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_fsread(fs: FsCap) -> String {
@@ -941,7 +1419,7 @@ fn demo_fsread(fs: FsCap) -> String {
 #### `fn fs_exists(fs_cap: borrow FsCap, ruta_relativa: String) -> Bool`
 
 - **Descripción:** Devuelve `true` si el archivo o carpeta `ruta_relativa` existe dentro del sandbox `fs_cap`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_fsexists(fs: FsCap) -> Bool {
@@ -952,7 +1430,7 @@ fn demo_fsexists(fs: FsCap) -> Bool {
 #### `fn fs_delete(fs_cap: borrow FsCap, ruta_relativa: String) -> Bool`
 
 - **Descripción:** Elimina un fichero dentro de `fs_cap` (bloqueado si `fs_cap` es `readonly`).
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_fsdel(fs: FsCap) -> Bool {
@@ -963,7 +1441,7 @@ fn demo_fsdel(fs: FsCap) -> Bool {
 #### `fn fs_list_dir(fs_cap: borrow FsCap, subruta_relativa: String) -> List[String]`
 
 - **Descripción:** Lista en orden lexicográfico determinista los nombres de entrada dentro de `subruta_relativa` (`"."` para la raíz del sandbox).
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_fslist(fs: FsCap) -> List[String] {
@@ -971,14 +1449,14 @@ fn demo_fslist(fs: FsCap) -> List[String] {
 }
 ```
 
-### Almacén Transaccional en Memoria (`KvStore` / `unique KvTx`)
+### Transactional In-Memory KV Store (KvStore / unique KvTx)
 
-Transacciones ACID en memoria con reversión automática en `PERCEUS_DROP` y snapshots verificados sobre `FsCap`.
+In-memory ACID transactions with automatic rollback on PERCEUS_DROP and verified FsCap snapshots.
 
 #### `fn kv_open() -> KvStore`
 
 - **Descripción:** Abre un almacén clave-valor transaccional aislado en memoria (`KvStore`).
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Memoria / Perceus:** Pure / immutable value
 
 ```nokyma
 fn demo_kvopen() -> KvStore {
@@ -989,7 +1467,7 @@ fn demo_kvopen() -> KvStore {
 #### `fn kv_get(store: borrow KvStore, clave: String) -> String`
 
 - **Descripción:** Lee el valor confirmado de `clave` (o `""` si no existe); no expone escrituras de transacciones aún sin `commit`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_kvget(s: KvStore) -> String {
@@ -1000,7 +1478,7 @@ fn demo_kvget(s: KvStore) -> String {
 #### `fn kv_has(store: borrow KvStore, clave: String) -> Bool`
 
 - **Descripción:** Indica si `clave` existe en el estado confirmado de `store`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_kvhas(s: KvStore) -> Bool {
@@ -1011,7 +1489,7 @@ fn demo_kvhas(s: KvStore) -> Bool {
 #### `fn kv_len(store: borrow KvStore) -> Int`
 
 - **Descripción:** Devuelve el total de claves confirmadas en `store`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_kvlen(s: KvStore) -> Int {
@@ -1022,7 +1500,7 @@ fn demo_kvlen(s: KvStore) -> Int {
 #### `fn kv_commit_count(store: borrow KvStore) -> Int`
 
 - **Descripción:** Contador de auditoría de transacciones confirmadas exitosamente sobre `store`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_kvcommits(s: KvStore) -> Int {
@@ -1033,7 +1511,7 @@ fn demo_kvcommits(s: KvStore) -> Int {
 #### `fn kv_rollback_count(store: borrow KvStore) -> Int`
 
 - **Descripción:** Contador de auditoría de transacciones revertidas (explícitas o por `PERCEUS_DROP` automático en retornos tempranos).
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_kvrollbacks(s: KvStore) -> Int {
@@ -1044,7 +1522,7 @@ fn demo_kvrollbacks(s: KvStore) -> Int {
 #### `fn kv_begin(store: borrow KvStore) -> unique KvTx`
 
 - **Descripción:** Inicia una transacción lineal `unique KvTx`; si sale de ámbito sin `kv_commit`, Perceus la revierte automáticamente.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_kvbegin(s: KvStore) -> Bool {
@@ -1056,7 +1534,7 @@ fn demo_kvbegin(s: KvStore) -> Bool {
 #### `fn kv_tx_put(tx: unique KvTx, clave: String, valor: String) -> unique KvTx`
 
 - **Descripción:** Registra una escritura aislada en `unique KvTx` y devuelve la transacción lineal actualizada.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_kvput(s: KvStore) -> Bool {
@@ -1069,7 +1547,7 @@ fn demo_kvput(s: KvStore) -> Bool {
 #### `fn kv_tx_delete(tx: unique KvTx, clave: String) -> unique KvTx`
 
 - **Descripción:** Registra el borrado de `clave` dentro de `unique KvTx`.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_kvdel(s: KvStore) -> Bool {
@@ -1082,7 +1560,7 @@ fn demo_kvdel(s: KvStore) -> Bool {
 #### `fn kv_commit(tx: unique KvTx) -> Bool`
 
 - **Descripción:** Consume definitivamente `unique KvTx` aplicando de forma atómica todos sus cambios en `KvStore`.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_kvcommit(unique tx: KvTx) -> Bool {
@@ -1093,7 +1571,7 @@ fn demo_kvcommit(unique tx: KvTx) -> Bool {
 #### `fn kv_rollback(tx: unique KvTx) -> Bool`
 
 - **Descripción:** Consume `unique KvTx` descartando explícitamente todos sus cambios en borrador.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_kvrb(unique tx: KvTx) -> Bool {
@@ -1104,7 +1582,7 @@ fn demo_kvrb(unique tx: KvTx) -> Bool {
 #### `fn kv_save_snapshot(store: borrow KvStore, fs_cap: borrow FsCap, ruta_relativa: String) -> Bool`
 
 - **Descripción:** Persiste de forma atómica el estado confirmado de `store` como JSON canónico dentro de `fs_cap`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_kvsave(s: KvStore, fs: FsCap) -> Bool {
@@ -1115,7 +1593,7 @@ fn demo_kvsave(s: KvStore, fs: FsCap) -> Bool {
 #### `fn kv_load_snapshot(fs_cap: borrow FsCap, ruta_relativa: String) -> KvStore`
 
 - **Descripción:** Restaura un `KvStore` desde una instantánea JSON almacenada en `fs_cap`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_kvload(fs: FsCap) -> KvStore {
@@ -1123,14 +1601,14 @@ fn demo_kvload(fs: FsCap) -> KvStore {
 }
 ```
 
-### Colas Multi-Agente con Ack/Nack en Drop + DLQ (`QueueCap`)
+### Multi-Agent Queues with Drop Requeue & DLQ (QueueCap)
 
-Mensajería con lease lineal `unique QueueMsg`: un fallo antes de `queue_ack` reencola automáticamente hasta derivar a la Dead-Letter Queue.
+Linear-lease messaging (unique QueueMsg): any failure before queue_ack automatically requeues until routed to the Dead-Letter Queue.
 
 #### `fn queue_open(max_intentos: Int) -> QueueCap`
 
 - **Descripción:** Abre una cola concurrente `QueueCap` que deriva mensajes a la Dead-Letter Queue tras superar `max_intentos`.
-- **Memoria / Perceus:** Valor puro / inmutable
+- **Memoria / Perceus:** Pure / immutable value
 
 ```nokyma
 fn demo_qopen() -> QueueCap {
@@ -1141,7 +1619,7 @@ fn demo_qopen() -> QueueCap {
 #### `fn queue_push(cola: borrow QueueCap, payload: String) -> Bool`
 
 - **Descripción:** Encola un mensaje al final de `cola`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_qpush(q: QueueCap) -> Bool {
@@ -1152,7 +1630,7 @@ fn demo_qpush(q: QueueCap) -> Bool {
 #### `fn queue_lease(cola: borrow QueueCap) -> QueueLease`
 
 - **Descripción:** Extrae un mensaje bajo contrato lineal `QueueLease::QueueItem(unique QueueMsg)`; si se libera sin `queue_ack`, se reencola automáticamente.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_qlease(q: QueueCap) -> Bool {
@@ -1166,7 +1644,7 @@ fn demo_qlease(q: QueueCap) -> Bool {
 #### `fn queue_msg_body(mensaje: borrow QueueMsg) -> String`
 
 - **Descripción:** Inspecciona el contenido de texto de `QueueMsg` sin consumir el lease lineal.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_qbody(borrow m: QueueMsg) -> String {
@@ -1177,7 +1655,7 @@ fn demo_qbody(borrow m: QueueMsg) -> String {
 #### `fn queue_msg_attempts(mensaje: borrow QueueMsg) -> Int`
 
 - **Descripción:** Devuelve el número de entregas acumuladas por `mensaje`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_qatt(borrow m: QueueMsg) -> Int {
@@ -1188,7 +1666,7 @@ fn demo_qatt(borrow m: QueueMsg) -> Int {
 #### `fn queue_ack(mensaje: unique QueueMsg) -> Bool`
 
 - **Descripción:** Confirma el procesamiento exitoso consumiendo `unique QueueMsg`.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_qack(unique m: QueueMsg) -> Bool {
@@ -1199,7 +1677,7 @@ fn demo_qack(unique m: QueueMsg) -> Bool {
 #### `fn queue_nack(mensaje: unique QueueMsg) -> Bool`
 
 - **Descripción:** Rechaza explícitamente `unique QueueMsg` devolviéndolo a la cola o enviándolo a la DLQ si agotó reintentos.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_qnack(unique m: QueueMsg) -> Bool {
@@ -1210,7 +1688,7 @@ fn demo_qnack(unique m: QueueMsg) -> Bool {
 #### `fn queue_len(cola: borrow QueueCap) -> Int`
 
 - **Descripción:** Número de mensajes listos para procesar en `cola`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_qlen(q: QueueCap) -> Int {
@@ -1221,7 +1699,7 @@ fn demo_qlen(q: QueueCap) -> Int {
 #### `fn queue_dlq_len(cola: borrow QueueCap) -> Int`
 
 - **Descripción:** Número de mensajes aislados en la Dead-Letter Queue tras agotar `max_intentos`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_qdlq(q: QueueCap) -> Int {
@@ -1232,7 +1710,7 @@ fn demo_qdlq(q: QueueCap) -> Int {
 #### `fn queue_acked_count(cola: borrow QueueCap) -> Int`
 
 - **Descripción:** Total histórico de mensajes confirmados con `queue_ack`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_qacked(q: QueueCap) -> Int {
@@ -1243,7 +1721,7 @@ fn demo_qacked(q: QueueCap) -> Int {
 #### `fn queue_requeued_count(cola: borrow QueueCap) -> Int`
 
 - **Descripción:** Total histórico de reencolados (por `queue_nack` o por caída/retorno temprano vía `PERCEUS_DROP`).
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_qreq(q: QueueCap) -> Int {
@@ -1251,14 +1729,14 @@ fn demo_qreq(q: QueueCap) -> Int {
 }
 ```
 
-### Protocolos Empresariales Seguros (`SftpCap` / `EmailCap`)
+### Secure Enterprise Protocols (SftpCap / EmailCap)
 
-Transferencia con verificación SHA-256 sidecar y pasarela SMTP con lista blanca estricta de dominios anti-exfiltración.
+SHA-256 sidecar verified file transfers and anti-exfiltration SMTP gateway with strict recipient domain allowlists.
 
 #### `fn sftp_connect(net_cap: borrow NetCap, endpoint_sftp: String, fs_backing: borrow FsCap) -> SftpCap`
 
 - **Descripción:** Establece una capacidad `SftpCap` autorizada por `net_cap` con verificación automática de integridad SHA-256.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_sftp(net: NetCap, fs: FsCap) -> SftpCap {
@@ -1269,7 +1747,7 @@ fn demo_sftp(net: NetCap, fs: FsCap) -> SftpCap {
 #### `fn sftp_put(sftp_cap: borrow SftpCap, ruta_remota: String, contenido: String) -> Bool`
 
 - **Descripción:** Transfiere atómicamente `ruta_remota` junto a su huella criptográfica lateral `.sha256`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_sftp_put(s: SftpCap) -> Bool {
@@ -1280,7 +1758,7 @@ fn demo_sftp_put(s: SftpCap) -> Bool {
 #### `fn sftp_get(sftp_cap: borrow SftpCap, ruta_remota: String) -> String`
 
 - **Descripción:** Descarga `ruta_remota` verificando que su resumen SHA-256 coincida con el sidecar; falla si hubo corrupción o adulteración.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_sftp_get(s: SftpCap) -> String {
@@ -1291,7 +1769,7 @@ fn demo_sftp_get(s: SftpCap) -> String {
 #### `fn sftp_list(sftp_cap: borrow SftpCap, directorio_remoto: String) -> List[String]`
 
 - **Descripción:** Lista archivos remotos ocultando metadatos `.sha256` internos.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_sftp_ls(s: SftpCap) -> List[String] {
@@ -1302,7 +1780,7 @@ fn demo_sftp_ls(s: SftpCap) -> List[String] {
 #### `fn email_sandbox(net_cap: borrow NetCap, endpoint_smtp: String, dominios_permitidos: List[String], fs_outbox: borrow FsCap) -> EmailCap`
 
 - **Descripción:** Crea una pasarela `EmailCap` que bloquea el envío a cualquier dominio fuera de `dominios_permitidos` (anti-exfiltración por agentes).
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_email_cap(net: NetCap, fs: FsCap) -> EmailCap {
@@ -1313,7 +1791,7 @@ fn demo_email_cap(net: NetCap, fs: FsCap) -> EmailCap {
 #### `fn email_send(email_cap: borrow EmailCap, destinatario: String, asunto: String, cuerpo: String) -> Bool`
 
 - **Descripción:** Envía un correo validando dominio autorizado y ausencia de inyección de cabeceras CRLF.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_email_send(em: EmailCap) -> Bool {
@@ -1324,7 +1802,7 @@ fn demo_email_send(em: EmailCap) -> Bool {
 #### `fn email_sent_count(email_cap: borrow EmailCap) -> Int`
 
 - **Descripción:** Devuelve el número total de correos despachados a través de `email_cap`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_email_cnt(em: EmailCap) -> Int {
@@ -1332,14 +1810,14 @@ fn demo_email_cnt(em: EmailCap) -> Int {
 }
 ```
 
-### Motor Matricial 2D Contiguo + Perceus Zero-Copy (`unique Matrix`)
+### 2D Contiguous Matrix & Perceus Zero-Copy (unique Matrix)
 
-Álgebra lineal 2D sobre buffers `f64` contiguos con mutación in-place cuando `Arc::strong_count == 1`.
+2D linear algebra over contiguous f64 buffers with in-place Perceus zero-copy mutation when Arc::strong_count == 1.
 
 #### `fn matrix_zeros(filas: Int, columnas: Int) -> unique Matrix`
 
 - **Descripción:** Reserva una matriz 2D contigua `f64` inicializada a `0.0` con propiedad exclusiva `unique Matrix`.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_mzeros() -> unique Matrix {
@@ -1350,7 +1828,7 @@ fn demo_mzeros() -> unique Matrix {
 #### `fn matrix_fill(filas: Int, columnas: Int, valor: Float) -> unique Matrix`
 
 - **Descripción:** Crea una `unique Matrix` de dimensiones `filas x columnas` rellena con `valor`.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_mfill() -> unique Matrix {
@@ -1361,7 +1839,7 @@ fn demo_mfill() -> unique Matrix {
 #### `fn matrix_identity(dimension_n: Int) -> unique Matrix`
 
 - **Descripción:** Construye la matriz identidad cuadrada `n x n` (`1.0` en la diagonal principal).
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_mid() -> unique Matrix {
@@ -1372,7 +1850,7 @@ fn demo_mid() -> unique Matrix {
 #### `fn matrix_from_list(filas: Int, columnas: Int, valores_row_major: List[Float]) -> unique Matrix`
 
 - **Descripción:** Construye una `unique Matrix` validando que `valores_row_major.length == filas * columnas`.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_mfrom() -> unique Matrix {
@@ -1383,7 +1861,7 @@ fn demo_mfrom() -> unique Matrix {
 #### `fn matrix_to_list(matriz: borrow Matrix) -> List[Float]`
 
 - **Descripción:** Exporta en orden *row-major* los elementos de `matriz` como `List[Float]` sin consumir la matriz.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_mtolist(borrow m: Matrix) -> List[Float] {
@@ -1394,7 +1872,7 @@ fn demo_mtolist(borrow m: Matrix) -> List[Float] {
 #### `fn matrix_rows(matriz: borrow Matrix) -> Int`
 
 - **Descripción:** Devuelve el número de filas de `matriz`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_mrows(borrow m: Matrix) -> Int {
@@ -1405,7 +1883,7 @@ fn demo_mrows(borrow m: Matrix) -> Int {
 #### `fn matrix_cols(matriz: borrow Matrix) -> Int`
 
 - **Descripción:** Devuelve el número de columnas de `matriz`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_mcols(borrow m: Matrix) -> Int {
@@ -1416,7 +1894,7 @@ fn demo_mcols(borrow m: Matrix) -> Int {
 #### `fn matrix_get(matriz: borrow Matrix, fila: Int, columna: Int) -> Float`
 
 - **Descripción:** Lee el elemento `(fila, columna)` verificando límites de índice.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_mget(borrow m: Matrix) -> Float {
@@ -1427,7 +1905,7 @@ fn demo_mget(borrow m: Matrix) -> Float {
 #### `fn matrix_set(matriz: unique Matrix, fila: Int, columna: Int, valor: Float) -> unique Matrix`
 
 - **Descripción:** Actualiza `(fila, columna)` reutilizando el buffer *in-place* sin realojar memoria cuando Perceus garantiza unicidad.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_mset(unique m: Matrix) -> unique Matrix {
@@ -1438,7 +1916,7 @@ fn demo_mset(unique m: Matrix) -> unique Matrix {
 #### `fn matrix_scale(matriz: unique Matrix, escalar: Float) -> unique Matrix`
 
 - **Descripción:** Multiplica cada elemento por `escalar` mutando el buffer contiguo *in-place* (cero copias).
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_mscale(unique m: Matrix) -> unique Matrix {
@@ -1449,7 +1927,7 @@ fn demo_mscale(unique m: Matrix) -> unique Matrix {
 #### `fn matrix_relu(matriz: unique Matrix) -> unique Matrix`
 
 - **Descripción:** Aplica la función de activación `max(0.0, x)` *in-place* sobre toda la matriz.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_mrelu(unique m: Matrix) -> unique Matrix {
@@ -1460,7 +1938,7 @@ fn demo_mrelu(unique m: Matrix) -> unique Matrix {
 #### `fn matrix_add(acumulador: unique Matrix, sumando: borrow Matrix) -> unique Matrix`
 
 - **Descripción:** Suma elemento a elemento `acumulador + sumando` reutilizando el buffer de `acumulador`.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_madd(unique a: Matrix, borrow b: Matrix) -> unique Matrix {
@@ -1471,7 +1949,7 @@ fn demo_madd(unique a: Matrix, borrow b: Matrix) -> unique Matrix {
 #### `fn matrix_sub(minuendo: unique Matrix, sustraendo: borrow Matrix) -> unique Matrix`
 
 - **Descripción:** Resta elemento a elemento `minuendo - sustraendo` *in-place* sobre `minuendo`.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_msub(unique a: Matrix, borrow b: Matrix) -> unique Matrix {
@@ -1482,7 +1960,7 @@ fn demo_msub(unique a: Matrix, borrow b: Matrix) -> unique Matrix {
 #### `fn matrix_hadamard(matriz_a: unique Matrix, matriz_b: borrow Matrix) -> unique Matrix`
 
 - **Descripción:** Calcula el producto elemento a elemento (Hadamard) reutilizando el buffer de `matriz_a`.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_mhad(unique a: Matrix, borrow b: Matrix) -> unique Matrix {
@@ -1493,7 +1971,7 @@ fn demo_mhad(unique a: Matrix, borrow b: Matrix) -> unique Matrix {
 #### `fn matrix_matmul(izquierda: borrow Matrix, derecha: borrow Matrix) -> unique Matrix`
 
 - **Descripción:** Multiplicación matricial densa con recorrido `i-k-j` amigable con la caché L1/L2 (`izquierda.cols == derecha.rows`).
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_matmul(borrow a: Matrix, borrow b: Matrix) -> unique Matrix {
@@ -1504,7 +1982,7 @@ fn demo_matmul(borrow a: Matrix, borrow b: Matrix) -> unique Matrix {
 #### `fn matrix_transpose(matriz: borrow Matrix) -> unique Matrix`
 
 - **Descripción:** Devuelve una nueva `unique Matrix` transpuesta (`cols x rows`).
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
 fn demo_mtrans(borrow m: Matrix) -> unique Matrix {
@@ -1515,7 +1993,7 @@ fn demo_mtrans(borrow m: Matrix) -> unique Matrix {
 #### `fn matrix_sum(matriz: borrow Matrix) -> Float`
 
 - **Descripción:** Suma todos los elementos `f64` de `matriz`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_msum(borrow m: Matrix) -> Float {
@@ -1526,489 +2004,11 @@ fn demo_msum(borrow m: Matrix) -> Float {
 #### `fn matrix_dot(matriz_a: borrow Matrix, matriz_b: borrow Matrix) -> Float`
 
 - **Descripción:** Producto interno de Frobenius entre dos matrices de idéntica dimensión.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
 
 ```nokyma
 fn demo_mdot(borrow a: Matrix, borrow b: Matrix) -> Float {
     return matrix_dot(a, b)
-}
-```
-
-### Internacionalización, Dinero Exacto ISO 4217 y Reloj (`ClockCap` / `Money` / `i18n_*`)
-
-Locales CLDR, dinero exacto en unidades menores ISO 4217 sin `Float`, fechas/zonas horarias IANA con DST, reloj determinista `ClockCap`, plurales CLDR, mensajes ICU y negociación `Accept-Language`.
-
-#### `fn clock_system() -> ClockCap`
-
-- **Descripción:** Mints a `ClockCap` backed by the host wall clock (UTC epoch milliseconds).
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_clock_sys() -> Int {
-    let clk = clock_system()
-    return clock_now_ms(clk)
-}
-```
-
-#### `fn clock_fixed(epoch_ms: Int) -> ClockCap`
-
-- **Descripción:** Creates a pure deterministic `ClockCap` pinned to `epoch_ms` for reproducible tests.
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_clock_fixed() -> Int {
-    let clk = clock_fixed(1764860356000)
-    return clock_now_ms(clk)
-}
-```
-
-#### `fn clock_now_ms(clk: borrow ClockCap) -> Int`
-
-- **Descripción:** Reads UTC epoch milliseconds from a borrowed `ClockCap`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_clock_now(borrow clk: ClockCap) -> Int {
-    return clock_now_ms(clk)
-}
-```
-
-#### `fn money_parse(amount: String, currency: String) -> Money`
-
-- **Descripción:** Parses an exact decimal amount string into an ISO 4217 `Money` value (minor-unit integer, never `Float`).
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_money_parse() -> Int {
-    let m = money_parse("19.95", "EUR")
-    return money_minor(m)
-}
-```
-
-#### `fn money_from_minor(minor: Int, currency: String) -> Money`
-
-- **Descripción:** Constructs an exact ISO 4217 `Money` directly from integer minor units (e.g. cents or yen).
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_money_minor_ctor() -> String {
-    let m = money_from_minor(1500, "JPY")
-    return money_to_decimal(m)
-}
-```
-
-#### `fn money_minor(m: borrow Money) -> Int`
-
-- **Descripción:** Returns the signed integer minor units stored inside a `Money` value.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_m_minor(borrow m: Money) -> Int {
-    return money_minor(m)
-}
-```
-
-#### `fn money_currency(m: borrow Money) -> String`
-
-- **Descripción:** Returns the ISO 4217 3-letter currency code of a `Money` value.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_m_cur(borrow m: Money) -> String {
-    return money_currency(m)
-}
-```
-
-#### `fn money_add(a: borrow Money, b: borrow Money) -> Money`
-
-- **Descripción:** Adds two `Money` values of the same currency with exact integer overflow checks.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_m_add() -> String {
-    let a = money_parse("10.25", "EUR")
-    let b = money_parse("4.75", "EUR")
-    return money_to_decimal(money_add(a, b))
-}
-```
-
-#### `fn money_sub(a: borrow Money, b: borrow Money) -> Money`
-
-- **Descripción:** Subtracts two `Money` values of the same currency with exact integer overflow checks.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_m_sub() -> String {
-    let a = money_parse("10.00", "USD")
-    let b = money_parse("2.50", "USD")
-    return money_to_decimal(money_sub(a, b))
-}
-```
-
-#### `fn money_mul(m: borrow Money, factor: String) -> Money`
-
-- **Descripción:** Multiplies `Money` by an exact decimal string factor (e.g. `"1.21"` VAT) using HALF-EVEN rounding.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_m_mul() -> String {
-    let m = money_parse("100.00", "EUR")
-    return money_to_decimal(money_mul(m, "1.21"))
-}
-```
-
-#### `fn money_convert(m: borrow Money, rate: String, target: String) -> Money`
-
-- **Descripción:** Converts `Money` to `target` ISO 4217 currency at an exact decimal rate with HALF-EVEN rounding.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_m_conv() -> String {
-    let usd = money_parse("10.00", "USD")
-    let jpy = money_convert(usd, "150.25", "JPY")
-    return money_to_decimal(jpy)
-}
-```
-
-#### `fn money_to_decimal(m: borrow Money) -> String`
-
-- **Descripción:** Formats `Money` as a canonical plain decimal string (`"19.95"`, `"1500"`, `"3.350"`).
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_m_dec(borrow m: Money) -> String {
-    return money_to_decimal(m)
-}
-```
-
-#### `fn money_format(locale: String, m: borrow Money, style: String) -> String`
-
-- **Descripción:** Formats `Money` per CLDR locale rules with style `"symbol"`, `"code"`, or `"name"`.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_m_fmt() -> String {
-    let m = money_parse("1234.56", "EUR")
-    return money_format("es-ES", m, "symbol")
-}
-```
-
-#### `fn i18n_format_int(locale: String, n: Int) -> String`
-
-- **Descripción:** Formats an `Int` using CLDR digit grouping for `locale` (including Indian 3-then-2 grouping in `en-IN`).
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_int() -> String {
-    return i18n_format_int("en-IN", 1234567)
-}
-```
-
-#### `fn i18n_format_decimal(locale: String, x: Float, min_frac: Int, max_frac: Int) -> String`
-
-- **Descripción:** Formats a `Float` with locale separators and HALF-EVEN rounding.
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_dec() -> String {
-    return i18n_format_decimal("de-DE", 1234.5, 2, 2)
-}
-```
-
-#### `fn i18n_format_percent(locale: String, ratio: Float, max_frac: Int) -> String`
-
-- **Descripción:** Formats a ratio (`0.125` -> `12.5%`) according to `locale` percent spacing rules.
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_pct() -> String {
-    return i18n_format_percent("fr-FR", 0.125, 1)
-}
-```
-
-#### `fn i18n_parse_iso8601(iso: String) -> Int`
-
-- **Descripción:** Parses an ISO 8601 date or timestamp into UTC epoch milliseconds, rejecting invalid calendar dates.
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_parse_iso() -> Int {
-    return i18n_parse_iso8601("2026-12-04T14:59:16Z")
-}
-```
-
-#### `fn i18n_format_iso8601(ms: Int, tz: String) -> String`
-
-- **Descripción:** Formats UTC epoch milliseconds as ISO 8601 with the IANA/fixed timezone offset active at `ms`.
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_fmt_iso() -> String {
-    let ms = i18n_parse_iso8601("2026-12-04T14:59:16Z")
-    return i18n_format_iso8601(ms, "Europe/Madrid")
-}
-```
-
-#### `fn i18n_format_date(locale: String, ms: Int, tz: String, style: String) -> String`
-
-- **Descripción:** Formats a date in `locale` and `tz` using `"short"`, `"medium"`, `"long"`, or `"full"` CLDR presets.
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_date() -> String {
-    let ms = i18n_parse_iso8601("2026-12-04T14:59:16Z")
-    return i18n_format_date("es-ES", ms, "Europe/Madrid", "long")
-}
-```
-
-#### `fn i18n_format_datetime(locale: String, ms: Int, tz: String, style: String) -> String`
-
-- **Descripción:** Formats both date and time in `locale` and `tz`.
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_dt() -> String {
-    let ms = i18n_parse_iso8601("2026-12-04T14:59:16Z")
-    return i18n_format_datetime("en-US", ms, "America/New_York", "long")
-}
-```
-
-#### `fn i18n_relative_time(locale: String, delta_seconds: Int) -> String`
-
-- **Descripción:** Formats a signed delta in seconds into localized relative time (e.g. `"hace 3 días"`, `"in 3 days"`).
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_rel() -> String {
-    return i18n_relative_time("es-ES", -259200)
-}
-```
-
-#### `fn i18n_tz_offset(tz: String, ms: Int) -> Int`
-
-- **Descripción:** Returns the UTC offset in minutes for an IANA time zone at `ms`, applying DST transition rules.
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_tz() -> Int {
-    let ms = i18n_parse_iso8601("2026-07-01T12:00:00Z")
-    return i18n_tz_offset("Europe/Madrid", ms)
-}
-```
-
-#### `fn i18n_plural_category(locale: String, n_str: String) -> String`
-
-- **Descripción:** Evaluates the CLDR cardinal plural category (`zero`, `one`, `two`, `few`, `many`, `other`) from a decimal string.
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_plural() -> String {
-    return i18n_plural_category("fr", "1.5")
-}
-```
-
-#### `fn i18n_format_message(locale: String, pattern: String, args_json: String) -> String`
-
-- **Descripción:** Formats an ICU MessageFormat pattern (`plural`, `select`, `number`) using a JSON object of arguments.
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_msg() -> String {
-    return i18n_format_message("en-US", "{n, plural, one {# pet} other {# pets}}", "{\"n\":3}")
-}
-```
-
-#### `fn i18n_negotiate_lang(header: String, available: List[String], default_lang: String) -> String`
-
-- **Descripción:** Negotiates the best language tag from an HTTP `Accept-Language` header using RFC 4647 Lookup.
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_neg() -> String {
-    return i18n_negotiate_lang("fr-CA;q=0.9, en;q=0.8", ["en", "es", "fr"], "en")
-}
-```
-
-#### `fn i18n_collate_cmp(locale: String, a: String, b: String) -> Int`
-
-- **Descripción:** Compares two strings using locale-aware collation (returns `-1`, `0`, or `1`; Spanish sorts `ñ` after `n`).
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_col() -> Int {
-    return i18n_collate_cmp("es", "nube", "ñandú")
-}
-```
-
-#### `fn i18n_fold_diacritics(s: String) -> String`
-
-- **Descripción:** Strips combining marks and folds common Latin diacritics (`ñ` -> `n`, `ß` -> `ss`, `œ` -> `oe`).
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_i18n_fold() -> String {
-    return i18n_fold_diacritics("Niño, Straße")
-}
-```
-
-### Primitivas Base, Strings y Concurrencia
-
-Funciones polimórficas, manipulación de cadenas para enrutamiento y canales Share-Nothing.
-
-#### `fn assert(cond: Bool, msg: String) -> Unit`
-
-- **Descripción:** Verifies a boolean condition at runtime and aborts with `Assertion failed: <msg>` if false; ideal for `test "..." { ... }` blocks.
-- **Memoria / Perceus:** Core testing assertion
-
-```nokyma
-test "basic math" {
-    assert(21 * 2 == 42, "21 * 2 must equal 42")
-}
-```
-
-#### `fn print(valor: T) -> Unit`
-
-- **Descripción:** Imprime cualquier valor tipado en la salida estándar formateado de forma determinista y devuelve `Unit`.
-- **Memoria / Perceus:** Polimórfica
-
-```nokyma
-fn demo_print() {
-    print("Hola Nokyma")
-}
-```
-
-#### `fn to_string(valor: T) -> String`
-
-- **Descripción:** Convierte explícitamente cualquier valor primitivo, colección o estructura a su representación `String`.
-- **Memoria / Perceus:** Polimórfica
-
-```nokyma
-fn demo_to_string(n: Int) -> String {
-    return "total=" + to_string(n)
-}
-```
-
-#### `fn json_stringify(valor: T) -> String`
-
-- **Descripción:** Serializa cualquier valor, `struct` o lista a JSON RFC 8259 canónico con claves ordenadas lexicográficamente.
-- **Memoria / Perceus:** JSON canónico determinista
-
-```nokyma
-struct Evento { id: String, ok: Bool }
-fn demo_stringify(e: Evento) -> String {
-    return json_stringify(e)
-}
-```
-
-#### `fn to_int(valor: Int | Float | Bool | String) -> Int`
-
-- **Descripción:** Convierte un `Int`, `Float` (truncado), `Bool` (1/0) o `String` numérico a `Int`; falla en runtime si el texto no es entero válido.
-- **Memoria / Perceus:** Conversión explícita
-
-```nokyma
-fn demo_to_int() -> Int {
-    return to_int("42")
-}
-```
-
-#### `fn to_float(valor: Int | Float | String) -> Float`
-
-- **Descripción:** Convierte un `Int`, `Float` o `String` decimal a `Float` IEEE-754 de 64 bits.
-- **Memoria / Perceus:** Conversión explícita
-
-```nokyma
-fn demo_to_float() -> Float {
-    return to_float("19.95")
-}
-```
-
-#### `fn channel[T]() -> Channel[T]`
-
-- **Descripción:** Crea un canal tipado `Channel[T]` seguro entre hilos para concurrencia Share-Nothing sin `Mutex` expuestos.
-- **Memoria / Perceus:** Canal Share-Nothing entre tasks
-
-```nokyma
-fn demo_channel() -> Int {
-    let ch: Channel[Int] = channel()
-    send(ch, 7)
-    return recv(ch)
-}
-```
-
-#### `fn send(canal: Channel[T], mensaje: unique T) -> Unit`
-
-- **Descripción:** Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).
-- **Memoria / Perceus:** Transfiere propiedad al canal
-
-```nokyma
-fn demo_send(ch: Channel[String]) {
-    send(ch, "listo")
-}
-```
-
-#### `fn recv(canal: Channel[T]) -> T`
-
-- **Descripción:** Bloquea la tarea actual hasta recibir el siguiente valor tipado `T` desde `canal`.
-- **Memoria / Perceus:** Recepción bloqueante tipada
-
-```nokyma
-fn demo_recv(ch: Channel[Int]) -> Int {
-    return recv(ch)
-}
-```
-
-#### `fn normalize(tensor: unique Tensor) -> unique Tensor`
-
-- **Descripción:** Normaliza un `unique Tensor` unidimensional consumiendo y devolviendo su propiedad exclusiva.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
-
-```nokyma
-fn demo_norm(unique t: Tensor) -> unique Tensor {
-    return normalize(t)
-}
-```
-
-#### `fn compute(tensor: unique Tensor, factor: Int) -> unique Tensor`
-
-- **Descripción:** Aplica transformación escalar por `factor` sobre un `unique Tensor` reutilizando su memoria lineal.
-- **Memoria / Perceus:** Lineal (`unique` — movido/consumido o `Drop` automático Perceus)
-
-```nokyma
-fn demo_compute(unique t: Tensor) -> unique Tensor {
-    return compute(t, 3)
-}
-```
-
-#### `fn calculate_metrics(tensor: borrow Tensor) -> Unit`
-
-- **Descripción:** Inspecciona métricas de un `Tensor` en modo lectura (`borrow`) sin consumir su propiedad.
-- **Memoria / Perceus:** Préstamo (`borrow` — sin transferencia de propiedad)
-
-```nokyma
-fn demo_metrics(borrow t: Tensor) {
-    calculate_metrics(t)
-}
-```
-
-#### `fn str_starts_with(texto: String, prefijo: String) -> Bool`
-
-- **Descripción:** Devuelve `true` si `texto` comienza exactamente por `prefijo` (ideal para enrutadores HTTP verticales).
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_starts(ruta: String) -> Bool {
-    return str_starts_with(ruta, "/pets/")
-}
-```
-
-#### `fn str_slice(texto: String, inicio_char: Int, fin_char: Int) -> String`
-
-- **Descripción:** Extrae de forma segura sobre caracteres UTF-8 la subcadena `[inicio_char..fin_char)` acotando índices fuera de rango.
-- **Memoria / Perceus:** Valor puro / inmutable
-
-```nokyma
-fn demo_slice() -> String {
-    return str_slice("/pets/pet-01", 6, 12)
 }
 ```
 
