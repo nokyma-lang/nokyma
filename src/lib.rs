@@ -82,6 +82,7 @@ pub mod fmt;
 pub mod i18n;
 pub mod lsp;
 pub mod mcp;
+pub mod migrate;
 pub mod pkg;
 pub mod stdlib;
 pub mod test_runner;

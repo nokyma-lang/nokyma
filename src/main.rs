@@ -23,8 +23,162 @@ fn print_usage() {
     eprintln!("  version [--json]                                   : Muestra versión del compilador e idiomas soportados.");
     eprintln!("  check-config [--json] <dir_config> <stage>         : Valida fusión y tipos entre default.json y <stage>.json en CI/CD.");
     eprintln!("  pkg <keygen|sign|verify> [opciones]                : Firma Ed25519 y auditoría Zero-Trust de paquetes .nk.");
+    eprintln!("  migrate <up|status|verify> [--json] [--url URL] <dir> : Migraciones SQL deterministas con checksum SHA-256 y PgTx.");
     eprintln!("  doc [--out <dir>] [--lang en|es] [<ruta_nk_o_dir>] : Autogenera portal HTML, OpenAPI 3.1 y referencias API.");
     eprintln!("  mcp                                                : Inicia el servidor Model Context Protocol (JSON-RPC 2.0 stdio).");
+}
+
+fn handle_migrate_subcommand(args: &[String]) {
+    if args.is_empty() {
+        eprintln!("Uso: nokymac migrate <up|status|verify> [--json] [--url postgres://...] [--table <name>] <dir>");
+        process::exit(1);
+    }
+    let action = args[0].as_str();
+    let mut json_mode = false;
+    let mut url: Option<String> = None;
+    let mut table = nokymac::migrate::DEFAULT_MIGRATIONS_TABLE.to_string();
+    let mut dir: Option<String> = None;
+
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => json_mode = true,
+            "--url" => {
+                if let Some(u) = args.get(i + 1) {
+                    url = Some(u.clone());
+                    i += 1;
+                }
+            }
+            "--table" => {
+                if let Some(t) = args.get(i + 1) {
+                    table = t.clone();
+                    i += 1;
+                }
+            }
+            other if !other.starts_with('-') => dir = Some(other.to_string()),
+            other => {
+                eprintln!("❌ Opción desconocida en 'migrate': {}", other);
+                process::exit(1);
+            }
+        }
+        i += 1;
+    }
+
+    let dir_str = dir.unwrap_or_else(|| "migrations".into());
+    let (ep, user, pass, db) = if let Some(u) = url.or_else(|| env::var("DATABASE_URL").ok()) {
+        nokymac::migrate::parse_postgres_url(&u).unwrap_or_else(|e| {
+            eprintln!("❌ {}", e);
+            process::exit(1);
+        })
+    } else {
+        (
+            env::var("PG_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:5432".into()),
+            env::var("PG_USER").unwrap_or_else(|_| "nokyma".into()),
+            env::var("PG_PASS").unwrap_or_else(|_| "nokyma_secret_pg_password".into()),
+            env::var("PG_DB").unwrap_or_else(|_| "petshop".into()),
+        )
+    };
+
+    let pool = nokyma_postgres::PgCapData::connect_pooled(ep, user, pass, db).unwrap_or_else(|e| {
+        if json_mode {
+            println!("{{\"ok\":false,\"error\":{}}}", nokyma_json::escape_json_str(&e));
+        } else {
+            eprintln!("❌ PostgreSQL connection error: {}", e);
+        }
+        process::exit(1);
+    });
+
+    let dir_path = Path::new(&dir_str);
+    match action {
+        "up" => match nokymac::migrate::migrate_up(&pool, dir_path, &table) {
+            Ok(rep) => {
+                if json_mode {
+                    let applied: Vec<String> = rep.applied.iter().map(|s| nokyma_json::escape_json_str(s)).collect();
+                    let skipped: Vec<String> = rep.skipped.iter().map(|s| nokyma_json::escape_json_str(s)).collect();
+                    println!("{{\"ok\":true,\"applied\":[{}],\"skipped\":[{}]}}", applied.join(","), skipped.join(","));
+                } else {
+                    println!("✅ Applied {} migration(s), skipped {}.", rep.applied.len(), rep.skipped.len());
+                    for v in &rep.applied {
+                        println!("   + {}", v);
+                    }
+                }
+            }
+            Err(e) => {
+                if json_mode {
+                    println!("{{\"ok\":false,\"error\":{}}}", nokyma_json::escape_json_str(&e));
+                } else {
+                    eprintln!("❌ {}", e);
+                }
+                process::exit(1);
+            }
+        },
+        "status" => match nokymac::migrate::migrate_status(&pool, dir_path, &table) {
+            Ok(rep) => {
+                if json_mode {
+                    let items: Vec<String> = rep.migrations.iter().map(|m| {
+                        let st = match m.state {
+                            nokymac::migrate::MigrationState::Applied => "applied",
+                            nokymac::migrate::MigrationState::Pending => "pending",
+                            nokymac::migrate::MigrationState::ChecksumMismatch => "checksum_mismatch",
+                        };
+                        format!(
+                            "{{\"version\":{},\"checksum\":{},\"state\":\"{}\"}}",
+                            nokyma_json::escape_json_str(&m.version),
+                            nokyma_json::escape_json_str(&m.checksum),
+                            st
+                        )
+                    }).collect();
+                    println!(
+                        "{{\"ok\":{},\"applied_count\":{},\"pending_count\":{},\"mismatch_count\":{},\"migrations\":[{}]}}",
+                        rep.ok, rep.applied_count, rep.pending_count, rep.mismatch_count, items.join(",")
+                    );
+                } else {
+                    println!(
+                        "Migrations: {} applied, {} pending, {} mismatch(es)",
+                        rep.applied_count, rep.pending_count, rep.mismatch_count
+                    );
+                    for m in &rep.migrations {
+                        println!("  [{:?}] {} ({})", m.state, m.version, &m.checksum[..12]);
+                    }
+                }
+            }
+            Err(e) => {
+                if json_mode {
+                    println!("{{\"ok\":false,\"error\":{}}}", nokyma_json::escape_json_str(&e));
+                } else {
+                    eprintln!("❌ {}", e);
+                }
+                process::exit(1);
+            }
+        },
+        "verify" => match nokymac::migrate::migrate_verify(&pool, dir_path, &table) {
+            Ok(rep) => {
+                if json_mode {
+                    println!(
+                        "{{\"ok\":true,\"applied_count\":{},\"pending_count\":{},\"mismatch_count\":0}}",
+                        rep.applied_count, rep.pending_count
+                    );
+                } else {
+                    println!(
+                        "✅ Migration checksums verified ({} applied, {} pending).",
+                        rep.applied_count, rep.pending_count
+                    );
+                }
+            }
+            Err(e) => {
+                if json_mode {
+                    println!("{{\"ok\":false,\"error\":{}}}", nokyma_json::escape_json_str(&e));
+                } else {
+                    eprintln!("❌ {}", e);
+                }
+                process::exit(1);
+            }
+        },
+        other => {
+            eprintln!("❌ Acción desconocida en 'migrate': {} (esperado: up|status|verify)", other);
+            process::exit(1);
+        }
+    }
 }
 
 fn extract_global_lang(raw_args: &[String]) -> (Vec<String>, Lang) {
@@ -434,6 +588,10 @@ fn main() {
     }
     if command == "pkg" {
         handle_pkg_subcommand(&args[2..]);
+        return;
+    }
+    if command == "migrate" {
+        handle_migrate_subcommand(&args[2..]);
         return;
     }
     if command == "mcp" {
