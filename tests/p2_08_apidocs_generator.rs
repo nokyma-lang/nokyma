@@ -76,7 +76,7 @@ fn test_cli_nokymac_doc_subcomando_end_to_end() {
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("6 módulos"));
+    assert!(stdout.contains("7 módulos"));
     assert!(stdout.contains("8 endpoints OpenAPI 3.1"));
     assert!(out_dir.join("index.html").exists());
     assert!(out_dir.join("openapi.json").exists());
