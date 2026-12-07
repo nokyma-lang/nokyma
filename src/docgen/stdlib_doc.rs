@@ -6,6 +6,7 @@ use crate::stdlib::docs_catalog::lookup_primitive_doc;
 use crate::stdlib::{self, StdlibSignature};
 
 pub struct StdlibCategory {
+    pub domain: &'static str,
     pub title: &'static str,
     pub description: &'static str,
     pub functions: Vec<StdlibFnDoc>,
@@ -162,22 +163,46 @@ fn build_poly_doc(name: &'static str, sig: &'static str, linear_note: &'static s
     }
 }
 
+fn category_domain(cat: &str) -> &'static str {
+    match cat {
+        "Core Primitives, Strings & Concurrency"
+        | "2D Contiguous Matrix & Perceus Zero-Copy (unique Matrix)" => "Core, Collections & Concurrency",
+        "Canonical JSON & Single-Pass JsonDoc Tree (RFC 8259)"
+        | "Declarative Validation & 8-Language i18n Errors" => "Data, JSON & Validation",
+        "PostgreSQL v3.0 & Linear Outbox (PgCap / unique PgTx)"
+        | "MongoDB 7 CQRS Read Model (MongoCap / OP_MSG + BSON)"
+        | "Transactional In-Memory KV Store (KvStore / unique KvTx)"
+        | "Atomic Sandboxed Filesystem (FsCap)" => "Databases & Storage",
+        "HTTP/1.1 REST Server & Client (NetCap / unique HttpReply)"
+        | "Raw NetCap TCP Kernel (Native Protocols)"
+        | "Multi-Agent Queues with Drop Requeue & DLQ (QueueCap)"
+        | "Secure Enterprise Protocols (SftpCap / EmailCap)" => "Web, APIs & Protocols",
+        "Zero-Trust Capabilities (FsCap, NetCap, EnvCap)"
+        | "Cryptography & Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)"
+        | "Multi-Stage CI/CD Configuration (ConfigCap)" => "Security, Capabilities & Config",
+        _ => "Observability & Global i18n",
+    }
+}
+
 pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
     let ordered_cats = [
         "Core Primitives, Strings & Concurrency",
-        "Zero-Trust Capabilities (FsCap, NetCap, EnvCap)",
-        "Multi-Stage CI/CD Configuration (ConfigCap)",
-        "Global i18n, Exact ISO 4217 Money & ClockCap",
+        "2D Contiguous Matrix & Perceus Zero-Copy (unique Matrix)",
         "Canonical JSON & Single-Pass JsonDoc Tree (RFC 8259)",
-        "HTTP/1.1 REST Server & Client (NetCap / unique HttpReply)",
+        "Declarative Validation & 8-Language i18n Errors",
         "PostgreSQL v3.0 & Linear Outbox (PgCap / unique PgTx)",
         "MongoDB 7 CQRS Read Model (MongoCap / OP_MSG + BSON)",
-        "Cryptography & Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)",
-        "Atomic Sandboxed Filesystem (FsCap)",
         "Transactional In-Memory KV Store (KvStore / unique KvTx)",
+        "Atomic Sandboxed Filesystem (FsCap)",
+        "HTTP/1.1 REST Server & Client (NetCap / unique HttpReply)",
+        "Raw NetCap TCP Kernel (Native Protocols)",
         "Multi-Agent Queues with Drop Requeue & DLQ (QueueCap)",
         "Secure Enterprise Protocols (SftpCap / EmailCap)",
-        "2D Contiguous Matrix & Perceus Zero-Copy (unique Matrix)",
+        "Zero-Trust Capabilities (FsCap, NetCap, EnvCap)",
+        "Cryptography & Multi-Agent Integrity (Ed25519 / SHA-256 / HMAC)",
+        "Multi-Stage CI/CD Configuration (ConfigCap)",
+        "Enterprise Observability (Structured JSON Logs & Prometheus)",
+        "Global i18n, Exact ISO 4217 Money & ClockCap",
     ];
 
     let all_sigs = stdlib::fixed_signatures();
@@ -228,6 +253,7 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
 
         if !fns.is_empty() {
             out.push(StdlibCategory {
+                domain: category_domain(cat),
                 title: cat,
                 description: category_description(cat),
                 functions: fns,

@@ -21,12 +21,13 @@ Nokyma (`.nk`) is engineered from first principles for **LLM-to-LLM collaboratio
 3. **Native LLM-to-LLM Contract Protocol (Anti Prompt-Injection)**: `requires` / `ensures` / `where` + `nokymac inspect --json` + `nokymac mcp` let Agent A hand Agent B **only verified interfaces** — cutting context tokens by ~90% without reading untrusted implementations.
 4. **Zero-Drift Code, OpenAPI & LLM Corpus**: `nokymac doc` emits the versioned human API Portal, OpenAPI 3.1 spec, and `llms.txt` directly from the verified AST — making stale documentation structurally impossible.
 5. **Zero-Trust Supply Chain & Deterministic Auditing**: Ed25519 (RFC 8032) AST-anchored packages + `nokyma.toml` / `nokyma.lock` + `allow_caps = ["PURE_COMPUTATION"]` + CI-verified multi-stage `ConfigCap` (`check-config`) + canonical JSON ensure deterministic, auditable builds for regulated industries.
-6. **Batteries-Included Production Runtime (Zero Bloat)**: **177 stdlib primitives** across 11 zero-dependency crates (`Map`, `JsonDoc` `O(1)`, PostgreSQL + Outbox + MongoDB, HTTP + TLS 1.3, Queue, SFTP, Email, exact ISO 4217 `Money`, 13 CLDR locales, 22 IANA TZs with DST) + Native AOT `-O3` SIMD matching Rust (`98.8 ms` vs `98.9 ms`, `1.8x` faster than Go, `52x`–`641x` faster than Python).
-7. **Deterministic Self-Healing Loop & Complete DX**: 39 stable diagnostic codes (`NK0001`–`NK2900`) in **8 languages**, `nokymac explain --json`, canonical `nokymac fmt`, native `nokymac lsp`, VS Code & IntelliJ plugins, first-class `nokymac test` (`--json`/`--junit`), and a versioned Javadoc/Rustdoc-style API Portal.
+6. **Zero Framework Fatigue & Single Source of Truth (`where`)**: One canonical formatter, test runner, error model, capability model, and zero-reflection validation system (`where` constraints drive runtime checks, OpenAPI 3.1 schemas, and LLM contracts simultaneously — eliminating library hallucination).
+7. **Batteries-Included Production Runtime (Zero Bloat)**: **183 stdlib primitives** grouped by functional domain across zero-dependency crates + self-hosted `std/*.nk` + Native AOT `-O3` SIMD (`1.4 MB` stripped ELF, `8 ms` / 1,000 enterprise quotes).
+8. **Deterministic Self-Healing Loop & Complete DX**: 39 stable diagnostic codes (`NK0001`–`NK2900`) in **8 languages**, `nokymac explain --json`, canonical `nokymac fmt`, native `nokymac lsp`, VS Code & IntelliJ plugins, first-class `nokymac test` (`--json`/`--junit`), and a versioned API Portal.
 
-### Architecture: Host Compiler (Rust) vs Applications (Nokyma `.nk`)
-- **Implemented in Rust**: The `nokymac` compiler (lexer, parser, type & Perceus checker, VM, C11 AOT backend), CLI tooling (`fmt`, `lsp`, `test`, `doc`, `mcp`, `pkg`), and the 11 zero-dependency low-level runtime crates (`crates/nokyma-*`) — just as CPython is written in C and V8 in C++.
-- **Written in Nokyma (`.nk`)**: Business applications, PetShop CQRS microservices, signed vendor libraries, native `test "..."` suites, LLM eval tasks, and (starting in Phase 9) self-hosted `std/*.nk` modules.
+### Architecture: Minimal Host Kernel (Rust) vs Protocols, Stdlib & Apps (Nokyma `.nk`)
+- **Host Compiler & Minimal Kernel (Rust)**: The `nokymac` compiler (lexer, parser, type & Perceus checker, VM, C11 AOT backend), CLI tooling (`fmt`, `lsp`, `test`, `doc`, `mcp`, `pkg`), and the zero-dependency OS/crypto kernel (`crates/nokyma-*`) — just as CPython is written in C and V8 in C++.
+- **Native Nokyma (`.nk`)**: Business applications, PetShop CQRS microservices, signed vendor libraries, native `test "..."` suites, and growing self-hosted `std/*.nk` modules & native protocols (`std/result.nk`, `std/collections.nk`, `std/http_client.nk`, `std/resp.nk`, `std/validation.nk`).
 
 ---
 
@@ -34,9 +35,9 @@ Nokyma (`.nk`) is engineered from first principles for **LLM-to-LLM collaboratio
 
 | Repository | Role |
 | :--- | :--- |
-| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(this repo)* | Core compiler (`nokymac`), 11 zero-dependency stdlib crates, `fmt`/`lsp`/`test`, Ed25519 registry, IDE plugins (VS Code & IntelliJ), MCP server, Versioned API Portal, and GitHub Releases. |
+| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(this repo)* | Core compiler (`nokymac`), zero-dependency kernel crates, self-hosted `std/*.nk`, `fmt`/`lsp`/`test`, Ed25519 registry, IDE plugins (VS Code & IntelliJ), MCP server, Versioned API Portal, and GitHub Releases. |
 | [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) | Standalone 8-language interactive Web Playground & sandboxed execution server consuming `nokymac` releases. |
-| [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) | Production `.nk` applications (PetShop CQRS with PostgreSQL 16 + Outbox + MongoDB 7 + 8-language i18n, Ed25519 signed packages, AOT benchmarks). |
+| [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) | Production `.nk` applications (PetShop CQRS with PostgreSQL 16 + Outbox + MongoDB 7 + 8-language i18n + its own OpenAPI 3.1 docs, Ed25519 signed packages, AOT benchmarks). |
 
 ---
 
@@ -52,6 +53,7 @@ flowchart LR
     P6 --> P7["Phase 7 ✅<br/>Portal v2, fmt, lsp,<br/>test & Registry"]
     P7 --> P8["Phase 8 ✅<br/>Map/Result/?, TLS 1.3,<br/>VS Code & IntelliJ"]
     P8 --> P9["Phase 9 ✅<br/>Full-Stack AOT, PgPool,<br/>Observability & std.nk"]
+    P9 --> P10["Phase 10 🚧<br/>Native Protocols, i18n<br/>Validation & Live AOT HTTP"]
 ```
 
 ---

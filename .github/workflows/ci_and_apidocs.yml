@@ -83,10 +83,12 @@ jobs:
           /tmp/cotizador_ci
           cargo run --locked -- fmt --check demo/native_tests
           cargo run --locked -- test demo/native_tests
+          cargo run --locked -- fmt --check std
+          cargo run --locked -- test std
 
       - name: Verify docs/api is deterministic and up-to-date
         run: |
-          cargo run --locked -- doc --out docs/api demo
+          cargo run --locked -- doc --out docs/api std
           git diff --exit-code docs/api
 
       - name: Assemble Versioned GitHub Pages API Portal + Compiler Rustdoc
@@ -98,8 +100,8 @@ jobs:
           rm -rf target/pages target/current_site target/docs_archive
           mkdir -p target/current_site/rustdoc target/pages
 
-          # Build current version portal + rustdoc
-          cargo run --locked -- doc --out target/current_site demo
+          # Build current version core portal (std/) + rustdoc
+          cargo run --locked -- doc --out target/current_site std
           cargo doc --workspace --no-deps --locked
           cp -r target/doc/. target/current_site/rustdoc/
 

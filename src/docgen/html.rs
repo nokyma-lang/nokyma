@@ -441,8 +441,7 @@ pub fn render_portal_html(
       <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span data-i18n="navStart">Getting Started</span><span>▾</span></div>
       <div class="nav-items">
         <button class="nav-item active" data-view="overview" onclick="showView('overview')"><span class="label" data-i18n="navOverview">Overview &amp; Artifacts</span></button>
-        <button class="nav-item" data-view="rest-api" onclick="showView('rest-api')"><span class="label">REST OpenAPI 3.1</span><span class="count-pill">{ep_count}</span></button>
-      </div>
+{rest_nav}      </div>
     </div>
 
     <div class="nav-group">
@@ -454,20 +453,41 @@ pub fn render_portal_html(
         <button class="nav-item" data-view="guide-types" onclick="showView('guide-types')"><span class="label" data-i18n="gTypes">4. Structs, ADTs &amp; match</span></button>
         <button class="nav-item" data-view="guide-linearity" onclick="showView('guide-linearity')"><span class="label" data-i18n="gLin">5. Interfaces, Perceus &amp; Caps</span></button>
         <button class="nav-item" data-view="guide-testing" onclick="showView('guide-testing')"><span class="label" data-i18n="gTest">6. Native Tests &amp; Tooling</span></button>
-        <button class="nav-item" data-view="guide-errors" onclick="showView('guide-errors')"><span class="label" data-i18n="gErrors">7. Error Handling (Result &amp; ?)</span></button>
+        <button class="nav-item" data-view="guide-errors" onclick="showView('guide-errors')"><span class="label" data-i18n="gErrors">7. Error Handling (Don't Panic)</span></button>
+        <button class="nav-item" data-view="guide-validation" onclick="showView('guide-validation')"><span class="label" data-i18n="gVal">8. Declarative Validation (i18n)</span></button>
       </div>
     </div>
-
-    <div class="nav-group">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span data-i18n="navStdlib">Stdlib Reference ({prim_count})</span><span>▾</span></div>
-      <div class="nav-items">
 "##,
         version = version,
-        ep_count = endpoints.len(),
-        prim_count = total_primitives
+        rest_nav = if endpoints.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "        <button class=\"nav-item\" data-view=\"rest-api\" onclick=\"showView('rest-api')\"><span class=\"label\">REST OpenAPI 3.1</span><span class=\"count-pill\">{}</span></button>\n",
+                endpoints.len()
+            )
+        }
     ));
 
+    // Group stdlib categories into 6 Functional Domain nav groups
+    let mut current_domain: Option<&str> = None;
     for (idx, cat) in categories.iter().enumerate() {
+        if current_domain != Some(cat.domain) {
+            if current_domain.is_some() {
+                html.push_str("      </div>\n    </div>\n");
+            }
+            let dom_total: usize = categories
+                .iter()
+                .filter(|c| c.domain == cat.domain)
+                .map(|c| c.functions.len())
+                .sum();
+            html.push_str(&format!(
+                "    <div class=\"nav-group\">\n      <div class=\"nav-group-hdr\" onclick=\"this.parentElement.classList.toggle('collapsed')\"><span>{} ({})</span><span>▾</span></div>\n      <div class=\"nav-items\">\n",
+                esc_html(cat.domain),
+                dom_total
+            ));
+            current_domain = Some(cat.domain);
+        }
         let id = slugify("cat", idx);
         html.push_str(&format!(
             "        <button class=\"nav-item\" data-view=\"{id}\" onclick=\"showView('{id}')\"><span class=\"label\" title=\"{title}\">{title}</span><span class=\"count-pill\">{cnt}</span></button>\n",
@@ -476,12 +496,12 @@ pub fn render_portal_html(
             cnt = cat.functions.len()
         ));
     }
+    if current_domain.is_some() {
+        html.push_str("      </div>\n    </div>\n");
+    }
 
     html.push_str(&format!(
-        r##"      </div>
-    </div>
-
-    <div class="nav-group collapsed">
+        r##"    <div class="nav-group collapsed">
       <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Modules &amp; Contracts ({mod_count})</span><span>▾</span></div>
       <div class="nav-items">
 "##,
@@ -726,38 +746,53 @@ fn read_config(fs: FsCap) -> String {
 
     <section id="view-guide-errors" class="view-pane">
       <div class="section-hdr">
-        <h2 data-i18n="gErrorsTitle">7. Error Handling (Result, ? &amp; Why No Exceptions)</h2>
-        <p data-i18n="gErrorsDesc">Nokyma intentionally has <strong>no <code>try/catch/throw</code> exceptions</strong>. Recoverable failures are explicit values (<code>Result</code> / <code>JsonParseResult</code>) checked exhaustively by the compiler, while <code>?</code> propagates errors early and triggers deterministic Perceus <code>Drop</code> cleanup.</p>
+        <h2 data-i18n="gErrorsTitle">7. Error Handling — Coming from Java / TS / Python? Don't Panic</h2>
+        <p data-i18n="gErrorsDesc">Nokyma intentionally omits <code>try/catch/throw</code>. Every recoverable error is an explicit value checked by the compiler, resource cleanup is automatic via Perceus <code>unique</code>, and <code>?</code> + <code>err_context</code> eliminates boilerplate.</p>
       </div>
-      <div class="card searchable-item" data-kind="Language Guide" data-title="Error Handling Result Try Operator No Exceptions">
-        <pre>// Why NO exceptions?
-// 1. Perceus Linearity: unique resources (PgTx, HttpReply) get deterministic
-//    ROLLBACK / HTTP 500 on early return without stack-unwinding tables.
-// 2. AI-First Clarity: Every failure path is visible in the function signature.
-// 3. Minimal AOT Footprint: Zero RTTI / unwinding overhead in C11 native binaries.
+      <div class="card searchable-item" data-kind="Language Guide" data-title="Don't Panic Error Handling Migration Table Java TypeScript Python">
+        <table style="width:100%;border-collapse:collapse;font-size:0.86rem;margin-bottom:0.85rem;">
+          <thead>
+            <tr style="border-bottom:1px solid var(--border);text-align:left;">
+              <th style="padding:0.45rem;">Java / TS / Python</th>
+              <th style="padding:0.45rem;">Nokyma Idiomatic Equivalent</th>
+              <th style="padding:0.45rem;">Guarantee</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr style="border-bottom:1px solid var(--border);"><td style="padding:0.45rem;"><code>try { ... } catch (e)</code></td><td style="padding:0.45rem;"><code>match f() { Ok(v) =&gt; ..., Err(e) =&gt; ... }</code></td><td style="padding:0.45rem;">Exhaustive compile-time check</td></tr>
+            <tr style="border-bottom:1px solid var(--border);"><td style="padding:0.45rem;"><code>throws IOException</code> / rethrow</td><td style="padding:0.45rem;"><code>err_context(f(), "loading order")?</code></td><td style="padding:0.45rem;">Visible in signature, zero unwinding</td></tr>
+            <tr style="border-bottom:1px solid var(--border);"><td style="padding:0.45rem;"><code>finally { tx.close(); }</code></td><td style="padding:0.45rem;">Automatic via <code>unique</code> Perceus Drop</td><td style="padding:0.45rem;">Guaranteed ROLLBACK / HTTP 500</td></tr>
+            <tr style="border-bottom:1px solid var(--border);"><td style="padding:0.45rem;"><code>IllegalArgumentException</code></td><td style="padding:0.45rem;"><code>where</code> + <code>val_check</code> (HTTP 400 JSON)</td><td style="padding:0.45rem;">Accumulates all field errors (i18n)</td></tr>
+            <tr><td style="padding:0.45rem;"><code>AssertionError</code> (bug)</td><td style="padding:0.45rem;"><code>requires</code> / <code>ensures</code> / <code>assert</code></td><td style="padding:0.45rem;">Fail-fast with exit code 2</td></tr>
+          </tbody>
+        </table>
+        <pre>fn parse_port(raw_json: String) -> JsonParseResult {
+    // `?` + `err_context` unwraps JsonOk(doc) or returns enriched JsonInvalid immediately
+    let doc = err_context(json_parse(raw_json), "reading server config")?
+    return JsonParseResult::JsonOk(doc)
+}</pre>
+      </div>
+    </section>
 
-fn parse_port(raw_json: String) -> Result {
-    // `?` unwraps JsonOk(doc) or returns JsonInvalid(...) immediately
-    let doc = json_parse(raw_json)?
-    let port = jdoc_int(doc, "port")
-    if port &lt;= 0 {
-        return Err("port must be positive")
-    }
-    return Ok(port)
+    <section id="view-guide-validation" class="view-pane">
+      <div class="section-hdr">
+        <h2 data-i18n="gValTitle">8. Declarative Validation (Zero-Reflection &amp; 8-Language i18n)</h2>
+        <p data-i18n="gValDesc">Replace runtime-reflection validators (like Hibernate Validator) with compile-time <code>where</code> constraints on <code>struct</code> fields (auto-exported to OpenAPI 3.1) and accumulating 8-language <code>ValidationResult</code> responses.</p>
+      </div>
+      <div class="card searchable-item" data-kind="Language Guide" data-title="Declarative Validation Hibernate Validator i18n where struct">
+        <pre>struct CreatePetRequest {
+    name: String where value.length &gt;= 2 and value.length &lt;= 80,
+    owner_email: String where str_is_email(value),
+    price_cents: Int where value &gt; 0
 }
 
-fn boot(raw_json: String) -> Int {
-    return match parse_port(raw_json) {
-        Ok(p) =&gt; p,
-        Err(reason) =&gt; {
-            print("Invalid config: " + reason)
-            return 8080
-        }
-    }
-}
-
-// For unrecoverable programming bugs / violated invariants, use contracts or assert:
-// requires x &gt; 0   /   assert(cond, "invariant broken")</pre>
+// Accumulate ALL field errors at once and render localized JSON for HTTP 400:
+// let v = val_new()
+//     |&gt; val_check("owner_email", str_is_email(email), "INVALID_EMAIL")
+//     |&gt; val_check("price_cents", price &gt; 0, "MIN_VALUE")
+// if not val_is_ok(v) {
+//     return val_errors_json_i18n(v, lang) // Localized in en, es, fr, de, pt, it, ja, zh!
+// }</pre>
       </div>
     </section>
 "##,
@@ -959,23 +994,27 @@ fn boot(raw_json: String) -> Int {
       navStart: 'Getting Started', navOverview: 'Overview & Artifacts', navGuide: 'Language Guide (Basics)',
       gBasics: '1. Types & Variables', gControl: '2. Control Flow (if / while)', gFn: '3. Functions, Pipelines & Contracts',
       gTypes: '4. Structs, ADTs & match', gLin: '5. Interfaces, Perceus & Caps', gTest: '6. Native Tests & Tooling',
-      gErrors: '7. Error Handling (Result & ?)',
+      gErrors: '7. Error Handling (Don\'t Panic)', gVal: '8. Declarative Validation (i18n)',
       gBasicsTitle: '1. Basic Data Types & Variables', gControlTitle: '2. Control Flow (if / else, while, break, continue)',
       gFnTitle: '3. Functions, Pipelines (|>) & Contracts', gTypesTitle: '4. Structs, Sum Types (ADTs) & Exhaustive match',
       gLinTitle: '5. Interfaces, Perceus Linear Memory & Capabilities', gTestTitle: '6. First-Class Native Tests & CLI Tooling',
-      gErrorsTitle: '7. Error Handling (Result, ? & Why No Exceptions)',
-      gErrorsDesc: 'Nokyma intentionally has no try/catch/throw exceptions. Recoverable failures are explicit values (Result / JsonParseResult) checked exhaustively by the compiler, while ? propagates errors early with deterministic Perceus Drop cleanup.'
+      gErrorsTitle: '7. Error Handling — Coming from Java / TS / Python? Don\'t Panic',
+      gErrorsDesc: 'Nokyma intentionally omits try/catch/throw. Every recoverable error is an explicit value checked by the compiler, resource cleanup is automatic via Perceus unique, and ? + err_context eliminates boilerplate.',
+      gValTitle: '8. Declarative Validation (Zero-Reflection & 8-Language i18n)',
+      gValDesc: 'Replace runtime-reflection validators (like Hibernate Validator) with compile-time where constraints on struct fields and accumulating 8-language ValidationResult responses.'
     },
     es: {
       navStart: 'Primeros Pasos', navOverview: 'Resumen y Artefactos', navGuide: 'Guía del Lenguaje (Básicos)',
       gBasics: '1. Tipos y Variables', gControl: '2. Control de Flujo (if / while)', gFn: '3. Funciones, Pipelines y Contratos',
       gTypes: '4. Structs, ADTs y match', gLin: '5. Interfaces, Perceus y Caps', gTest: '6. Tests Nativos y Herramientas',
-      gErrors: '7. Manejo de Errores (Result y ?)',
+      gErrors: '7. Manejo de Errores (Sin Pánico)', gVal: '8. Validación Declarativa (i18n)',
       gBasicsTitle: '1. Tipos de Datos Básicos y Variables', gControlTitle: '2. Control de Flujo (if / else, while, break, continue)',
       gFnTitle: '3. Funciones, Pipelines (|>) y Contratos', gTypesTitle: '4. Structs, Tipos Suma (ADTs) y match Exhaustivo',
       gLinTitle: '5. Interfaces, Memoria Lineal Perceus y Capacidades', gTestTitle: '6. Tests Nativos de Primera Clase y CLI',
-      gErrorsTitle: '7. Manejo de Errores (Result, ? y por qué NO hay excepciones)',
-      gErrorsDesc: 'Nokyma omite deliberadamente try/catch/throw. Los errores recuperables son valores explícitos (Result / JsonParseResult) verificados exhaustivamente por el compilador, y ? los propaga temprano con limpieza determinista Perceus.'
+      gErrorsTitle: '7. Manejo de Errores — ¿Vienes de Java / TS / Python? Que no cunda el pánico',
+      gErrorsDesc: 'Nokyma omite deliberadamente try/catch/throw. Todo fallo recuperable es un valor explícito verificado en compilación, la limpieza es automática con Perceus unique y ? + err_context elimina el boilerplate.',
+      gValTitle: '8. Validación Declarativa (Sin Reflexión e i18n en 8 Idiomas)',
+      gValDesc: 'Sustituye validadores por reflexión (como Hibernate Validator) por cláusulas where en campos de struct (exportadas a OpenAPI 3.1) y respuestas ValidationResult localizadas en 8 idiomas.'
     }
   };
   const langSelect = document.getElementById('langSelect');
