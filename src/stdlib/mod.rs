@@ -10,6 +10,7 @@ pub mod json;
 pub mod json_doc;
 pub mod kv_tx;
 pub mod mongodb;
+pub mod net_raw;
 pub mod observability;
 pub mod postgres;
 pub mod protocols;
@@ -82,6 +83,7 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
         "PgCap",
         "PgTx",
         "MongoCap",
+        "TcpConn",
     ]
 }
 
@@ -1116,6 +1118,46 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_simple("PgCap")],
             return_type: t_simple("Map"),
         },
+        StdlibSignature {
+            name: "tcp_connect",
+            params: vec![t_simple("NetCap"), t_simple("String")],
+            return_type: t_simple("TcpConn"),
+        },
+        StdlibSignature {
+            name: "tcp_write",
+            params: vec![t_simple("TcpConn"), t_simple("String")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "tcp_read",
+            params: vec![t_simple("TcpConn"), t_simple("Int")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "tcp_close",
+            params: vec![t_simple("TcpConn")],
+            return_type: t_simple("Unit"),
+        },
+        StdlibSignature {
+            name: "str_contains",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "str_index_of",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "str_trim",
+            params: vec![t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "str_split",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_list(t_simple("String")),
+        },
     ]
 }
 
@@ -1132,6 +1174,12 @@ pub fn call_stdlib(
     }
     if let Some(res) = observability::try_call_observability(func_name, &eval_args) {
         return res;
+    }
+    if func_name.starts_with("tcp_") {
+        if let Some(res) = net_raw::try_call_tcp(func_name, &eval_args) {
+            return res;
+        }
+        return Err(format!("Unknown tcp function: {}", func_name));
     }
     if let Some(res) = caps::try_call_caps(func_name, &eval_args) {
         return res;

@@ -21,6 +21,55 @@ pub fn lookup_primitive_doc(name: &str) -> Option<PrimitiveDocMeta> {
 
 /// Catálogo completo de las 121 primitivas nativas y polimórficas de Nokyma.
 pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
+    // --- Raw NetCap TCP Kernel & Protocol String Helpers (8) ---
+    PrimitiveDocMeta {
+        name: "tcp_connect",
+        param_names: &["net", "addr"],
+        summary: "Opens a raw TCP socket to `addr` (`host:port`) strictly confined by `NetCap`, enabling native wire protocols in `.nk`.",
+        example: "fn open_socket(net: NetCap) -> TcpConn {\n    return tcp_connect(net, \"127.0.0.1:6379\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "tcp_write",
+        param_names: &["conn", "data"],
+        summary: "Writes UTF-8/ASCII protocol bytes to an open `TcpConn` and flushes immediately, returning bytes written.",
+        example: "fn send_ping(conn: TcpConn) -> Int {\n    return tcp_write(conn, \"*1\\r\\n$4\\r\\nPING\\r\\n\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "tcp_read",
+        param_names: &["conn", "max_bytes"],
+        summary: "Reads up to `max_bytes` from an open `TcpConn` and returns the received chunk as a `String`.",
+        example: "fn read_reply(conn: TcpConn) -> String {\n    return tcp_read(conn, 4096)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "tcp_close",
+        param_names: &["conn"],
+        summary: "Closes an open `TcpConn` socket handle immediately.",
+        example: "fn close_socket(conn: TcpConn) {\n    tcp_close(conn)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "str_contains",
+        param_names: &["text", "sub"],
+        summary: "Returns `true` if `text` contains substring `sub`.",
+        example: "test \"str contains\" {\n    assert(str_contains(\"HTTP/1.1 200 OK\", \"200\"), \"contains 200\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "str_index_of",
+        param_names: &["text", "sub"],
+        summary: "Returns the 0-based character index of the first occurrence of `sub` in `text`, or `-1` if absent.",
+        example: "test \"str index of\" {\n    assert(str_index_of(\"a:b\", \":\") == 1, \"colon index\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "str_trim",
+        param_names: &["text"],
+        summary: "Returns `text` with leading and trailing ASCII/Unicode whitespace stripped.",
+        example: "test \"str trim\" {\n    assert(str_trim(\"  ok \\r\\n\") == \"ok\", \"trimmed\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "str_split",
+        param_names: &["text", "sep"],
+        summary: "Splits `text` by delimiter `sep` and returns a `List[String]`.",
+        example: "test \"str split\" {\n    let parts = str_split(\"a,b,c\", \",\")\n    assert(parts.length == 3, \"3 parts\")\n}",
+    },
     // --- Observability & Pool Metrics (5) ---
     PrimitiveDocMeta {
         name: "log_json",

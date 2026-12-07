@@ -241,6 +241,34 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             }
             _ => Err("str_slice espera (String, Int, Int)".into()),
         }),
+        "str_contains" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::String(s)), Some(Value::String(sub))) => {
+                Ok(Value::Bool(s.contains(sub.as_str())))
+            }
+            _ => Err("str_contains expects (String, String)".into()),
+        }),
+        "str_index_of" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::String(s)), Some(Value::String(sub))) => {
+                let idx = s
+                    .find(sub.as_str())
+                    .map(|byte_idx| s[..byte_idx].chars().count() as i64)
+                    .unwrap_or(-1);
+                Ok(Value::Int(idx))
+            }
+            _ => Err("str_index_of expects (String, String)".into()),
+        }),
+        "str_trim" => Some(match eval_args.first() {
+            Some(Value::String(s)) => Ok(Value::String(s.trim().to_string())),
+            _ => Err("str_trim expects (String)".into()),
+        }),
+        "str_split" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::String(s)), Some(Value::String(sep))) => Ok(Value::List(
+                s.split(sep.as_str())
+                    .map(|p| Value::String(p.to_string()))
+                    .collect(),
+            )),
+            _ => Err("str_split expects (String, String)".into()),
+        }),
         _ => None,
     }
 }

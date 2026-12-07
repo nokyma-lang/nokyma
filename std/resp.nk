@@ -1,0 +1,51 @@
+/// Encodes a single RESP2 bulk string frame (`$len\r\nval\r\n`).
+fn resp_bulk(s: String) -> String {
+    return "$" + to_string(s.length) + "\r\n" + s + "\r\n"
+}
+
+/// Parses a RESP2 simple string (`+PONG\r\n`) or bulk string (`$len\r\nval\r\n`).
+fn resp_parse_reply(raw: String) -> String {
+    if str_starts_with(raw, "+") {
+        let end = str_index_of(raw, "\r\n")
+        if end > 1 {
+            return str_slice(raw, 1, end)
+        }
+        return str_trim(str_slice(raw, 1, raw.length))
+    }
+    if str_starts_with(raw, "$") {
+        let first_crlf = str_index_of(raw, "\r\n")
+        if first_crlf >= 0 {
+            let rest = str_slice(raw, first_crlf + 2, raw.length)
+            let second_crlf = str_index_of(rest, "\r\n")
+            if second_crlf >= 0 {
+                return str_slice(rest, 0, second_crlf)
+            }
+            return str_trim(rest)
+        }
+    }
+    return str_trim(raw)
+}
+
+/// Sends a native RESP2 `PING` command over a NetCap-confined TCP socket.
+fn resp_ping(net: NetCap, addr: String) -> String {
+    let conn = tcp_connect(net, addr)
+    let _ = tcp_write(conn, "*1\r\n" + resp_bulk("PING"))
+    let raw = tcp_read(conn, 4096)
+    tcp_close(conn)
+    return resp_parse_reply(raw)
+}
+
+/// Sends a native RESP2 `GET <key>` command over a NetCap-confined TCP socket.
+fn resp_get(net: NetCap, addr: String, key: String) -> String {
+    let conn = tcp_connect(net, addr)
+    let _ = tcp_write(conn, "*2\r\n" + resp_bulk("GET") + resp_bulk(key))
+    let raw = tcp_read(conn, 16384)
+    tcp_close(conn)
+    return resp_parse_reply(raw)
+}
+
+test "std/resp encodes and parses RESP2 wire frames natively" {
+    assert(resp_bulk("PING") == "$4\r\nPING\r\n", "bulk frame")
+    assert(resp_parse_reply("+PONG\r\n") == "PONG", "simple string")
+    assert(resp_parse_reply("$5\r\nhello\r\n") == "hello", "bulk string reply")
+}

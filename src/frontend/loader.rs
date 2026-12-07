@@ -142,7 +142,7 @@ fn load_recursive(
     for decl in ast.declarations {
         match decl.node {
             TopLevelDecl::Import(rel_path) => {
-                let target = base_dir.join(&rel_path);
+                let target = resolve_import_target(base_dir, &rel_path);
                 let _ = load_recursive(&target, policy, false, loaded, in_progress, merged_decls)?;
             }
             other => {
@@ -157,4 +157,25 @@ fn load_recursive(
     in_progress.remove(&canonical);
     loaded.insert(canonical);
     Ok(source)
+}
+
+fn resolve_import_target(base_dir: &Path, rel_path: &str) -> PathBuf {
+    let normalized = if rel_path.ends_with(".nk") {
+        rel_path.to_string()
+    } else {
+        format!("{}.nk", rel_path)
+    };
+    if normalized.starts_with("std/") {
+        if let Ok(cwd) = std::env::current_dir() {
+            let p = cwd.join(&normalized);
+            if p.exists() {
+                return p;
+            }
+        }
+        let manifest_p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(&normalized);
+        if manifest_p.exists() {
+            return manifest_p;
+        }
+    }
+    base_dir.join(rel_path)
 }

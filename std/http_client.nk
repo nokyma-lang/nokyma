@@ -1,0 +1,49 @@
+struct NativeHttpResponse {
+    status: Int,
+    body: String
+}
+
+/// Parses a raw HTTP/1.1 wire response into status code and body.
+fn parse_http_response(raw: String) -> NativeHttpResponse {
+    let sep = str_index_of(raw, "\r\n\r\n")
+    let head = if sep >= 0 {
+        str_slice(raw, 0, sep)
+    } else {
+        raw
+    }
+    let body = if sep >= 0 {
+        str_slice(raw, sep + 4, raw.length)
+    } else {
+        ""
+    }
+    let lines = str_split(head, "\r\n")
+    let status_line = if lines.length > 0 {
+        lines[0]
+    } else {
+        ""
+    }
+    let parts = str_split(status_line, " ")
+    let code = if parts.length >= 2 {
+        to_int(parts[1])
+    } else {
+        0
+    }
+    return NativeHttpResponse { status: code, body: body }
+}
+
+/// Executes a real HTTP/1.1 GET request over raw TCP confined by NetCap.
+fn http_native_get(net: NetCap, host_port: String, path: String) -> NativeHttpResponse {
+    let conn = tcp_connect(net, host_port)
+    let req = "GET " + path + " HTTP/1.1\r\nHost: " + host_port + "\r\nConnection: close\r\n\r\n"
+    let _ = tcp_write(conn, req)
+    let raw = tcp_read(conn, 65536)
+    tcp_close(conn)
+    return parse_http_response(raw)
+}
+
+test "std/http_client parses HTTP/1.1 wire response natively" {
+    let raw = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"ok\":true}"
+    let res = parse_http_response(raw)
+    assert(res.status == 200, "status 200")
+    assert(res.body == "{\"ok\":true}", "json body")
+}

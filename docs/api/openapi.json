@@ -7,7 +7,7 @@
   },
   "components": {
     "schemas": {
-
+      "NativeHttpResponse": {"properties":{"body": {"type":"string"}, "status": {"type":"integer"}},"required":["body", "status"],"type":"object"}
     },
     "securitySchemes": {
       "NokymaHmacToken": {

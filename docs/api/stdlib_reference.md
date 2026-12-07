@@ -25,6 +25,7 @@
 | `PgCap` | Capacidad de conexión autenticada (SCRAM-SHA-256) a PostgreSQL v3.0. |
 | `PgTx` | Transacción SQL lineal (`unique PgTx`) con `ROLLBACK` automático en `PERCEUS_DROP`. |
 | `MongoCap` | Capacidad de proyección y lectura CQRS sobre MongoDB (`OP_MSG` + `BSON`). |
+| `TcpConn` | Recurso nativo gestionado por el runtime. |
 
 ## 2. Tipos Suma Predeclarados (ADTs sin Excepciones)
 
@@ -295,6 +296,51 @@ fn demo_starts(ruta: String) -> Bool {
 ```nokyma
 fn demo_slice() -> String {
     return str_slice("/pets/pet-01", 6, 12)
+}
+```
+
+#### `fn str_contains(text: String, sub: String) -> Bool`
+
+- **Descripción:** Returns `true` if `text` contains substring `sub`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str contains" {
+    assert(str_contains("HTTP/1.1 200 OK", "200"), "contains 200")
+}
+```
+
+#### `fn str_index_of(text: String, sub: String) -> Int`
+
+- **Descripción:** Returns the 0-based character index of the first occurrence of `sub` in `text`, or `-1` if absent.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str index of" {
+    assert(str_index_of("a:b", ":") == 1, "colon index")
+}
+```
+
+#### `fn str_trim(text: String) -> String`
+
+- **Descripción:** Returns `text` with leading and trailing ASCII/Unicode whitespace stripped.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str trim" {
+    assert(str_trim("  ok \r\n") == "ok", "trimmed")
+}
+```
+
+#### `fn str_split(text: String, sep: String) -> List[String]`
+
+- **Descripción:** Splits `text` by delimiter `sep` and returns a `List[String]`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str split" {
+    let parts = str_split("a,b,c", ",")
+    assert(parts.length == 3, "3 parts")
 }
 ```
 
@@ -1316,6 +1362,54 @@ fn demo_del(net: NetCap, tok: String) -> HttpResult {
 ```nokyma
 fn demo_req(net: NetCap) -> HttpResult {
     return http_request(net, "GET", "http://127.0.0.1:8080/health", "", "")
+}
+```
+
+### Raw NetCap TCP Kernel (Native Protocols)
+
+Polymorphic core primitives, string routing helpers, and Share-Nothing channels.
+
+#### `fn tcp_connect(net: NetCap, addr: String) -> TcpConn`
+
+- **Descripción:** Opens a raw TCP socket to `addr` (`host:port`) strictly confined by `NetCap`, enabling native wire protocols in `.nk`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn open_socket(net: NetCap) -> TcpConn {
+    return tcp_connect(net, "127.0.0.1:6379")
+}
+```
+
+#### `fn tcp_write(conn: TcpConn, data: String) -> Int`
+
+- **Descripción:** Writes UTF-8/ASCII protocol bytes to an open `TcpConn` and flushes immediately, returning bytes written.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn send_ping(conn: TcpConn) -> Int {
+    return tcp_write(conn, "*1\r\n$4\r\nPING\r\n")
+}
+```
+
+#### `fn tcp_read(conn: TcpConn, max_bytes: Int) -> String`
+
+- **Descripción:** Reads up to `max_bytes` from an open `TcpConn` and returns the received chunk as a `String`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn read_reply(conn: TcpConn) -> String {
+    return tcp_read(conn, 4096)
+}
+```
+
+#### `fn tcp_close(conn: TcpConn) -> Unit`
+
+- **Descripción:** Closes an open `TcpConn` socket handle immediately.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn close_socket(conn: TcpConn) {
+    tcp_close(conn)
 }
 ```
 

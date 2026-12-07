@@ -29,6 +29,8 @@ fn categorize_fn(name: &str) -> &'static str {
         "Multi-Stage CI/CD Configuration (ConfigCap)"
     } else if name.starts_with("http_") {
         "HTTP/1.1 REST Server & Client (NetCap / unique HttpReply)"
+    } else if name.starts_with("tcp_") {
+        "Raw NetCap TCP Kernel (Native Protocols)"
     } else if matches!(
         name,
         "fs_sandbox"

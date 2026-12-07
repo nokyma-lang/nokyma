@@ -27,6 +27,7 @@ pub enum NativeHandle {
     MongoCap(Arc<nokyma_mongodb::MongoCapData>),
     ClockCap(Option<i64>),
     Money(nokyma_i18n::money::Money),
+    TcpConn(Arc<std::sync::Mutex<Option<std::net::TcpStream>>>),
 }
 
 impl fmt::Debug for NativeHandle {
@@ -62,6 +63,7 @@ impl fmt::Debug for NativeHandle {
                 nokyma_i18n::money::money_to_decimal_string(m),
                 m.currency_code()
             ),
+            NativeHandle::TcpConn(_) => write!(f, "TcpConn(<socket>)"),
         }
     }
 }

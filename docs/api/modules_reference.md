@@ -17,6 +17,39 @@ fn list_contains_str(xs: List[String], target: String) -> Bool
 fn map_merge_str(base: Map[String, String], override_map: Map[String, String]) -> Map[String, String]
 ```
 
+### `std/http_client.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `NetCap`
+- **Capacidades instanciadas:** `ninguna`
+
+```nokyma
+# Nokyma AI Contract Header: std/http_client.nk
+security_profile: CAPABILITY_GATED (required=[NetCap], minted=[])
+struct NativeHttpResponse = { status: Int, body: String }
+/// Parses a raw HTTP/1.1 wire response into status code and body.
+fn parse_http_response(raw: String) -> NativeHttpResponse
+/// Executes a real HTTP/1.1 GET request over raw TCP confined by NetCap.
+fn http_native_get(net: NetCap, host_port: String, path: String) -> NativeHttpResponse
+```
+
+### `std/resp.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `NetCap`
+- **Capacidades instanciadas:** `ninguna`
+
+```nokyma
+# Nokyma AI Contract Header: std/resp.nk
+security_profile: CAPABILITY_GATED (required=[NetCap], minted=[])
+/// Encodes a single RESP2 bulk string frame (`$len\r\nval\r\n`).
+fn resp_bulk(s: String) -> String
+/// Parses a RESP2 simple string (`+PONG\r\n`) or bulk string (`$len\r\nval\r\n`).
+fn resp_parse_reply(raw: String) -> String
+/// Sends a native RESP2 `PING` command over a NetCap-confined TCP socket.
+fn resp_ping(net: NetCap, addr: String) -> String
+/// Sends a native RESP2 `GET <key>` command over a NetCap-confined TCP socket.
+fn resp_get(net: NetCap, addr: String, key: String) -> String
+```
+
 ### `std/result.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
 
 ```nokyma
