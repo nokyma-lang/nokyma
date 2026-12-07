@@ -39,6 +39,10 @@ pub enum Value {
         name: String,
         fields: HashMap<String, Value>,
     },
+    Closure {
+        fn_name: String,
+        captures: Vec<Value>,
+    },
     Unit,
 }
 
@@ -453,6 +457,35 @@ impl VirtualMachine {
                     eval_args.push(eval_val!(self, arg));
                 }
 
+                // Stack Frames aislados para closures capturados en variables locales
+                if let Some(Value::Closure {
+                    fn_name: lambda_fn,
+                    captures,
+                }) = self.env.get(&func_name).cloned()
+                {
+                    let user_func = self
+                        .functions
+                        .get(&lambda_fn)
+                        .cloned()
+                        .ok_or_else(|| format!("Closure target '{}' not found", lambda_fn))?;
+                    let mut full_args = captures;
+                    full_args.extend(eval_args);
+                    let parent_env = std::mem::replace(&mut self.env, HashMap::new());
+                    for (i, param) in user_func.params.iter().enumerate() {
+                        if let Some(val) = full_args.get(i) {
+                            self.env.insert(param.name.clone(), val.clone());
+                        }
+                    }
+
+                    let result = self.execute_block(&user_func.body);
+                    self.env = parent_env;
+                    return match result? {
+                        BlockFlow::Next(v) | BlockFlow::Return(v) => Ok(BlockFlow::Next(v)),
+                        BlockFlow::Break => Err("'break' fuera de un bucle".into()),
+                        BlockFlow::Continue => Err("'continue' fuera de un bucle".into()),
+                    };
+                }
+
                 // Stack Frames aislados para funciones de usuario
                 if let Some(user_func) = self.functions.get(&func_name).cloned() {
                     let parent_env = std::mem::replace(&mut self.env, HashMap::new());
@@ -474,6 +507,19 @@ impl VirtualMachine {
                 let native_val =
                     builtins::call_builtin(&func_name, eval_args, &mut self.stats, &self.limits)?;
                 Ok(BlockFlow::Next(native_val))
+            }
+            IrExpr::Closure { fn_name, captures } => {
+                let mut cap_vals = Vec::with_capacity(captures.len());
+                for cap in captures {
+                    let v = self.env.get(cap).cloned().ok_or_else(|| {
+                        format!("Variable capturada no encontrada en closure: '{}'", cap)
+                    })?;
+                    cap_vals.push(v);
+                }
+                Ok(BlockFlow::Next(Value::Closure {
+                    fn_name: fn_name.clone(),
+                    captures: cap_vals,
+                }))
             }
             IrExpr::FieldAccess { base, field } => {
                 let base_val = eval_val!(self, base);

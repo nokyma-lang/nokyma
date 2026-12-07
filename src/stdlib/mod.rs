@@ -86,6 +86,7 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
         "PgTx",
         "MongoCap",
         "TcpConn",
+        "Fn",
     ]
 }
 

@@ -1151,6 +1151,10 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.out, "    nk_release({});", scrut);
                 Ok(res)
             }
+            IrExpr::Closure { fn_name, .. } => Err(format!(
+                "First-class closure '{}' is currently supported in the Nokyma VM/Bytecode runtime; AOT closure lowering is planned for a future release.",
+                fn_name
+            )),
         }
     }
 }

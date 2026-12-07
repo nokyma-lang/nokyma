@@ -64,6 +64,7 @@ pub fn format_value(val: &Value) -> String {
                 .collect();
             format!("{} {{ {} }}", name, parts.join(", "))
         }
+        Value::Closure { fn_name, .. } => format!("<fn {}>", fn_name),
     }
 }
 

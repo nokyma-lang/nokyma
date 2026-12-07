@@ -41,7 +41,9 @@ impl TypeChecker {
                 let base_type = self.resolve_base_type(&raw_base_type);
                 match base_type {
                     TypeExpr::Simple {
-                        name: struct_name, ..
+                        name: struct_name,
+                        generics: base_generics,
+                        ..
                     } => {
                         if (struct_name == "Tensor"
                             || struct_name == "Matrix"
@@ -70,6 +72,16 @@ impl TypeChecker {
                                     span: span.clone(),
                                 }
                             })?;
+                        if let Some(gparams) = self.struct_generics.get(&struct_name) {
+                            if !base_generics.is_empty() && gparams.len() == base_generics.len() {
+                                let subst: HashMap<String, TypeExpr> = gparams
+                                    .iter()
+                                    .cloned()
+                                    .zip(base_generics.into_iter())
+                                    .collect();
+                                return Ok(Self::substitute_type(&field_decl.type_expr, &subst));
+                            }
+                        }
                         Ok(field_decl.type_expr.clone())
                     }
                     _ => Err(TypeError {
@@ -243,6 +255,12 @@ impl TypeChecker {
                             });
                         }
 
+                        let gparams = self
+                            .enum_generics
+                            .get(type_name)
+                            .cloned()
+                            .unwrap_or_default();
+                        let mut subst: HashMap<String, TypeExpr> = HashMap::new();
                         for (arg_expr, expected_ty) in provided.iter().zip(&variant.parameters) {
                             let arg_ty = self.infer_expr(
                                 arg_expr,
@@ -251,10 +269,29 @@ impl TypeChecker {
                                 loop_depth,
                                 span,
                             )?;
-                            self.expect_type(expected_ty, &arg_ty, span)?;
-                            if Self::is_unique_type(expected_ty) {
+                            Self::unify_generic_type(expected_ty, &arg_ty, &gparams, &mut subst);
+                            let resolved_exp = Self::substitute_type(expected_ty, &subst);
+                            self.expect_type(&resolved_exp, &arg_ty, span)?;
+                            if Self::is_unique_type(&resolved_exp) {
                                 self.consume_expr_if_unique(arg_expr, env, span)?;
                             }
+                        }
+
+                        if !gparams.is_empty() {
+                            let resolved_generics = gparams
+                                .iter()
+                                .map(|gp| {
+                                    subst
+                                        .get(gp)
+                                        .cloned()
+                                        .unwrap_or_else(|| Self::simple_type("Unknown"))
+                                })
+                                .collect();
+                            return Ok(TypeExpr::Simple {
+                                qualifier: None,
+                                name: type_name.clone(),
+                                generics: resolved_generics,
+                            });
                         }
 
                         return Ok(Self::simple_type(type_name));
@@ -464,6 +501,12 @@ impl TypeChecker {
                     message: format!("Struct no declarado: '{}'", name),
                     span: span.clone(),
                 })?;
+                let gparams = self
+                    .struct_generics
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_default();
+                let mut subst: HashMap<String, TypeExpr> = HashMap::new();
 
                 let mut seen_fields = HashMap::new();
                 for (field_name, field_expr) in fields {
@@ -490,8 +533,16 @@ impl TypeChecker {
 
                     let actual_field_type =
                         self.infer_expr(field_expr, env, fn_return_type, loop_depth, span)?;
-                    self.expect_type(&expected_field.type_expr, &actual_field_type, span)?;
-                    if Self::is_unique_type(&expected_field.type_expr) {
+                    Self::unify_generic_type(
+                        &expected_field.type_expr,
+                        &actual_field_type,
+                        &gparams,
+                        &mut subst,
+                    );
+                    let resolved_field_ty =
+                        Self::substitute_type(&expected_field.type_expr, &subst);
+                    self.expect_type(&resolved_field_ty, &actual_field_type, span)?;
+                    if Self::is_unique_type(&resolved_field_ty) {
                         self.consume_expr_if_unique(field_expr, env, span)?;
                     }
                     seen_fields.insert(field_name.clone(), true);
@@ -507,6 +558,23 @@ impl TypeChecker {
                             span: span.clone(),
                         });
                     }
+                }
+
+                if !gparams.is_empty() {
+                    let resolved_generics = gparams
+                        .iter()
+                        .map(|gp| {
+                            subst
+                                .get(gp)
+                                .cloned()
+                                .unwrap_or_else(|| Self::simple_type("Unknown"))
+                        })
+                        .collect();
+                    return Ok(TypeExpr::Simple {
+                        qualifier: None,
+                        name: name.clone(),
+                        generics: resolved_generics,
+                    });
                 }
 
                 Ok(Self::simple_type(name))
@@ -544,8 +612,16 @@ impl TypeChecker {
                                     span: span.clone(),
                                 });
                             }
-                            self.expect_type(&signature.params[0], &left_ty, span)?;
-                            if Self::is_unique_type(&signature.params[0]) {
+                            let mut subst: HashMap<String, TypeExpr> = HashMap::new();
+                            Self::unify_generic_type(
+                                &signature.params[0],
+                                &left_ty,
+                                &signature.generics,
+                                &mut subst,
+                            );
+                            let exp0 = Self::substitute_type(&signature.params[0], &subst);
+                            self.expect_type(&exp0, &left_ty, span)?;
+                            if Self::is_unique_type(&exp0) {
                                 self.consume_expr_if_unique(left, env, span)?;
                             }
                             for (arg_expr, expected_type) in
@@ -558,12 +634,38 @@ impl TypeChecker {
                                     loop_depth,
                                     span,
                                 )?;
-                                self.expect_type(expected_type, &arg_type, span)?;
-                                if Self::is_unique_type(expected_type) {
+                                Self::unify_generic_type(
+                                    expected_type,
+                                    &arg_type,
+                                    &signature.generics,
+                                    &mut subst,
+                                );
+                                let resolved_exp = Self::substitute_type(expected_type, &subst);
+                                self.expect_type(&resolved_exp, &arg_type, span)?;
+                                if Self::is_unique_type(&resolved_exp) {
                                     self.consume_expr_if_unique(arg_expr, env, span)?;
                                 }
                             }
-                            return Ok(signature.return_type);
+                            return Ok(Self::substitute_type(&signature.return_type, &subst));
+                        }
+
+                        if let Some(binding) = env.get(func_name).cloned() {
+                            let resolved = self.resolve_base_type(&binding.ty);
+                            if matches!(resolved, TypeExpr::Simple { ref name, .. } if name == "Fn" || name == "Unknown")
+                            {
+                                let _ =
+                                    self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
+                                for arg_expr in args {
+                                    let _ = self.infer_expr(
+                                        arg_expr,
+                                        env,
+                                        fn_return_type,
+                                        loop_depth,
+                                        span,
+                                    )?;
+                                }
+                                return Ok(Self::simple_type("Unknown"));
+                            }
                         }
 
                         return Err(TypeError {
@@ -577,6 +679,32 @@ impl TypeChecker {
                     message: "El lado derecho de '|>' debe ser una llamada a función o método".into(),
                     span: span.clone(),
                 })
+            }
+
+            Expr::Lambda { params, body } => {
+                let mut lambda_env = env.clone();
+                for p in params {
+                    let mut ty = p.type_expr.clone();
+                    if let Some(qual) = &p.qualifier {
+                        if let TypeExpr::Simple {
+                            ref mut qualifier, ..
+                        } = ty
+                        {
+                            *qualifier = Some(qual.clone());
+                        }
+                    }
+                    lambda_env.insert(
+                        p.name.clone(),
+                        VarBinding {
+                            ty,
+                            mutable: false,
+                            moved: false,
+                        },
+                    );
+                }
+                let unknown_ret = Self::simple_type("Unknown");
+                let _ = self.infer_expr(body, &mut lambda_env, &unknown_ret, 0, span)?;
+                Ok(Self::simple_type("Fn"))
             }
 
             Expr::Call { callee, args } => {
@@ -646,7 +774,7 @@ impl TypeChecker {
                     return Ok(signature.return_type);
                 }
 
-                // 2. Llamadas directas `funcion(...)` (polimórficas, stdlib o funciones de usuario)
+                // 2. Llamadas directas `funcion(...)` (polimórficas, stdlib, genéricas o closures)
                 if let Expr::Variable(func_name) = &**callee {
                     if let Some(res) = self.try_check_polymorphic_builtin(
                         func_name,
@@ -671,6 +799,7 @@ impl TypeChecker {
                                 span: span.clone(),
                             });
                         }
+                        let mut subst: HashMap<String, TypeExpr> = HashMap::new();
                         for (arg_expr, expected_type) in args.iter().zip(&signature.params) {
                             let arg_type = self.infer_expr(
                                 arg_expr,
@@ -679,12 +808,50 @@ impl TypeChecker {
                                 loop_depth,
                                 span,
                             )?;
-                            self.expect_type(expected_type, &arg_type, span)?;
-                            if Self::is_unique_type(expected_type) {
+                            Self::unify_generic_type(
+                                expected_type,
+                                &arg_type,
+                                &signature.generics,
+                                &mut subst,
+                            );
+                            let resolved_exp = Self::substitute_type(expected_type, &subst);
+                            self.expect_type(&resolved_exp, &arg_type, span)?;
+                            if Self::is_unique_type(&resolved_exp) {
                                 self.consume_expr_if_unique(arg_expr, env, span)?;
                             }
                         }
-                        return Ok(signature.return_type);
+                        for gp in &signature.generics {
+                            subst
+                                .entry(gp.clone())
+                                .or_insert_with(|| Self::simple_type("Unknown"));
+                        }
+                        return Ok(Self::substitute_type(&signature.return_type, &subst));
+                    }
+
+                    if let Some(binding) = env.get(func_name).cloned() {
+                        if binding.moved {
+                            return Err(TypeError {
+                                message: format!(
+                                    "Error de linealidad (use-after-move): la variable '{}' ya fue consumida.",
+                                    func_name
+                                ),
+                                span: span.clone(),
+                            });
+                        }
+                        let resolved = self.resolve_base_type(&binding.ty);
+                        if matches!(resolved, TypeExpr::Simple { ref name, .. } if name == "Fn" || name == "Unknown")
+                        {
+                            for arg_expr in args {
+                                let _ = self.infer_expr(
+                                    arg_expr,
+                                    env,
+                                    fn_return_type,
+                                    loop_depth,
+                                    span,
+                                )?;
+                            }
+                            return Ok(Self::simple_type("Unknown"));
+                        }
                     }
 
                     return Err(TypeError {

@@ -182,6 +182,7 @@ pub fn verify_file_doctests(file_path: &Path, single_prog: &Program) -> Result<u
     let _ = FnDecl {
         docs: vec![],
         name: String::new(),
+        generics: vec![],
         params: vec![],
         return_type: None,
         contracts: vec![],

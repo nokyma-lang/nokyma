@@ -13,6 +13,9 @@ pub struct LoweringContext {
     var_refinements: HashMap<String, String>,
     resolver: MethodResolver,
     current_fn_return_enum: Option<(String, String)>,
+    top_level_names: HashSet<String>,
+    lifted_lambdas: Vec<IrFunction>,
+    lambda_counter: usize,
 }
 
 impl LoweringContext {
@@ -25,32 +28,52 @@ impl LoweringContext {
                 }
             }
         }
+        let mut top_level_names: HashSet<String> = crate::stdlib::all_builtin_names()
+            .into_iter()
+            .map(String::from)
+            .collect();
+        for (ename, _) in crate::stdlib::builtin_enums() {
+            top_level_names.insert(ename.to_string());
+        }
         Self {
             unit_variants,
             refined_predicates: HashMap::new(),
             var_refinements: HashMap::new(),
             resolver: MethodResolver::new(),
             current_fn_return_enum: None,
+            top_level_names,
+            lifted_lambdas: Vec::new(),
+            lambda_counter: 0,
         }
     }
 
     pub fn lower_program(&mut self, prog: &Program) -> IrModule {
         self.resolver.index_program(prog);
 
-        // Pre-pasada: recolectar variantes unitarias y predicados de tipos refinados
+        // Pre-pasada: recolectar variantes unitarias, nombres globales y predicados de tipos refinados
         for decl in &prog.declarations {
-            if let TopLevelDecl::Type(t) = &decl.node {
-                if let TypeExpr::Sum(variants) = &t.type_expr {
-                    for v in variants {
-                        if v.parameters.is_empty() {
-                            self.unit_variants.insert(v.name.clone());
+            match &decl.node {
+                TopLevelDecl::Fn(f) => {
+                    self.top_level_names.insert(f.name.clone());
+                }
+                TopLevelDecl::Task(t) => {
+                    self.top_level_names.insert(t.name.clone());
+                }
+                TopLevelDecl::Type(t) => {
+                    self.top_level_names.insert(t.name.clone());
+                    if let TypeExpr::Sum(variants) = &t.type_expr {
+                        for v in variants {
+                            if v.parameters.is_empty() {
+                                self.unit_variants.insert(v.name.clone());
+                            }
                         }
                     }
+                    if let Some(ref pred) = t.refinement {
+                        let lowered_pred = self.lower_expr(pred);
+                        self.refined_predicates.insert(t.name.clone(), lowered_pred);
+                    }
                 }
-                if let Some(ref pred) = t.refinement {
-                    let lowered_pred = self.lower_expr(pred);
-                    self.refined_predicates.insert(t.name.clone(), lowered_pred);
-                }
+                _ => {}
             }
         }
 
@@ -67,6 +90,7 @@ impl LoweringContext {
                     let synth = crate::frontend::ast::FnDecl {
                         docs: t.docs.clone(),
                         name: format!("__nokyma_test_{}", test_idx),
+                        generics: Vec::new(),
                         params: Vec::new(),
                         return_type: None,
                         contracts: Vec::new(),
@@ -84,6 +108,7 @@ impl LoweringContext {
             }
         }
 
+        functions.append(&mut self.lifted_lambdas);
         IrModule { functions, types }
     }
 
@@ -576,6 +601,186 @@ impl LoweringContext {
                     })
                     .collect(),
             },
+            Expr::Lambda { params, body } => {
+                let mut bound: HashSet<String> = params.iter().map(|p| p.name.clone()).collect();
+                let mut free_set: HashSet<String> = HashSet::new();
+                self.collect_free_vars_expr(body, &mut bound, &mut free_set);
+                let mut captures: Vec<String> = free_set.into_iter().collect();
+                captures.sort();
+
+                let fn_name = format!("__lambda_{}", self.lambda_counter);
+                self.lambda_counter += 1;
+
+                let mut ir_params: Vec<IrParam> = captures
+                    .iter()
+                    .map(|cap| IrParam {
+                        name: cap.clone(),
+                        ty: IrType::Named("Unknown".into()),
+                        qualifier: None,
+                    })
+                    .collect();
+                for p in params {
+                    ir_params.push(IrParam {
+                        name: p.name.clone(),
+                        ty: Self::lower_type_expr(&p.type_expr),
+                        qualifier: p.qualifier.clone(),
+                    });
+                }
+
+                let ir_body = match &**body {
+                    Expr::Block(b) => self.lower_block(b),
+                    other => vec![IrStmt::Return(Some(self.lower_expr(other)))],
+                };
+
+                self.lifted_lambdas.push(IrFunction {
+                    name: fn_name.clone(),
+                    params: ir_params,
+                    return_type: IrType::Named("Unknown".into()),
+                    is_task: false,
+                    body: ir_body,
+                });
+
+                IrExpr::Closure { fn_name, captures }
+            }
+        }
+    }
+
+    fn collect_free_vars_expr(
+        &self,
+        expr: &Expr,
+        bound: &mut HashSet<String>,
+        free: &mut HashSet<String>,
+    ) {
+        match expr {
+            Expr::Literal(_) => {}
+            Expr::Variable(name) => {
+                if !bound.contains(name)
+                    && !self.top_level_names.contains(name)
+                    && !self.unit_variants.contains(name)
+                {
+                    free.insert(name.clone());
+                }
+            }
+            Expr::Call { callee, args } => {
+                if let Expr::Variable(fname) = &**callee {
+                    if !self.top_level_names.contains(fname) && !bound.contains(fname) {
+                        free.insert(fname.clone());
+                    }
+                } else {
+                    self.collect_free_vars_expr(callee, bound, free);
+                }
+                for a in args {
+                    self.collect_free_vars_expr(a, bound, free);
+                }
+            }
+            Expr::FieldAccess { base, .. } => self.collect_free_vars_expr(base, bound, free),
+            Expr::Pipeline { left, right } => {
+                self.collect_free_vars_expr(left, bound, free);
+                self.collect_free_vars_expr(right, bound, free);
+            }
+            Expr::Binary { left, right, .. } => {
+                self.collect_free_vars_expr(left, bound, free);
+                self.collect_free_vars_expr(right, bound, free);
+            }
+            Expr::Unary { operand, .. } => self.collect_free_vars_expr(operand, bound, free),
+            Expr::Try(inner) => self.collect_free_vars_expr(inner, bound, free),
+            Expr::ListLiteral(items) => {
+                for it in items {
+                    self.collect_free_vars_expr(it, bound, free);
+                }
+            }
+            Expr::Index { base, index } => {
+                self.collect_free_vars_expr(base, bound, free);
+                self.collect_free_vars_expr(index, bound, free);
+            }
+            Expr::StructInit { fields, .. } => {
+                for (_, v) in fields {
+                    self.collect_free_vars_expr(v, bound, free);
+                }
+            }
+            Expr::Path { args, .. } => {
+                if let Some(arg_list) = args {
+                    for a in arg_list {
+                        self.collect_free_vars_expr(a, bound, free);
+                    }
+                }
+            }
+            Expr::Block(b) => self.collect_free_vars_block(b, bound, free),
+            Expr::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                self.collect_free_vars_expr(condition, bound, free);
+                self.collect_free_vars_block(then_branch, bound, free);
+                if let Some(eb) = else_branch {
+                    self.collect_free_vars_block(eb, bound, free);
+                }
+            }
+            Expr::Match { target, arms } => {
+                self.collect_free_vars_expr(target, bound, free);
+                for arm in arms {
+                    let mut arm_bound = bound.clone();
+                    Self::collect_pattern_bindings(&arm.pattern, &mut arm_bound);
+                    self.collect_free_vars_expr(&arm.body, &mut arm_bound, free);
+                }
+            }
+            Expr::Lambda { params, body } => {
+                let mut inner_bound = bound.clone();
+                for p in params {
+                    inner_bound.insert(p.name.clone());
+                }
+                self.collect_free_vars_expr(body, &mut inner_bound, free);
+            }
+        }
+    }
+
+    fn collect_free_vars_block(
+        &self,
+        block: &Block,
+        bound: &mut HashSet<String>,
+        free: &mut HashSet<String>,
+    ) {
+        let mut local_bound = bound.clone();
+        for st in &block.statements {
+            match &st.node {
+                Statement::Let { name, value, .. } => {
+                    self.collect_free_vars_expr(value, &mut local_bound, free);
+                    local_bound.insert(name.clone());
+                }
+                Statement::Assignment { target, value } => {
+                    if !local_bound.contains(target) && !self.top_level_names.contains(target) {
+                        free.insert(target.clone());
+                    }
+                    self.collect_free_vars_expr(value, &mut local_bound, free);
+                }
+                Statement::While { condition, body } => {
+                    self.collect_free_vars_expr(condition, &mut local_bound, free);
+                    self.collect_free_vars_block(body, &mut local_bound, free);
+                }
+                Statement::Expr(e) | Statement::Spawn(e) => {
+                    self.collect_free_vars_expr(e, &mut local_bound, free);
+                }
+                Statement::Return(Some(e)) => {
+                    self.collect_free_vars_expr(e, &mut local_bound, free);
+                }
+                Statement::Sync(b) => self.collect_free_vars_block(b, &mut local_bound, free),
+                Statement::Return(None) | Statement::Break | Statement::Continue => {}
+            }
+        }
+    }
+
+    fn collect_pattern_bindings(pat: &Pattern, bound: &mut HashSet<String>) {
+        match pat {
+            Pattern::Wildcard | Pattern::Literal(_) => {}
+            Pattern::Variable(v) => {
+                bound.insert(v.clone());
+            }
+            Pattern::Variant { subpatterns, .. } => {
+                for sp in subpatterns {
+                    Self::collect_pattern_bindings(sp, bound);
+                }
+            }
         }
     }
 }

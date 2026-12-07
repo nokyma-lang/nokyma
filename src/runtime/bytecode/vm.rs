@@ -294,6 +294,21 @@ impl BytecodeVm {
                     });
                     ip += 1;
                 }
+                OpCode::MakeClosure {
+                    fn_name,
+                    capture_count,
+                } => {
+                    let n = *capture_count;
+                    if stack.len() < n {
+                        return Err("Underflow de pila en MAKE_CLOSURE".into());
+                    }
+                    let captures = stack.split_off(stack.len() - n);
+                    stack.push(Value::Closure {
+                        fn_name: fn_name.clone(),
+                        captures,
+                    });
+                    ip += 1;
+                }
                 OpCode::Jump(target) => {
                     ip = *target;
                 }
@@ -350,7 +365,34 @@ impl BytecodeVm {
                     }
                     let eval_args = stack.split_off(stack.len() - n);
 
-                    if let Some(user_func) = self.module.functions.get(name).cloned() {
+                    if let Some(Value::Closure {
+                        fn_name: lambda_fn,
+                        captures,
+                    }) = self.env.get(name).cloned()
+                    {
+                        let user_func = self
+                            .module
+                            .functions
+                            .get(&lambda_fn)
+                            .cloned()
+                            .ok_or_else(|| format!("Closure target '{}' not found", lambda_fn))?;
+                        let mut full_args = captures;
+                        full_args.extend(eval_args);
+                        let parent_env = std::mem::take(&mut self.env);
+                        let parent_saved = std::mem::take(&mut self.match_saved_stack);
+
+                        for (i, param) in user_func.params.iter().enumerate() {
+                            if let Some(val) = full_args.get(i) {
+                                self.env.insert(param.clone(), val.clone());
+                            }
+                        }
+
+                        let result = self.run_code(&user_func.code);
+                        self.env = parent_env;
+                        self.match_saved_stack = parent_saved;
+
+                        stack.push(result?);
+                    } else if let Some(user_func) = self.module.functions.get(name).cloned() {
                         let parent_env = std::mem::take(&mut self.env);
                         let parent_saved = std::mem::take(&mut self.match_saved_stack);
 

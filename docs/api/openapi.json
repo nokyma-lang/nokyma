@@ -9,6 +9,7 @@
     "schemas": {
       "AuthPrincipal": {"properties":{"roles": {"type":"string"}, "scopes": {"type":"string"}, "sub": {"type":"string"}},"required":["roles", "scopes", "sub"],"type":"object"},
       "NativeHttpResponse": {"properties":{"body": {"type":"string"}, "status": {"type":"integer"}},"required":["body", "status"],"type":"object"},
+      "Page": {"properties":{"items": {"items":{"type":"string"},"type":"array"}, "page": {"type":"integer"}, "page_size": {"type":"integer"}, "total": {"type":"integer"}},"required":["items", "page", "page_size", "total"],"type":"object"},
       "RequestContext": {"properties":{"lang": {"type":"string"}, "method": {"type":"string"}, "path": {"type":"string"}, "principal_roles": {"type":"string"}, "principal_sub": {"type":"string"}, "trace_id": {"type":"string"}},"required":["lang", "method", "path", "principal_roles", "principal_sub", "trace_id"],"type":"object"}
     },
     "securitySchemes": {

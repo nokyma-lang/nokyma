@@ -40,7 +40,9 @@ pub struct TypeError {
 pub struct TypeChecker {
     pub(super) functions: HashMap<String, FnSignature>,
     pub(super) structs: HashMap<String, Vec<FieldDecl>>,
+    pub(super) struct_generics: HashMap<String, Vec<String>>,
     pub(super) enums: HashMap<String, Vec<Variant>>,
+    pub(super) enum_generics: HashMap<String, Vec<String>>,
     pub(super) refined_types: HashMap<String, RefinedTypeInfo>,
     pub(super) interfaces: HashMap<String, InterfaceDecl>,
     pub(super) implemented_interfaces: HashSet<(String, String)>,
@@ -48,6 +50,7 @@ pub struct TypeChecker {
 
 #[derive(Clone)]
 pub(super) struct FnSignature {
+    pub(super) generics: Vec<String>,
     pub(super) params: Vec<TypeExpr>,
     pub(super) return_type: TypeExpr,
 }
@@ -72,6 +75,7 @@ impl TypeChecker {
             functions.insert(
                 sig.name.to_string(),
                 FnSignature {
+                    generics: Vec::new(),
                     params: sig.params,
                     return_type: sig.return_type,
                 },
@@ -86,7 +90,9 @@ impl TypeChecker {
         Self {
             functions,
             structs: HashMap::new(),
+            struct_generics: HashMap::new(),
             enums,
+            enum_generics: HashMap::new(),
             refined_types: HashMap::new(),
             interfaces: HashMap::new(),
             implemented_interfaces: HashSet::new(),
@@ -144,8 +150,14 @@ impl TypeChecker {
                         .clone()
                         .unwrap_or_else(|| Self::simple_type("Unit"));
 
-                    self.functions
-                        .insert(f.name.clone(), FnSignature { params, return_type });
+                    self.functions.insert(
+                        f.name.clone(),
+                        FnSignature {
+                            generics: f.generics.clone(),
+                            params,
+                            return_type,
+                        },
+                    );
                 }
                 TopLevelDecl::Task(t) => {
                     for p in &t.params {
@@ -172,6 +184,7 @@ impl TypeChecker {
                     self.functions.insert(
                         t.name.clone(),
                         FnSignature {
+                            generics: Vec::new(),
                             params,
                             return_type: Self::simple_type("Unit"),
                         },
@@ -179,6 +192,10 @@ impl TypeChecker {
                 }
                 TopLevelDecl::Struct(s) => {
                     self.structs.insert(s.name.clone(), s.fields.clone());
+                    if !s.generics.is_empty() {
+                        self.struct_generics
+                            .insert(s.name.clone(), s.generics.clone());
+                    }
                 }
                 TopLevelDecl::Interface(iface) => {
                     self.register_interface(iface, &decl.span)?;
@@ -186,6 +203,10 @@ impl TypeChecker {
                 TopLevelDecl::Type(t) => match &t.type_expr {
                     TypeExpr::Sum(variants) => {
                         self.enums.insert(t.name.clone(), variants.clone());
+                        if !t.generics.is_empty() {
+                            self.enum_generics
+                                .insert(t.name.clone(), t.generics.clone());
+                        }
                     }
                     other => {
                         self.refined_types.insert(
@@ -260,6 +281,7 @@ impl TypeChecker {
                     let synth = FnDecl {
                         docs: t.docs.clone(),
                         name: format!("__test_{}", t.name),
+                        generics: Vec::new(),
                         params: Vec::new(),
                         return_type: None,
                         contracts: Vec::new(),
@@ -437,6 +459,13 @@ impl TypeChecker {
             if exp_name == "Map" && act_name == "Map" && (exp_gen.is_empty() || act_gen.is_empty()) {
                 return Ok(());
             }
+            if exp_name == act_name
+                && (exp_gen.is_empty() || act_gen.is_empty())
+                && (self.struct_generics.contains_key(exp_name)
+                    || self.enum_generics.contains_key(exp_name))
+            {
+                return Ok(());
+            }
             if exp_name == act_name && exp_gen.len() == act_gen.len() {
                 for (eg, ag) in exp_gen.iter().zip(act_gen.iter()) {
                     self.expect_type(eg, ag, span)?;
@@ -456,5 +485,94 @@ impl TypeChecker {
             });
         }
         Ok(())
+    }
+
+    pub(super) fn substitute_type(ty: &TypeExpr, subst: &HashMap<String, TypeExpr>) -> TypeExpr {
+        if subst.is_empty() {
+            return ty.clone();
+        }
+        match ty {
+            TypeExpr::Simple {
+                qualifier,
+                name,
+                generics,
+            } => {
+                if generics.is_empty() {
+                    if let Some(bound) = subst.get(name) {
+                        let mut out = bound.clone();
+                        if let (
+                            Some(q),
+                            TypeExpr::Simple {
+                                qualifier: oq,
+                                ..
+                            },
+                        ) = (qualifier, &mut out)
+                        {
+                            if oq.is_none() {
+                                *oq = Some(q.clone());
+                            }
+                        }
+                        return out;
+                    }
+                }
+                TypeExpr::Simple {
+                    qualifier: qualifier.clone(),
+                    name: name.clone(),
+                    generics: generics
+                        .iter()
+                        .map(|g| Self::substitute_type(g, subst))
+                        .collect(),
+                }
+            }
+            TypeExpr::Channel(inner) => {
+                TypeExpr::Channel(Box::new(Self::substitute_type(inner, subst)))
+            }
+            other => other.clone(),
+        }
+    }
+
+    pub(super) fn unify_generic_type(
+        pattern: &TypeExpr,
+        actual: &TypeExpr,
+        type_params: &[String],
+        subst: &mut HashMap<String, TypeExpr>,
+    ) {
+        if type_params.is_empty() {
+            return;
+        }
+        match (pattern, actual) {
+            (
+                TypeExpr::Simple {
+                    name: p_name,
+                    generics: p_gen,
+                    ..
+                },
+                act,
+            ) if p_gen.is_empty() && type_params.iter().any(|tp| tp == p_name) => {
+                if !matches!(act, TypeExpr::Simple { name, .. } if name == "Unknown") {
+                    subst.entry(p_name.clone()).or_insert_with(|| act.clone());
+                }
+            }
+            (
+                TypeExpr::Simple {
+                    name: p_name,
+                    generics: p_gen,
+                    ..
+                },
+                TypeExpr::Simple {
+                    name: a_name,
+                    generics: a_gen,
+                    ..
+                },
+            ) if p_name == a_name && p_gen.len() == a_gen.len() => {
+                for (pg, ag) in p_gen.iter().zip(a_gen.iter()) {
+                    Self::unify_generic_type(pg, ag, type_params, subst);
+                }
+            }
+            (TypeExpr::Channel(pi), TypeExpr::Channel(ai)) => {
+                Self::unify_generic_type(pi, ai, type_params, subst);
+            }
+            _ => {}
+        }
     }
 }

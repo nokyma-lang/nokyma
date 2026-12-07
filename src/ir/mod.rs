@@ -160,4 +160,8 @@ pub enum IrExpr {
         target: Box<IrExpr>,
         arms: Vec<IrMatchArm>,
     },
+    Closure {
+        fn_name: String,
+        captures: Vec<String>,
+    },
 }

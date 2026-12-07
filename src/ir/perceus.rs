@@ -258,9 +258,12 @@ impl PerceusPass {
                     .collect();
                 new_args.reverse();
 
-                // Las llamadas directas a funciones no consumen variables locales del entorno
+                // Las llamadas directas pueden invocar una función global o un closure local
                 let new_callee = match &**callee {
-                    IrExpr::Var(fn_name) => IrExpr::Var(fn_name.clone()),
+                    IrExpr::Var(fn_name) => {
+                        live_vars.insert(fn_name.clone());
+                        IrExpr::Var(fn_name.clone())
+                    }
                     other => Self::process_expr(other, live_vars, borrowed, loop_ctx, dups_before),
                 };
 
@@ -457,6 +460,21 @@ impl PerceusPass {
                 IrExpr::Match {
                     target: Box::new(new_target),
                     arms: new_arms,
+                }
+            }
+            IrExpr::Closure { fn_name, captures } => {
+                for cap in captures {
+                    if live_vars.contains(cap) {
+                        if !borrowed.contains(cap) {
+                            dups_before.push(cap.clone());
+                        }
+                    } else {
+                        live_vars.insert(cap.clone());
+                    }
+                }
+                IrExpr::Closure {
+                    fn_name: fn_name.clone(),
+                    captures: captures.clone(),
                 }
             }
             other => other.clone(),

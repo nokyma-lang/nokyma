@@ -34,6 +34,46 @@ fn map_merge_str(base: Map[String, String], override_map: Map[String, String]) -
     return acc
 }
 
+/// Generic paginated response container for APIs and queries.
+struct Page[T] {
+    items: List[T],
+    total: Int,
+    page: Int,
+    page_size: Int
+}
+
+/// Returns the first element of `xs` or `fallback` when the list is empty.
+fn first_or[T](xs: List[T], fallback: T) -> T {
+    if xs.length == 0 {
+        return fallback
+    }
+    return xs[0]
+}
+
+/// Applies closure `f` to every element of `xs` and returns a new list.
+fn list_map[A, B](xs: List[A], f: Fn) -> List[B] {
+    let mut out: List[B] = []
+    let mut i = 0
+    while i < xs.length {
+        out.push(f(xs[i]))
+        i = i + 1
+    }
+    return out
+}
+
+/// Keeps only elements of `xs` for which predicate closure `pred` returns true.
+fn list_filter[T](xs: List[T], pred: Fn) -> List[T] {
+    let mut out: List[T] = []
+    let mut i = 0
+    while i < xs.length {
+        if pred(xs[i]) {
+            out.push(xs[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
 test "std/collections list_sum, list_contains_str and map_merge_str" {
     assert(list_sum([10, 20, 12]) == 42, "list_sum")
     assert(list_contains_str(["eur", "usd", "jpy"], "usd"), "contains usd")
@@ -45,4 +85,19 @@ test "std/collections list_sum, list_contains_str and map_merge_str" {
     assert(merged["env"] == "prod", "override wins")
     assert(merged["port"] == "8080", "base preserved")
     assert(merged["tls"] == "1.3", "new key added")
+}
+
+test "std/collections generics Page[T], first_or, list_map and list_filter" {
+    let p: Page[Int] = Page { items: [10, 20, 30], total: 3, page: 1, page_size: 10 }
+    assert(p.total == 3, "page total")
+    assert(first_or(p.items, 0) == 10, "first_or non-empty")
+    let empty_ints: List[Int] = []
+    assert(first_or(empty_ints, 99) == 99, "first_or empty")
+    let factor = 3
+    let scaled: List[Int] = list_map([1, 2, 3, 4], (x: Int) => x * factor)
+    assert(list_sum(scaled) == 30, "list_map with closure capture")
+    let threshold = 5
+    let big: List[Int] = list_filter(scaled, (x: Int) => x > threshold)
+    assert(big.length == 3, "list_filter with closure capture")
+    assert(big[0] == 6, "first filtered item")
 }

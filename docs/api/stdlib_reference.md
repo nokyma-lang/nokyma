@@ -26,6 +26,7 @@
 | `PgTx` | Transacción SQL lineal (`unique PgTx`) con `ROLLBACK` automático en `PERCEUS_DROP`. |
 | `MongoCap` | Capacidad de proyección y lectura CQRS sobre MongoDB (`OP_MSG` + `BSON`). |
 | `TcpConn` | Recurso nativo gestionado por el runtime. |
+| `Fn` | Recurso nativo gestionado por el runtime. |
 
 ## 2. Tipos Suma Predeclarados (ADTs sin Excepciones)
 

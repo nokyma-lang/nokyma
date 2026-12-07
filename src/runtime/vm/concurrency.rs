@@ -133,6 +133,11 @@ pub(crate) fn collect_expr_vars(expr: &IrExpr, out: &mut HashMap<String, bool>) 
                 collect_block_vars(&arm.body, out);
             }
         }
+        IrExpr::Closure { captures, .. } => {
+            for cap in captures {
+                out.entry(cap.clone()).or_insert(false);
+            }
+        }
         IrExpr::Literal(_) => {}
     }
 }

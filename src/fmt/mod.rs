@@ -192,6 +192,11 @@ impl Formatter {
                 self.write_docs(&s.docs);
                 self.out.push_str("struct ");
                 self.out.push_str(&s.name);
+                if !s.generics.is_empty() {
+                    self.out.push('[');
+                    self.out.push_str(&s.generics.join(", "));
+                    self.out.push(']');
+                }
                 if s.fields.is_empty() {
                     self.out.push_str(" {}\n");
                 } else {
@@ -219,6 +224,11 @@ impl Formatter {
                 self.write_docs(&t.docs);
                 self.out.push_str("type ");
                 self.out.push_str(&t.name);
+                if !t.generics.is_empty() {
+                    self.out.push('[');
+                    self.out.push_str(&t.generics.join(", "));
+                    self.out.push(']');
+                }
                 self.out.push_str(" = ");
                 self.fmt_type(&t.type_expr);
                 if let Some(refinement) = &t.refinement {
@@ -255,6 +265,11 @@ impl Formatter {
         self.write_indent();
         self.out.push_str("fn ");
         self.out.push_str(&f.name);
+        if !f.generics.is_empty() {
+            self.out.push('[');
+            self.out.push_str(&f.generics.join(", "));
+            self.out.push(']');
+        }
         self.fmt_params(&f.params);
         if let Some(rt) = &f.return_type {
             self.out.push_str(" -> ");
@@ -610,6 +625,29 @@ impl Formatter {
             Expr::Try(inner) => {
                 self.fmt_expr(inner, 9);
                 self.out.push('?');
+            }
+            Expr::Lambda { params, body } => {
+                self.out.push('(');
+                for (i, p) in params.iter().enumerate() {
+                    if i > 0 {
+                        self.out.push_str(", ");
+                    }
+                    self.out.push_str(&p.name);
+                    let is_inferred = matches!(
+                        &p.type_expr,
+                        TypeExpr::Simple {
+                            qualifier: None,
+                            name,
+                            generics
+                        } if name == "Unknown" && generics.is_empty()
+                    );
+                    if !is_inferred {
+                        self.out.push_str(": ");
+                        self.fmt_type(&p.type_expr);
+                    }
+                }
+                self.out.push_str(") => ");
+                self.fmt_expr(body, 0);
             }
         }
     }

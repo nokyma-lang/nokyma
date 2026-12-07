@@ -391,6 +391,15 @@ impl FunctionCompiler {
                     self.patch_jump(jmp, end_ip);
                 }
             }
+            IrExpr::Closure { fn_name, captures } => {
+                for cap in captures {
+                    self.emit(OpCode::LoadVar(cap.clone()));
+                }
+                self.emit(OpCode::MakeClosure {
+                    fn_name: fn_name.clone(),
+                    capture_count: captures.len(),
+                });
+            }
         }
         Ok(())
     }

@@ -240,6 +240,42 @@ impl Parser {
             return Ok(Expr::Literal(Literal::Bool(false)));
         }
 
+        if self.check(Token::LParen) && self.is_lambda_ahead() {
+            self.advance(); // consume '('
+            let mut params = Vec::new();
+            while !self.check(Token::RParen) && !self.is_at_end() {
+                let pname = self.expect_identifier()?;
+                let pty = if self.match_token(Token::Colon) {
+                    self.parse_type_expr()?
+                } else {
+                    TypeExpr::Simple {
+                        qualifier: None,
+                        name: "Unknown".into(),
+                        generics: vec![],
+                    }
+                };
+                params.push(Param {
+                    qualifier: None,
+                    name: pname,
+                    type_expr: pty,
+                });
+                if !self.match_token(Token::Comma) {
+                    break;
+                }
+            }
+            self.expect(Token::RParen)?;
+            self.expect(Token::FatArrow)?;
+            let body = if self.check(Token::LBrace) {
+                Expr::Block(self.parse_block()?)
+            } else {
+                self.parse_expr()?
+            };
+            return Ok(Expr::Lambda {
+                params,
+                body: Box::new(body),
+            });
+        }
+
         if self.match_token(Token::LParen) {
             let expr = self.parse_expr()?;
             self.expect(Token::RParen)?;
@@ -414,5 +450,30 @@ impl Parser {
         }
         self.expect(Token::RParen)?;
         Ok(subpatterns)
+    }
+
+    fn is_lambda_ahead(&self) -> bool {
+        if !matches!(self.tokens.get(self.cursor).map(|t| &t.token), Some(Token::LParen)) {
+            return false;
+        }
+        let mut depth = 0usize;
+        let mut idx = self.cursor;
+        while let Some(tok) = self.tokens.get(idx).map(|t| &t.token) {
+            match tok {
+                Token::LParen => depth += 1,
+                Token::RParen => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return matches!(
+                            self.tokens.get(idx + 1).map(|t| &t.token),
+                            Some(Token::FatArrow)
+                        );
+                    }
+                }
+                _ => {}
+            }
+            idx += 1;
+        }
+        false
     }
 }

@@ -64,6 +64,8 @@ pub struct StructDecl {
     #[serde(default)]
     pub docs: Vec<String>,
     pub name: String,
+    #[serde(default)]
+    pub generics: Vec<String>,
     pub fields: Vec<FieldDecl>,
 }
 
@@ -72,6 +74,8 @@ pub struct TypeDecl {
     #[serde(default)]
     pub docs: Vec<String>,
     pub name: String,
+    #[serde(default)]
+    pub generics: Vec<String>,
     pub type_expr: TypeExpr,
     pub refinement: Option<Expr>,
 }
@@ -126,6 +130,8 @@ pub struct FnDecl {
     #[serde(default)]
     pub docs: Vec<String>,
     pub name: String,
+    #[serde(default)]
+    pub generics: Vec<String>,
     pub params: Vec<Param>,
     pub return_type: Option<TypeExpr>,
     pub contracts: Vec<ContractClause>,
@@ -239,6 +245,12 @@ pub enum Expr {
 
     // 5. Early-propagation operator (`expr?`) for Result-like sum types
     Try(Box<Expr>),
+
+    // 6. First-class closures / lambdas: `(x: Int) => x * 2`
+    Lambda {
+        params: Vec<Param>,
+        body: Box<Expr>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

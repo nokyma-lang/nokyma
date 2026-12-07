@@ -24,7 +24,11 @@ fn write_top_decl(out: &mut String, decl: &TopLevelDecl) {
             let _ = write!(out, "IMPORT({:?})", p);
         }
         TopLevelDecl::Type(td) => {
-            let _ = write!(out, "TYPE({}=", td.name);
+            let _ = write!(out, "TYPE({}", td.name);
+            if !td.generics.is_empty() {
+                let _ = write!(out, "[{}]", td.generics.join(","));
+            }
+            out.push('=');
             write_type_expr(out, &td.type_expr);
             if let Some(ref r) = td.refinement {
                 out.push_str(" WHERE ");
@@ -33,7 +37,11 @@ fn write_top_decl(out: &mut String, decl: &TopLevelDecl) {
             out.push(')');
         }
         TopLevelDecl::Struct(sd) => {
-            let _ = write!(out, "STRUCT({}{{", sd.name);
+            let _ = write!(out, "STRUCT({}", sd.name);
+            if !sd.generics.is_empty() {
+                let _ = write!(out, "[{}]", sd.generics.join(","));
+            }
+            out.push('{');
             for (i, f) in sd.fields.iter().enumerate() {
                 if i > 0 {
                     out.push(',');
@@ -88,7 +96,11 @@ fn write_top_decl(out: &mut String, decl: &TopLevelDecl) {
 }
 
 fn write_fn_decl(out: &mut String, f: &FnDecl) {
-    let _ = write!(out, "FN({}(", f.name);
+    let _ = write!(out, "FN({}", f.name);
+    if !f.generics.is_empty() {
+        let _ = write!(out, "[{}]", f.generics.join(","));
+    }
+    out.push('(');
     write_params(out, &f.params);
     out.push_str(")->");
     if let Some(ref rt) = f.return_type {
@@ -422,6 +434,12 @@ fn write_expr(out: &mut String, expr: &Expr) {
                 out.push(',');
             }
             out.push_str("})");
+        }
+        Expr::Lambda { params, body } => {
+            out.push_str("LAMBDA(");
+            write_params(out, params);
+            out.push_str(")=>");
+            write_expr(out, body);
         }
     }
 }

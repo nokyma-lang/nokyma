@@ -140,6 +140,10 @@ fn substitute_vars_in_expr(expr: &Expr, map: &HashMap<String, String>) -> Expr {
                 })
                 .collect(),
         },
+        Expr::Lambda { params, body } => Expr::Lambda {
+            params: params.clone(),
+            body: Box::new(substitute_vars_in_expr(body, map)),
+        },
     }
 }
 
@@ -236,6 +240,7 @@ pub(crate) fn materialize_impl_method(
     FnDecl {
         docs: method.docs.clone(),
         name: mangle_method_name(&imp.target_type, &method.name),
+        generics: method.generics.clone(),
         params,
         return_type,
         contracts,
@@ -379,8 +384,14 @@ impl TypeChecker {
                 .clone()
                 .unwrap_or_else(|| Self::simple_type("Unit"));
 
-            self.functions
-                .insert(mat_fn.name.clone(), FnSignature { params, return_type });
+            self.functions.insert(
+                mat_fn.name.clone(),
+                FnSignature {
+                    generics: mat_fn.generics.clone(),
+                    params,
+                    return_type,
+                },
+            );
             materialized.push(mat_fn);
         }
 

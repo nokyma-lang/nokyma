@@ -16,9 +16,24 @@ impl Parser {
         }
     }
 
+    fn parse_optional_generic_params(&mut self) -> Result<Vec<String>, ParseError> {
+        let mut generics = Vec::new();
+        if self.match_token(Token::LBracket) {
+            while !self.check(Token::RBracket) && !self.is_at_end() {
+                generics.push(self.expect_identifier()?);
+                if !self.match_token(Token::Comma) {
+                    break;
+                }
+            }
+            self.expect(Token::RBracket)?;
+        }
+        Ok(generics)
+    }
+
     pub(super) fn parse_struct_decl(&mut self, docs: Vec<String>) -> Result<StructDecl, ParseError> {
         self.expect(Token::KwStruct)?;
         let name = self.expect_identifier()?;
+        let generics = self.parse_optional_generic_params()?;
         self.expect(Token::LBrace)?;
 
         let mut fields = Vec::new();
@@ -46,12 +61,18 @@ impl Parser {
         }
 
         self.expect(Token::RBrace)?;
-        Ok(StructDecl { docs, name, fields })
+        Ok(StructDecl {
+            docs,
+            name,
+            generics,
+            fields,
+        })
     }
 
     pub(super) fn parse_type_decl(&mut self, docs: Vec<String>) -> Result<TypeDecl, ParseError> {
         self.expect(Token::KwType)?;
         let name = self.expect_identifier()?;
+        let generics = self.parse_optional_generic_params()?;
         self.expect(Token::Assign)?;
         let type_expr = self.parse_type_expr()?;
         let refinement = if self.match_token(Token::KwWhere) {
@@ -62,6 +83,7 @@ impl Parser {
         Ok(TypeDecl {
             docs,
             name,
+            generics,
             type_expr,
             refinement,
         })
@@ -242,6 +264,7 @@ impl Parser {
     pub(super) fn parse_fn_decl(&mut self, docs: Vec<String>) -> Result<FnDecl, ParseError> {
         self.expect(Token::KwFn)?;
         let name = self.expect_identifier()?;
+        let generics = self.parse_optional_generic_params()?;
         self.expect(Token::LParen)?;
         let mut params = Vec::new();
         while !self.check(Token::RParen) && !self.is_at_end() {
@@ -270,6 +293,7 @@ impl Parser {
         Ok(FnDecl {
             docs,
             name,
+            generics,
             params,
             return_type,
             contracts,

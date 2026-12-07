@@ -50,6 +50,10 @@ pub enum OpCode {
         variant: String,
         arg_count: usize,
     },
+    MakeClosure {
+        fn_name: String,
+        capture_count: usize,
+    },
 
     Jump(usize),
     JumpIfFalse(usize),
@@ -103,6 +107,10 @@ impl fmt::Display for OpCode {
                 variant,
                 arg_count,
             } => write!(f, "MAKE_ENUM {}::{}({})", enum_name, variant, arg_count),
+            OpCode::MakeClosure {
+                fn_name,
+                capture_count,
+            } => write!(f, "MAKE_CLOSURE {}({})", fn_name, capture_count),
             OpCode::Jump(target) => write!(f, "JUMP {:04}", target),
             OpCode::JumpIfFalse(target) => write!(f, "JUMP_IF_FALSE {:04}", target),
             OpCode::Return => write!(f, "RETURN"),
