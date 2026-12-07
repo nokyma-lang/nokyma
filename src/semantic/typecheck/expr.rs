@@ -46,7 +46,8 @@ impl TypeChecker {
                         if (struct_name == "Tensor"
                             || struct_name == "Matrix"
                             || struct_name == "String"
-                            || struct_name == "List")
+                            || struct_name == "List"
+                            || struct_name == "Map")
                             && field == "length"
                         {
                             return Ok(Self::simple_type("Int"));
@@ -108,23 +109,114 @@ impl TypeChecker {
                 let raw_base = self.infer_expr(base, env, fn_return_type, loop_depth, span)?;
                 let base_ty = self.resolve_base_type(&raw_base);
                 let index_ty = self.infer_expr(index, env, fn_return_type, loop_depth, span)?;
-                self.expect_type(&Self::simple_type("Int"), &index_ty, span)?;
 
                 match base_ty {
                     TypeExpr::Simple {
                         name, generics, ..
-                    } if name == "List" => Ok(generics
-                        .into_iter()
-                        .next()
-                        .unwrap_or_else(|| Self::simple_type("Unknown"))),
+                    } if name == "List" => {
+                        self.expect_type(&Self::simple_type("Int"), &index_ty, span)?;
+                        Ok(generics
+                            .into_iter()
+                            .next()
+                            .unwrap_or_else(|| Self::simple_type("Unknown")))
+                    }
+                    TypeExpr::Simple {
+                        name, generics, ..
+                    } if name == "Map" => {
+                        self.expect_type(&Self::simple_type("String"), &index_ty, span)?;
+                        Ok(generics
+                            .into_iter()
+                            .nth(1)
+                            .unwrap_or_else(|| Self::simple_type("Unknown")))
+                    }
                     other => Err(TypeError {
                         message: format!(
-                            "Solo se puede indexar sobre List[T], encontrado {:?}",
+                            "Indexing is only supported on List[T] or Map[String, V], found {:?}",
                             other
                         ),
                         span: span.clone(),
                     }),
                 }
+            }
+
+            Expr::Try(inner) => {
+                let raw_inner = self.infer_expr(inner, env, fn_return_type, loop_depth, span)?;
+                let inner_ty = self.resolve_base_type(&raw_inner);
+                let enum_name = match &inner_ty {
+                    TypeExpr::Simple { name, .. } => name.clone(),
+                    _ => {
+                        return Err(TypeError {
+                            message: "Operator '?' requires a Result-like sum type (Ok/Err or JsonOk/JsonErr)".into(),
+                            span: span.clone(),
+                        });
+                    }
+                };
+                let variants = self.enums.get(&enum_name).cloned().ok_or_else(|| TypeError {
+                    message: format!(
+                        "Operator '?' requires a Result-like sum type, found '{}'",
+                        enum_name
+                    ),
+                    span: span.clone(),
+                })?;
+                let ok_var = variants
+                    .iter()
+                    .find(|v| v.name == "Ok" || v.name == "JsonOk")
+                    .ok_or_else(|| TypeError {
+                        message: format!(
+                            "Type '{}' cannot be used with '?' (missing Ok/JsonOk variant)",
+                            enum_name
+                        ),
+                        span: span.clone(),
+                    })?;
+                let err_var = variants
+                    .iter()
+                    .find(|v| v.name == "Err" || v.name == "JsonErr" || v.name == "JsonInvalid")
+                    .ok_or_else(|| TypeError {
+                        message: format!(
+                            "Type '{}' cannot be used with '?' (missing Err/JsonInvalid variant)",
+                            enum_name
+                        ),
+                        span: span.clone(),
+                    })?;
+
+                // Verify enclosing function returns a compatible Result-like sum type
+                let ret_resolved = self.resolve_base_type(fn_return_type);
+                let ret_enum = match &ret_resolved {
+                    TypeExpr::Simple { name, .. } => name.clone(),
+                    _ => {
+                        return Err(TypeError {
+                            message: "Enclosing function must return a Result-like sum type to use '?'".into(),
+                            span: span.clone(),
+                        });
+                    }
+                };
+                let ret_variants = self.enums.get(&ret_enum).cloned().ok_or_else(|| TypeError {
+                    message: format!(
+                        "Enclosing function returns '{}', which is not a Result-like sum type for '?'",
+                        ret_enum
+                    ),
+                    span: span.clone(),
+                })?;
+                let ret_err = ret_variants
+                    .iter()
+                    .find(|v| v.name == "Err" || v.name == "JsonErr" || v.name == "JsonInvalid")
+                    .ok_or_else(|| TypeError {
+                        message: format!(
+                            "Enclosing return type '{}' has no Err/JsonErr variant for '?'",
+                            ret_enum
+                        ),
+                        span: span.clone(),
+                    })?;
+
+                if let (Some(in_e), Some(out_e)) = (err_var.parameters.first(), ret_err.parameters.first()) {
+                    self.expect_type(out_e, in_e, span)?;
+                }
+
+                Ok(ok_var
+                    .parameters
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| Self::simple_type("Unit")))
             }
 
             Expr::Path {

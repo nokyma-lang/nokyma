@@ -234,6 +234,9 @@ pub enum Expr {
         member: String,
         args: Option<Vec<Expr>>,
     },
+
+    // 5. Early-propagation operator (`expr?`) for Result-like sum types
+    Try(Box<Expr>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

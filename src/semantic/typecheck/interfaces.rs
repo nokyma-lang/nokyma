@@ -128,6 +128,7 @@ fn substitute_vars_in_expr(expr: &Expr, map: &HashMap<String, String>) -> Expr {
                     .collect()
             }),
         },
+        Expr::Try(inner) => Expr::Try(Box::new(substitute_vars_in_expr(inner, map))),
         Expr::Match { target, arms } => Expr::Match {
             target: Box::new(substitute_vars_in_expr(target, map)),
             arms: arms

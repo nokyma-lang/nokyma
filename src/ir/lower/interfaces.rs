@@ -217,6 +217,7 @@ impl MethodResolver {
                         .cloned()
                 }
             }
+            Expr::Try(inner) => self.infer_expr_type_name(inner),
             Expr::FieldAccess { base, field } => {
                 if field == "length" {
                     return Some("Int".into());

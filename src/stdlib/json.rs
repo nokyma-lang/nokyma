@@ -14,6 +14,13 @@ pub fn value_to_canonical_json(val: &Value) -> String {
             let parts: Vec<String> = items.iter().map(value_to_canonical_json).collect();
             format!("[{}]", parts.join(","))
         }
+        Value::Map(map) => {
+            let parts: Vec<String> = map
+                .iter()
+                .map(|(k, v)| format!("{}:{}", escape_json_str(k), value_to_canonical_json(v)))
+                .collect();
+            format!("{{{}}}", parts.join(","))
+        }
         Value::Struct { fields, .. } => {
             let mut sorted: Vec<(&String, &Value)> = fields.iter().collect();
             sorted.sort_by_key(|(k, _)| *k);

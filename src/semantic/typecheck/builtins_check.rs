@@ -30,6 +30,134 @@ impl TypeChecker {
             }
             "send" => Some(self.check_builtin_send(args, env, fn_return_type, loop_depth, span)),
             "recv" => Some(self.check_builtin_recv(args, env, fn_return_type, loop_depth, span)),
+            "map_new" => {
+                if !args.is_empty() {
+                    return Some(Err(TypeError {
+                        message: format!("'map_new()' expects 0 arguments, got {}", args.len()),
+                        span: span.clone(),
+                    }));
+                }
+                Some(Ok(TypeExpr::Simple {
+                    qualifier: None,
+                    name: "Map".into(),
+                    generics: vec![Self::simple_type("String"), Self::simple_type("Unknown")],
+                }))
+            }
+            "map_set" => {
+                if args.len() != 3 {
+                    return Some(Err(TypeError {
+                        message: format!("'map_set(map, key, value)' expects 3 arguments, got {}", args.len()),
+                        span: span.clone(),
+                    }));
+                }
+                let _ = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&Self::simple_type("String"), &key_ty, span) {
+                    return Some(Err(e));
+                }
+                let val_ty = match self.infer_expr(&args[2], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                Some(Ok(TypeExpr::Simple {
+                    qualifier: None,
+                    name: "Map".into(),
+                    generics: vec![Self::simple_type("String"), val_ty],
+                }))
+            }
+            "map_get" => {
+                if args.len() != 3 {
+                    return Some(Err(TypeError {
+                        message: format!("'map_get(map, key, default)' expects 3 arguments, got {}", args.len()),
+                        span: span.clone(),
+                    }));
+                }
+                let _ = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&Self::simple_type("String"), &key_ty, span) {
+                    return Some(Err(e));
+                }
+                Some(self.infer_expr(&args[2], env, fn_return_type, loop_depth, span))
+            }
+            "map_has" => {
+                if args.len() != 2 {
+                    return Some(Err(TypeError {
+                        message: format!("'map_has(map, key)' expects 2 arguments, got {}", args.len()),
+                        span: span.clone(),
+                    }));
+                }
+                if let Err(e) = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                    return Some(Err(e));
+                }
+                let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&Self::simple_type("String"), &key_ty, span) {
+                    return Some(Err(e));
+                }
+                Some(Ok(Self::simple_type("Bool")))
+            }
+            "map_remove" => {
+                if args.len() != 2 {
+                    return Some(Err(TypeError {
+                        message: format!("'map_remove(map, key)' expects 2 arguments, got {}", args.len()),
+                        span: span.clone(),
+                    }));
+                }
+                let map_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&Self::simple_type("String"), &key_ty, span) {
+                    return Some(Err(e));
+                }
+                Some(Ok(map_ty))
+            }
+            "map_keys" => {
+                if args.len() != 1 {
+                    return Some(Err(TypeError {
+                        message: format!("'map_keys(map)' expects 1 argument, got {}", args.len()),
+                        span: span.clone(),
+                    }));
+                }
+                if let Err(e) = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                    return Some(Err(e));
+                }
+                Some(Ok(TypeExpr::Simple {
+                    qualifier: None,
+                    name: "List".into(),
+                    generics: vec![Self::simple_type("String")],
+                }))
+            }
+            "map_len" => {
+                if args.len() != 1 {
+                    return Some(Err(TypeError {
+                        message: format!("'map_len(map)' expects 1 argument, got {}", args.len()),
+                        span: span.clone(),
+                    }));
+                }
+                if let Err(e) = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                    return Some(Err(e));
+                }
+                Some(Ok(Self::simple_type("Int")))
+            }
             "assert" => {
                 if args.len() != 2 {
                     return Some(Err(TypeError {

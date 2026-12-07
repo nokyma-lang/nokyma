@@ -172,6 +172,13 @@ pub fn builtin_enums() -> Vec<(&'static str, Vec<Variant>)> {
 /// Lista de identificadores reservados en el entorno base para funciones stdlib polimórficas y fijas.
 pub fn all_builtin_names() -> Vec<&'static str> {
     let mut names = vec![
+        "map_new",
+        "map_set",
+        "map_get",
+        "map_has",
+        "map_remove",
+        "map_keys",
+        "map_len",
         "assert",
         "print",
         "to_string",

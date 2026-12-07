@@ -1,6 +1,18 @@
+type PriceResult = Ok(Int) | Err(String)
+
 /// Pure helper tested by native `test` blocks.
 fn add(a: Int, b: Int) -> Int {
     return a + b
+}
+
+/// Parses a JSON payload using the `?` early-propagation operator.
+fn parse_price_cents(raw: String) -> PriceResult {
+    let doc = json_parse(raw)?
+    let cents = jdoc_int(doc, "price_cents")
+    if cents <= 0 {
+        return PriceResult::Err("non_positive_price")
+    }
+    return PriceResult::Ok(cents)
 }
 
 test "arithmetic and pipeline" {
@@ -16,4 +28,16 @@ test "deterministic clock and exact ISO 4217 money" {
     let eur = money_from_minor(1999, "EUR")
     let formatted = money_format("en-US", eur, "symbol")
     assert(formatted == "€19.99", "EUR money must format deterministically")
+}
+
+test "Map ordered dictionary and ? early propagation" {
+    let rates = map_set(map_set(map_new(), "USD", 108), "EUR", 100)
+    assert(rates["EUR"] == 100, "EUR rate")
+    assert(map_get(rates, "GBP", 85) == 85, "GBP fallback")
+    assert(json_stringify(rates) == "{\"EUR\":100,\"USD\":108}", "canonical map JSON")
+    let ok = match parse_price_cents("{\"price_cents\":2500}") {
+        PriceResult::Ok(c) => c,
+        PriceResult::Err(_) => 0
+    }
+    assert(ok == 2500, "parsed price via ?")
 }

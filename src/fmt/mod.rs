@@ -603,6 +603,10 @@ impl Formatter {
                     self.out.push(')');
                 }
             }
+            Expr::Try(inner) => {
+                self.fmt_expr(inner, 9);
+                self.out.push('?');
+            }
         }
     }
 

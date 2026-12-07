@@ -316,6 +316,8 @@ impl Parser {
                     base: Box::new(expr),
                     index: Box::new(index),
                 };
+            } else if self.match_token(Token::Question) {
+                expr = Expr::Try(Box::new(expr));
             } else {
                 break;
             }

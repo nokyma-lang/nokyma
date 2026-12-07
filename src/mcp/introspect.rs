@@ -345,6 +345,7 @@ fn scan_expr_minted_caps(expr: &Expr, minted: &mut BTreeSet<String>) {
                 scan_expr_minted_caps(&arm.body, minted);
             }
         }
+        Expr::Try(inner) => scan_expr_minted_caps(inner, minted),
         _ => {}
     }
 }

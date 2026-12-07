@@ -54,6 +54,7 @@ pub enum Token {
     #[token(":")] Colon,
     #[token(",")] Comma,
     #[token(".")] Dot,
+    #[token("?")] Question,
     #[token("_", priority = 10)] Underscore,
 
     // Agrupación

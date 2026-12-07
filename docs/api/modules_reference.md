@@ -183,8 +183,11 @@ fn main() -> String
 ```nokyma
 # Nokyma AI Contract Header: demo/native_tests/math_and_i18n_test.nk
 security_profile: PURE_COMPUTATION (zero I/O capabilities)
+adt PriceResult = Ok(Int) | Err(String)
 /// Pure helper tested by native `test` blocks.
 fn add(a: Int, b: Int) -> Int
+/// Parses a JSON payload using the `?` early-propagation operator.
+fn parse_price_cents(raw: String) -> PriceResult
 ```
 
 ### `demo/pet_shop/create_pet.nk` — `CAPABILITY_GATED`
@@ -301,7 +304,7 @@ fn responder_error_i18n(reply: unique HttpReply, status: Int, code: String, lang
 fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool, lang: String) -> Unit
 /// Extrae el parámetro `{id}` desde rutas `/pets/{id}`.
 fn extraer_id_ruta_pets(ruta: String) -> String
-/// Devuelve el tipo de cambio determinista desde EUR hacia la divisa solicitada (ISO 4217).
+/// Returns deterministic ISO 4217 FX rate from EUR using native `Map[String, String]`.
 fn tasa_desde_eur(currency: String) -> String
 /// Extrae la divisa desde una ruta `/pets/{id}/quote?currency=USD` (por defecto `EUR`).
 fn extraer_divisa_quote(ruta: String) -> String

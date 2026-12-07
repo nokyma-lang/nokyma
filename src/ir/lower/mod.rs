@@ -12,6 +12,7 @@ pub struct LoweringContext {
     refined_predicates: HashMap<String, IrExpr>,
     var_refinements: HashMap<String, String>,
     resolver: MethodResolver,
+    current_fn_return_enum: Option<(String, String)>,
 }
 
 impl LoweringContext {
@@ -29,6 +30,7 @@ impl LoweringContext {
             refined_predicates: HashMap::new(),
             var_refinements: HashMap::new(),
             resolver: MethodResolver::new(),
+            current_fn_return_enum: None,
         }
     }
 
@@ -151,6 +153,19 @@ impl LoweringContext {
                 });
             }
         }
+
+        self.current_fn_return_enum = f.return_type.as_ref().and_then(|rt| {
+            if let TypeExpr::Simple { name, .. } = rt {
+                let err_var = if self.resolver.is_enum_variant(name, "JsonErr") {
+                    "JsonErr".to_string()
+                } else {
+                    "Err".to_string()
+                };
+                Some((name.clone(), err_var))
+            } else {
+                None
+            }
+        });
 
         let mut ir_body = self.lower_block(&f.body);
 
@@ -490,6 +505,57 @@ impl LoweringContext {
                 }
             }
             Expr::Block(b) => IrExpr::Block(self.lower_block(b)),
+            Expr::Try(inner) => {
+                let (ret_enum, ret_err_var) = self
+                    .current_fn_return_enum
+                    .clone()
+                    .unwrap_or_else(|| ("Result".to_string(), "Err".to_string()));
+                let early_err = IrStmt::Return(Some(IrExpr::EnumInit {
+                    enum_name: ret_enum,
+                    variant: ret_err_var,
+                    args: vec![IrExpr::Var("__try_err".to_string())],
+                }));
+                IrExpr::Match {
+                    target: Box::new(self.lower_expr(inner)),
+                    arms: vec![
+                        IrMatchArm {
+                            pattern: IrPattern::Variant {
+                                variant: "Ok".to_string(),
+                                subpatterns: vec![IrPattern::Variable("__try_ok".to_string())],
+                            },
+                            body: vec![IrStmt::Expr(IrExpr::Var("__try_ok".to_string()))],
+                        },
+                        IrMatchArm {
+                            pattern: IrPattern::Variant {
+                                variant: "JsonOk".to_string(),
+                                subpatterns: vec![IrPattern::Variable("__try_ok".to_string())],
+                            },
+                            body: vec![IrStmt::Expr(IrExpr::Var("__try_ok".to_string()))],
+                        },
+                        IrMatchArm {
+                            pattern: IrPattern::Variant {
+                                variant: "Err".to_string(),
+                                subpatterns: vec![IrPattern::Variable("__try_err".to_string())],
+                            },
+                            body: vec![early_err.clone()],
+                        },
+                        IrMatchArm {
+                            pattern: IrPattern::Variant {
+                                variant: "JsonErr".to_string(),
+                                subpatterns: vec![IrPattern::Variable("__try_err".to_string())],
+                            },
+                            body: vec![early_err.clone()],
+                        },
+                        IrMatchArm {
+                            pattern: IrPattern::Variant {
+                                variant: "JsonInvalid".to_string(),
+                                subpatterns: vec![IrPattern::Variable("__try_err".to_string())],
+                            },
+                            body: vec![early_err],
+                        },
+                    ],
+                }
+            }
             Expr::Match { target, arms } => IrExpr::Match {
                 target: Box::new(self.lower_expr(target)),
                 arms: arms

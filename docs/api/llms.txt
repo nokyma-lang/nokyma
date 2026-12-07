@@ -4,8 +4,8 @@
 
 ## Auto-Generated Context & Training Artifacts
 
-- [llms-full.txt](llms-full.txt): Complete single-file LLM context (language invariants + 170 stdlib primitives with compiler-verified examples + 24 module manifests).
-- [llm_training_examples.jsonl](llm_training_examples.jsonl): SFT / Few-Shot RAG corpus with 194 compiler-verified examples (English & Spanish).
+- [llms-full.txt](llms-full.txt): Complete single-file LLM context (language invariants + 177 stdlib primitives with compiler-verified examples + 24 module manifests).
+- [llm_training_examples.jsonl](llm_training_examples.jsonl): SFT / Few-Shot RAG corpus with 201 compiler-verified examples (English & Spanish).
 - [openapi.json](openapi.json): OpenAPI 3.1.0 specification with typed `components.schemas` (8 REST endpoints).
 - [stdlib_reference.md](stdlib_reference.md): Detailed standard library reference with named parameters and `.nk` examples.
 - [modules_reference.md](modules_reference.md): Contracts, refined types, and capability profiles of reference modules.

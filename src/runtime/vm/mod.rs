@@ -27,6 +27,7 @@ pub enum Value {
     String(String),
     Tensor(i64),
     List(Vec<Value>),
+    Map(std::collections::BTreeMap<String, Value>),
     Channel(ChannelHandle),
     Handle(NativeHandle),
     Enum {
@@ -373,7 +374,12 @@ impl VirtualMachine {
                         }
                         Ok(BlockFlow::Next(items[idx as usize].clone()))
                     }
-                    _ => Err("Indexación solo soportada para List[Int]".into()),
+                    (Value::Map(map), Value::String(key)) => map
+                        .get(&key)
+                        .cloned()
+                        .map(BlockFlow::Next)
+                        .ok_or_else(|| format!("Map key '{}' not found", key)),
+                    _ => Err("Indexing is only supported for List[Int] or Map[String]".into()),
                 }
             }
             IrExpr::EnumInit {
@@ -478,6 +484,7 @@ impl VirtualMachine {
                     }
                     (Value::String(s), "length") => Ok(Value::Int(s.chars().count() as i64)),
                     (Value::List(items), "length") => Ok(Value::Int(items.len() as i64)),
+                    (Value::Map(m), "length") => Ok(Value::Int(m.len() as i64)),
                     (Value::Struct { name, fields }, f) => fields
                         .get(f)
                         .cloned()

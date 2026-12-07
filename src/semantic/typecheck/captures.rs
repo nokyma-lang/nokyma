@@ -109,6 +109,7 @@ impl TypeChecker {
                 }
             }
             Expr::Block(b) => self.verify_block_spawn_captures(b, env)?,
+            Expr::Try(inner) => self.verify_spawn_captures(inner, env, span)?,
             _ => {}
         }
         Ok(())

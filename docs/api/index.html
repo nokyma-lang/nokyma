@@ -431,9 +431,9 @@
     </div>
 
     <div class="nav-group">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span data-i18n="navStdlib">Stdlib Reference (170)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span data-i18n="navStdlib">Stdlib Reference (177)</span><span>▾</span></div>
       <div class="nav-items">
-        <button class="nav-item" data-view="cat-0" onclick="showView('cat-0')"><span class="label" title="Core Primitives, Strings &amp; Concurrency">Core Primitives, Strings &amp; Concurrency</span><span class="count-pill">14</span></button>
+        <button class="nav-item" data-view="cat-0" onclick="showView('cat-0')"><span class="label" title="Core Primitives, Strings &amp; Concurrency">Core Primitives, Strings &amp; Concurrency</span><span class="count-pill">21</span></button>
         <button class="nav-item" data-view="cat-1" onclick="showView('cat-1')"><span class="label" title="Zero-Trust Capabilities (FsCap, NetCap, EnvCap)">Zero-Trust Capabilities (FsCap, NetCap, EnvCap)</span><span class="count-pill">9</span></button>
         <button class="nav-item" data-view="cat-2" onclick="showView('cat-2')"><span class="label" title="Multi-Stage CI/CD Configuration (ConfigCap)">Multi-Stage CI/CD Configuration (ConfigCap)</span><span class="count-pill">7</span></button>
         <button class="nav-item" data-view="cat-3" onclick="showView('cat-3')"><span class="label" title="Global i18n, Exact ISO 4217 Money &amp; ClockCap">Global i18n, Exact ISO 4217 Money &amp; ClockCap</span><span class="count-pill">27</span></button>
@@ -500,12 +500,12 @@
         <img src="logo.jpeg" alt="Nokyma Logo" />
         <div>
           <h1>Nokyma (<code>nokymac</code> v0.7.0) — API &amp; Contract Reference</h1>
-          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all 170 primitives, 24 modules, and 8 REST OpenAPI 3.1 endpoints.</p>
+          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all 177 primitives, 24 modules, and 8 REST OpenAPI 3.1 endpoints.</p>
         </div>
       </div>
 
       <div class="stats">
-        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">170</div><div class="stat-label">Stdlib Primitives (14 categories)</div></div>
+        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">177</div><div class="stat-label">Stdlib Primitives (14 categories)</div></div>
         <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">24</div><div class="stat-label">Audited .nk Modules</div></div>
         <div class="stat-card" onclick="showView('rest-api')"><div class="stat-num">8</div><div class="stat-label">REST OpenAPI 3.1 Endpoints</div></div>
         <div class="stat-card" onclick="window.location.href='rustdoc/nokymac/index.html'"><div class="stat-num">12</div><div class="stat-label">Core Workspace Crates (Rustdoc)</div></div>
@@ -733,8 +733,71 @@ fn read_config(fs: FsCap) -> String {
     </section>
     <section id="view-cat-0" class="view-pane">
       <div class="section-hdr">
-        <h2>Core Primitives, Strings &amp; Concurrency <span class="count-pill">14</span></h2>
+        <h2>Core Primitives, Strings &amp; Concurrency <span class="count-pill">21</span></h2>
         <p>Polymorphic core primitives, string routing helpers, and Share-Nothing channels.</p>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn map_new() -&gt; Map[String, V]">
+        <div class="fn-sig-row"><span class="fn-sig">fn map_new() -&gt; Map[String, V]</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn map_new() -&gt; Map[String, V]">Copy</button></div>
+        <div class="fn-desc">Creates an empty deterministic ordered `Map[String, V]` backed by `BTreeMap`.</div>
+        <div class="fn-note">Deterministic ordered BTreeMap</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;map basics&quot; {
+    let m = map_set(map_new(), &quot;a&quot;, 42)
+    assert(map_get(m, &quot;a&quot;, 0) == 42, &quot;map lookup&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn map_set(map: Map[String, V], key: String, value: V) -&gt; Map[String, V]">
+        <div class="fn-sig-row"><span class="fn-sig">fn map_set(map: Map[String, V], key: String, value: V) -&gt; Map[String, V]</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn map_set(map: Map[String, V], key: String, value: V) -&gt; Map[String, V]">Copy</button></div>
+        <div class="fn-desc">Returns a new `Map[String, V]` with `key` mapped to `value` (immutable copy-on-write).</div>
+        <div class="fn-note">Immutable copy-on-write update</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;map set&quot; {
+    let m = map_set(map_new(), &quot;lang&quot;, &quot;en&quot;)
+    assert(map_len(m) == 1, &quot;size 1&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn map_get(map: Map[String, V], key: String, default: V) -&gt; V">
+        <div class="fn-sig-row"><span class="fn-sig">fn map_get(map: Map[String, V], key: String, default: V) -&gt; V</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn map_get(map: Map[String, V], key: String, default: V) -&gt; V">Copy</button></div>
+        <div class="fn-desc">Returns the value associated with `key` in `map`, or `default` if absent.</div>
+        <div class="fn-note">Typed lookup with default</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;map get&quot; {
+    let m = map_new()
+    assert(map_get(m, &quot;missing&quot;, 7) == 7, &quot;fallback&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn map_has(map: Map[String, V], key: String) -&gt; Bool">
+        <div class="fn-sig-row"><span class="fn-sig">fn map_has(map: Map[String, V], key: String) -&gt; Bool</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn map_has(map: Map[String, V], key: String) -&gt; Bool">Copy</button></div>
+        <div class="fn-desc">Returns `true` if `key` exists in `map`.</div>
+        <div class="fn-note">Key membership check</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;map has&quot; {
+    let m = map_set(map_new(), &quot;k&quot;, true)
+    assert(map_has(m, &quot;k&quot;), &quot;key exists&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn map_remove(map: Map[String, V], key: String) -&gt; Map[String, V]">
+        <div class="fn-sig-row"><span class="fn-sig">fn map_remove(map: Map[String, V], key: String) -&gt; Map[String, V]</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn map_remove(map: Map[String, V], key: String) -&gt; Map[String, V]">Copy</button></div>
+        <div class="fn-desc">Returns a new `Map[String, V]` with `key` removed.</div>
+        <div class="fn-note">Immutable key removal</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;map remove&quot; {
+    let m = map_remove(map_set(map_new(), &quot;k&quot;, 1), &quot;k&quot;)
+    assert(map_len(m) == 0, &quot;removed&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn map_keys(map: Map[String, V]) -&gt; List[String]">
+        <div class="fn-sig-row"><span class="fn-sig">fn map_keys(map: Map[String, V]) -&gt; List[String]</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn map_keys(map: Map[String, V]) -&gt; List[String]">Copy</button></div>
+        <div class="fn-desc">Returns a lexicographically sorted `List[String]` of all keys in `map`.</div>
+        <div class="fn-note">Sorted key list</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;map keys&quot; {
+    let m = map_set(map_set(map_new(), &quot;b&quot;, 2), &quot;a&quot;, 1)
+    let ks = map_keys(m)
+    assert(ks[0] == &quot;a&quot;, &quot;sorted keys&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn map_len(map: Map[String, V]) -&gt; Int">
+        <div class="fn-sig-row"><span class="fn-sig">fn map_len(map: Map[String, V]) -&gt; Int</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn map_len(map: Map[String, V]) -&gt; Int">Copy</button></div>
+        <div class="fn-desc">Returns the number of key-value pairs stored in `map`.</div>
+        <div class="fn-note">Map entry count</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;map len&quot; {
+    assert(map_len(map_new()) == 0, &quot;empty&quot;)
+}</pre></details>
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn assert(cond: Bool, msg: String) -&gt; Unit">
         <div class="fn-sig-row"><span class="fn-sig">fn assert(cond: Bool, msg: String) -&gt; Unit</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn assert(cond: Bool, msg: String) -&gt; Unit">Copy</button></div>
@@ -2438,8 +2501,11 @@ fn main() -&gt; String
       <div class="card searchable-item" data-kind="Module" data-title="demo/native_tests/math_and_i18n_test.nk">
         <pre># Nokyma AI Contract Header: demo/native_tests/math_and_i18n_test.nk
 security_profile: PURE_COMPUTATION (zero I/O capabilities)
+adt PriceResult = Ok(Int) | Err(String)
 /// Pure helper tested by native `test` blocks.
 fn add(a: Int, b: Int) -&gt; Int
+/// Parses a JSON payload using the `?` early-propagation operator.
+fn parse_price_cents(raw: String) -&gt; PriceResult
 </pre>
       </div>
     </section>
@@ -2563,7 +2629,7 @@ fn responder_error_i18n(reply: unique HttpReply, status: Int, code: String, lang
 fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool, lang: String) -&gt; Unit
 /// Extrae el parámetro `{id}` desde rutas `/pets/{id}`.
 fn extraer_id_ruta_pets(ruta: String) -&gt; String
-/// Devuelve el tipo de cambio determinista desde EUR hacia la divisa solicitada (ISO 4217).
+/// Returns deterministic ISO 4217 FX rate from EUR using native `Map[String, String]`.
 fn tasa_desde_eur(currency: String) -&gt; String
 /// Extrae la divisa desde una ruta `/pets/{id}/quote?currency=USD` (por defecto `EUR`).
 fn extraer_divisa_quote(ruta: String) -&gt; String

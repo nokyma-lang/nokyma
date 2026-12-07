@@ -55,17 +55,18 @@ fn extraer_id_ruta_pets(ruta: String) -> String {
     return ""
 }
 
-/// Devuelve el tipo de cambio determinista desde EUR hacia la divisa solicitada (ISO 4217).
+/// Returns deterministic ISO 4217 FX rate from EUR using native `Map[String, String]`.
 fn tasa_desde_eur(currency: String) -> String {
-    if currency == "USD" { return "1.08" }
-    if currency == "GBP" { return "0.85" }
-    if currency == "JPY" { return "162.5" }
-    if currency == "MXN" { return "21.40" }
-    if currency == "BRL" { return "6.15" }
-    if currency == "INR" { return "90.50" }
-    if currency == "CHF" { return "0.94" }
-    if currency == "CNY" { return "7.85" }
-    return "1.0"
+    let rates = map_new()
+        |> map_set("USD", "1.08")
+        |> map_set("GBP", "0.85")
+        |> map_set("JPY", "162.5")
+        |> map_set("MXN", "21.40")
+        |> map_set("BRL", "6.15")
+        |> map_set("INR", "90.50")
+        |> map_set("CHF", "0.94")
+        |> map_set("CNY", "7.85")
+    return map_get(rates, currency, "1.0")
 }
 
 /// Extrae la divisa desde una ruta `/pets/{id}/quote?currency=USD` (por defecto `EUR`).

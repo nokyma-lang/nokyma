@@ -198,6 +198,13 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
 
         if cat == "Core Primitives, Strings & Concurrency" {
             let polymorphic = [
+                ("map_new", "fn map_new() -> Map[String, V]", "Deterministic ordered BTreeMap"),
+                ("map_set", "fn map_set(map: Map[String, V], key: String, value: V) -> Map[String, V]", "Immutable copy-on-write update"),
+                ("map_get", "fn map_get(map: Map[String, V], key: String, default: V) -> V", "Typed lookup with default"),
+                ("map_has", "fn map_has(map: Map[String, V], key: String) -> Bool", "Key membership check"),
+                ("map_remove", "fn map_remove(map: Map[String, V], key: String) -> Map[String, V]", "Immutable key removal"),
+                ("map_keys", "fn map_keys(map: Map[String, V]) -> List[String]", "Sorted key list"),
+                ("map_len", "fn map_len(map: Map[String, V]) -> Int", "Map entry count"),
                 ("assert", "fn assert(cond: Bool, msg: String) -> Unit", "Core testing assertion"),
                 ("print", "fn print(value: T) -> Unit", "Polymorphic"),
                 ("to_string", "fn to_string(value: T) -> String", "Polymorphic"),

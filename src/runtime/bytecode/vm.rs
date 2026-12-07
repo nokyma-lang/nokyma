@@ -206,6 +206,7 @@ impl BytecodeVm {
                         ) => Ok(Value::Int((m.rows * m.cols) as i64)),
                         (Value::String(s), "length") => Ok(Value::Int(s.chars().count() as i64)),
                         (Value::List(items), "length") => Ok(Value::Int(items.len() as i64)),
+                        (Value::Map(m), "length") => Ok(Value::Int(m.len() as i64)),
                         (Value::Struct { name, fields }, f) => fields
                             .get(f)
                             .cloned()
@@ -265,7 +266,14 @@ impl BytecodeVm {
                             }
                             stack.push(items[idx as usize].clone());
                         }
-                        _ => return Err("Indexación solo soportada para List[Int]".into()),
+                        (Value::Map(map), Value::String(key)) => {
+                            let v = map
+                                .get(&key)
+                                .cloned()
+                                .ok_or_else(|| format!("Map key '{}' not found", key))?;
+                            stack.push(v);
+                        }
+                        _ => return Err("Indexing is only supported for List[Int] or Map[String]".into()),
                     }
                     ip += 1;
                 }

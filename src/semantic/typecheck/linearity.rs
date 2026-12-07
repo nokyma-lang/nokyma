@@ -84,6 +84,7 @@ impl TypeChecker {
                     self.consume_spawn_captures(a, env, span)?;
                 }
             }
+            Expr::Try(inner) => self.consume_spawn_captures(inner, env, span)?,
             _ => {}
         }
         Ok(())

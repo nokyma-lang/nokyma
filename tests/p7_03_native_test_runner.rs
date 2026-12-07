@@ -28,11 +28,11 @@ fn test_cli_nokymac_test_json_junit_filter_and_failure_exit_code() {
     );
     let stdout = String::from_utf8_lossy(&ok_run.stdout);
     assert!(stdout.contains("\"ok\":true"));
-    assert!(stdout.contains("\"passed\":2"));
+    assert!(stdout.contains("\"passed\":3"));
     assert!(stdout.contains("\"failed\":0"));
 
     let junit = fs::read_to_string(&junit_file).expect("junit.xml written");
-    assert!(junit.contains("<testsuites tests=\"2\" failures=\"0\""));
+    assert!(junit.contains("<testsuites tests=\"3\" failures=\"0\""));
     assert!(junit.contains("arithmetic and pipeline"));
 
     // 2. Verify --filter selects only matching test

@@ -391,6 +391,11 @@ fn write_expr(out: &mut String, expr: &Expr) {
             }
             out.push(')');
         }
+        Expr::Try(inner) => {
+            out.push_str("TRY(");
+            write_expr(out, inner);
+            out.push(')');
+        }
         Expr::Block(b) => write_block(out, b),
         Expr::If {
             condition,

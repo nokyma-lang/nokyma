@@ -23,6 +23,48 @@ pub fn lookup_primitive_doc(name: &str) -> Option<PrimitiveDocMeta> {
 pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
     // --- Polimórficas y Concurrencia Base (9) ---
     PrimitiveDocMeta {
+        name: "map_new",
+        param_names: &[],
+        summary: "Creates an empty deterministic ordered `Map[String, V]` backed by `BTreeMap`.",
+        example: "test \"map basics\" {\n    let m = map_set(map_new(), \"a\", 42)\n    assert(map_get(m, \"a\", 0) == 42, \"map lookup\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "map_set",
+        param_names: &["map", "key", "value"],
+        summary: "Returns a new `Map[String, V]` with `key` mapped to `value` (immutable copy-on-write).",
+        example: "test \"map set\" {\n    let m = map_set(map_new(), \"lang\", \"en\")\n    assert(map_len(m) == 1, \"size 1\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "map_get",
+        param_names: &["map", "key", "default"],
+        summary: "Returns the value associated with `key` in `map`, or `default` if absent.",
+        example: "test \"map get\" {\n    let m = map_new()\n    assert(map_get(m, \"missing\", 7) == 7, \"fallback\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "map_has",
+        param_names: &["map", "key"],
+        summary: "Returns `true` if `key` exists in `map`.",
+        example: "test \"map has\" {\n    let m = map_set(map_new(), \"k\", true)\n    assert(map_has(m, \"k\"), \"key exists\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "map_remove",
+        param_names: &["map", "key"],
+        summary: "Returns a new `Map[String, V]` with `key` removed.",
+        example: "test \"map remove\" {\n    let m = map_remove(map_set(map_new(), \"k\", 1), \"k\")\n    assert(map_len(m) == 0, \"removed\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "map_keys",
+        param_names: &["map"],
+        summary: "Returns a lexicographically sorted `List[String]` of all keys in `map`.",
+        example: "test \"map keys\" {\n    let m = map_set(map_set(map_new(), \"b\", 2), \"a\", 1)\n    let ks = map_keys(m)\n    assert(ks[0] == \"a\", \"sorted keys\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "map_len",
+        param_names: &["map"],
+        summary: "Returns the number of key-value pairs stored in `map`.",
+        example: "test \"map len\" {\n    assert(map_len(map_new()) == 0, \"empty\")\n}",
+    },
+    PrimitiveDocMeta {
         name: "assert",
         param_names: &["cond", "msg"],
         summary: "Verifies a boolean condition at runtime and aborts with `Assertion failed: <msg>` if false; ideal for `test \"...\" { ... }` blocks.",

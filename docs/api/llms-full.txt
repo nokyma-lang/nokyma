@@ -15,6 +15,76 @@
 ### Core Primitives, Strings & Concurrency
 Polymorphic core primitives, string routing helpers, and Share-Nothing channels.
 
+#### `fn map_new() -> Map[String, V]`
+- **Memoria/Propiedad:** Deterministic ordered BTreeMap
+- **Comportamiento:** Creates an empty deterministic ordered `Map[String, V]` backed by `BTreeMap`.
+```nokyma
+test "map basics" {
+    let m = map_set(map_new(), "a", 42)
+    assert(map_get(m, "a", 0) == 42, "map lookup")
+}
+```
+
+#### `fn map_set(map: Map[String, V], key: String, value: V) -> Map[String, V]`
+- **Memoria/Propiedad:** Immutable copy-on-write update
+- **Comportamiento:** Returns a new `Map[String, V]` with `key` mapped to `value` (immutable copy-on-write).
+```nokyma
+test "map set" {
+    let m = map_set(map_new(), "lang", "en")
+    assert(map_len(m) == 1, "size 1")
+}
+```
+
+#### `fn map_get(map: Map[String, V], key: String, default: V) -> V`
+- **Memoria/Propiedad:** Typed lookup with default
+- **Comportamiento:** Returns the value associated with `key` in `map`, or `default` if absent.
+```nokyma
+test "map get" {
+    let m = map_new()
+    assert(map_get(m, "missing", 7) == 7, "fallback")
+}
+```
+
+#### `fn map_has(map: Map[String, V], key: String) -> Bool`
+- **Memoria/Propiedad:** Key membership check
+- **Comportamiento:** Returns `true` if `key` exists in `map`.
+```nokyma
+test "map has" {
+    let m = map_set(map_new(), "k", true)
+    assert(map_has(m, "k"), "key exists")
+}
+```
+
+#### `fn map_remove(map: Map[String, V], key: String) -> Map[String, V]`
+- **Memoria/Propiedad:** Immutable key removal
+- **Comportamiento:** Returns a new `Map[String, V]` with `key` removed.
+```nokyma
+test "map remove" {
+    let m = map_remove(map_set(map_new(), "k", 1), "k")
+    assert(map_len(m) == 0, "removed")
+}
+```
+
+#### `fn map_keys(map: Map[String, V]) -> List[String]`
+- **Memoria/Propiedad:** Sorted key list
+- **Comportamiento:** Returns a lexicographically sorted `List[String]` of all keys in `map`.
+```nokyma
+test "map keys" {
+    let m = map_set(map_set(map_new(), "b", 2), "a", 1)
+    let ks = map_keys(m)
+    assert(ks[0] == "a", "sorted keys")
+}
+```
+
+#### `fn map_len(map: Map[String, V]) -> Int`
+- **Memoria/Propiedad:** Map entry count
+- **Comportamiento:** Returns the number of key-value pairs stored in `map`.
+```nokyma
+test "map len" {
+    assert(map_len(map_new()) == 0, "empty")
+}
+```
+
 #### `fn assert(cond: Bool, msg: String) -> Unit`
 - **Memoria/Propiedad:** Core testing assertion
 - **Comportamiento:** Verifies a boolean condition at runtime and aborts with `Assertion failed: <msg>` if false; ideal for `test "..." { ... }` blocks.
@@ -1796,8 +1866,11 @@ fn main() -> String
 ```nokyma
 # Nokyma AI Contract Header: demo/native_tests/math_and_i18n_test.nk
 security_profile: PURE_COMPUTATION (zero I/O capabilities)
+adt PriceResult = Ok(Int) | Err(String)
 /// Pure helper tested by native `test` blocks.
 fn add(a: Int, b: Int) -> Int
+/// Parses a JSON payload using the `?` early-propagation operator.
+fn parse_price_cents(raw: String) -> PriceResult
 ```
 
 ### demo/pet_shop/create_pet.nk
@@ -1901,7 +1974,7 @@ fn responder_error_i18n(reply: unique HttpReply, status: Int, code: String, lang
 fn responder_cmd(reply: unique HttpReply, res: CmdResult, pg: PgCap, mongo: MongoCap, auto_relay: Bool, lang: String) -> Unit
 /// Extrae el parámetro `{id}` desde rutas `/pets/{id}`.
 fn extraer_id_ruta_pets(ruta: String) -> String
-/// Devuelve el tipo de cambio determinista desde EUR hacia la divisa solicitada (ISO 4217).
+/// Returns deterministic ISO 4217 FX rate from EUR using native `Map[String, String]`.
 fn tasa_desde_eur(currency: String) -> String
 /// Extrae la divisa desde una ruta `/pets/{id}/quote?currency=USD` (por defecto `EUR`).
 fn extraer_divisa_quote(ruta: String) -> String

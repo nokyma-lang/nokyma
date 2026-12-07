@@ -34,6 +34,13 @@ pub fn format_value(val: &Value) -> String {
             let parts: Vec<String> = items.iter().map(format_value).collect();
             format!("[{}]", parts.join(", "))
         }
+        Value::Map(map) => {
+            let parts: Vec<String> = map
+                .iter()
+                .map(|(k, v)| format!("{}: {}", k, format_value(v)))
+                .collect();
+            format!("{{ {} }}", parts.join(", "))
+        }
         Value::Channel(_) => "Channel(<open>)".into(),
         Value::Handle(h) => format!("{:?}", h),
         Value::Enum {
@@ -62,6 +69,43 @@ pub fn format_value(val: &Value) -> String {
 
 pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, String>> {
     match func_name {
+        "map_new" => Some(Ok(Value::Map(std::collections::BTreeMap::new()))),
+        "map_set" => Some(match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+            (Some(Value::Map(m)), Some(Value::String(k)), Some(v)) => {
+                let mut next = m.clone();
+                next.insert(k.clone(), v.clone());
+                Ok(Value::Map(next))
+            }
+            _ => Err("map_set(map, key, value) requires (Map, String, T)".into()),
+        }),
+        "map_get" => Some(match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+            (Some(Value::Map(m)), Some(Value::String(k)), Some(default)) => {
+                Ok(m.get(k).cloned().unwrap_or_else(|| default.clone()))
+            }
+            _ => Err("map_get(map, key, default) requires (Map, String, T)".into()),
+        }),
+        "map_has" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::Map(m)), Some(Value::String(k))) => Ok(Value::Bool(m.contains_key(k))),
+            _ => Err("map_has(map, key) requires (Map, String)".into()),
+        }),
+        "map_remove" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::Map(m)), Some(Value::String(k))) => {
+                let mut next = m.clone();
+                next.remove(k);
+                Ok(Value::Map(next))
+            }
+            _ => Err("map_remove(map, key) requires (Map, String)".into()),
+        }),
+        "map_keys" => Some(match eval_args.first() {
+            Some(Value::Map(m)) => Ok(Value::List(
+                m.keys().cloned().map(Value::String).collect(),
+            )),
+            _ => Err("map_keys(map) requires (Map)".into()),
+        }),
+        "map_len" => Some(match eval_args.first() {
+            Some(Value::Map(m)) => Ok(Value::Int(m.len() as i64)),
+            _ => Err("map_len(map) requires (Map)".into()),
+        }),
         "assert" => Some(match (eval_args.first(), eval_args.get(1)) {
             (Some(Value::Bool(true)), _) => Ok(Value::Unit),
             (Some(Value::Bool(false)), Some(Value::String(msg))) => {

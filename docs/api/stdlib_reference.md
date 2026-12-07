@@ -41,6 +41,90 @@
 
 Polymorphic core primitives, string routing helpers, and Share-Nothing channels.
 
+#### `fn map_new() -> Map[String, V]`
+
+- **Descripción:** Creates an empty deterministic ordered `Map[String, V]` backed by `BTreeMap`.
+- **Memoria / Perceus:** Deterministic ordered BTreeMap
+
+```nokyma
+test "map basics" {
+    let m = map_set(map_new(), "a", 42)
+    assert(map_get(m, "a", 0) == 42, "map lookup")
+}
+```
+
+#### `fn map_set(map: Map[String, V], key: String, value: V) -> Map[String, V]`
+
+- **Descripción:** Returns a new `Map[String, V]` with `key` mapped to `value` (immutable copy-on-write).
+- **Memoria / Perceus:** Immutable copy-on-write update
+
+```nokyma
+test "map set" {
+    let m = map_set(map_new(), "lang", "en")
+    assert(map_len(m) == 1, "size 1")
+}
+```
+
+#### `fn map_get(map: Map[String, V], key: String, default: V) -> V`
+
+- **Descripción:** Returns the value associated with `key` in `map`, or `default` if absent.
+- **Memoria / Perceus:** Typed lookup with default
+
+```nokyma
+test "map get" {
+    let m = map_new()
+    assert(map_get(m, "missing", 7) == 7, "fallback")
+}
+```
+
+#### `fn map_has(map: Map[String, V], key: String) -> Bool`
+
+- **Descripción:** Returns `true` if `key` exists in `map`.
+- **Memoria / Perceus:** Key membership check
+
+```nokyma
+test "map has" {
+    let m = map_set(map_new(), "k", true)
+    assert(map_has(m, "k"), "key exists")
+}
+```
+
+#### `fn map_remove(map: Map[String, V], key: String) -> Map[String, V]`
+
+- **Descripción:** Returns a new `Map[String, V]` with `key` removed.
+- **Memoria / Perceus:** Immutable key removal
+
+```nokyma
+test "map remove" {
+    let m = map_remove(map_set(map_new(), "k", 1), "k")
+    assert(map_len(m) == 0, "removed")
+}
+```
+
+#### `fn map_keys(map: Map[String, V]) -> List[String]`
+
+- **Descripción:** Returns a lexicographically sorted `List[String]` of all keys in `map`.
+- **Memoria / Perceus:** Sorted key list
+
+```nokyma
+test "map keys" {
+    let m = map_set(map_set(map_new(), "b", 2), "a", 1)
+    let ks = map_keys(m)
+    assert(ks[0] == "a", "sorted keys")
+}
+```
+
+#### `fn map_len(map: Map[String, V]) -> Int`
+
+- **Descripción:** Returns the number of key-value pairs stored in `map`.
+- **Memoria / Perceus:** Map entry count
+
+```nokyma
+test "map len" {
+    assert(map_len(map_new()) == 0, "empty")
+}
+```
+
 #### `fn assert(cond: Bool, msg: String) -> Unit`
 
 - **Descripción:** Verifies a boolean condition at runtime and aborts with `Assertion failed: <msg>` if false; ideal for `test "..." { ... }` blocks.
