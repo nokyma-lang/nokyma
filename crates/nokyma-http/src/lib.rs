@@ -3,6 +3,8 @@
 //! Incluye el token lineal [`HttpReplyHandle`], cuyo `Drop` envía automáticamente
 //! `HTTP/1.1 500 Internal Server Error` si un handler aborta temprano sin responder.
 
+pub mod tls13_zerodep;
+
 use nokyma_sec::NetCapData;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
