@@ -197,3 +197,44 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  evals-v2-gate-c:
+    name: Phase 25 (Gate C) — Neutral LLM Benchmark v2 Verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Node.js 22 & TypeScript (tsc --strict)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python 3.12, pytest & mypy
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install TypeScript, pytest and mypy
+        run: |
+          npm install -g typescript --no-audit --no-fund
+          python3 -m pip install --upgrade pip pytest mypy
+
+      - name: Build nokymac binary
+        run: cargo build --bin nokymac --locked
+
+      - name: Verify Arm B token-budget parity across 4 languages (+/-5%)
+        run: python3 evals/v2/harness/runner.py verify-arm-budgets
+
+      - name: Verify all 24 tasks x 4 languages (96 suites) against hidden external oracles
+        run: python3 evals/v2/harness/runner.py verify-reference --langs nokyma,typescript,python,rust
+
+      - name: Run evals/v2 harness unit & integration tests
+        run: pytest -v evals/v2/tests/test_harness.py
+

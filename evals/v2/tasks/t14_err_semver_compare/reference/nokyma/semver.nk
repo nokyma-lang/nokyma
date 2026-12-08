@@ -1,0 +1,54 @@
+fn parse_part(s: String) -> Int {
+    if s.length == 0 {
+        return -1
+    }
+    if s.length > 1 and str_starts_with(s, "0") {
+        return -1
+    }
+    let mut acc = 0
+    let mut i = 0
+    while i < s.length {
+        let ch = str_slice(s, i, i + 1)
+        let d = str_index_of("0123456789", ch)
+        if d < 0 {
+            return -1
+        }
+        acc = acc * 10 + d
+        i = i + 1
+    }
+    return acc
+}
+
+fn parse_ver(s: String) -> List[Int] {
+    let parts = str_split(s, ".")
+    let mut empty: List[Int] = []
+    if parts.length != 3 {
+        return empty
+    }
+    let maj = parse_part(parts[0])
+    let min = parse_part(parts[1])
+    let pat = parse_part(parts[2])
+    if maj < 0 or min < 0 or pat < 0 {
+        return empty
+    }
+    return [maj, min, pat]
+}
+
+fn compare_semver(a: String, b: String) -> String {
+    let va = parse_ver(a)
+    let vb = parse_ver(b)
+    if va.length != 3 or vb.length != 3 {
+        return "ERR:INVALID_SEMVER"
+    }
+    let mut i = 0
+    while i < 3 {
+        if va[i] < vb[i] {
+            return "LT"
+        }
+        if va[i] > vb[i] {
+            return "GT"
+        }
+        i = i + 1
+    }
+    return "EQ"
+}

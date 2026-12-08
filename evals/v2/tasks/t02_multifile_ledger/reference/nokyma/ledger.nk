@@ -1,0 +1,16 @@
+import "entry.nk"
+
+fn account_balance(postings: List[Posting], account_name: String) -> Int {
+    if not is_balanced(postings) {
+        return -1
+    }
+    let mut total = 0
+    let mut i = 0
+    while i < postings.length {
+        if postings[i].account == account_name {
+            total = total + postings[i].amount_cents
+        }
+        i = i + 1
+    }
+    return total
+}

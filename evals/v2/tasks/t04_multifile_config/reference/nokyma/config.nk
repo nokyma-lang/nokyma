@@ -1,0 +1,46 @@
+import "defaults.nk"
+
+fn parse_pos_int(s: String) -> Int {
+    let t = str_trim(s)
+    if t.length == 0 {
+        return -1
+    }
+    let mut acc = 0
+    let mut i = 0
+    while i < t.length {
+        let ch = str_slice(t, i, i + 1)
+        let d = str_index_of("0123456789", ch)
+        if d < 0 {
+            return -1
+        }
+        acc = acc * 10 + d
+        i = i + 1
+    }
+    return acc
+}
+
+fn merge_and_validate(overrides: Map[String, String], required_keys: List[String]) -> String {
+    let mut cfg = default_config()
+    let keys = map_keys(overrides)
+    let mut i = 0
+    while i < keys.length {
+        let k = keys[i]
+        cfg = map_set(cfg, k, map_get_or(overrides, k, ""))
+        i = i + 1
+    }
+    let mut r = 0
+    while r < required_keys.length {
+        let rk = required_keys[r]
+        let v = str_trim(map_get_or(cfg, rk, ""))
+        if v == "" {
+            return "ERR:MISSING:" + rk
+        }
+        r = r + 1
+    }
+    let port_str = str_trim(map_get_or(cfg, "port", ""))
+    let port = parse_pos_int(port_str)
+    if port < 1 or port > 65535 {
+        return "ERR:INVALID_PORT"
+    }
+    return "OK:" + map_get_or(cfg, "host", "") + ":" + port_str + ":" + map_get_or(cfg, "stage", "")
+}

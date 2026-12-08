@@ -1,0 +1,11 @@
+import "invoice.nk"
+
+test "t01 standard invoice with discount and vat" {
+    assert(compute_invoice_total([10000, 5000], 1000, 2100) == 16335, "15000 - 10% = 13500 + 21% = 16335")
+}
+
+test "t01 half-up rounding edge case" {
+    assert(apply_bps(333, 1500) == 50, "333 * 15% = 49.95 -> 50")
+    assert(compute_invoice_total([1000], 15000, 2100) == 0, "clamped discount")
+    assert(compute_invoice_total([], 500, 2100) == 0, "empty lines")
+}

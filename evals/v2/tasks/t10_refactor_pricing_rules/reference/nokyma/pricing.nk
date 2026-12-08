@@ -1,0 +1,31 @@
+fn volume_discount(gross: Int, qty: Int) -> Int {
+    if qty >= 10 {
+        return (gross * 10) / 100
+    }
+    if qty >= 5 {
+        return (gross * 5) / 100
+    }
+    return 0
+}
+
+fn final_price_cents(unit_cents: Int, qty: Int, coupon_cents: Int, max_discount_pct: Int) -> Int {
+    if unit_cents <= 0 or qty <= 0 {
+        return 0
+    }
+    let gross = unit_cents * qty
+    let vol = volume_discount(gross, qty)
+    let coup = if coupon_cents > 0 { coupon_cents } else { 0 }
+    let mut net = gross - vol - coup
+    let mut pct = max_discount_pct
+    if pct < 0 {
+        pct = 0
+    }
+    if pct > 100 {
+        pct = 100
+    }
+    let floor_price = gross - (gross * pct) / 100
+    if net < floor_price {
+        net = floor_price
+    }
+    return net
+}

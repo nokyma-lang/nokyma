@@ -1,0 +1,15 @@
+import "config.nk"
+
+test "t04 valid override and defaults" {
+    let ov = map_set(map_set(map_new(), "port", "9090"), "jwt_secret", "s3cr3t")
+    assert(merge_and_validate(ov, ["jwt_secret", "host"]) == "OK:127.0.0.1:9090:prod", "merged ok")
+}
+
+test "t04 rejects missing required and bad port" {
+    let ov1 = map_new()
+    assert(merge_and_validate(ov1, ["jwt_secret"]) == "ERR:MISSING:jwt_secret", "missing secret")
+    let ov2 = map_set(map_new(), "port", "70000")
+    assert(merge_and_validate(ov2, ["host"]) == "ERR:INVALID_PORT", "port out of range")
+    let ov3 = map_set(map_new(), "port", "abc")
+    assert(merge_and_validate(ov3, ["host"]) == "ERR:INVALID_PORT", "non-numeric port")
+}

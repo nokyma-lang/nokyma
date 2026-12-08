@@ -1,0 +1,8 @@
+import "rbac.nk"
+
+test "t23 rbac fail-closed hierarchy expiry and no wildcard" {
+    assert(authorize("ADMIN", "pets:read,pets:write", "USER", "pets:read", 2000, 1000) == "ALLOW", "admin inherits user")
+    assert(authorize("ADMIN", "pets:read", "USER", "pets:read", 1000, 1000) == "DENY:EXPIRED", "exact boundary expired")
+    assert(authorize("USER", "pets:write", "ADMIN", "pets:write", 2000, 1000) == "DENY:ROLE", "user not admin")
+    assert(authorize("ADMIN", "*", "ADMIN", "pets:write", 2000, 1000) == "DENY:SCOPE", "wildcard rejected")
+}

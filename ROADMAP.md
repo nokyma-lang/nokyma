@@ -16,32 +16,29 @@ Every phase from **Phase 21 onward** is governed by explicit **Continuity Gates 
 
 ```mermaid
 flowchart LR
-    P1_23["Phases 1–23 ✅ COMPLETED<br/>Compiler, VM, AOT, --emit-rust,<br/>Perceus, MCP, LSP, i18n, CQRS,<br/>Audited Crypto, Perf, Hygiene,<br/>Gate A & Gate B OS Sandbox"]
+    P1_23["Phases 1–23 & 25 ✅ COMPLETED<br/>Compiler, VM, AOT, --emit-rust,<br/>Perceus, MCP, LSP, i18n, CQRS,<br/>Gate A, Gate B OS Sandbox<br/>& Gate C Neutral LLM Evals v2"]
     P24["Phase 24 · Demo UX<br/>Interactive Browser PetShop<br/>(USER & ADMIN RBAC)"]
-    P25["Phase 25 · Gate C<br/>Neutral LLM Benchmark v2<br/>(Hidden Oracles & Cost-to-Green)"]
     P26["Phase 26 · Agent UX<br/>Full-Cycle MCP, Incremental<br/>Inspect & Actionable Fix-Its"]
     P27["Phase 27 · Gate D/E<br/>Backend Parity Matrix<br/>& Workload SLOs"]
 
     P1_23 --> P24
-    P1_23 --> P25
-    P25 --> P26
+    P1_23 --> P26
     P26 --> P27
 ```
 
 ---
 
-## Active Roadmap (Phases 24–27 🚧)
+## Active Roadmap (Phases 24, 26–27 🚧)
 
 | Phase / Gate | Repository | Milestone & Issues | Exit Criterion |
 | :--- | :--- | :--- | :--- |
 | **Phase 24** — Browser PetShop (`USER` & `ADMIN`) | `nokyma-examples` | [Milestone #5](https://github.com/nokyma-lang/nokyma-examples/milestone/5): [#6](https://github.com/nokyma-lang/nokyma-examples/issues/6), [#7](https://github.com/nokyma-lang/nokyma-examples/issues/7), [#8](https://github.com/nokyma-lang/nokyma-examples/issues/8) | `docker compose up` serves an interactive browser UI at `http://localhost:8080` with `POST /auth/login`, `USER` (pet seeker) vs `ADMIN` (space manager) RBAC, live CQRS dashboard & full E2E coverage (`401`/`403`/`200`). |
-| **Phase 25 (Gate C)** — Neutral LLM Benchmark v2 | `nokyma` | [Milestone #21](https://github.com/nokyma-lang/nokyma/milestone/21): [#86](https://github.com/nokyma-lang/nokyma/issues/86), [#87](https://github.com/nokyma-lang/nokyma/issues/87), [#88](https://github.com/nokyma-lang/nokyma/issues/88), [#89](https://github.com/nokyma-lang/nokyma/issues/89) | 24–30 realistic tasks, hidden external oracles, `tsc --strict`/`pytest`+`mypy`/`cargo test`/`nokymac`, 3 fair context arms, exact provider tokens/USD (**Cost-to-Green**), `pass@k` vs `repair-success@N`, and blind quality review across 3+ model families × 5 reps. |
 | **Phase 26** — Full-Cycle Agent Experience | `nokyma` | [Milestone #22](https://github.com/nokyma-lang/nokyma/milestone/22): [#90](https://github.com/nokyma-lang/nokyma/issues/90), [#91](https://github.com/nokyma-lang/nokyma/issues/91), [#92](https://github.com/nokyma-lang/nokyma/issues/92), [#93](https://github.com/nokyma-lang/nokyma/issues/93) | Incremental MCP symbol/contract inspection, machine-applicable `suggested_fix` patches, `nokymac test --filter` + reproduction bundles, and measured `Cost-to-Green` / `repair-success@3` improvement over Phase 25 baseline. |
 | **Phase 27 (Gate D/E)** — Backend Parity & Workload SLOs | `nokyma` | [Milestone #23](https://github.com/nokyma-lang/nokyma/milestone/23): [#94](https://github.com/nokyma-lang/nokyma/issues/94), [#95](https://github.com/nokyma-lang/nokyma/issues/95), [#96](https://github.com/nokyma-lang/nokyma/issues/96), [#97](https://github.com/nokyma-lang/nokyma/issues/97) | Auto-generated `VM`/`IR`/`AOT`/`--emit-rust` matrix with explicit compile-time rejection, expanded differential suite, data-driven ergonomics polish, and multi-run statistical benchmark SLOs per workload. |
 
 ---
 
-## Completed Milestones (Phases 1–23 ✅)
+## Completed Milestones (Phases 1–23 & 25 ✅)
 
 | Phase / Milestone | Verified Deliverables |
 | :--- | :--- |
@@ -60,3 +57,4 @@ flowchart LR
 | **Phase 21 (`#81`–`#83`)** | Migrated all compiler integration tests & CI off root `demo/` into minimal `tests/fixtures/`, deleted root `demo/`, and established `nokyma-examples` as the single source of truth for user examples. |
 | **Phase 22 — Gate A (`#84`–`#85`, `playground#6`–`#7`, `examples#5`)** | Restored green Playground CI (`RLIMIT_NPROC` per-UID fix, async-signal-safe `pre_exec`, simultaneous stdout/stderr & `-pgid` kill tests), pinned `nokymac v1.1.0` + SHA-256 across all Dockerfiles/CI/READMEs, added single-source-of-truth `nokymac manifest` (`docs/manifest.json`) + automated CI drift detector (`scripts/check_docs_drift.py`), and reframed `security_checklist_v1_1*.md` as internal engineering evidence with accurately scoped experimental timing smoke test. |
 | **Phase 23 — Gate B (`playground#8`–`#11`)** | Published `nokyma-playground/THREAT_MODEL.md` separating static capability audit from OS kernel isolation; enforced fail-closed `setrlimit`/`seccomp` and uniform `IsolationProfile::UntrustedJob` across both VM (`run`) and AOT (`native`); closed post-startup `execve` (`execveat` on `O_CLOEXEC` FD 250 > `RLIMIT_NOFILE=64`) and `openat` host-escape via unprivileged Linux namespaces (`pivot_root` minimal RO rootfs) + Landlock LSM + optional cgroup v2 `pids.max`; hardened HTTP/1.1 with true per-read `REQUEST_DEADLINE` (`408`), strict RFC 9112 TE/trailers, hard-bounded LRU+TTL `IpRateLimiter`, and automated red-team verification suite (`tests/redteam_phase23.rs`). |
+| **Phase 25 — Gate C (`#86`–`#89`)** | Built neutral multi-language LLM Benchmark v2 (`evals/v2/`): 24 realistic tasks (multi-file, bugfix, refactor, error handling, validation, concurrency & security) with hidden external oracles across Nokyma, TypeScript, Python & Rust (96/96 CI-verified); real strict verifiers (`nokymac`, `tsc --strict` + `node --test`, `mypy --strict` + `pytest`, `cargo test`); 3 fair experimental arms (zero-prompt Arm A, ±5% token-budget-matched Arm B, comparable repair-loop Arm C); exact provider API token/USD JSONL telemetry separating unbiased `pass@1`/`pass@3` from `repair-success@3`, `Cost-to-Green`, `Time-to-Green` & `Context Overhead`; blind quality review workflow & Defect Escape Rate rubric (`evals/v2/RUBRIC.md`) with honest Gate C status report in [`evals/v2/RESULTS.md`](evals/v2/RESULTS.md). |

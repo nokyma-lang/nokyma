@@ -1,0 +1,25 @@
+struct TransferOutcome {
+    ok: Bool,
+    error: String,
+    balances: Map[String, Int]
+}
+
+fn transfer_atomic(balances: Map[String, Int], from_acct: String, to_acct: String, amount_cents: Int) -> TransferOutcome {
+    if amount_cents <= 0 {
+        return TransferOutcome { ok: false, error: "INVALID_AMOUNT", balances: balances }
+    }
+    if from_acct == to_acct {
+        return TransferOutcome { ok: false, error: "SAME_ACCOUNT", balances: balances }
+    }
+    if not map_has(balances, from_acct) or not map_has(balances, to_acct) {
+        return TransferOutcome { ok: false, error: "ACCOUNT_NOT_FOUND", balances: balances }
+    }
+    let src = map_get_or(balances, from_acct, 0)
+    if src < amount_cents {
+        return TransferOutcome { ok: false, error: "INSUFFICIENT_FUNDS", balances: balances }
+    }
+    let dst = map_get_or(balances, to_acct, 0)
+    let m1 = map_set(balances, from_acct, src - amount_cents)
+    let m2 = map_set(m1, to_acct, dst + amount_cents)
+    return TransferOutcome { ok: true, error: "", balances: m2 }
+}

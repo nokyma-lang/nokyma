@@ -1,0 +1,6 @@
+import "worker_pool.nk"
+
+test "t21 bounded worker pool deterministic sum" {
+    assert(parallel_square_sum([1, 2, 3, 4, 5, 6], 3, 2) == 91, "sum of squares 1..6")
+    assert(parallel_square_sum([], 2, 2) == 0, "empty")
+}

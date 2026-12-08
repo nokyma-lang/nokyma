@@ -1,0 +1,35 @@
+struct PageMeta {
+    page: Int,
+    page_size: Int,
+    total_pages: Int,
+    offset: Int,
+    has_prev: Bool,
+    has_next: Bool
+}
+
+fn paginate(total_items: Int, page: Int, page_size: Int) -> PageMeta {
+    let items = if total_items < 0 { 0 } else { total_items }
+    let mut ps = page_size
+    if ps < 1 {
+        ps = 1
+    }
+    if ps > 100 {
+        ps = 100
+    }
+    let total_pages = if items == 0 { 1 } else { (items + ps - 1) / ps }
+    let mut p = page
+    if p < 1 {
+        p = 1
+    }
+    if p > total_pages {
+        p = total_pages
+    }
+    return PageMeta {
+        page: p,
+        page_size: ps,
+        total_pages: total_pages,
+        offset: (p - 1) * ps,
+        has_prev: p > 1,
+        has_next: p < total_pages
+    }
+}

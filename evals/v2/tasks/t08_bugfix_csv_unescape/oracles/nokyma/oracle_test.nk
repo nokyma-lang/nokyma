@@ -1,0 +1,11 @@
+import "csv_row.nk"
+
+test "t08 parses quoted commas escaped quotes and empty fields" {
+    let row = parse_csv_row("sku_1,\"Cat, Small\",\"He said \"\"hi\"\"\",,42")
+    assert(row.length == 5, "5 columns")
+    assert(row[0] == "sku_1", "col 0")
+    assert(row[1] == "Cat, Small", "col 1 comma preserved")
+    assert(row[2] == "He said \"hi\"", "col 2 quote unescaped")
+    assert(row[3] == "", "col 3 empty")
+    assert(row[4] == "42", "col 4")
+}

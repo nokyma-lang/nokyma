@@ -1,0 +1,8 @@
+import "luhn.nk"
+
+test "t19 luhn valid invalid and formatting" {
+    assert(is_valid_luhn("7992-7398-713"), "valid Luhn")
+    assert(not is_valid_luhn("7992-7398-714"), "invalid checksum")
+    assert(not is_valid_luhn("7992-7398-71a"), "non-digit rejected")
+    assert(not is_valid_luhn("0"), "single digit rejected")
+}

@@ -1,0 +1,50 @@
+fn strip_query(path: String) -> String {
+    let idx = str_index_of(path, "?")
+    if idx >= 0 {
+        return str_slice(path, 0, idx)
+    }
+    return path
+}
+
+fn match_route(pattern: String, path: String) -> Bool {
+    let clean = strip_query(path)
+    let p_segs = str_split(pattern, "/")
+    let s_segs = str_split(clean, "/")
+    if p_segs.length != s_segs.length {
+        return false
+    }
+    let mut i = 0
+    while i < p_segs.length {
+        let ps = p_segs[i]
+        let ss = s_segs[i]
+        if str_starts_with(ps, ":") {
+            if ss == "" {
+                return false
+            }
+        } else {
+            if ps != ss {
+                return false
+            }
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn extract_param(pattern: String, path: String, param_name: String) -> String {
+    if not match_route(pattern, path) {
+        return ""
+    }
+    let clean = strip_query(path)
+    let p_segs = str_split(pattern, "/")
+    let s_segs = str_split(clean, "/")
+    let target = ":" + param_name
+    let mut i = 0
+    while i < p_segs.length {
+        if p_segs[i] == target {
+            return s_segs[i]
+        }
+        i = i + 1
+    }
+    return ""
+}

@@ -1,0 +1,8 @@
+import "router.nk"
+
+test "t03 matches route and extracts param with query" {
+    assert(resolve_pet_request("/pets/42?lang=es&currency=EUR") == "pet:42:es", "es lang")
+    assert(resolve_pet_request("/pets/luna") == "pet:luna:en", "default en")
+    assert(resolve_pet_request("/pets/") == "not_found", "empty param rejected")
+    assert(resolve_pet_request("/orders/42") == "not_found", "wrong prefix")
+}

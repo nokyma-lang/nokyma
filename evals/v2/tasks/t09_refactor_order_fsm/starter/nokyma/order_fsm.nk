@@ -1,0 +1,6 @@
+fn apply_order_event(state: String, event: String) -> String {
+    if event == "cancel" {
+        return "OK:Cancelled"
+    }
+    return "OK:" + event
+}

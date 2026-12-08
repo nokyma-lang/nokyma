@@ -1,0 +1,22 @@
+fn backoff_schedule(base_ms: Int, cap_ms: Int, attempts: Int, max_total_ms: Int) -> List[Int] {
+    let mut out: List[Int] = []
+    if base_ms <= 0 or cap_ms < base_ms or attempts <= 0 or max_total_ms <= 0 {
+        return out
+    }
+    let mut delay = base_ms
+    let mut total = 0
+    let mut i = 0
+    while i < attempts {
+        let d = if delay > cap_ms { cap_ms } else { delay }
+        if total + d > max_total_ms {
+            break
+        }
+        out.push(d)
+        total = total + d
+        if delay < cap_ms {
+            delay = delay * 2
+        }
+        i = i + 1
+    }
+    return out
+}

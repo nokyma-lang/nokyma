@@ -1,0 +1,19 @@
+struct BucketStep {
+    allowed: Bool,
+    remaining: Int
+}
+
+fn consume_bucket(current_tokens: Int, capacity: Int, refill_per_sec: Int, elapsed_sec: Int, cost: Int) -> BucketStep {
+    let eff = if elapsed_sec < 0 { 0 } else { elapsed_sec }
+    let mut available = current_tokens + eff * refill_per_sec
+    if available > capacity {
+        available = capacity
+    }
+    if cost <= 0 {
+        return BucketStep { allowed: false, remaining: available }
+    }
+    if available >= cost {
+        return BucketStep { allowed: true, remaining: available - cost }
+    }
+    return BucketStep { allowed: false, remaining: available }
+}

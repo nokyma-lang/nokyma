@@ -1,0 +1,4 @@
+[package]
+name = "t15_err_tx_rollback"
+version = "0.1.0"
+edition = "2021"

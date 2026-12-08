@@ -1,0 +1,70 @@
+type PipeMsg = Val(Int) | Done
+
+task stage_filter(in_ch: Channel[PipeMsg], mid_ch: Channel[PipeMsg]) {
+    let mut running = true
+    while running {
+        let msg = recv(in_ch)
+        match msg {
+            PipeMsg::Val(x) => {
+                if (x - (x / 2) * 2) == 0 {
+                    send(mid_ch, PipeMsg::Val(x))
+                }
+            },
+            PipeMsg::Done => {
+                send(mid_ch, PipeMsg::Done)
+                running = false
+            }
+        }
+    }
+}
+
+task stage_double(mid_ch: Channel[PipeMsg], out_ch: Channel[PipeMsg]) {
+    let mut running = true
+    while running {
+        let msg = recv(mid_ch)
+        match msg {
+            PipeMsg::Val(x) => {
+                send(out_ch, PipeMsg::Val(x * 2))
+            },
+            PipeMsg::Done => {
+                send(out_ch, PipeMsg::Done)
+                running = false
+            }
+        }
+    }
+}
+
+task stage_feed(inputs: List[Int], in_ch: Channel[PipeMsg]) {
+    let mut i = 0
+    while i < inputs.length {
+        send(in_ch, PipeMsg::Val(inputs[i]))
+        i = i + 1
+    }
+    send(in_ch, PipeMsg::Done)
+}
+
+fn run_even_double_pipeline(inputs: List[Int], queue_cap: Int) -> Int {
+    let cap = if queue_cap < 1 { 1 } else { queue_cap }
+    let ch1: Channel[PipeMsg] = channel_bounded(cap)
+    let ch2: Channel[PipeMsg] = channel_bounded(cap)
+    let ch3: Channel[PipeMsg] = channel_bounded(cap)
+    let mut total = 0
+    sync {
+        spawn stage_feed(inputs, ch1)
+        spawn stage_filter(ch1, ch2)
+        spawn stage_double(ch2, ch3)
+        let mut collecting = true
+        while collecting {
+            let msg = recv(ch3)
+            match msg {
+                PipeMsg::Val(v) => {
+                    total = total + v
+                },
+                PipeMsg::Done => {
+                    collecting = false
+                }
+            }
+        }
+    }
+    return total
+}

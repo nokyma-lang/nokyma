@@ -1,0 +1,77 @@
+fn parse_uint(s: String) -> Int {
+    if s.length == 0 {
+        return -1
+    }
+    let mut acc = 0
+    let mut i = 0
+    while i < s.length {
+        let d = str_index_of("0123456789", str_slice(s, i, i + 1))
+        if d < 0 {
+            return -1
+        }
+        acc = acc * 10 + d
+        i = i + 1
+    }
+    return acc
+}
+
+fn expand_cron_field(expr: String, min_val: Int, max_val: Int) -> List[Int] {
+    let mut empty: List[Int] = []
+    if str_trim(expr) == "" or min_val > max_val {
+        return empty
+    }
+    let mut present: Map[String, Bool] = map_new()
+    let items = str_split(expr, ",")
+    let mut idx = 0
+    while idx < items.length {
+        let item = str_trim(items[idx])
+        if item == "*" {
+            let mut v = min_val
+            while v <= max_val {
+                present = map_set(present, to_string(v), true)
+                v = v + 1
+            }
+        } else if str_starts_with(item, "*/") {
+            let step = parse_uint(str_slice(item, 2, item.length))
+            if step <= 0 {
+                return empty
+            }
+            let mut v = min_val
+            while v <= max_val {
+                present = map_set(present, to_string(v), true)
+                v = v + step
+            }
+        } else if str_contains(item, "-") {
+            let parts = str_split(item, "-")
+            if parts.length != 2 {
+                return empty
+            }
+            let a = parse_uint(parts[0])
+            let b = parse_uint(parts[1])
+            if a < min_val or b > max_val or a > b {
+                return empty
+            }
+            let mut v = a
+            while v <= b {
+                present = map_set(present, to_string(v), true)
+                v = v + 1
+            }
+        } else {
+            let n = parse_uint(item)
+            if n < min_val or n > max_val {
+                return empty
+            }
+            present = map_set(present, to_string(n), true)
+        }
+        idx = idx + 1
+    }
+    let mut out: List[Int] = []
+    let mut v = min_val
+    while v <= max_val {
+        if map_has(present, to_string(v)) {
+            out.push(v)
+        }
+        v = v + 1
+    }
+    return out
+}

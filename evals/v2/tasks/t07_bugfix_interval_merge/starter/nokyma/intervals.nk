@@ -1,0 +1,8 @@
+struct Interval {
+    start: Int,
+    end: Int
+}
+
+fn merge_intervals(intervals: List[Interval]) -> List[Interval] {
+    return intervals
+}

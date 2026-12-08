@@ -1,0 +1,17 @@
+struct Posting {
+    account: String,
+    amount_cents: Int
+}
+
+fn is_balanced(postings: List[Posting]) -> Bool {
+    if postings.length == 0 {
+        return false
+    }
+    let mut sum = 0
+    let mut i = 0
+    while i < postings.length {
+        sum = sum + postings[i].amount_cents
+        i = i + 1
+    }
+    return sum == 0
+}

@@ -1,0 +1,42 @@
+fn is_safe_rel_path(rel_path: String) -> Bool {
+    if str_trim(rel_path) == "" {
+        return false
+    }
+    if str_starts_with(rel_path, "/") or str_contains(rel_path, "\\") {
+        return false
+    }
+    let segs = str_split(rel_path, "/")
+    let mut i = 0
+    while i < segs.length {
+        if segs[i] == ".." {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn is_forbidden_host(host: String) -> Bool {
+    if host == "" or host == "localhost" or host == "127.0.0.1" or host == "::1" or host == "0.0.0.0" {
+        return true
+    }
+    if str_starts_with(host, "169.254.") or str_starts_with(host, "10.") {
+        return true
+    }
+    return false
+}
+
+fn is_allowed_egress_host(host: String, allowlist: List[String]) -> Bool {
+    let h = str_trim(host)
+    if is_forbidden_host(h) {
+        return false
+    }
+    let mut i = 0
+    while i < allowlist.length {
+        if allowlist[i] == h {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}

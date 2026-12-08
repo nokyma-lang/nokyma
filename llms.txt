@@ -5,7 +5,8 @@
 
 ## Key Links
 - Compact System Prompt (<1.5k tokens): `docs/ai_ready/system_prompt_compact.md`
-- 60-Task Enterprise LLM Evaluation Suite & Results: `evals/RESULTS.md`
+- Neutral Multi-Language LLM Benchmark v2 (Gate C): `evals/v2/RESULTS.md`
+- 60-Task Enterprise LLM Evaluation Suite v1: `evals/RESULTS.md`
 - Reproducible Runtime & Memory Benchmarks: `docs/human_ready/benchmarks.md`
 - Language Reference Manual: `docs/human_ready/language_reference.md`
 - Embedded Standard Library (`std/`): `std/auth.nk`, `std/http_router.nk`, `std/validation.nk`, `std/result.nk`, `std/collections.nk`, `std/concurrency.nk`

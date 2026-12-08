@@ -1,0 +1,32 @@
+import "matcher.nk"
+
+fn parse_query_value(path: String, key: String) -> String {
+    let q_idx = str_index_of(path, "?")
+    if q_idx < 0 {
+        return ""
+    }
+    let query = str_slice(path, q_idx + 1, path.length)
+    let pairs = str_split(query, "&")
+    let mut i = 0
+    while i < pairs.length {
+        let eq = str_index_of(pairs[i], "=")
+        if eq > 0 {
+            let k = str_slice(pairs[i], 0, eq)
+            if k == key {
+                return str_slice(pairs[i], eq + 1, pairs[i].length)
+            }
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn resolve_pet_request(path: String) -> String {
+    if not match_route("/pets/:id", path) {
+        return "not_found"
+    }
+    let id = extract_param("/pets/:id", path, "id")
+    let q_lang = parse_query_value(path, "lang")
+    let lang = if q_lang == "" { "en" } else { q_lang }
+    return "pet:" + id + ":" + lang
+}

@@ -1,0 +1,8 @@
+import "backoff.nk"
+
+test "t16 backoff respects cap and total budget" {
+    let s = backoff_schedule(100, 500, 6, 1200)
+    assert(s.length == 4 and s[0] == 100 and s[1] == 200 and s[2] == 400 and s[3] == 500, "100+200+400+500=1200")
+    assert(backoff_schedule(0, 500, 3, 1000).length == 0, "bad base")
+    assert(backoff_schedule(500, 100, 3, 1000).length == 0, "cap < base")
+}

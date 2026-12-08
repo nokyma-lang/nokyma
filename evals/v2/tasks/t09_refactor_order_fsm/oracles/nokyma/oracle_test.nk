@@ -1,0 +1,9 @@
+import "order_fsm.nk"
+
+test "t09 valid and rejected order transitions" {
+    assert(apply_order_event("Draft", "confirm") == "OK:Confirmed", "confirm")
+    assert(apply_order_event("Confirmed", "pay") == "OK:Paid", "pay")
+    assert(apply_order_event("Paid", "ship") == "OK:Shipped", "ship")
+    assert(apply_order_event("Paid", "cancel") == "ERR:INVALID_TRANSITION:Paid:cancel", "cannot cancel paid")
+    assert(apply_order_event("Shipped", "cancel") == "ERR:INVALID_TRANSITION:Shipped:cancel", "terminal")
+}

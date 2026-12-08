@@ -1,0 +1,8 @@
+import "pricing.nk"
+
+test "t10 volume coupon and floor cap" {
+    assert(final_price_cents(1000, 10, 500, 30) == 8500, "10000 - 1000 - 500 = 8500")
+    assert(final_price_cents(1000, 10, 5000, 25) == 7500, "capped at 25% max discount")
+    assert(final_price_cents(1000, 5, 0, 50) == 4750, "5% tier")
+    assert(final_price_cents(1000, 0, 100, 50) == 0, "zero qty")
+}

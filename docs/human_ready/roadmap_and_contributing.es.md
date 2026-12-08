@@ -2,11 +2,11 @@
 
 # Hoja de Ruta Estratégica y Guía de Contribución (`v1.1.0`)
 
-Nokyma ha completado las **Fases 1 a 22** en `nokyma-lang/nokyma`, `nokyma-lang/nokyma-examples` y `nokyma-lang/nokyma-playground` (trazabilidad histórica completa en [`ROADMAP.es.md`](../../ROADMAP.es.md) y en los [Milestones de GitHub](https://github.com/nokyma-lang/nokyma/milestones?state=closed)).
+Nokyma ha completado las **Fases 1–23 y 25** en `nokyma-lang/nokyma`, `nokyma-lang/nokyma-examples` y `nokyma-lang/nokyma-playground` (trazabilidad histórica completa en [`ROADMAP.es.md`](../../ROADMAP.es.md) y en los [Milestones de GitHub](https://github.com/nokyma-lang/nokyma/milestones?state=closed)).
 
 ---
 
-## 1. Resumen de Fases Completadas (Fases 1–22)
+## 1. Resumen de Fases Completadas (Fases 1–23 y 25)
 
 | Fases | Alcance | Estado |
 | :--- | :--- | :---: |
@@ -17,6 +17,8 @@ Nokyma ha completado las **Fases 1 a 22** en `nokyma-lang/nokyma`, `nokyma-lang/
 | **Fase 20** | Gates `rustfmt` + `clippy -D warnings` en CI, RSS real aislado vía `/usr/bin/time -f '%M'`, aislamiento real `setjmp` en `pthreads` AOT, `SCRAM-SHA-256` en MongoDB, ADTs genéricos (`type Res[T]`), `NK0203` + `suggested_fix`, fix de `match` en `--emit-rust`, PetShop fail-closed `prod` + outbox sin locks PG en I/O remoto, Playground `RLIMIT_NPROC` + lista blanca estricta `seccomp-bpf`. | ✅ Cerrada |
 | **Fase 21** | Migración de tests de integración y CI desde `demo/` raíz hacia `tests/fixtures/` mínimos, eliminación de `demo/` raíz y consolidación de `nokyma-examples` como fuente única de verdad de ejemplos. | ✅ Cerrada |
 | **Fase 22 (Gate A)** | Corrección de CI en Playground (`RLIMIT_NPROC` por UID + `pre_exec` async-signal-safe + tests de streaming/pgid), fijación de `nokymac v1.1.0` + SHA-256 en Dockerfiles/CI/READMEs, manifiesto único `nokymac manifest` (`docs/manifest.json`) + gate `scripts/check_docs_drift.py` en CI, y reencuadre de `security_checklist_v1_1*.md` como evidencia interna de ingeniería. | ✅ Cerrada |
+| **Fase 23 (Gate B)** | Aislamiento OS uniforme (`IsolationProfile::UntrustedJob`) para jobs VM y AOT en Playground, namespaces Linux (`pivot_root`) + Landlock LSM + endurecimiento `execveat`, `REQUEST_DEADLINE` HTTP por lectura, TE/trailers RFC 9112, rate limiter LRU+TTL y suite red-team. | ✅ Cerrada |
+| **Fase 25 (Gate C)** | Benchmark LLM v2 neutral multilenguaje (`evals/v2/`): 24 tareas realistas con oráculos ocultos externos en Nokyma, TypeScript, Python y Rust (96/96 verificadas en CI), verificadores estrictos reales, 3 brazos justos (±5% paridad en Brazo B), telemetría exacta de API (`Cost-to-Green`, `Time-to-Green`, `pass@k` vs `repair-success@3`) y rúbrica ciega de *Defect Escape Rate* (`evals/v2/RESULTS.md`). | ✅ Cerrada |
 
 ---
 
@@ -40,6 +42,11 @@ python3 scripts/check_docs_drift.py --nokymac target/debug/nokymac
 # 4. Verificación AOT con ASan/UBSan y TSan
 NOKYMA_AOT_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" cargo test --test p14_06_differential_vm_vs_aot
 NOKYMA_AOT_CFLAGS="-fsanitize=thread -fno-omit-frame-pointer" cargo test --test p12_01_multithreading_aot_and_timeouts
+
+# 5. Verificación del Benchmark LLM v2 Neutral (Gate C)
+python3 evals/v2/harness/runner.py verify-arm-budgets
+python3 evals/v2/harness/runner.py verify-reference --langs nokyma,typescript,python,rust
+pytest -v evals/v2/tests/test_harness.py
 ```
 
 ---

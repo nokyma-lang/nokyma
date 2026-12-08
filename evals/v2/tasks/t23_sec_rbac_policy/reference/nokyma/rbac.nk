@@ -1,0 +1,37 @@
+fn csv_contains(csv: String, target: String) -> Bool {
+    if str_trim(csv) == "" or target == "" {
+        return false
+    }
+    let items = str_split(csv, ",")
+    let mut i = 0
+    while i < items.length {
+        if str_trim(items[i]) == target {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn has_effective_role(roles_csv: String, required_role: String) -> Bool {
+    if csv_contains(roles_csv, required_role) {
+        return true
+    }
+    if (required_role == "USER" or required_role == "AUDITOR") and csv_contains(roles_csv, "ADMIN") {
+        return true
+    }
+    return false
+}
+
+fn authorize(roles_csv: String, scopes_csv: String, required_role: String, required_scope: String, exp_epoch_ms: Int, now_epoch_ms: Int) -> String {
+    if now_epoch_ms >= exp_epoch_ms {
+        return "DENY:EXPIRED"
+    }
+    if not has_effective_role(roles_csv, required_role) {
+        return "DENY:ROLE"
+    }
+    if not csv_contains(scopes_csv, required_scope) {
+        return "DENY:SCOPE"
+    }
+    return "ALLOW"
+}

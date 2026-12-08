@@ -1,0 +1,7 @@
+import "kv_parser.nk"
+
+test "t13 valid config syntax error and duplicate key" {
+    assert(parse_kv_config("# comment\nHOST=127.0.0.1\n\nPORT=8080") == "OK:2", "valid")
+    assert(parse_kv_config("A=1\nBADLINE\nB=2") == "ERR:LINE:2:SYNTAX", "syntax")
+    assert(parse_kv_config("A=1\nB=2\nA=3") == "ERR:LINE:3:DUPLICATE:A", "duplicate")
+}

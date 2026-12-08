@@ -1,0 +1,5 @@
+fn default_config() -> Map[String, String] {
+    let m1 = map_set(map_new(), "host", "127.0.0.1")
+    let m2 = map_set(m1, "port", "8080")
+    return map_set(m2, "stage", "prod")
+}

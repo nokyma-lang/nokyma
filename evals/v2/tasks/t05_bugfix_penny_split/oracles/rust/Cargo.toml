@@ -1,0 +1,4 @@
+[package]
+name = "t05_bugfix_penny_split"
+version = "0.1.0"
+edition = "2021"

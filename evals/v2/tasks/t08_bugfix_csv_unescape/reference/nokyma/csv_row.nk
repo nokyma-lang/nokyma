@@ -1,0 +1,33 @@
+fn parse_csv_row(line: String) -> List[String] {
+    let mut fields: List[String] = []
+    let mut cur = ""
+    let mut in_quotes = false
+    let mut i = 0
+    while i < line.length {
+        let ch = str_slice(line, i, i + 1)
+        if in_quotes {
+            if ch == "\"" {
+                if i + 1 < line.length and str_slice(line, i + 1, i + 2) == "\"" {
+                    cur = cur + "\""
+                    i = i + 2
+                    continue
+                }
+                in_quotes = false
+            } else {
+                cur = cur + ch
+            }
+        } else {
+            if ch == "\"" {
+                in_quotes = true
+            } else if ch == "," {
+                fields.push(cur)
+                cur = ""
+            } else {
+                cur = cur + ch
+            }
+        }
+        i = i + 1
+    }
+    fields.push(cur)
+    return fields
+}

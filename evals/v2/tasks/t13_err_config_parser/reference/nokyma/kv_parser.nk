@@ -1,0 +1,27 @@
+fn parse_kv_config(raw_text: String) -> String {
+    let lines = str_split(raw_text, "\n")
+    let mut seen: Map[String, Bool] = map_new()
+    let mut count = 0
+    let mut i = 0
+    while i < lines.length {
+        let line_no = i + 1
+        let trimmed = str_trim(lines[i])
+        if trimmed != "" and not str_starts_with(trimmed, "#") {
+            let eq = str_index_of(trimmed, "=")
+            if eq <= 0 {
+                return "ERR:LINE:" + to_string(line_no) + ":SYNTAX"
+            }
+            let key = str_trim(str_slice(trimmed, 0, eq))
+            if key == "" {
+                return "ERR:LINE:" + to_string(line_no) + ":SYNTAX"
+            }
+            if map_has(seen, key) {
+                return "ERR:LINE:" + to_string(line_no) + ":DUPLICATE:" + key
+            }
+            seen = map_set(seen, key, true)
+            count = count + 1
+        }
+        i = i + 1
+    }
+    return "OK:" + to_string(count)
+}

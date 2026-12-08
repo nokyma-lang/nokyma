@@ -1,0 +1,4 @@
+[package]
+name = "t08_bugfix_csv_unescape"
+version = "0.1.0"
+edition = "2021"

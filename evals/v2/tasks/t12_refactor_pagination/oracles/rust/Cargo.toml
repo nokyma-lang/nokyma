@@ -1,0 +1,4 @@
+[package]
+name = "t12_refactor_pagination"
+version = "0.1.0"
+edition = "2021"

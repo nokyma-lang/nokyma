@@ -1,0 +1,11 @@
+import "transfer.nk"
+
+test "t15 atomic transfer succeeds and rolls back on failure" {
+    let m = map_set(map_set(map_new(), "alice", 1000), "bob", 500)
+    let r1 = transfer_atomic(m, "alice", "bob", 400)
+    assert(r1.ok and map_get_or(r1.balances, "alice", 0) == 600 and map_get_or(r1.balances, "bob", 0) == 900, "ok")
+    let r2 = transfer_atomic(m, "alice", "bob", 5000)
+    assert(not r2.ok and r2.error == "INSUFFICIENT_FUNDS" and map_get_or(r2.balances, "alice", 0) == 1000, "rollback")
+    let r3 = transfer_atomic(m, "alice", "alice", 10)
+    assert(not r3.ok and r3.error == "SAME_ACCOUNT", "same acct")
+}

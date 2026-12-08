@@ -11,7 +11,7 @@
 </p>
 
 > [!WARNING]
-> **Status: Technical Preview (No External Audit Yet).** Nokyma `v1.1.0` has completed Phases 1–22 ([`ROADMAP.md`](ROADMAP.md)) and records self-managed internal engineering gates in [`docs/human_ready/security_checklist_v1_1.md`](docs/human_ready/security_checklist_v1_1.md). It has **not** undergone an independent external cryptographic or memory-safety audit yet; see [`docs/manifest.json`](docs/manifest.json) for the compiler-generated single source of truth for version and primitive counts.
+> **Status: Technical Preview (No External Audit Yet).** Nokyma `v1.1.0` has completed Phases 1–23 & 25 ([`ROADMAP.md`](ROADMAP.md)) and records self-managed internal engineering gates in [`docs/human_ready/security_checklist_v1_1.md`](docs/human_ready/security_checklist_v1_1.md). It has **not** undergone an independent external cryptographic or memory-safety audit yet; see [`docs/manifest.json`](docs/manifest.json) for the compiler-generated single source of truth for version and primitive counts.
 
 ```bash
 # One-line install (Linux x86_64 with SHA-256 verification)
@@ -63,9 +63,8 @@ Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)**
 
 ```mermaid
 flowchart LR
-    P1_23["Phases 1–23 ✅<br/>Compiler, VM, AOT, --emit-rust,<br/>Audited Crypto, Perf, Hygiene,<br/>Gate A & Gate B OS Sandbox"] --> P24["Phase 24 · Demo UX<br/>Browser PetShop<br/>(USER & ADMIN RBAC)"]
-    P1_23 --> P25["Phase 25 · Gate C<br/>Neutral LLM Benchmark v2<br/>(Cost-to-Green)"]
-    P25 --> P26["Phase 26 · Agent UX<br/>Full-Cycle MCP<br/>& Fix-Its"]
+    P1_23["Phases 1–23 & 25 ✅<br/>Compiler, VM, AOT, --emit-rust,<br/>Gate A, Gate B OS Sandbox<br/>& Gate C Neutral Evals v2"] --> P24["Phase 24 · Demo UX<br/>Browser PetShop<br/>(USER & ADMIN RBAC)"]
+    P1_23 --> P26["Phase 26 · Agent UX<br/>Full-Cycle MCP<br/>& Fix-Its"]
     P26 --> P27["Phase 27 · Gate D/E<br/>Backend Parity Matrix<br/>& Workload SLOs"]
 ```
 
@@ -76,7 +75,7 @@ flowchart LR
 - [**Interactive Versioned API Portal (6 Domains + 10 Guides + `Ctrl+K` + EN/ES + Version Switcher)**](https://nokyma-lang.github.io/nokyma/) — Browse all **213 stdlib primitives**, 10 Language & Architecture Guides, and 10 self-hosted `std/*.nk` modules across releases.
 - [**Compiler Internals (Rustdoc)**](https://nokyma-lang.github.io/nokyma/rustdoc/nokymac/index.html) — Full Rust API documentation for `nokymac` and all 12 workspace crates.
 - [**LLM RAG / SFT Corpus (`llms.txt`, `llms-full.txt`, `llm_training_examples.jsonl`)**](https://nokyma-lang.github.io/nokyma/llms.txt) — Compiler-verified training dataset.
-- **Human Guides**: [`docs/human_ready/`](docs/human_ready/) ([Philosophy](docs/human_ready/philosophy.md) · [Tutorial](docs/human_ready/tutorial.md) · [LRM](docs/human_ready/language_reference.md) · [Benchmarks](docs/human_ready/benchmarks.md) · [Security Evidence](docs/human_ready/security_checklist_v1_1.md) · [60-Task LLM Evals](evals/RESULTS.md)).
+- **Human Guides**: [`docs/human_ready/`](docs/human_ready/) ([Philosophy](docs/human_ready/philosophy.md) · [Tutorial](docs/human_ready/tutorial.md) · [LRM](docs/human_ready/language_reference.md) · [Benchmarks](docs/human_ready/benchmarks.md) · [Security Evidence](docs/human_ready/security_checklist_v1_1.md) · [Neutral LLM Evals v2](evals/v2/RESULTS.md) · [60-Task Evals v1](evals/RESULTS.md)).
 - **AI Agent Specs**: [`docs/ai_ready/`](docs/ai_ready/) ([Compact Prompt <1.5k tok](docs/ai_ready/system_prompt_compact.md) · [Full Prompt](docs/ai_ready/system_prompt.md) · [EBNF Grammar](docs/ai_ready/grammar.ebnf) · [Perceus Rules](docs/ai_ready/memory_rules.md) · [CLI & MCP](docs/ai_ready/diagnostics_and_cli.md)).
 
 ---
