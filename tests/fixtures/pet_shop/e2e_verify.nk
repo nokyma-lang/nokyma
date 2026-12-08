@@ -1,0 +1,99 @@
+// Suite End-to-End ejecutable en Nokyma puro contra PostgreSQL 16 + MongoDB 7 reales:
+// Verifica REST CRUD completo, autenticación HMAC, Rollback automático de `unique PgTx` en Perceus Drop,
+// consistencia eventual controlada vía Transactional Outbox y proyección idempotente en MongoDB CQRS.
+
+import "handlers.nk"
+
+task loop_servidor_e2e(srv: HttpListener, pg: PgCap, mongo: MongoCap, secreto: String) {
+    let repo_cmd = RepoPostgresOutbox { pg: pg }
+    let vista_qry = VistaMongoPets { mongo: mongo }
+    let mut activo = true
+    while activo {
+        // auto_relay = false para demostrar la separación física PG Write -> Outbox Relay -> Mongo CQRS Read
+        activo = atender_peticion_rest(srv, repo_cmd, vista_qry, secreto, false)
+    }
+}
+
+fn extraer_http(res: HttpResult) -> String {
+    return match res {
+        HttpResult::HttpOk(code, body) => to_string(code) + ":" + body,
+        HttpResult::HttpErr(err) => "ERR:" + err,
+    }
+}
+
+fn main() -> String {
+    let env = env_sandbox(["PG_ENDPOINT", "PG_USER", "PG_PASS", "PG_DB", "MONGO_ENDPOINT", "MONGO_DB"])
+    let pg_ep = env_get_or(env, "PG_ENDPOINT", "127.0.0.1:5432")
+    let pg_user = env_get_or(env, "PG_USER", "nokyma")
+    let pg_pass = env_get_or(env, "PG_PASS", "nokyma_secret_pg_password")
+    let pg_db = env_get_or(env, "PG_DB", "petshop")
+    let mongo_ep = env_get_or(env, "MONGO_ENDPOINT", "127.0.0.1:27017")
+    let mongo_db = env_get_or(env, "MONGO_DB", "petshop_cqrs_e2e")
+
+    let net = net_sandbox([pg_ep, mongo_ep, "127.0.0.1:*"])
+    let pg = pg_connect(net, pg_ep, pg_user, pg_pass, pg_db)
+    let mongo = mongo_connect(net, mongo_ep, mongo_db)
+    let _ = init_pg_schema(pg)
+
+    // Limpiar estado previo para ejecución determinista e idempotente
+    let _ = pg_exec(pg, "DELETE FROM outbox_events", [])
+    let _ = pg_exec(pg, "DELETE FROM pets", [])
+    let _ = mongo_delete_one(mongo, "pets_view", "pet-luna")
+    let _ = mongo_delete_one(mongo, "pets_view", "pet-ghost")
+
+    let secreto = "e2e-hmac-petshop-token"
+    let srv = http_listen(net, "127.0.0.1:0")
+    let base_url = "http://" + http_listener_addr(srv)
+
+    let mut resumen = ""
+
+    sync {
+        spawn loop_servidor_e2e(srv, pg, mongo, secreto)
+
+        // 1. Healthcheck público
+        let r_health = http_get(net, base_url + "/health") |> extraer_http
+
+        // 2. Seguridad: intento sin credenciales válidas -> 401
+        let r_unauth = http_post_json(net, base_url + "/pets", "{\"id\":\"pet-luna\",\"name\":\"Luna\",\"category\":\"cat\",\"price\":120.5}", "token-falso") |> extraer_http
+
+        // 3. Rollback automático Perceus en unique PgTx: precio negativo (-50.0) tras INSERT previo -> 400 + ROLLBACK
+        let r_bad = http_post_json(net, base_url + "/pets", "{\"id\":\"pet-ghost\",\"name\":\"Ghost\",\"category\":\"dog\",\"price\":-50.0}", secreto) |> extraer_http
+
+        // 4. CREATE (POST /pets) -> escribe en PostgreSQL + outbox_events (published=false)
+        let r_create = http_post_json(net, base_url + "/pets", "{\"id\":\"pet-luna\",\"name\":\"Luna\",\"category\":\"cat\",\"price\":120.5,\"status\":\"available\"}", secreto) |> extraer_http
+
+        // 5. Antes del Outbox Relay, MongoDB aún no tiene la proyección CQRS -> 404
+        let r_before_flush = http_get(net, base_url + "/pets/pet-luna") |> extraer_http
+
+        // 6. Disparamos Outbox Relay (POST /outbox/flush) -> proyecta a MongoDB `pets_view`
+        let r_flush_1 = http_post_json(net, base_url + "/outbox/flush", "{}", secreto) |> extraer_http
+
+        // 7. READ (GET /pets/pet-luna) desde MongoDB CQRS -> 200 con Luna
+        let r_read_1 = http_get(net, base_url + "/pets/pet-luna") |> extraer_http
+
+        // 8. UPDATE (PUT /pets/pet-luna) + Outbox Flush + READ actualizado desde MongoDB
+        let r_update = http_put_json(net, base_url + "/pets/pet-luna", "{\"name\":\"Luna Adoptada\",\"category\":\"cat\",\"price\":150.0,\"status\":\"adopted\"}", secreto) |> extraer_http
+        let r_flush_2 = http_post_json(net, base_url + "/outbox/flush", "{}", secreto) |> extraer_http
+        let r_list = http_get(net, base_url + "/pets") |> extraer_http
+
+        // 9. DELETE (DELETE /pets/pet-luna) + Outbox Flush + READ 404 en MongoDB
+        let r_delete = http_delete(net, base_url + "/pets/pet-luna", secreto) |> extraer_http
+        let r_flush_3 = http_post_json(net, base_url + "/outbox/flush", "{}", secreto) |> extraer_http
+        let r_after_del = http_get(net, base_url + "/pets/pet-luna") |> extraer_http
+
+        // 10. Apagado limpio del servidor HTTP
+        let r_stop = http_post_json(net, base_url + "/__shutdown", "{}", secreto) |> extraer_http
+
+        resumen = r_health + " | " + r_unauth + " | " + r_bad + " | " + r_create + " | " + r_before_flush + " | " + r_flush_1 + " | " + r_read_1 + " | " + r_update + " | " + r_list + " | " + r_delete + " | " + r_after_del + " | " + r_stop
+    }
+
+    // Verificación directa en PostgreSQL con `pg_query_doc` (cero serialización/re-parseo):
+    // `pet-ghost` jamás quedó persistido gracias al ROLLBACK automático de `PgTx`,
+    // y todos los eventos de `outbox_events` quedaron marcados como `published = true`.
+    let ghost_rows = pg_query_doc(pg, "SELECT id FROM pets WHERE id = $1", ["pet-ghost"])
+    let pending_outbox = pg_query_doc(pg, "SELECT id FROM outbox_events WHERE published = FALSE", [])
+
+    let salida_final = "GHOST_PG_LEN=" + to_string(jdoc_len(ghost_rows)) + ";PENDING_OUTBOX=" + to_string(jdoc_len(pending_outbox)) + ";TRACE=" + resumen
+    print(salida_final)
+    return salida_final
+}

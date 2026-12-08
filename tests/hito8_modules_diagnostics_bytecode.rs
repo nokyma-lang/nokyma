@@ -379,26 +379,26 @@ fn test_diagnosticos_linea_columna_humano_y_json() {
 
     let diag = Diagnostic::error(
         "typecheck",
-        "demo/test.nk",
+        "tests/fixtures/test.nk",
         "Se esperaba \"Int\", encontrado \"String\"".into(),
         Some(source),
         Some(&span),
     );
 
     let human = diag.format_human();
-    assert!(human.contains("demo/test.nk:3:5"));
+    assert!(human.contains("tests/fixtures/test.nk:3:5"));
     assert!(human.contains("return x"));
     assert!(human.contains("^"));
 
     let json = diag.to_json();
     assert!(json.contains("\"ok\":false"));
     assert!(json.contains("\"phase\":\"typecheck\""));
-    assert!(json.contains("\"file\":\"demo/test.nk\""));
+    assert!(json.contains("\"file\":\"tests/fixtures/test.nk\""));
     assert!(json.contains("\"line\":3"));
     assert!(json.contains("\"column\":5"));
     assert!(json.contains("\\\"Int\\\""));
 
-    let ok_json = Diagnostic::ok("demo/test.nk", "Todo OK").to_json();
+    let ok_json = Diagnostic::ok("tests/fixtures/test.nk", "Todo OK").to_json();
     assert!(ok_json.contains("\"ok\":true"));
     assert!(ok_json.contains("\"line\":null"));
 }
@@ -407,9 +407,9 @@ fn test_diagnosticos_linea_columna_humano_y_json() {
 fn test_cli_check_json_run_y_disasm() {
     let bin = env!("CARGO_BIN_EXE_nokymac");
 
-    // 1. check --json OK sobre demo multi-archivo
+    // 1. check --json OK sobre fixture multi-archivo
     let check_ok = std::process::Command::new(bin)
-        .args(["check", "--json", "demo/modular_app/main.nk"])
+        .args(["check", "--json", "tests/fixtures/modular_app/main.nk"])
         .output()
         .expect("Fallo ejecutando CLI check --json");
     assert!(check_ok.status.success());
@@ -437,9 +437,9 @@ fn test_cli_check_json_run_y_disasm() {
 
     let _ = fs::remove_dir_all(&dir);
 
-    // 3. run (Bytecode VM) y run --ir (IR VM) sobre demo/modular_app/main.nk
+    // 3. run (Bytecode VM) y run --ir (IR VM) sobre tests/fixtures/modular_app/main.nk
     let run_bc = std::process::Command::new(bin)
-        .args(["run", "demo/modular_app/main.nk"])
+        .args(["run", "tests/fixtures/modular_app/main.nk"])
         .output()
         .expect("Fallo ejecutando CLI run");
     assert!(run_bc.status.success());
@@ -451,7 +451,7 @@ fn test_cli_check_json_run_y_disasm() {
     );
 
     let run_ir = std::process::Command::new(bin)
-        .args(["run", "--ir", "demo/modular_app/main.nk"])
+        .args(["run", "--ir", "tests/fixtures/modular_app/main.nk"])
         .output()
         .expect("Fallo ejecutando CLI run --ir");
     assert!(run_ir.status.success());
@@ -464,7 +464,7 @@ fn test_cli_check_json_run_y_disasm() {
 
     // 4. disasm
     let dis = std::process::Command::new(bin)
-        .args(["disasm", "demo/modular_app/main.nk"])
+        .args(["disasm", "tests/fixtures/modular_app/main.nk"])
         .output()
         .expect("Fallo ejecutando CLI disasm");
     assert!(dis.status.success());

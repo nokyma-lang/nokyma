@@ -149,23 +149,23 @@ fn main() -> Int { return 0 }
 
 #[test]
 fn test_petshop_modulos_compilan_e_introspect_detecta_perfil_capacidades() {
-    let (dom_ast, _) =
-        load_program_from_file(Path::new("demo/pet_shop/domain.nk")).expect("domain.nk carga");
-    let dom_manifest = inspect_program("demo/pet_shop/domain.nk", &dom_ast);
+    let (dom_ast, _) = load_program_from_file(Path::new("tests/fixtures/pet_shop/domain.nk"))
+        .expect("domain.nk carga");
+    let dom_manifest = inspect_program("tests/fixtures/pet_shop/domain.nk", &dom_ast);
     assert!(
         dom_manifest.pure_computation,
         "domain.nk debe ser 100% PURE_COMPUTATION sin capacidades de E/S"
     );
     assert_eq!(dom_manifest.interfaces.len(), 2);
 
-    let (srv_ast, _) =
-        load_program_from_file(Path::new("demo/pet_shop/server.nk")).expect("server.nk carga");
+    let (srv_ast, _) = load_program_from_file(Path::new("tests/fixtures/pet_shop/server.nk"))
+        .expect("server.nk carga");
     let mut checker = TypeChecker::new();
     checker
         .check_program(&srv_ast)
-        .expect("demo/pet_shop/server.nk debe superar chequeo estático completo");
+        .expect("tests/fixtures/pet_shop/server.nk debe superar chequeo estático completo");
 
-    let srv_manifest = inspect_program("demo/pet_shop/server.nk", &srv_ast);
+    let srv_manifest = inspect_program("tests/fixtures/pet_shop/server.nk", &srv_ast);
     assert!(!srv_manifest.pure_computation);
     assert!(
         srv_manifest
@@ -226,7 +226,7 @@ fn test_live_postgres_perceus_drop_rollback_y_petshop_cqrs_outbox_e2e() {
         return;
     }
 
-    let (ast, _) = load_program_from_file(Path::new("demo/pet_shop/e2e_verify.nk"))
+    let (ast, _) = load_program_from_file(Path::new("tests/fixtures/pet_shop/e2e_verify.nk"))
         .expect("e2e_verify.nk debe cargar");
     let mut checker = TypeChecker::new();
     checker

@@ -1,0 +1,57 @@
+// Punto de Entrada Empresarial del Microservicio PetShop CQRS (Multi-Stage CI/CD Ready)
+// - Parametrización por entorno (`dev` / `staging` / `prod`) vía `ConfigCap` (`tests/fixtures/pet_shop/config/`).
+// - Secretos estrictamente aislados en `EnvCap` (`PG_PASS`, `API_SECRET`) + overrides `NOKYMA_CFG__*`.
+
+import "handlers.nk"
+
+fn main() -> String {
+    let env = env_sandbox([
+        "NOKYMA_STAGE",
+        "NOKYMA_CONFIG_DIR",
+        "PG_PASS",
+        "API_SECRET",
+        "NOKYMA_CFG__postgres__endpoint",
+        "NOKYMA_CFG__mongodb__endpoint",
+        "NOKYMA_CFG__http__bind_addr",
+        "NOKYMA_CFG__outbox__auto_relay"
+    ])
+
+    let stage = env_get_or(env, "NOKYMA_STAGE", "dev")
+    let cfg_dir = env_get_or(env, "NOKYMA_CONFIG_DIR", "tests/fixtures/pet_shop/config")
+    let fs_cfg = fs_readonly(fs_sandbox(cfg_dir))
+    let cfg = config_load(fs_cfg, env, stage)
+
+    let pg_ep = config_str(cfg, "postgres.endpoint")
+    let pg_user = config_str(cfg, "postgres.user")
+    let pg_db = config_str(cfg, "postgres.database")
+    let mongo_ep = config_str(cfg, "mongodb.endpoint")
+    let mongo_db = config_str(cfg, "mongodb.database")
+    let bind_addr = config_str(cfg, "http.bind_addr")
+    let auto_relay = config_bool(cfg, "outbox.auto_relay")
+
+    // Los secretos jamás tocan ficheros JSON de configuración: provienen de EnvCap (Vault / K8s / GH Secrets)
+    let pg_pass = env_get_or(env, "PG_PASS", "nokyma_secret_pg_password")
+    let secreto = env_get_or(env, "API_SECRET", "nokyma-petshop-hmac-secret-2026")
+
+    // Cero autoridad ambiental: NetCap autoriza únicamente los 3 sockets exactos del stage activo
+    let net = net_sandbox([pg_ep, mongo_ep, bind_addr])
+    let pg = pg_connect(net, pg_ep, pg_user, pg_pass, pg_db)
+    let mongo = mongo_connect(net, mongo_ep, mongo_db)
+    let _ = init_pg_schema(pg)
+
+    let recuperados = procesar_outbox_batch(pg, mongo)
+
+    let repo_cmd = RepoPostgresOutbox { pg: pg }
+    let vista_qry = VistaMongoPets { mongo: mongo }
+    let srv = http_listen(net, bind_addr)
+    let addr_real = http_listener_addr(srv)
+
+    print("[PetShop CQRS stage=" + config_stage(cfg) + "] http://" + addr_real + " | PG=" + pg_ep + " | Mongo=" + mongo_ep + " | Recuperados=" + to_string(recuperados))
+
+    let mut activo = true
+    while activo {
+        activo = atender_peticion_rest(srv, repo_cmd, vista_qry, secreto, auto_relay)
+    }
+
+    return "PETSHOP_SERVER_STOPPED"
+}

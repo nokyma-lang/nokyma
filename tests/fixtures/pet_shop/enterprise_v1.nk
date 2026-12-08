@@ -1,0 +1,65 @@
+import "std/auth.nk"
+import "std/collections.nk"
+import "std/context.nk"
+import "std/validation.nk"
+
+/// Validates a PetShop create/update payload cumulatively and returns a localized HTTP 400 JSON
+/// in 8 languages (en, es, fr, de, pt, it, ja, zh) when any field fails.
+fn validate_pet_payload_i18n(pet_id: String, name: String, owner_email: String, price_cents: Int, lang: String) -> String {
+    let v = val_new()
+    let v = val_check(v, "id", pet_id.length > 0, "REQUIRED")
+    let v = val_check(v, "name", name.length >= 2 and name.length <= 60, "LENGTH_RANGE")
+    let v = val_check(v, "owner_email", str_is_email(owner_email), "INVALID_EMAIL")
+    let v = val_check(v, "price_cents", price_cents > 0, "MIN_VALUE")
+    if val_is_ok(v) {
+        return ""
+    }
+    return val_errors_json_i18n(v, lang)
+}
+
+/// Authorizes an administrative PetShop request using RFC 7519 JWT + RBAC + stateless RequestContext.
+/// Returns `"OK:<trace_id>:<sub_id>"` when authorized, or a localized 401/403 JSON payload.
+fn authorize_admin_request(clock: ClockCap, token: String, jwt_secret: String, accept_lang: String, trace_id: String) -> String {
+    let ctx = req_ctx_new(trace_id, accept_lang, "POST", "/v1/pets")
+    match auth_verify_hs256(jwt_secret, token, clock) {
+        AuthResult::AuthErr(code) => {
+            let _ = req_log(ctx, "warn", "petshop.auth.rejected", map_new())
+            return auth_error_json_i18n(401, code, ctx.lang)
+        },
+        AuthResult::AuthOk(principal) => {
+            let authed_ctx = req_ctx_with_principal(ctx, principal.sub, principal.roles)
+            if not auth_has_role(principal, "admin") {
+                let _ = req_log(authed_ctx, "warn", "petshop.rbac.denied", map_new())
+                return auth_error_json_i18n(403, "FORBIDDEN_ROLE", authed_ctx.lang)
+            }
+            let _ = req_log(authed_ctx, "info", "petshop.admin.authorized", map_new())
+            return "OK:" + authed_ctx.trace_id + ":" + authed_ctx.principal_sub
+        }
+    }
+}
+
+/// Builds a generic `Page[String]` of pet names filtered by a max length using closures.
+fn paginate_short_names(names: List[String], max_len: Int, page: Int, page_size: Int) -> Page[String] {
+    let filtered: List[String] = list_filter(names, (n: String) => n.length <= max_len)
+    return Page { items: filtered, total: filtered.length, page: page, page_size: page_size }
+}
+
+test "PetShop v1.0.0-rc1 enterprise JWT + RBAC + RequestContext + i18n Validation + Page[T]" {
+    let clock = clock_fixed(1700000000)
+    let secret = "petshop-v1-rc1-enterprise-secret"
+    let admin_jwt = jwt_sign_hs256(secret, "admin-1", "admin,vet", "pets:write", 300, clock)
+    let ok_auth = authorize_admin_request(clock, "Bearer " + admin_jwt, secret, "es-ES,es;q=0.9", "tr-pet-1")
+    assert(ok_auth == "OK:tr-pet-1:admin-1", "admin JWT authorized")
+    let viewer_jwt = jwt_sign_hs256(secret, "viewer-9", "viewer", "pets:read", 300, clock)
+    let denied_es = authorize_admin_request(clock, "Bearer " + viewer_jwt, secret, "es-ES", "tr-pet-2")
+    assert(str_contains(denied_es, "FORBIDDEN_ROLE"), "RBAC forbidden code")
+    assert(str_contains(denied_es, "\"lang\":\"es\""), "Spanish RBAC message")
+    let bad_fr = validate_pet_payload_i18n("", "A", "not-an-email", 0, "fr")
+    assert(str_contains(bad_fr, "INVALID_EMAIL"), "email validation")
+    assert(str_contains(bad_fr, "MIN_VALUE"), "price validation")
+    assert(str_contains(bad_fr, "\"lang\":\"fr\""), "French validation errors")
+    assert(validate_pet_payload_i18n("pet-1", "Luna", "owner@petshop.dev", 12000, "en") == "", "valid payload")
+    let page = paginate_short_names(["Luna", "Max", "Bartholomew", "Kira"], 5, 1, 10)
+    assert(page.total == 3, "3 short pet names")
+    assert(first_or(page.items, "none") == "Luna", "first pet name")
+}

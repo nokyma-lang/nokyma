@@ -1,0 +1,11 @@
+{
+  "unauthorized_token": "未授权：缺少或无效的 X-Nokyma-Token 请求头。",
+  "invalid_json": "JSON 请求体格式错误。",
+  "missing_required_fields": "缺少必填字段：name、category 和 price。",
+  "invalid_domain_price_or_name_rolled_back": "名称为空或价格非正；PostgreSQL 事务已由 Perceus 自动回滚。",
+  "pet_not_found": "在 PostgreSQL 写模型中未找到该宠物。",
+  "pet_not_found_in_cqrs_view": "在 MongoDB CQRS 读视图中未找到该宠物。",
+  "missing_pet_id": "URL 路径中缺少宠物 ID。",
+  "empty_id": "宠物 ID 不能为空。",
+  "route_not_found": "未找到路由。"
+}

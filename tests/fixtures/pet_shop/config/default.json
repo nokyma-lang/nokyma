@@ -1,0 +1,21 @@
+{
+  "app": {
+    "service_name": "nokyma-petshop-cqrs"
+  },
+  "http": {
+    "bind_addr": "127.0.0.1:8080"
+  },
+  "mongodb": {
+    "database": "petshop_cqrs",
+    "endpoint": "127.0.0.1:27017"
+  },
+  "outbox": {
+    "auto_relay": true,
+    "batch_size": 50
+  },
+  "postgres": {
+    "database": "petshop",
+    "endpoint": "127.0.0.1:5432",
+    "user": "nokyma"
+  }
+}

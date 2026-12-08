@@ -35,14 +35,14 @@ assert(score(3,4)==13, "expected 13")
 }
 
 #[test]
-fn test_formatter_idempotent_on_real_demo_files() {
+fn test_formatter_idempotent_on_fixture_files() {
     for path in [
-        "demo/aot_benchmarks/fib_collatz.nk",
-        "demo/pet_shop/domain.nk",
+        "tests/fixtures/aot_benchmarks/fib_collatz.nk",
+        "tests/fixtures/pet_shop/domain.nk",
     ] {
-        let src = fs::read_to_string(path).expect("read demo file");
-        let f1 = format_source(&src).expect("format demo file once");
-        let f2 = format_source(&f1).expect("format demo file twice");
+        let src = fs::read_to_string(path).expect("read fixture file");
+        let f1 = format_source(&src).expect("format fixture file once");
+        let f2 = format_source(&f1).expect("format fixture file twice");
         assert_eq!(f1, f2, "Formatter must be idempotent on {}", path);
     }
 }

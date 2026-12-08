@@ -1,0 +1,62 @@
+// Demo Fase 2 (Hito 2.1): Interfaces de primera clase, herencia Liskov de contratos y despacho estático
+
+type MontoPositivo = Int where value > 0
+type ResultadoPago = Aprobado(String) | Rechazado(String)
+
+interface PasarelaPago {
+    fn cobrar(borrow self: Self, orden_id: String, monto: MontoPositivo) -> ResultadoPago
+        requires orden_id.length > 0
+    fn comision_fija(borrow self: Self) -> Int
+        ensures result >= 0
+}
+
+struct PasarelaLocal {
+    comercio: String,
+    tarifa: Int
+}
+
+struct PasarelaCripto {
+    red: String
+}
+
+impl PasarelaPago for PasarelaLocal {
+    fn cobrar(borrow self: Self, orden_id: String, monto: MontoPositivo) -> ResultadoPago {
+        let total = monto + self.comision_fija()
+        return ResultadoPago::Aprobado(self.comercio + ":" + orden_id + ":" + to_string(total))
+    }
+
+    fn comision_fija(borrow self: Self) -> Int {
+        return self.tarifa
+    }
+}
+
+impl PasarelaPago for PasarelaCripto {
+    fn cobrar(borrow p: PasarelaCripto, id: String, m: MontoPositivo) -> ResultadoPago {
+        if m > 10000 {
+            return ResultadoPago::Rechazado("limite_excedido")
+        }
+        return ResultadoPago::Aprobado(p.red + ":" + id + ":" + to_string(m))
+    }
+
+    fn comision_fija(borrow p: PasarelaCripto) -> Int {
+        return 0
+    }
+}
+
+fn extraer_recibo(r: ResultadoPago) -> String {
+    return match r {
+        ResultadoPago::Aprobado(recibo) => recibo,
+        ResultadoPago::Rechazado(motivo) => "ERR:" + motivo,
+    }
+}
+
+fn main() -> String {
+    let local = PasarelaLocal { comercio: "NOKYMA_EU", tarifa: 5 }
+    let cripto = PasarelaCripto { red: "L2_FAST" }
+
+    let r1 = local.cobrar("ORD-01", 100) |> extraer_recibo
+    let r2 = PasarelaCripto::cobrar(cripto, "ORD-02", 250) |> extraer_recibo
+    let salida = r1 + " | " + r2
+    print(salida)
+    return salida
+}
