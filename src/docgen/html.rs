@@ -549,8 +549,8 @@ pub fn render_portal_html(
       <div class="hero">
         <img src="logo.jpeg" alt="Nokyma Logo" />
         <div>
-          <h1>Nokyma (<code>nokymac</code> v{version}) — API &amp; Contract Reference</h1>
-          <p>Auto-generated directly from the AST, Perceus linear type-checker, and stdlib catalog. Use the left sidebar to browse by category or press <code>Ctrl+K</code> to search all {prim_count} primitives, {mod_count} modules, and {ep_count} REST OpenAPI 3.1 endpoints.</p>
+          <h1>Nokyma (<code>nokymac</code> v{version} Technical Preview) — API &amp; Contract Reference</h1>
+          <p><strong>Pre-Audit Technical Preview</strong> — Auto-generated from the AST, Perceus linear type-checker, and stdlib catalog. Contracts (<code>requires</code>/<code>ensures</code>/<code>where</code>) are checked at runtime; linear ownership (<code>unique</code>) and capability types are checked at compile time. Press <code>Ctrl+K</code> to search {prim_count} primitives, {mod_count} modules, and {ep_count} OpenAPI 3.1 endpoints.</p>
         </div>
       </div>
 
