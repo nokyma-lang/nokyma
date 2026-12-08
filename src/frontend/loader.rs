@@ -33,16 +33,61 @@ pub fn load_program_raw_no_policy(entry_path: &Path) -> Result<(Program, String)
     load_with_optional_policy(entry_path, None)
 }
 
+fn find_project_root(entry_canonical: &Path) -> PathBuf {
+    let entry_dir = entry_canonical
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    let mut cur = entry_dir.as_path();
+    for _ in 0..8 {
+        if cur.join("nokyma.toml").is_file() || cur.join("nokyma.policy.json").is_file() {
+            return cur.to_path_buf();
+        }
+        match cur.parent() {
+            Some(p) => cur = p,
+            None => break,
+        }
+    }
+    entry_dir
+}
+
+fn find_std_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        if let Ok(c) = fs::canonicalize(cwd.join("std")) {
+            roots.push(c);
+        }
+    }
+    if let Ok(c) = fs::canonicalize(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("std")) {
+        if !roots.contains(&c) {
+            roots.push(c);
+        }
+    }
+    roots
+}
+
 fn load_with_optional_policy(
     entry_path: &Path,
     policy: Option<&ProjectPolicy>,
 ) -> Result<(Program, String), LoadError> {
+    let entry_canonical = fs::canonicalize(entry_path).map_err(|err| LoadError {
+        file: entry_path.to_path_buf(),
+        phase: "io",
+        message: format!("No se pudo abrir '{}': {}", entry_path.display(), err),
+        source: None,
+        span: None,
+    })?;
+    let project_root = find_project_root(&entry_canonical);
+    let std_roots = find_std_roots();
+
     let mut loaded = HashSet::new();
     let mut in_progress = HashSet::new();
     let mut merged_decls: Vec<Spanned<TopLevelDecl>> = Vec::new();
 
     let entry_source = load_recursive(
-        entry_path,
+        &entry_canonical,
+        &project_root,
+        &std_roots,
         policy,
         true,
         &mut loaded,
@@ -58,8 +103,11 @@ fn load_with_optional_policy(
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn load_recursive(
     path: &Path,
+    project_root: &Path,
+    std_roots: &[PathBuf],
     policy: Option<&ProjectPolicy>,
     is_root: bool,
     loaded: &mut HashSet<PathBuf>,
@@ -75,6 +123,30 @@ fn load_recursive(
     })?;
 
     if !is_root {
+        if !is_allowed_import_path(&canonical, project_root, std_roots, policy) {
+            return Err(LoadError {
+                file: path.to_path_buf(),
+                phase: "module",
+                message: format!(
+                    "Import path '{}' escapes project root and is forbidden",
+                    path.display()
+                ),
+                source: None,
+                span: None,
+            });
+        }
+        if canonical.extension().and_then(|e| e.to_str()) != Some("nk") {
+            return Err(LoadError {
+                file: path.to_path_buf(),
+                phase: "module",
+                message: format!(
+                    "Import target '{}' must be a '.nk' Nokyma source file",
+                    path.display()
+                ),
+                source: None,
+                span: None,
+            });
+        }
         if let Some(pol) = policy {
             pol.audit_imported_file(&canonical).map_err(|msg| LoadError {
                 file: path.to_path_buf(),
@@ -142,8 +214,18 @@ fn load_recursive(
     for decl in ast.declarations {
         match decl.node {
             TopLevelDecl::Import(rel_path) => {
-                let target = resolve_import_target(base_dir, &rel_path);
-                let _ = load_recursive(&target, policy, false, loaded, in_progress, merged_decls)?;
+                let target =
+                    resolve_import_target(base_dir, &rel_path, project_root, std_roots, policy)?;
+                let _ = load_recursive(
+                    &target,
+                    project_root,
+                    std_roots,
+                    policy,
+                    false,
+                    loaded,
+                    in_progress,
+                    merged_decls,
+                )?;
             }
             other => {
                 merged_decls.push(Spanned {
@@ -159,23 +241,132 @@ fn load_recursive(
     Ok(source)
 }
 
-fn resolve_import_target(base_dir: &Path, rel_path: &str) -> PathBuf {
+fn is_allowed_import_path(
+    canonical: &Path,
+    project_root: &Path,
+    std_roots: &[PathBuf],
+    policy: Option<&ProjectPolicy>,
+) -> bool {
+    if canonical.starts_with(project_root) {
+        return true;
+    }
+    if std_roots.iter().any(|r| canonical.starts_with(r)) {
+        return true;
+    }
+    if let Some(pol) = policy {
+        if pol
+            .dependencies
+            .keys()
+            .any(|dep_dir| canonical.starts_with(dep_dir))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn resolve_import_target(
+    base_dir: &Path,
+    rel_path: &str,
+    project_root: &Path,
+    std_roots: &[PathBuf],
+    policy: Option<&ProjectPolicy>,
+) -> Result<PathBuf, LoadError> {
+    if rel_path.is_empty()
+        || rel_path.contains('\0')
+        || rel_path.starts_with('/')
+        || rel_path.starts_with('\\')
+        || Path::new(rel_path).is_absolute()
+    {
+        return Err(LoadError {
+            file: PathBuf::from(rel_path),
+            phase: "module",
+            message: format!(
+                "Absolute or malformed import path '{}' is forbidden",
+                rel_path
+            ),
+            source: None,
+            span: None,
+        });
+    }
+
     let normalized = if rel_path.ends_with(".nk") {
         rel_path.to_string()
     } else {
         format!("{}.nk", rel_path)
     };
-    if normalized.starts_with("std/") {
-        if let Ok(cwd) = std::env::current_dir() {
-            let p = cwd.join(&normalized);
-            if p.exists() {
-                return p;
+
+    if let Some(std_sub) = normalized.strip_prefix("std/") {
+        if Path::new(std_sub).components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir
+                    | std::path::Component::RootDir
+                    | std::path::Component::Prefix(_)
+            )
+        }) {
+            return Err(LoadError {
+                file: PathBuf::from(rel_path),
+                phase: "module",
+                message: format!("Invalid std/ import path '{}'", rel_path),
+                source: None,
+                span: None,
+            });
+        }
+        for root in std_roots {
+            let candidate = root.join(std_sub);
+            if candidate.exists() {
+                return Ok(candidate);
             }
         }
-        let manifest_p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(&normalized);
-        if manifest_p.exists() {
-            return manifest_p;
+    }
+
+    let candidate = base_dir.join(rel_path);
+    if let Ok(canon) = fs::canonicalize(&candidate) {
+        if !is_allowed_import_path(&canon, project_root, std_roots, policy) {
+            return Err(LoadError {
+                file: PathBuf::from(rel_path),
+                phase: "module",
+                message: format!(
+                    "Import path '{}' escapes project root and is forbidden",
+                    rel_path
+                ),
+                source: None,
+                span: None,
+            });
+        }
+    } else if Path::new(rel_path)
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        // Even if the target does not exist, reject traversal escaping project_root / policy deps
+        let joined = base_dir.join(rel_path);
+        let mut depth_above_root = false;
+        let mut norm = PathBuf::new();
+        for comp in joined.components() {
+            match comp {
+                std::path::Component::ParentDir => {
+                    if !norm.pop() {
+                        depth_above_root = true;
+                    }
+                }
+                std::path::Component::CurDir => {}
+                other => norm.push(other),
+            }
+        }
+        if depth_above_root || !is_allowed_import_path(&norm, project_root, std_roots, policy) {
+            return Err(LoadError {
+                file: PathBuf::from(rel_path),
+                phase: "module",
+                message: format!(
+                    "Import path '{}' escapes project root and is forbidden",
+                    rel_path
+                ),
+                source: None,
+                span: None,
+            });
         }
     }
-    base_dir.join(rel_path)
+
+    Ok(candidate)
 }
