@@ -2,35 +2,67 @@
 
 # Nokyma (`nokymac`) — Hoja de Ruta de Ingeniería
 
-> **Fuente única de verdad estratégica y técnica del proyecto**, sincronizada con los [**Milestones**](https://github.com/nokyma-lang/nokyma/milestones) e [**Issues**](https://github.com/nokyma-lang/nokyma/issues) oficiales en GitHub.
+> **Fuente única de verdad estratégica y técnica del proyecto**, sincronizada con los [**Milestones**](https://github.com/nokyma-lang/nokyma/milestones) e [**Issues**](https://github.com/nokyma-lang/nokyma/issues) oficiales en GitHub en `nokyma`, [`nokyma-examples`](https://github.com/nokyma-lang/nokyma-examples/milestones) y [`nokyma-playground`](https://github.com/nokyma-lang/nokyma-playground/milestones).
 
 ---
 
-## Visión Global (Fases 1–10 Completadas ✅)
+## Pregunta Norte (Fases 21–27)
+
+> **¿Puede un agente entregar software correcto y mantenible con menos coste total y menos defectos utilizando Nokyma que utilizando TypeScript, Python o Rust?**
+
+Cada fase a partir de la **Fase 21** se rige por **Gates de Continuidad explícitos (`Gate A` – `Gate E`)** y cubre el ciclo completo de desarrollo asistido por agentes:
+
+`entender → diseñar → generar → compilar → diagnosticar → corregir → probar → mantener`
 
 ```mermaid
-flowchart TD
-    P1["Fase 1 ✅ COMPLETADA<br/>Compilador Core nokymac<br/>(Perceus, Linealidad, ADTs, Bytecode VM)"] --> P2["Fase 2 ✅ COMPLETADA<br/>Runtime, CQRS (PG+Mongo) y MCP"]
-    P2 --> P3["Fase 3 ✅ COMPLETADA (Milestone #1)<br/>http_json + OpenAPI, ConfigCap, JsonDoc O(1)"]
-    P3 --> P4["Fase 4 ✅ COMPLETADA (Milestone #2)<br/>Workspace Multi-Crate, AOT -O3 SIMD y Ed25519"]
-    P4 --> P5["Fase 5 ✅ COMPLETADA (Milestone #3)<br/>Web Playground Interactivo y CLI Máquina"]
-    P5 --> P6["Fase 6 ✅ COMPLETADA (Milestone #4)<br/>i18n Global, Dinero Exacto y NKxxxx 8 Idiomas"]
-    P6 --> P7["Fase 7 ✅ COMPLETADA (Milestone #5)<br/>Identidad Visual, Portal v2.1 (WCAG AA + Guía Básica),<br/>nokymac fmt, nokymac lsp, nokymac test y Registro Ed25519"]
-    P7 --> P8["Fase 8 ✅ COMPLETADA (Milestone #6)<br/>Production Readiness y Plugins de IDE<br/>(8.1 Map y Operador ?, 8.2 TLS 1.3 + HTTP Concurrente + AOT,<br/>8.3 Plugins VS Code e IntelliJ, 8.4 Evals Multi-LLM)"]
-    P8 --> P9["Fase 9 ✅ COMPLETADA (Milestone #7)<br/>AOT Empresarial, Observabilidad y std/*.nk Self-Hosted<br/>(Docs Versionadas, libnokyma_rt_cabi.a, Logs JSON/Prometheus,<br/>PgPool, GracefulShutdown, err_context y ELF Distroless 1.4MB)"]
-    P9 --> P10["Fase 10 ✅ COMPLETADA (Milestone #8)<br/>Portal Core Desacoplado (6 Dominios), Kernel TCP NetCap,<br/>Protocolos Nativos en .nk (HTTP/1.1 + Redis RESP2),<br/>Validación i18n 8 Idiomas y Servidor HTTP AOT Vivo"]
+flowchart LR
+    P1_20["Fases 1–20 ✅ COMPLETADAS<br/>Compilador, VM, AOT, --emit-rust,<br/>Perceus, MCP, LSP, i18n, CQRS,<br/>Cripto Auditada, Perf e Higiene"]
+    P21["Fase 21 · Limpieza<br/>Eliminar demo/ raíz<br/>(tests/fixtures/)"]
+    P22["Fase 22 · Gate A<br/>CI Verde Playground,<br/>Versiones y Precisión Cripto"]
+    P23["Fase 23 · Gate B<br/>Aislamiento OS Real<br/>y HTTP Hardening"]
+    P24["Fase 24 · Demo UX<br/>PetShop en Navegador<br/>(Roles USER y ADMIN)"]
+    P25["Fase 25 · Gate C<br/>Benchmark LLM v2 Neutral<br/>(Oráculos Ocultos + Cost-to-Green)"]
+    P26["Fase 26 · Ciclo Agente<br/>MCP Ciclo Completo, Inspect<br/>Incremental y Fix-Its"]
+    P27["Fase 27 · Gate D/E<br/>Matriz de Paridad Backends<br/>y SLOs por Workload"]
+
+    P1_20 --> P21
+    P21 --> P22
+    P22 --> P23
+    P22 --> P24
+    P23 --> P25
+    P25 --> P26
+    P26 --> P27
 ```
 
 ---
 
-## Hitos Completados (Fases 1–10 ✅)
+## Hoja de Ruta Activa (Fases 21–27 🚧)
 
-| Fase / Hito | Entregables Verificados | Suites de Tests |
-| :--- | :--- | :--- |
-| **Fases 1–4** | Memoria lineal Perceus, `interface`/`impl` Liskov, capacidades Zero-Trust, PostgreSQL v3 + Outbox + MongoDB 7 CQRS, schemas OpenAPI 3.1, `ConfigCap`, `JsonDoc`, 11 crates desacoplados, Nativo AOT `-O3` SIMD y paquetes firmados Ed25519. | `tests/integration.rs` .. `tests/p4_03_*.rs` |
-| **Fase 5 (`#9`–`#11`)** | Interfaz máquina CLI (`--lang`, `run --json`, `version --json`) y [`nokyma-playground`](https://github.com/nokyma-lang/nokyma-playground) independiente en 8 idiomas. | [`tests/p5_01_cli_and_i18n_diagnostics.rs`](tests/p5_01_cli_and_i18n_diagnostics.rs) |
-| **Fase 6 (`#12`–`#15`)** | 39 códigos estables `NK0001`–`NK2900` en 8 idiomas, `nokymac explain`, `nokyma-i18n` zero-dependency (13 locales CLDR, `Money` exacto ISO 4217, 22 zonas IANA con DST, plurales, mensajes ICU, `Accept-Language`), `ClockCap` y docs bilingües EN/ES. | `cargo test -p nokyma-i18n`, [`tests/p6_02_i18n_stdlib.rs`](tests/p6_02_i18n_stdlib.rs) |
-| **Fase 7 (`#16`–`#20`)** | Identidad visual oficial (`assets/logo.jpeg`), **Portal `nokymac doc` v2.1** navegable (WCAG AA+, Guía Básica, selector EN/ES, menú lateral, `Ctrl+K`), **`nokymac fmt`**, **`nokymac lsp`**, **`test "..."` + `assert` + `nokymac test`** y **`nokyma.toml` / `nokyma.lock` + Registro HTTP Ed25519**. | [`tests/p7_01_formatter.rs`](tests/p7_01_formatter.rs) .. [`tests/p7_04_manifest_and_registry.rs`](tests/p7_04_manifest_and_registry.rs) |
-| **Fase 8 (`#21`–`#24`)** | **`Map[String, V]`** nativo ordenado (7 primitivas + `m[k]` + `m.length` + JSON canónico), **operador `?`** de propagación temprana con seguridad Perceus, **TLS 1.3 `https://`** confinado por `NetCap` + **`ConcurrentHttpAcceptor`** + AOT `assert`, plugins oficiales **VS Code / Cursor** (`editors/vscode/`) e **IntelliJ IDEA LSP4IJ** (`editors/intellij/`) y **Suite de Evals Multi-LLM** (`evals/tasks.json` + prompt compacto `<1.5k` tokens). | [`tests/p8_01_ergonomics_map_result_try.rs`](tests/p8_01_ergonomics_map_result_try.rs) .. [`tests/p8_04_llm_eval_harness.rs`](tests/p8_04_llm_eval_harness.rs) |
-| **Fase 9 (`#25`–`#29`)** | **Documentación Versionada en GitHub Pages** (`/v0.7.0/`, `/v0.8.0/`, `/v0.9.0/`, `/latest/` + `versions.json` + selector en topbar) y Guía de Manejo de Errores, **Runtime Nativo AOT Completo** (`crates/nokyma-rt-cabi` + `Map` C11 Perceus, binario ELF de 1.4 MB, 8 ms / 1.000 cotizaciones), **Observabilidad Empresarial** (`log_json`, `metric_inc`, `metric_observe`, `metrics_prometheus`), **`GracefulShutdown` RAII**, **`PgPoolConfig`/`pg_pool_stats`**, **`err_context`** con `?`, primeros módulos ***self-hosted* `std/result.nk` y `std/collections.nk`** y **`Dockerfile.aot` Distroless**. | [`tests/p9_01_fullstack_aot_native.rs`](tests/p9_01_fullstack_aot_native.rs) .. [`tests/p9_03_concurrency_and_selfhosted_std.rs`](tests/p9_03_concurrency_and_selfhosted_std.rs) |
-| **Fase 10 (`#30`–`#33`)** | **Portal Core Desacoplado de la Demo** (`std/` únicamente, **6 Dominios Funcionales**, Cookbook "Don't Panic" Java/TS/Python), **Kernel TCP Mínimo `NetCap`** (`tcp_connect/write/read/close` + `str_contains/index_of/trim/split`) + **`import "std/..."`** + **Protocolos 100% Nativos en Nokyma** (`std/http_client.nk`, `std/resp.nk`), **Validación Declarativa Zero-Reflection** (`where` en campos de `struct` → OpenAPI 3.1 + `val_errors_json_i18n` en 8 idiomas + `std/validation.nk`) y **Servidor HTTP Nativo Vivo AOT** (`http_aot_bind/addr/serve_once/close`). | [`tests/p10_02_native_protocols_and_std_imports.rs`](tests/p10_02_native_protocols_and_std_imports.rs) .. [`tests/p10_04_aot_live_http_server.rs`](tests/p10_04_aot_live_http_server.rs) |
+| Fase / Gate | Repositorio | Milestone e Issues | Criterio de salida |
+| :--- | :--- | :--- | :--- |
+| **Fase 21** — Eliminar `demo/` raíz | `nokyma` | [Milestone #19](https://github.com/nokyma-lang/nokyma/milestone/19): [#81](https://github.com/nokyma-lang/nokyma/issues/81), [#82](https://github.com/nokyma-lang/nokyma/issues/82), [#83](https://github.com/nokyma-lang/nokyma/issues/83) | Los 11 tests de integración y CI usan `tests/fixtures/` mínimos; se elimina `demo/` de la raíz; `nokyma-examples` queda como fuente única de verdad de ejemplos. |
+| **Fase 22 (Gate A)** — Integridad y Alineación | `nokyma`, `nokyma-playground`, `nokyma-examples` | `nokyma` [M#20](https://github.com/nokyma-lang/nokyma/milestone/20) ([#84](https://github.com/nokyma-lang/nokyma/issues/84), [#85](https://github.com/nokyma-lang/nokyma/issues/85)); `playground` [M#5](https://github.com/nokyma-lang/nokyma-playground/milestone/5) ([#6](https://github.com/nokyma-lang/nokyma-playground/issues/6), [#7](https://github.com/nokyma-lang/nokyma-playground/issues/7)); `examples` [M#4](https://github.com/nokyma-lang/nokyma-examples/milestone/4) ([#5](https://github.com/nokyma-lang/nokyma-examples/issues/5)) | Test de streaming del Playground corregido y los 3 CI 100% verdes; release exacta de `nokymac` + SHA256 fijada en Dockerfiles; cero contradicciones de versión/primitivas/docs; lenguaje de seguridad como evidencia interna. |
+| **Fase 23 (Gate B)** — Sandbox OS y HTTP Hardening | `nokyma-playground` | [Milestone #6](https://github.com/nokyma-lang/nokyma-playground/milestone/6): [#8](https://github.com/nokyma-lang/nokyma-playground/issues/8), [#9](https://github.com/nokyma-lang/nokyma-playground/issues/9), [#10](https://github.com/nokyma-lang/nokyma-playground/issues/10), [#11](https://github.com/nokyma-lang/nokyma-playground/issues/11) | Aislamiento OS homogéneo y fail-closed para VM y AOT; cierre de `execve`/`openat` con namespaces/rootfs/Landlock + `pids.max` por job; deadline anti-Slowloris real, TE/trailers RFC 9112 estrictos, rate limiter LRU acotado y suite red-team. |
+| **Fase 24** — PetShop en Navegador (`USER` y `ADMIN`) | `nokyma-examples` | [Milestone #5](https://github.com/nokyma-lang/nokyma-examples/milestone/5): [#6](https://github.com/nokyma-lang/nokyma-examples/issues/6), [#7](https://github.com/nokyma-lang/nokyma-examples/issues/7), [#8](https://github.com/nokyma-lang/nokyma-examples/issues/8) | `docker compose up` sirve una UI interactiva en `http://localhost:8080` con `POST /auth/login`, roles `USER` (buscador de mascotas) y `ADMIN` (gestor del espacio), dashboard CQRS en vivo y cobertura E2E completa (`401`/`403`/`200`). |
+| **Fase 25 (Gate C)** — Benchmark LLM v2 Neutral | `nokyma` | [Milestone #21](https://github.com/nokyma-lang/nokyma/milestone/21): [#86](https://github.com/nokyma-lang/nokyma/issues/86), [#87](https://github.com/nokyma-lang/nokyma/issues/87), [#88](https://github.com/nokyma-lang/nokyma/issues/88), [#89](https://github.com/nokyma-lang/nokyma/issues/89) | 24–30 tareas realistas, oráculos ocultos externos, `tsc --strict`/`pytest`+`mypy`/`cargo test`/`nokymac`, 3 brazos justos de contexto, tokens/USD exactos (**Cost-to-Green**), `pass@k` separado de `repair-success@N` y revisión ciega con 3+ familias de modelos × 5 repeticiones. |
+| **Fase 26** — Experiencia de Agente de Ciclo Completo | `nokyma` | [Milestone #22](https://github.com/nokyma-lang/nokyma/milestone/22): [#90](https://github.com/nokyma-lang/nokyma/issues/90), [#91](https://github.com/nokyma-lang/nokyma/issues/91), [#92](https://github.com/nokyma-lang/nokyma/issues/92), [#93](https://github.com/nokyma-lang/nokyma/issues/93) | Inspección incremental de módulos/símbolos/contratos vía MCP, parches `suggested_fix` aplicables automáticamente, `nokymac test --filter` + bundles de reproducción y mejora medida de `Cost-to-Green` y `repair-success@3` frente al baseline de Fase 25. |
+| **Fase 27 (Gate D/E)** — Paridad de Backends y SLOs | `nokyma` | [Milestone #23](https://github.com/nokyma-lang/nokyma/milestone/23): [#94](https://github.com/nokyma-lang/nokyma/issues/94), [#95](https://github.com/nokyma-lang/nokyma/issues/95), [#96](https://github.com/nokyma-lang/nokyma/issues/96), [#97](https://github.com/nokyma-lang/nokyma/issues/97) | Matriz autogenerada `VM`/`IR`/`AOT`/`--emit-rust` con rechazo explícito en `check/build`, suite diferencial ampliada, ergonomía guiada por los fallos de Fase 25 y harness estadístico multieje con SLOs por workload. |
+
+---
+
+## Hitos Completados (Fases 1–20 ✅)
+
+| Fase / Hito | Entregables Verificados |
+| :--- | :--- |
+| **Fases 1–4** | Memoria lineal Perceus, `interface`/`impl` Liskov, capacidades Zero-Trust, PostgreSQL v3 + Outbox + MongoDB 7 CQRS, schemas OpenAPI 3.1, `ConfigCap`, `JsonDoc`, 11 crates desacoplados, Nativo AOT `-O3` SIMD y paquetes firmados Ed25519. |
+| **Fase 5 (`#9`–`#11`)** | Interfaz máquina CLI (`--lang`, `run --json`, `version --json`) y [`nokyma-playground`](https://github.com/nokyma-lang/nokyma-playground) independiente en 8 idiomas. |
+| **Fase 6 (`#12`–`#15`)** | 39 códigos estables `NK0001`–`NK2900` en 8 idiomas, `nokymac explain`, `nokyma-i18n` zero-dependency (13 locales CLDR, `Money` exacto ISO 4217, 22 zonas IANA con DST, plurales, mensajes ICU, `Accept-Language`), `ClockCap` y docs bilingües EN/ES. |
+| **Fase 7 (`#16`–`#20`)** | Identidad visual oficial (`assets/logo.jpeg`), **Portal `nokymac doc` v2.1**, **`nokymac fmt`**, **`nokymac lsp`**, **`test "..."` + `assert` + `nokymac test`** y **`nokyma.toml` / `nokyma.lock` + Registro HTTP Ed25519**. |
+| **Fase 8 (`#21`–`#24`)** | **`Map[String, V]`** nativo ordenado, **operador `?`** de propagación temprana, **TLS 1.3 `https://`** + **`ConcurrentHttpAcceptor`** + AOT `assert`, plugins oficiales **VS Code / Cursor** e **IntelliJ IDEA** y suite inicial de Evals Multi-LLM. |
+| **Fase 9 (`#25`–`#29`)** | **Documentación Versionada en GitHub Pages**, **Runtime Nativo AOT Completo** (`crates/nokyma-rt-cabi`), **Observabilidad Empresarial** (`log_json`, `metrics_prometheus`), **`GracefulShutdown` RAII**, **`PgPoolConfig`**, **`err_context`**, módulos *self-hosted* `std/result.nk` y `std/collections.nk` y `Dockerfile.aot` Distroless. |
+| **Fase 10 (`#30`–`#33`)** | **Portal Core Desacoplado (`std/` únicamente)**, Kernel TCP `NetCap` + **`import "std/..."`** + `std/http_client.nk` y `std/resp.nk`, validación declarativa `where` (`std/validation.nk`) y Servidor HTTP Nativo Vivo AOT. |
+| **Fases 11–12 (`v1.0.0`)** | AuthN/AuthZ empresarial (`std/auth.nk` JWT HS256 + RBAC, `RequestContext`), genéricos y closures, multithreading AOT (`pthreads`), migraciones SQL (`nokymac migrate`), stack traces y profiler, `v1.0.0` GA. |
+| **Fases 13–15** | Contención de sandbox y honestidad radical, solidez de tipos/Perceus y cripto/TLS auditada por defecto (`ed25519-dalek`, `zeroize`, `rustls`), ergonomía LLM, namespaces de módulos, LSP multiarchivo y golden paths. |
+| **Fases 16–17** | Vía de escape `--emit-rust`, corpus `llms.txt` failure-first, vectores Wycheproof Ed25519 y aislamiento opcional de módulos cripto/TLS zero-dep experimentales. |
+| **Fases 18–19** | Optimización de memoria en VM, optimización de `Map`, JSON AOT zero-copy, medición aislada de RSS con `/usr/bin/time` y gates de regresión de rendimiento. |
+| **Fase 20 (`v1.1.0+`)** | Higiene de ingeniería (`rustfmt` + `clippy -D warnings` en CI), ADTs genéricos de usuario y `Result[T, E]`, aislamiento por tarea `setjmp` en AOT, autenticación SCRAM-SHA-256 en MongoDB, diagnóstico `NK0203` para imports fuera de raíz, mejoras en `suggested_fix`, PetShop fail-closed (`NOKYMA_STAGE=prod`) + relay desacoplado y estandarización bilingüe EN/ES de `docs/`. |
