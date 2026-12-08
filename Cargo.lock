@@ -221,14 +221,14 @@ dependencies = [
 
 [[package]]
 name = "nokyma-email"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "nokyma-sec",
 ]
 
 [[package]]
 name = "nokyma-http"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "nokyma-sec",
  "rustls",
@@ -238,15 +238,15 @@ dependencies = [
 
 [[package]]
 name = "nokyma-i18n"
-version = "1.0.3"
+version = "1.1.0"
 
 [[package]]
 name = "nokyma-json"
-version = "1.0.3"
+version = "1.1.0"
 
 [[package]]
 name = "nokyma-kv"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "nokyma-json",
  "nokyma-sec",
@@ -254,7 +254,7 @@ dependencies = [
 
 [[package]]
 name = "nokyma-mongodb"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "nokyma-json",
  "nokyma-sec",
@@ -265,7 +265,7 @@ dependencies = [
 
 [[package]]
 name = "nokyma-postgres"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "nokyma-json",
  "nokyma-sec",
@@ -276,11 +276,11 @@ dependencies = [
 
 [[package]]
 name = "nokyma-queue"
-version = "1.0.3"
+version = "1.1.0"
 
 [[package]]
 name = "nokyma-rt-cabi"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "nokyma-http",
  "nokyma-i18n",
@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "nokyma-sec"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom",
@@ -300,18 +300,18 @@ dependencies = [
 
 [[package]]
 name = "nokyma-sftp"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "nokyma-sec",
 ]
 
 [[package]]
 name = "nokyma-tensor"
-version = "1.0.3"
+version = "1.1.0"
 
 [[package]]
 name = "nokymac"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "logos",
  "nokyma-email",
