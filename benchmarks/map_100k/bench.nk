@@ -1,0 +1,16 @@
+fn main() -> Int {
+    let mut m: Map[String, Int] = map_new()
+    let mut i = 0
+    while i < 100000 {
+        m = map_set(m, "k_" + to_string(i), i)
+        i = i + 1
+    }
+    let mut sum = 0
+    let mut j = 0
+    while j < 100000 {
+        sum = sum + map_get_or(m, "k_" + to_string(j), 0)
+        j = j + 1
+    }
+    print(to_string(sum))
+    return sum
+}

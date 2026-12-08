@@ -1,0 +1,16 @@
+fn main() -> Int {
+    let payload = "{\"id\":\"pet-42\",\"name\":\"Luna\",\"category\":\"cat\",\"price_cents\":12500,\"available\":true}"
+    let mut total = 0
+    let mut i = 0
+    while i < 20000 {
+        match json_parse(payload) {
+            JsonParseResult::JsonOk(doc) => {
+                total = total + jdoc_int(doc, "price_cents")
+            },
+            JsonParseResult::JsonInvalid(_) => {},
+        }
+        i = i + 1
+    }
+    print(to_string(total))
+    return total
+}

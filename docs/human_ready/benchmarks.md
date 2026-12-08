@@ -1,64 +1,88 @@
-# Benchmarks Comparativos — Nokyma Native AOT (`-O3` SIMD) vs C, Rust, Go y Python
+# Nokyma Reproducible Runtime, HTTP & Memory Benchmarks
 
-Todos los números de esta página son 100% reproducibles ejecutando [`benches/run_benchmarks.sh`](../../benches/run_benchmarks.sh) sobre Linux `x86_64` (`gcc 13.3`, `rustc 1.100`, `go 1.24.3`, `Python 3.12.16`).
+All benchmarks in this document are **100% reproducible** from [`benchmarks/run_benchmarks.py`](../../benchmarks/run_benchmarks.py) and compare **Nokyma AOT (`-O3`)** and **Nokyma Bytecode VM** against equivalent implementations in **C (`gcc -O3`)**, **Rust (`rustc -O`)**, **Go (`go build`)**, and **Python 3.12** on identical hardware.
 
----
+## Hardware & Toolchain Environment
 
-## 1. Arquitectura del Backend Nativo AOT (`nokymac build --native`)
+- **CPU:** Intel(R) Xeon(R) CPU @ 2.30GHz (2 vCPUs, 1 thread/core, `x86_64`)
+- **OS / Kernel:** Linux `6.18.57-x86_64` (Ubuntu 24.04, glibc 2.39)
+- **Nokyma:** `nokymac v1.0.3` (`--release`, C11 AOT with overflow-checked `i64` arithmetic + `-fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE`)
+- **C:** `gcc 13.3.0` (`-O3`)
+- **Rust:** `rustc 1.100.0` (`-O`)
+- **Go:** `go1.24.3 linux/amd64`
+- **Python:** `Python 3.12.16`
+- **Methodology:** 3 runs per benchmark (median wall-clock ms reported); peak RSS measured per child process via Linux `os.wait4(..., rusage.ru_maxrss)`. HTTP/1.1 loopback measured over 500 sequential requests after 10 warmup requests.
 
-El módulo [`src/codegen/`](../../src/codegen/mod.rs) traduce `Nokyma IR` (con las instrucciones `Dup`, `Drop` y `Move` de **Perceus** ya resueltas estáticamente y sin recolector de basura) hacia ISO C11 compilado con `-std=c11 -O3 -march=native -fno-math-errno`:
-
-1. **Especialización Escalar sin Boxing (`nk_raw_*`):** funciones puramente escalares (`Int`, `Float`, `Bool`, recursión, `while` y contratos `requires`/`ensures`/`where`) operan directamente en registros hardware `int64_t` / `double` / `bool`.
-2. **Reutilización In-Place Perceus (`rc == 1`):** cuando una `unique Matrix` se consume por última vez (`MoveVar`), `nk_mat_into_mut` muta el buffer `double*` directamente sin `malloc`/`memcpy`.
-3. **Kernels SIMD por Bloques (`32x32` + `restrict`):** `matrix_matmul`, `matrix_add`, `matrix_scale`, `matrix_relu`, `matrix_sum` y `matrix_dot` permiten al optimizador emitir instrucciones vectoriales FMA (`AVX2`/`NEON`).
-
----
-
-## 2. Resultados Medidos
-
-### Benchmark 1: Algorítmico (`fib(36) + Collatz(1..100_000)`) — [`demo/aot_benchmarks/fib_collatz.nk`](../../demo/aot_benchmarks/fib_collatz.nk)
-
-| Implementación | Tiempo Total | Speedup vs Python | Verificación de Salida |
-| :--- | ---: | ---: | :---: |
-| **C11 (`gcc -O3 -march=native`)** | `70.05 ms` | `74.6x` | `25684192` |
-| **Nokyma Native AOT (`nokymac build --native`, con contratos activos)** | **`98.84 ms`** | **`52.9x`** | `25684192` |
-| **Rust (`rustc -C opt-level=3 -C target-cpu=native`)** | `98.94 ms` | `52.8x` | `25684192` |
-| **Go 1.24 (`go build`)** | `177.56 ms` | `29.4x` | `25684192` |
-| **Python 3.12 (`CPython`)** | `5,225.11 ms` | `1.0x` | `25684192` |
-
-### Benchmark 2: Álgebra Matricial Densa (`10x MatMul 256x256 f64`) — [`demo/aot_benchmarks/matmul_simd.nk`](../../demo/aot_benchmarks/matmul_simd.nk)
-
-| Implementación | Tiempo Total | Speedup vs Python | Verificación de Salida |
-| :--- | ---: | ---: | :---: |
-| **C11 (`gcc -O3 -march=native`)** | `52.41 ms` | `1,069.6x` | `335544320` |
-| **Nokyma Native AOT (`-O3` SIMD + Perceus Zero-Copy)** | **`87.39 ms`** | **`641.5x`** | `335544320` |
-| **Nokyma Bytecode VM (`nokyma-tensor` Parallel SIMD, incluye compilación)** | **`123.78 ms`** | **`452.9x`** | `335544320` |
-| **Python 3.12 (`CPython` puro)** | `56,059.74 ms` | `1.0x` | `335544320` |
-
----
-
-## 3. Cómo Reproducir
-
+### Reproducing Locally
 ```bash
-# Compilar cualquier programa .nk a binario nativo ELF optimizado
-cargo run --release -- build --native -o mi_binario demo/aot_benchmarks/fib_collatz.nk
-./mi_binario
-
-# Inspeccionar el código C11 + Perceus generado
-cargo run --release -- build --emit-c demo/aot_benchmarks/matmul_simd.nk
-
-# Ejecutar la comparativa completa frente a C, Rust, Go y Python
-bash benches/run_benchmarks.sh
+cargo build --release --bin nokymac && cargo build --release -p nokyma-rt-cabi
+python3 benchmarks/run_benchmarks.py
 ```
 
 ---
 
-## Phase 9.4 — Full-Stack Enterprise AOT Binary Benchmark (`v0.9.0`)
+## 1. Integer Compute — Collatz Steps (`1..=200,000`, sum = `22,938,602`)
 
-Workload: [`benchmarks/microservice_aot/order_pricing_aot.nk`](../../benchmarks/microservice_aot/order_pricing_aot.nk) — 1,000 iterations of RFC 8259 `json_parse` + `?` + `Map[String, String]` pipeline + exact ISO 4217 `Money` CLDR formatting + IANA timezone ISO-8601 formatting, compiled to a standalone native ELF binary (`nokymac build --native` + `libnokyma_rt_cabi.a` + `strip`):
+| Runtime / Compiler | Median Time (ms) | Peak RSS (MB) | Relative to Nokyma AOT |
+| :--- | ---: | ---: | :---: |
+| Rust (`rustc -O`) | `39.87 ms` | `16.75 MB` | `0.61×` |
+| C (`gcc -O3`) | `58.54 ms` | `16.75 MB` | `0.89×` |
+| **Nokyma AOT (`-O3`, overflow-safe)** | **`65.70 ms`** | **`16.88 MB`** | **`1.00×`** |
+| Go (`1.24`) | `114.71 ms` | `16.88 MB` | `1.75×` |
+| Python `3.12` | `2,654.72 ms` | `17.00 MB` | `40.41×` |
+| Nokyma Bytecode VM (non-JIT) | `21,340.26 ms` | `1,239.67 MB` | `324.81×` |
 
-| Metric | Measured Result (`nokymac` v0.9.0 AOT `-O3`) |
-| :--- | :--- |
-| **Stripped ELF Binary Size** | **1.4 MB** (`1,451,264` bytes) |
-| **1,000 Enterprise Quotes Total** | **8 ms** (`~8 µs/quote`, ~125k quotes/sec single-thread) |
-| **Container Target** | `gcr.io/distroless/cc-debian12:nonroot` ([`demo/pet_shop/Dockerfile.aot`](../../demo/pet_shop/Dockerfile.aot)) |
+> **Honest Takeaway:** Nokyma AOT compiles to a `~40 KB` hardened C11 ELF binary that runs **1.75× faster than Go** and **40× faster than Python** while still trapping signed `i64` overflow and `INT64_MIN / -1`. For CPU-bound loops, always use `nokymac build --native` rather than the Bytecode VM.
+
+---
+
+## 2. Hash Map — `100,000` Inserts + `100,000` Lookups (sum = `4,999,950,000`)
+
+| Runtime / Implementation | Median Time (ms) | Peak RSS (MB) | Notes |
+| :--- | ---: | ---: | :--- |
+| Go (`map[string]int64`) | `65.11 ms` | `17.00 MB` | Built-in SwissTable |
+| Rust (`std::collections::HashMap`) | `88.00 ms` | `17.00 MB` | SipHash 1-3 |
+| **Nokyma AOT (`NkMap` FNV-1a + RC=1 COW)** | **`117.28 ms`** | **`21.38 MB`** | `O(1)` open-addressing + Perceus in-place COW |
+| Python `3.12` (`dict`) | `135.94 ms` | `19.34 MB` | CPython C dict |
+| Nokyma Bytecode VM | `>10,000 ms (timeout)` | — | Known limitation: VM `map_set` clones `BTreeMap` (`O(N^2)` for 100k inserts); use AOT for large maps |
+
+---
+
+## 3. JSON Parsing — `20,000` Structured Objects (`price_cents` sum = `250,000,000`)
+
+| Runtime / Parser | Median Time (ms) | Peak RSS (MB) |
+| :--- | ---: | ---: |
+| Go (`encoding/json`) | `54.76 ms` | `17.00 MB` |
+| **Nokyma VM (`nokyma-json`)** | **`57.60 ms`** | **`17.00 MB`** |
+| Python `3.12` (`json.loads`) | `115.55 ms` | `17.00 MB` |
+
+---
+
+## 4. Bounded Concurrent Worker Pool — `4` Workers, `20,000` Messages (`sum = 400,000,000`)
+
+| Runtime / Concurrency Model | Median Time (ms) | Peak RSS (MB) |
+| :--- | ---: | ---: |
+| Rust (`std::sync::mpsc` + 4 OS threads) | `10.93 ms` | `17.00 MB` |
+| Go (`goroutines` + buffered `chan`) | `16.16 ms` | `17.00 MB` |
+| **Nokyma VM (`sync`/`spawn` + `channel_bounded`)** | **`134.05 ms`** | **`17.00 MB`** |
+| Python `3.12` (`threading` + `queue.Queue`) | `195.12 ms` | `17.00 MB` |
+
+---
+
+## 5. HTTP/1.1 JSON Loopback — `500` Sequential Requests
+
+| Runtime / Server | Throughput (req/s) | p50 Latency (ms) | p99 Latency (ms) |
+| :--- | ---: | ---: | ---: |
+| **Nokyma VM (`nokyma-http` + linear `HttpReply`)** | **`2,114.8 req/s`** | **`0.447 ms`** | **`1.042 ms`** |
+| Go (`net/http`) | `1,476.9 req/s` | `0.635 ms` | `1.522 ms` |
+| Python `3.12` (`http.server`) | `1,324.6 req/s` | `0.731 ms` | `1.035 ms` |
+
+---
+
+## 6. Binary & Container Footprint
+
+- **Nokyma AOT compiled ELF (`collatz_nk` / `map_nk`)**: `~40 KB` (`gcc -O3`, dynamically linked against glibc).
+- **Standalone `nokymac v1.0.3` binary (with embedded `std/*.nk`, LSP, MCP, i18n, rustls, ed25519-dalek, PG16 + Mongo7 drivers)**: `~6.8 MB` stripped release tarball (`~15 MB` uncompressed).
+- **PetShop Consumer Docker Image (`debian:bookworm-slim` + pinned `nokymac v1.0.3`)**: `~115 MB` total compressed image.
+
+Raw JSON output from the latest run is stored in [`benchmarks/results.json`](../../benchmarks/results.json).

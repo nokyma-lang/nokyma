@@ -1,0 +1,146 @@
+{
+  "hardware": {
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.39",
+    "processor": "x86_64",
+    "cpu_count": 2,
+    "nokymac": "/home/antigravity/matienzar/nokymac/target/release/nokymac"
+  },
+  "benchmarks": {
+    "compute_collatz": {
+      "C (gcc -O3)": {
+        "median_ms": 58.54,
+        "min_ms": 58.31,
+        "peak_rss_mb": 16.75,
+        "output_sample": "22938602"
+      },
+      "Rust (rustc -O)": {
+        "median_ms": 39.87,
+        "min_ms": 36.85,
+        "peak_rss_mb": 16.75,
+        "output_sample": "22938602"
+      },
+      "Nokyma AOT (-O3)": {
+        "median_ms": 65.7,
+        "min_ms": 64.09,
+        "peak_rss_mb": 16.88,
+        "output_sample": "22938602"
+      },
+      "Go (1.24)": {
+        "median_ms": 114.71,
+        "min_ms": 96.32,
+        "peak_rss_mb": 16.88,
+        "output_sample": "22938602"
+      },
+      "Nokyma VM": {
+        "median_ms": 21340.26,
+        "min_ms": 20781.4,
+        "peak_rss_mb": 1239.67,
+        "output_sample": ">> RESULTADO FINAL: Int(22938602)"
+      },
+      "Python 3.12": {
+        "median_ms": 2654.72,
+        "min_ms": 2579.2,
+        "peak_rss_mb": 17.0,
+        "output_sample": "22938602"
+      }
+    },
+    "map_100k": {
+      "Rust (HashMap)": {
+        "median_ms": 88.0,
+        "min_ms": 71.77,
+        "peak_rss_mb": 17.0,
+        "output_sample": "4999950000"
+      },
+      "Go (map)": {
+        "median_ms": 65.11,
+        "min_ms": 62.41,
+        "peak_rss_mb": 17.0,
+        "output_sample": "4999950000"
+      },
+      "Nokyma AOT (NkMap)": {
+        "median_ms": 117.28,
+        "min_ms": 116.95,
+        "peak_rss_mb": 21.38,
+        "output_sample": "4999950000"
+      },
+      "Python 3.12 (dict)": {
+        "median_ms": 135.94,
+        "min_ms": 130.66,
+        "peak_rss_mb": 19.34,
+        "output_sample": "4999950000"
+      },
+      "Nokyma VM": {
+        "median_ms": null,
+        "min_ms": null,
+        "peak_rss_mb": 17.0,
+        "timed_out_s": 10.0
+      }
+    },
+    "json_parse": {
+      "Go (encoding/json)": {
+        "median_ms": 54.76,
+        "min_ms": 52.58,
+        "peak_rss_mb": 17.0,
+        "output_sample": "250000000"
+      },
+      "Python 3.12 (json)": {
+        "median_ms": 115.55,
+        "min_ms": 115.25,
+        "peak_rss_mb": 17.0,
+        "output_sample": "250000000"
+      },
+      "Nokyma VM (nokyma-json)": {
+        "median_ms": 57.6,
+        "min_ms": 57.59,
+        "peak_rss_mb": 17.0,
+        "output_sample": ">> RESULTADO FINAL: Int(250000000)"
+      }
+    },
+    "workers_pool": {
+      "Go (goroutines)": {
+        "median_ms": 16.16,
+        "min_ms": 10.84,
+        "peak_rss_mb": 17.0,
+        "output_sample": "400000000"
+      },
+      "Rust (mpsc threads)": {
+        "median_ms": 10.93,
+        "min_ms": 10.89,
+        "peak_rss_mb": 17.0,
+        "output_sample": "400000000"
+      },
+      "Python 3.12 (Queue)": {
+        "median_ms": 195.12,
+        "min_ms": 183.47,
+        "peak_rss_mb": 17.0,
+        "output_sample": "400000000"
+      },
+      "Nokyma VM (sync/spawn)": {
+        "median_ms": 134.05,
+        "min_ms": 133.45,
+        "peak_rss_mb": 17.0,
+        "output_sample": ">> RESULTADO FINAL: Int(400000000)"
+      }
+    },
+    "http_json": {
+      "Go (net/http)": {
+        "requests": 500,
+        "req_per_sec": 1476.9,
+        "p50_ms": 0.635,
+        "p99_ms": 1.522
+      },
+      "Nokyma VM (nokyma-http)": {
+        "requests": 500,
+        "req_per_sec": 2114.8,
+        "p50_ms": 0.447,
+        "p99_ms": 1.042
+      },
+      "Python 3.12 (http.server)": {
+        "requests": 500,
+        "req_per_sec": 1324.6,
+        "p50_ms": 0.731,
+        "p99_ms": 1.035
+      }
+    }
+  }
+}

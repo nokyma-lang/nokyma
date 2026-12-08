@@ -1,0 +1,52 @@
+type Msg = Job(Int) | Stop
+
+task worker(jobs: Channel[Msg], out: Channel[Int]) {
+    let mut active = true
+    while active {
+        match recv(jobs) {
+            Msg::Job(n) => {
+                let _ = send(out, n * 2 + 1)
+            },
+            Msg::Stop => {
+                active = false
+            },
+        }
+    }
+}
+
+fn main() -> Int {
+    let jobs: Channel[Msg] = channel_bounded(256)
+    let out: Channel[Int] = channel_bounded(256)
+    let mut sum = 0
+    let n = 20000
+    sync {
+        spawn worker(jobs, out)
+        spawn worker(jobs, out)
+        spawn worker(jobs, out)
+        spawn worker(jobs, out)
+        let mut i = 0
+        let mut received = 0
+        while i < n {
+            let _ = send(jobs, Msg::Job(i))
+            i = i + 1
+            if (i % 128) == 0 {
+                let mut k = 0
+                while k < 128 {
+                    sum = sum + recv(out)
+                    received = received + 1
+                    k = k + 1
+                }
+            }
+        }
+        while received < n {
+            sum = sum + recv(out)
+            received = received + 1
+        }
+        let _ = send(jobs, Msg::Stop)
+        let _ = send(jobs, Msg::Stop)
+        let _ = send(jobs, Msg::Stop)
+        let _ = send(jobs, Msg::Stop)
+    }
+    print(to_string(sum))
+    return sum
+}

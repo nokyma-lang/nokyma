@@ -1,0 +1,26 @@
+struct ItemResp {
+    ok: Bool,
+    seq: Int
+}
+
+fn main() -> Int {
+    let net = net_sandbox(["127.0.0.1:18991"])
+    let srv = http_listen(net, "127.0.0.1:18991")
+    print("READY")
+    let mut count = 0
+    let mut active = true
+    while active {
+        match http_accept_req(srv) {
+            HttpInboundReq::HttpReqFull(_m, path, _t, _l, _b, reply) => {
+                if path == "/__stop" {
+                    reply |> http_json(200, ItemResp { ok: true, seq: count })
+                    active = false
+                } else {
+                    count = count + 1
+                    reply |> http_json(200, ItemResp { ok: true, seq: count })
+                }
+            },
+        }
+    }
+    return count
+}
