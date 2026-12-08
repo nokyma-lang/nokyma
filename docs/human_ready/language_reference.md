@@ -177,3 +177,9 @@ Matrices `f64` en orden fila-mayor sobre `Arc<Vec<f64>>`. Cuando Perceus pasa un
 - **Compilación Nativa Ahead-of-Time (`nokymac build --native`):** traduce `Nokyma IR` + Perceus a código máquina nativo (`-O3 -march=native`) con especialización escalar sin boxing y reutilización *in-place* de `Matrix` SIMD.
 - **Políticas Declarativas de Paquetes (`nokyma.pkg.json` + `nokyma.policy.json`):** `nokymac pkg sign` ancla la firma Ed25519 al hash canónico del AST (`ast_sha256`), y el cargador de módulos verifica automáticamente firma, integridad AST y techo `allow_caps` (`["PURE_COMPUTATION"]` o subconjunto explícito) en cada `import` externo.
 
+
+## 11. Task & HTTP Worker Contract Failure Boundary
+
+When a `requires`, `ensures`, or `where` runtime contract assertion fails:
+- **Top-level / non-HTTP tasks**: the failure unwinds the current VM frame (running Perceus `Drop` on all live resources) and propagates out of `sync` (or exits with code `2` in standalone AOT binaries).
+- **HTTP Worker Tasks (`spawn` owning `HttpReply` / `HttpInbound` / `HttpInboundReq`)**: the contract violation is **isolated at the request task boundary**. All active Perceus `Drop` handlers execute immediately (`unique PgTx` issues `ROLLBACK`, `unique HttpReply` sends `HTTP/1.1 500 Internal Server Error`), the violation is logged, and the parent HTTP accept loop stays healthy for subsequent requests.

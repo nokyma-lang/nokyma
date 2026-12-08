@@ -12,6 +12,7 @@ pub const C11_PERCEUS_RUNTIME: &str = r#"#define _POSIX_C_SOURCE 200809L
 #include <time.h>
 #include <errno.h>
 #include <limits.h>
+#include <setjmp.h>
 
 static void* nk_xmalloc(size_t n) {
     void* p = malloc(n > 0 ? n : 1);
@@ -413,10 +414,18 @@ static void nk_trace_dump(void) {
     }
 }
 
+static _Thread_local jmp_buf nk_task_jmp;
+static _Thread_local bool nk_task_jmp_active = false;
+static _Thread_local const char* nk_task_err = NULL;
+
 static inline void nk_assert(bool cond, const char* msg) {
     if (!cond) {
         fprintf(stderr, "Violación de contrato AOT: %s\n", msg);
         nk_trace_dump();
+        if (nk_task_jmp_active) {
+            nk_task_err = msg;
+            longjmp(nk_task_jmp, 2);
+        }
         exit(2);
     }
 }

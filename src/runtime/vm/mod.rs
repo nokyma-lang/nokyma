@@ -267,20 +267,35 @@ impl VirtualMachine {
                     let child_limits = self.limits;
                     self.stats.spawns += 1;
 
+                    let is_http_worker = child_env.values().any(concurrency::contains_http_reply);
                     let handle = thread::spawn(move || {
-                        let mut child_vm =
-                            VirtualMachine::new_for_thread(functions, child_env, child_limits);
-                        let res = child_vm.eval_expr(&expr_clone).map(|_| ());
-                        let mut join_res = Ok(());
-                        while let Some(nested_handles) = child_vm.sync_stack.pop() {
-                            if let Err(e) = concurrency::join_all(nested_handles) {
-                                if join_res.is_ok() {
-                                    join_res = Err(e);
+                        let task_outcome = {
+                            let mut child_vm =
+                                VirtualMachine::new_for_thread(functions, child_env, child_limits);
+                            let res = child_vm.eval_expr(&expr_clone).map(|_| ());
+                            let mut join_res = Ok(());
+                            while let Some(nested_handles) = child_vm.sync_stack.pop() {
+                                if let Err(e) = concurrency::join_all(nested_handles) {
+                                    if join_res.is_ok() {
+                                        join_res = Err(e);
+                                    }
                                 }
                             }
+                            res.and(join_res)
+                            // `child_vm` (including `PgTx` and `HttpReply` in `child_vm.env`)
+                            // is dropped right here, triggering automatic ROLLBACK and HTTP 500.
+                        };
+                        if is_http_worker {
+                            if let Err(msg) = task_outcome {
+                                eprintln!(
+                                    "[HTTP-WORKER] Contract/task failure isolated (Perceus Drop executed): {}",
+                                    msg
+                                );
+                            }
+                            Ok(())
+                        } else {
+                            task_outcome
                         }
-                        res?;
-                        join_res
                     });
 
                     if let Some(current_scope) = self.sync_stack.last_mut() {

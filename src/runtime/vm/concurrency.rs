@@ -264,3 +264,15 @@ pub(crate) fn join_all(handles: Vec<JoinHandle<Result<(), String>>>) -> Result<(
         None => Ok(()),
     }
 }
+
+/// Returns `true` if `val` owns (directly or inside a struct/enum) an `HttpReply` handle,
+/// marking the spawned task as an HTTP request worker with task-scoped contract failure isolation.
+pub(crate) fn contains_http_reply(val: &Value) -> bool {
+    match val {
+        Value::Handle(crate::stdlib::caps::NativeHandle::HttpReply(_)) => true,
+        Value::Enum { args, .. } => args.iter().any(contains_http_reply),
+        Value::Struct { fields, .. } => fields.values().any(contains_http_reply),
+        Value::List(items) => items.iter().any(contains_http_reply),
+        _ => false,
+    }
+}
