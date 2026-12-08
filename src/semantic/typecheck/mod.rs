@@ -140,10 +140,23 @@ impl TypeChecker {
     }
 
     pub fn check_program(&mut self, prog: &Program) -> Result<(), TypeError> {
+        let mut seen_fns: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut seen_structs: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut seen_types: std::collections::HashSet<String> = std::collections::HashSet::new();
+
         // Pasada 1a: Registrar structs, tipos suma, tipos refinados, interfaces, funciones y tasks
         for decl in &prog.declarations {
             match &decl.node {
                 TopLevelDecl::Fn(f) => {
+                    if !seen_fns.insert(f.name.clone()) {
+                        return Err(TypeError {
+                            message: format!(
+                                "Colisión de símbolo duplicado: la función '{}' ya fue declarada (use `import \"...\" as alias` para aislar namespaces).",
+                                f.name
+                            ),
+                            span: decl.span.clone(),
+                        });
+                    }
                     let params = Self::collect_param_types(&f.params);
                     let return_type = f
                         .return_type
@@ -160,6 +173,15 @@ impl TypeChecker {
                     );
                 }
                 TopLevelDecl::Task(t) => {
+                    if !seen_fns.insert(t.name.clone()) {
+                        return Err(TypeError {
+                            message: format!(
+                                "Colisión de símbolo duplicado: la task '{}' ya fue declarada (use `import \"...\" as alias` para aislar namespaces).",
+                                t.name
+                            ),
+                            span: decl.span.clone(),
+                        });
+                    }
                     for p in &t.params {
                         let is_borrow = matches!(p.qualifier, Some(LinearQualifier::Borrow))
                             || matches!(
@@ -191,6 +213,15 @@ impl TypeChecker {
                     );
                 }
                 TopLevelDecl::Struct(s) => {
+                    if !seen_structs.insert(s.name.clone()) {
+                        return Err(TypeError {
+                            message: format!(
+                                "Colisión de símbolo duplicado: el struct '{}' ya fue declarado.",
+                                s.name
+                            ),
+                            span: decl.span.clone(),
+                        });
+                    }
                     self.structs.insert(s.name.clone(), s.fields.clone());
                     if !s.generics.is_empty() {
                         self.struct_generics
@@ -200,24 +231,35 @@ impl TypeChecker {
                 TopLevelDecl::Interface(iface) => {
                     self.register_interface(iface, &decl.span)?;
                 }
-                TopLevelDecl::Type(t) => match &t.type_expr {
-                    TypeExpr::Sum(variants) => {
-                        self.enums.insert(t.name.clone(), variants.clone());
-                        if !t.generics.is_empty() {
-                            self.enum_generics
-                                .insert(t.name.clone(), t.generics.clone());
+                TopLevelDecl::Type(t) => {
+                    if !seen_types.insert(t.name.clone()) {
+                        return Err(TypeError {
+                            message: format!(
+                                "Colisión de símbolo duplicado: el tipo '{}' ya fue declarado.",
+                                t.name
+                            ),
+                            span: decl.span.clone(),
+                        });
+                    }
+                    match &t.type_expr {
+                        TypeExpr::Sum(variants) => {
+                            self.enums.insert(t.name.clone(), variants.clone());
+                            if !t.generics.is_empty() {
+                                self.enum_generics
+                                    .insert(t.name.clone(), t.generics.clone());
+                            }
+                        }
+                        other => {
+                            self.refined_types.insert(
+                                t.name.clone(),
+                                RefinedTypeInfo {
+                                    base_type: other.clone(),
+                                    refinement: t.refinement.clone(),
+                                },
+                            );
                         }
                     }
-                    other => {
-                        self.refined_types.insert(
-                            t.name.clone(),
-                            RefinedTypeInfo {
-                                base_type: other.clone(),
-                                refinement: t.refinement.clone(),
-                            },
-                        );
-                    }
-                },
+                }
                 TopLevelDecl::Impl(_) | TopLevelDecl::Import(_) | TopLevelDecl::Test(_) => {}
             }
         }

@@ -7,6 +7,13 @@ impl Parser {
         self.expect(Token::KwImport)?;
         if let Some(Token::StringLit(path)) = self.peek_token() {
             self.advance();
+            if let Some(Token::Ident(kw)) = self.peek_token() {
+                if kw == "as" {
+                    self.advance();
+                    let alias = self.expect_identifier()?;
+                    return Ok(format!("{} as {}", path, alias));
+                }
+            }
             Ok(path)
         } else {
             Err(ParseError {

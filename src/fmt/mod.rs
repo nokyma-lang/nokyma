@@ -133,9 +133,15 @@ impl Formatter {
 
     fn fmt_top_level(&mut self, decl: &TopLevelDecl) {
         match decl {
-            TopLevelDecl::Import(path) => {
+            TopLevelDecl::Import(raw) => {
                 self.out.push_str("import ");
-                self.fmt_string_lit(path);
+                if let Some((path, alias)) = raw.split_once(" as ") {
+                    self.fmt_string_lit(path.trim());
+                    self.out.push_str(" as ");
+                    self.out.push_str(alias.trim());
+                } else {
+                    self.fmt_string_lit(raw);
+                }
                 self.out.push('\n');
             }
             TopLevelDecl::Interface(iface) => {

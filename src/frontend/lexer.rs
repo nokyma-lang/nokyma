@@ -16,6 +16,7 @@ pub enum Token {
     DocComment(String),
 
     // Palabras clave
+    #[token("pub")] KwPub,
     #[token("import")] KwImport,
     #[token("interface")] KwInterface,
     #[token("impl")] KwImpl,

@@ -44,6 +44,7 @@ impl Parser {
 
     fn parse_top_level_decl(&mut self, docs: Vec<String>) -> Result<Spanned<TopLevelDecl>, ParseError> {
         let start = self.current_span().start;
+        let _is_pub = self.match_token(Token::KwPub);
         match self.peek_token() {
             Some(Token::KwImport) => Ok(Spanned {
                 node: TopLevelDecl::Import(self.parse_import_decl()?),

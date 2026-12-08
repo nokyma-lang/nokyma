@@ -213,19 +213,57 @@ fn load_recursive(
 
     for decl in ast.declarations {
         match decl.node {
-            TopLevelDecl::Import(rel_path) => {
+            TopLevelDecl::Import(raw_import) => {
+                let (rel_path, alias_opt) = match raw_import.split_once(" as ") {
+                    Some((p, a)) => (p.trim(), Some(a.trim())),
+                    None => (raw_import.as_str(), None),
+                };
                 let target =
-                    resolve_import_target(base_dir, &rel_path, project_root, std_roots, policy)?;
-                let _ = load_recursive(
-                    &target,
-                    project_root,
-                    std_roots,
-                    policy,
-                    false,
-                    loaded,
-                    in_progress,
-                    merged_decls,
-                )?;
+                    resolve_import_target(base_dir, rel_path, project_root, std_roots, policy)?;
+                if let Some(alias) = alias_opt {
+                    let mut sub_decls = Vec::new();
+                    let mut sub_loaded = HashSet::new();
+                    let _ = load_recursive(
+                        &target,
+                        project_root,
+                        std_roots,
+                        policy,
+                        false,
+                        &mut sub_loaded,
+                        in_progress,
+                        &mut sub_decls,
+                    )?;
+                    for mut sd in sub_decls {
+                        match &mut sd.node {
+                            TopLevelDecl::Fn(f) => {
+                                f.name = crate::semantic::typecheck::interfaces::mangle_method_name(
+                                    alias, &f.name,
+                                );
+                            }
+                            TopLevelDecl::Task(t) => {
+                                t.name = crate::semantic::typecheck::interfaces::mangle_method_name(
+                                    alias, &t.name,
+                                );
+                            }
+                            _ => {}
+                        }
+                        merged_decls.push(sd);
+                    }
+                } else {
+                    let _ = load_recursive(
+                        &target,
+                        project_root,
+                        std_roots,
+                        policy,
+                        false,
+                        loaded,
+                        in_progress,
+                        merged_decls,
+                    )?;
+                }
+            }
+            TopLevelDecl::Test(_) if !is_root => {
+                // Phase 15.1: Never re-run `test "..."` blocks from imported library modules.
             }
             other => {
                 merged_decls.push(Spanned {
