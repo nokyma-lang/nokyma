@@ -1,23 +1,39 @@
 > [🇬🇧 English](security_checklist_v1_1.md) | 🇪🇸 **Español**
 
-# Nokyma `v1.1.0+` — Checklist de Seguridad Externa y Gate de Release Verificado
+# Nokyma `v1.1.0` — Checklist Interno de Evidencia de Ingeniería y Seguridad
 
-Este checklist registra los gates verificados de ingeniería y seguridad cumplidos en `nokyma-lang/nokyma`, `nokyma-lang/nokyma-examples` y `nokyma-lang/nokyma-playground` (actualizado hasta la Fase 20).
+> [!IMPORTANT]
+> **Estado: Evidencia Interna de Ingeniería (Sin Auditoría Externa Aún).**
+> Todavía no se ha realizado ninguna auditoría externa independiente de criptografía, seguridad de memoria ni pentesting. Este documento registra los controles internos autogestionados, las dependencias y funciones exactas cubiertas, y los gates automatizados en CI en `nokyma-lang/nokyma`, `nokyma-lang/nokyma-examples` y `nokyma-lang/nokyma-playground` (actualizado hasta la Fase 22 / Gate A).
 
-## 1. Triaje de Issues, Higiene y Gate en CI
-- **Cero issues abiertas Critical (`P0`) o High (`P1`)** en los 3 repositorios (`nokyma`, `nokyma-examples`, `nokyma-playground`).
-- **Gates obligatorios de higiene en CI** (`.github/workflows/ci_and_apidocs.yml`): `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `REQUIRE_DB_TESTS=1 cargo test --workspace --locked`, `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` y verificación determinista de `docs/api`.
+## 1. Triaje de Issues, Higiene y Gates en CI
+- **Cero issues abiertas Critical (`P0`) o High (`P1`)** en `nokyma`, `nokyma-examples` y `nokyma-playground`.
+- **Gates obligatorios de higiene y coherencia en CI** (`.github/workflows/ci_and_apidocs.yml`):
+  - `cargo fmt --all -- --check`
+  - `cargo clippy --workspace --all-targets -- -D warnings`
+  - `REQUIRE_DB_TESTS=1 cargo test --workspace --locked`
+  - `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`
+  - Verificación determinista de `docs/api` (`nokymac doc --out docs/api std`)
+  - Detector automático de deriva de manifiesto y documentación (`python3 scripts/check_docs_drift.py` contra [`docs/manifest.json`](../manifest.json))
 
-## 2. Gate de Seguridad Criptográfica y Transporte
-- **TLS 1.3 / 1.2 (`nokyma-http`, `nokyma-postgres`, `nokyma-mongodb`)**: `rustls 0.23` (`ring`) + `webpki-roots` + `rustls-pemfile` auditados en proceso con verificación estricta RFC 6125 y timeouts explícitos.
-- **Autenticación en Bases de Datos**: `SCRAM-SHA-256` implementado tanto en `nokyma-postgres` como en `nokyma-mongodb` (`saslStart` / `saslContinue` + verificación de firma del servidor).
-- **Ed25519 y Borrado Seguro (`nokyma-sec`)**: `ed25519-dalek` auditado en tiempo constante (`verify_strict`), borrado de claves con `zeroize` y CSPRNG vía `getrandom`. *(Los módulos opcionales `--features zero-dep-crypto` / `--features zero-dep-tls` son estrictamente `EXPERIMENTAL / UNAUDITED` solo opt-in.)*
-- **JWT y Hash de Contraseñas (`nokyma-sec` / `std/auth.nk`)**: Verificación fail-closed HS256/EdDSA exigiendo coincidencia exacta de `alg` y `exp > 0`; PBKDF2-HMAC-SHA256 con ≥600,000 iteraciones OWASP y tope anti-DoS.
-- **Prevención de Inyección de Cabeceras HTTP**: Constructor centralizado HTTP/1.1 que rechaza CRLF/NUL (`tests/p14_02_rustls_and_crlf.rs`).
+## 2. Controles Criptográficos y de Transporte (Dependencias y Funciones Cubiertas)
+- **TLS 1.3 / 1.2 (`nokyma-http`, `nokyma-postgres`, `nokyma-mongodb`)**:
+  - **Dependencias cubiertas**: `rustls 0.23.48` (`ring 0.17.14`), `rustls-webpki 0.103.17`, `webpki-roots 0.26.11`, `rustls-pemfile 2.2.0`.
+  - **Funciones cubiertas**: handshake TLS de cliente HTTPS y verificación de hostname RFC 6125 (`nokyma-http`), `SSLRequest` + upgrade TLS en PostgreSQL (`nokyma-postgres`), transporte TLS en MongoDB (`nokyma-mongodb`), todos con timeouts explícitos de conexión/lectura/escritura.
+- **Autenticación en Bases de Datos**:
+  - **Funciones cubiertas**: intercambio `SCRAM-SHA-256` (`saslStart` / `saslContinue` + verificación de firma del servidor) en `nokyma-postgres` y `nokyma-mongodb`.
+- **Firmas Ed25519, Hashing y Borrado Seguro (`nokyma-sec`)**:
+  - **Dependencias cubiertas**: `ed25519-dalek 2.2.0` (`verify_strict`), `zeroize 1.9.2`, `getrandom 0.2.17`.
+  - **Funciones cubiertas**: `ed25519_public_from_seed`, `ed25519_sign_bytes`, `ed25519_verify_bytes`, `sha256_bytes`, `hmac_sha256_bytes`, `constant_time_eq_bytes`, `seal_envelope`, `verify_envelope`.
+  - **Frontera experimental opt-in**: Los módulos opcionales `--features zero-dep-crypto` y `--features zero-dep-tls` son estrictamente `EXPERIMENTAL / UNAUDITED` solo opt-in y **no** se activan en compilaciones por defecto o de release. El test de tiempos en `tests/p17_01_ct_ed25519_wycheproof_and_dudect.rs` es un *smoke check* informal en CI para el módulo experimental y **no** constituye verificación formal de tiempo constante ni sustituye un análisis `dudect`/`ctgrind` en hardware dedicado.
+- **JWT y Hash de Contraseñas (`nokyma-sec` / `std/auth.nk`)**:
+  - **Funciones cubiertas**: `jwt_sign_hs256`, `jwt_verify_hs256`, `jwt_sign_eddsa`, `jwt_verify_eddsa` (verificación fail-closed exigiendo coincidencia exacta de `alg` y `exp > 0`), `pbkdf2_hash_password`, `pbkdf2_verify_password` (PBKDF2-HMAC-SHA256 con ≥600,000 iteraciones OWASP y tope anti-DoS).
+- **Prevención de Inyección de Cabeceras HTTP**:
+  - **Funciones cubiertas**: constructor centralizado HTTP/1.1 que rechaza CRLF/NUL en `nokyma-http` (`tests/p14_02_rustls_and_crlf.rs`).
 
-## 3. Gate de Compilador, Solidez de Tipos y Endurecimiento AOT Nativo
+## 3. Compilador, Solidez de Tipos y Endurecimiento AOT Nativo (Evidencia Interna)
 - **Solidez de Tipos y Linealidad (`tests/p14_01_typed_fn_and_soundness.rs`, `tests/p20_hygiene_gaps_and_parity.rs`)**: Firmas `Fn(T1, ...) -> R`, ADTs genéricos de usuario (`type Res[T] = Ok(T) | Err(String)`), prohibición de captura `unique` en closures multi-llamada y de `borrow` en `spawn`.
-- **Confinamiento de `import` (`NK0203`)**: Rutas `import` confinadas estrictamente a la raíz del proyecto / dependencias de política; módulos `std/*.nk` embebidos en binarios standalone.
+- **Confinamiento de `import` (`NK0203`, `src/frontend/loader.rs`)**: Rutas `import` confinadas estrictamente a la raíz del proyecto / dependencias de política; 10 módulos embebidos `std/*.nk` compilados dentro de binarios standalone.
 - **Endurecimiento de Memoria, Aislamiento de Tareas y UB en AOT C11 (`tests/p14_04_*`, `tests/p14_06_*`, `tests/p20_*`)**:
   - Cero UB por overflow en `i64` ni SIGFPE en `INT64_MIN / -1` (`__builtin_*_overflow` activo por defecto).
   - Aislamiento real `setjmp(nk_task_jmp)` activado en trampolines `pthread` del AOT, propagando fallos de contrato y aritméticos limpiamente a `sync`.
@@ -25,11 +41,12 @@ Este checklist registra los gates verificados de ingeniería y seguridad cumplid
   - Verificado con **ASan/UBSan** y **TSan** en CI + testing diferencial VM vs Bytecode vs AOT.
 - **Aislamiento de Workers HTTP en VM (`tests/p14_05_http_worker_contract_isolation.rs`)**: Los workers HTTP aíslan fallos de contrato disparando `ROLLBACK` + HTTP 500 automático vía `PERCEUS_DROP` sin tumbar el servidor.
 
-## 4. Gate de Aislamiento de Playground y Cadena de Suministro
-- **Sandbox a Nivel de Kernel (`nokyma-playground`, `src/isolation.rs`)**: `setrlimit` Linux (`RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_FSIZE`, `RLIMIT_NOFILE`, `RLIMIT_NPROC`), `PR_SET_NO_NEW_PRIVS` y **lista blanca estricta `seccomp-bpf` (default-deny `EPERM`)**, verificados con tests red-team de kernel (`native` desactivado por defecto; `nsjail.cfg` muerto eliminado de la imagen).
-- **Fijación de Cadena de Suministro (`nokyma-examples`, `nokyma-playground`)**: Todos los Dockerfiles y workflows descargan releases fijadas de `nokymac` verificadas con `sha256sum -c`; PetShop fija `NOKYMA_STAGE` por defecto a `prod` (fail-closed) y confirma el *claim* de PostgreSQL antes de la E/S remota a MongoDB.
+## 4. Controles de Playground y Cadena de Suministro
+- **Sandbox a Nivel de Kernel (`nokyma-playground`, `src/isolation.rs`, `src/sandbox.rs`)**:
+  - **Funciones cubiertas**: `apply_kernel_rlimits` (`setrlimit` Linux para `RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_FSIZE`, `RLIMIT_NOFILE`, más `RLIMIT_NPROC=1` en modo `strict_native`), `apply_seccomp_native_filter` (`PR_SET_NO_NEW_PRIVS` + lista blanca `seccomp-bpf` default-deny `EPERM` en pila) y `run_with_timeout_isolated` (`setpgid` + `SIGKILL` al grupo `-pgid` + lectura acotada simultánea de stdout/stderr), verificados con tests red-team de kernel (`native` desactivado por defecto). El aislamiento completo por namespaces/rootfs/Landlock se aborda en la Fase 23 (Gate B).
+- **Fijación de Cadena de Suministro (`nokyma-examples`, `nokyma-playground`)**: Todos los Dockerfiles y workflows descargan releases fijadas de `nokymac v1.1.0` verificadas con `sha256sum -c`; PetShop fija `NOKYMA_STAGE` por defecto a `prod` (fail-closed) y confirma el *claim* de PostgreSQL antes de la E/S remota a MongoDB.
 
 ## 5. Evidencia Empírica y Vía de Escape Enterprise
-- **Harness de Evaluación LLM de 60 Tareas**: [`evals/RESULTS.md`](../../evals/RESULTS.md) + `evals/run_eval.py` (60/60 soluciones de referencia verificadas en CI; distinguidas explícitamente de ejecuciones `pass@1` en vivo con modelos externos).
-- **Benchmarks Reproducibles Multi-Lenguaje**: [`docs/human_ready/benchmarks.es.md`](benchmarks.es.md) con medición de RSS aislado vía `/usr/bin/time -f '%M'` y fronteras honestas AOT vs. VM.
+- **Harness de Evaluación LLM de 60 Tareas**: [`evals/RESULTS.md`](../../evals/RESULTS.md) + `evals/run_eval.py` (60/60 soluciones de referencia verificadas en CI; distinguidas explícitamente de ejecuciones `pass@1` en vivo con modelos externos, ampliadas en la Fase 25 / Gate C).
+- **Benchmarks Reproducibles Multi-Lenguaje**: [`docs/human_ready/benchmarks.es.md`](benchmarks.es.md) con medición de RSS aislado vía `/usr/bin/time -f '%M'` y fronteras explícitas AOT vs. VM.
 - **Vía de Escape Sin Lock-In**: `nokymac build --emit-rust` (`tests/p16_05_emit_rust.rs`, `tests/p20_hygiene_gaps_and_parity.rs`) emitiendo proyectos Cargo sin dependencias verificados con `cargo clippy --all-targets -- -D warnings`.

@@ -674,7 +674,7 @@ pub fn verify_strict_ct(pubkey: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
     ct_eq_32(&lhs, &rhs) == 1
 }
 
-/// Exposed helper for constant-time statistical testing (`dudect` / Welch's t-test).
+/// Exposed helper for experimental scalar-multiplication smoke tests (`--features zero-dep-crypto`).
 pub fn ct_scalarmult_base_bytes(scalar: &[u8; 32]) -> [u8; 32] {
     ExtPoint::basepoint().scalarmult_ct(scalar).to_bytes()
 }
