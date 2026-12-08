@@ -2,7 +2,9 @@
 //! `ed25519-dalek` + `zeroize` (frontera criptográfica auditada Etapa 1; ver Fase 17.1 para
 //! soberanía verificada formalmente).
 
+#[cfg(not(feature = "zero-dep-crypto"))]
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+#[cfg(not(feature = "zero-dep-crypto"))]
 use zeroize::Zeroize;
 
 const K512: [u64; 80] = [
@@ -102,31 +104,51 @@ pub fn sha512_bytes(data: &[u8]) -> [u8; 64] {
     out
 }
 
-/// Deriva la clave pública Ed25519 (32 bytes) desde una semilla privada de 32 bytes (RFC 8032)
-/// usando aritmética en tiempo constante (`ed25519-dalek`) y borrado seguro (`zeroize`).
+/// Deriva la clave pública Ed25519 (32 bytes) desde una semilla privada de 32 bytes (RFC 8032).
 pub fn ed25519_public_from_seed(seed: &[u8; 32]) -> [u8; 32] {
-    let mut seed_copy = *seed;
-    let signing = SigningKey::from_bytes(&seed_copy);
-    let pk = signing.verifying_key().to_bytes();
-    seed_copy.zeroize();
-    pk
+    #[cfg(feature = "zero-dep-crypto")]
+    {
+        return super::ed25519_ct::public_from_seed_ct(seed);
+    }
+    #[cfg(not(feature = "zero-dep-crypto"))]
+    {
+        let mut seed_copy = *seed;
+        let signing = SigningKey::from_bytes(&seed_copy);
+        let pk = signing.verifying_key().to_bytes();
+        seed_copy.zeroize();
+        pk
+    }
 }
 
 /// Firma un mensaje `msg` con Ed25519 (RFC 8032) en tiempo constante y limpia la semilla en memoria.
 pub fn ed25519_sign_bytes(seed: &[u8; 32], msg: &[u8]) -> [u8; 64] {
-    let mut seed_copy = *seed;
-    let signing = SigningKey::from_bytes(&seed_copy);
-    let sig = signing.sign(msg).to_bytes();
-    seed_copy.zeroize();
-    sig
+    #[cfg(feature = "zero-dep-crypto")]
+    {
+        return super::ed25519_ct::sign_ct(seed, msg);
+    }
+    #[cfg(not(feature = "zero-dep-crypto"))]
+    {
+        let mut seed_copy = *seed;
+        let signing = SigningKey::from_bytes(&seed_copy);
+        let sig = signing.sign(msg).to_bytes();
+        seed_copy.zeroize();
+        sig
+    }
 }
 
 /// Verifica estrictamente una firma Ed25519 de 64 bytes (`verify_strict`: rechaza `S` maleable y
 /// puntos de orden pequeño según Wycheproof / RFC 8032).
 pub fn ed25519_verify_bytes(pubkey: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
-    let Ok(vk) = VerifyingKey::from_bytes(pubkey) else {
-        return false;
-    };
-    let signature = Signature::from_bytes(sig);
-    vk.verify_strict(msg, &signature).is_ok()
+    #[cfg(feature = "zero-dep-crypto")]
+    {
+        return super::ed25519_ct::verify_strict_ct(pubkey, msg, sig);
+    }
+    #[cfg(not(feature = "zero-dep-crypto"))]
+    {
+        let Ok(vk) = VerifyingKey::from_bytes(pubkey) else {
+            return false;
+        };
+        let signature = Signature::from_bytes(sig);
+        vk.verify_strict(msg, &signature).is_ok()
+    }
 }

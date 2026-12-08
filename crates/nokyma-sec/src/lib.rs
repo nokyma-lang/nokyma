@@ -8,6 +8,7 @@ pub mod caps;
 pub mod config;
 pub mod crypto;
 pub mod ed25519;
+pub mod ed25519_ct;
 pub mod envelope;
 pub mod jwt;
 

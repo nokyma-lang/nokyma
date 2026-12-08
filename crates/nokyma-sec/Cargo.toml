@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 
+[features]
+default = []
+zero-dep-crypto = []
+
 [dependencies]
 nokyma-json = { path = "../nokyma-json" }
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
