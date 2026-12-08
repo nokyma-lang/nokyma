@@ -11,15 +11,20 @@ use nokyma_json::JsonVal;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use wire::PgConn;
+pub use wire::{PgConn, PgConnConfig, PgSslMode};
 
 const DEFAULT_MAX_IDLE_CONNS: usize = 8;
 
 /// Configuración del pool de conexiones PostgreSQL para servicios en producción.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct PgPoolConfig {
     pub max_conns: usize,
     pub acquire_timeout_ms: u64,
+    pub connect_timeout_ms: u64,
+    pub read_timeout_ms: u64,
+    pub write_timeout_ms: u64,
+    pub ssl_mode: PgSslMode,
+    pub ca_file: Option<String>,
 }
 
 impl Default for PgPoolConfig {
@@ -27,6 +32,23 @@ impl Default for PgPoolConfig {
         Self {
             max_conns: DEFAULT_MAX_IDLE_CONNS,
             acquire_timeout_ms: 5_000,
+            connect_timeout_ms: 5_000,
+            read_timeout_ms: 10_000,
+            write_timeout_ms: 10_000,
+            ssl_mode: PgSslMode::Disable,
+            ca_file: None,
+        }
+    }
+}
+
+impl PgPoolConfig {
+    pub fn conn_config(&self) -> PgConnConfig {
+        PgConnConfig {
+            connect_timeout_ms: self.connect_timeout_ms,
+            read_timeout_ms: self.read_timeout_ms,
+            write_timeout_ms: self.write_timeout_ms,
+            ssl_mode: self.ssl_mode,
+            ca_file: self.ca_file.clone(),
         }
     }
 }
@@ -47,6 +69,7 @@ pub struct PgCapData {
     pub password: String,
     pub database: String,
     max_conns: usize,
+    conn_cfg: PgConnConfig,
     pool: Arc<Mutex<Vec<PgConn>>>,
     total_checkouts: Arc<AtomicU64>,
 }
@@ -61,7 +84,7 @@ impl PgCapData {
         Self::connect_with_config(endpoint, user, password, database, PgPoolConfig::default())
     }
 
-    /// Conecta y crea un pool acotado con configuración explícita de producción.
+    /// Conecta y crea un pool acotado con configuración explícita de producción (TLS + timeouts).
     pub fn connect_with_config(
         endpoint: String,
         user: String,
@@ -69,13 +92,15 @@ impl PgCapData {
         database: String,
         cfg: PgPoolConfig,
     ) -> Result<Self, String> {
-        let initial = PgConn::connect(&endpoint, &user, &password, &database)?;
+        let conn_cfg = cfg.conn_config();
+        let initial = PgConn::connect_with_config(&endpoint, &user, &password, &database, &conn_cfg)?;
         Ok(Self {
             endpoint,
             user,
             password,
             database,
             max_conns: cfg.max_conns.max(1),
+            conn_cfg,
             pool: Arc::new(Mutex::new(vec![initial])),
             total_checkouts: Arc::new(AtomicU64::new(0)),
         })
@@ -94,7 +119,13 @@ impl PgCapData {
     }
 
     pub fn dial_fresh(&self) -> Result<PgConn, String> {
-        PgConn::connect(&self.endpoint, &self.user, &self.password, &self.database)
+        PgConn::connect_with_config(
+            &self.endpoint,
+            &self.user,
+            &self.password,
+            &self.database,
+            &self.conn_cfg,
+        )
     }
 
     pub fn acquire_conn(&self) -> Result<PgConn, String> {

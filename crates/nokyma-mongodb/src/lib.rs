@@ -9,7 +9,7 @@ use bson::{decode_bson_doc, encode_bson_doc, json_to_bson, BsonVal};
 use nokyma_json::{parse_json_str, JsonVal};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -19,19 +19,165 @@ static MONGO_REQ_ID: AtomicI32 = AtomicI32::new(1);
 const OP_MSG_CODE: i32 = 2013;
 const MAX_IDLE_STREAMS: usize = 8;
 
-/// Capacidad de acceso a MongoDB (`MongoCap`) confinada por `NetCap` con pool reutilizable de `TcpStream`.
+/// Configuración de transporte y pool para `MongoCapData` (TLS + timeouts explícitos).
+#[derive(Debug, Clone)]
+pub struct MongoConfig {
+    pub max_idle_streams: usize,
+    pub connect_timeout_ms: u64,
+    pub read_timeout_ms: u64,
+    pub write_timeout_ms: u64,
+    pub tls: bool,
+    pub ca_file: Option<String>,
+}
+
+impl Default for MongoConfig {
+    fn default() -> Self {
+        Self {
+            max_idle_streams: MAX_IDLE_STREAMS,
+            connect_timeout_ms: 5_000,
+            read_timeout_ms: 10_000,
+            write_timeout_ms: 10_000,
+            tls: false,
+            ca_file: None,
+        }
+    }
+}
+
+enum MongoStream {
+    Plain(TcpStream),
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
+}
+
+impl Read for MongoStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            MongoStream::Plain(s) => s.read(buf),
+            MongoStream::Tls(s) => s.read(buf),
+        }
+    }
+}
+
+impl Write for MongoStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            MongoStream::Plain(s) => s.write(buf),
+            MongoStream::Tls(s) => s.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            MongoStream::Plain(s) => s.flush(),
+            MongoStream::Tls(s) => s.flush(),
+        }
+    }
+}
+
+fn extract_host(endpoint: &str) -> String {
+    if let Some(rest) = endpoint.strip_prefix('[') {
+        if let Some((host, _)) = rest.split_once(']') {
+            return host.to_string();
+        }
+    }
+    match endpoint.rsplit_once(':') {
+        Some((host, _port)) => host.to_string(),
+        None => endpoint.to_string(),
+    }
+}
+
+fn build_mongo_tls_config(ca_file: Option<&str>) -> Result<Arc<rustls::ClientConfig>, String> {
+    let mut root_store = rustls::RootCertStore::empty();
+    if let Some(ca_path) = ca_file {
+        let pem_bytes = std::fs::read(ca_path)
+            .map_err(|e| format!("MongoDB TLS: fallo leyendo CA '{}': {}", ca_path, e))?;
+        let mut cursor = std::io::Cursor::new(pem_bytes);
+        let certs: Vec<_> = rustls_pemfile::certs(&mut cursor)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("MongoDB TLS: PEM inválido en '{}': {}", ca_path, e))?;
+        if certs.is_empty() {
+            return Err(format!(
+                "MongoDB TLS: no se encontraron certificados PEM en '{}'",
+                ca_path
+            ));
+        }
+        let (added, _) = root_store.add_parsable_certificates(certs);
+        if added == 0 {
+            return Err(format!(
+                "MongoDB TLS: ningún certificado raíz válido en '{}'",
+                ca_path
+            ));
+        }
+    } else {
+        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    }
+
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let cfg = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("MongoDB TLS: error de configuración: {}", e))?
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+    Ok(Arc::new(cfg))
+}
+
+fn connect_tcp_with_timeout(
+    endpoint: &str,
+    connect_timeout: Duration,
+    read_timeout: Duration,
+    write_timeout: Duration,
+) -> Result<TcpStream, String> {
+    let addrs: Vec<_> = endpoint
+        .to_socket_addrs()
+        .map_err(|e| format!("MongoDB: error resolviendo '{}': {}", endpoint, e))?
+        .collect();
+    if addrs.is_empty() {
+        return Err(format!("MongoDB: sin direcciones para '{}'", endpoint));
+    }
+    let mut last_err = None;
+    for addr in addrs {
+        match TcpStream::connect_timeout(&addr, connect_timeout) {
+            Ok(stream) => {
+                let _ = stream.set_read_timeout(Some(read_timeout));
+                let _ = stream.set_write_timeout(Some(write_timeout));
+                return Ok(stream);
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+    Err(format!(
+        "MongoDB: error conectando a '{}': {}",
+        endpoint,
+        last_err
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "timeout".into())
+    ))
+}
+
+/// Capacidad de acceso a MongoDB (`MongoCap`) confinada por `NetCap` con pool reutilizable (TCP o TLS).
 #[derive(Clone)]
 pub struct MongoCapData {
     pub endpoint: String,
     pub database: String,
-    pool: Arc<Mutex<Vec<TcpStream>>>,
+    cfg: MongoConfig,
+    pool: Arc<Mutex<Vec<MongoStream>>>,
 }
 
 impl MongoCapData {
     pub fn connect_pooled(endpoint: String, database: String) -> Result<Self, String> {
+        Self::connect_with_config(endpoint, database, MongoConfig::default())
+    }
+
+    /// Conecta y crea un pool con configuración explícita de TLS y timeouts.
+    pub fn connect_with_config(
+        endpoint: String,
+        database: String,
+        cfg: MongoConfig,
+    ) -> Result<Self, String> {
         let cap = Self {
             endpoint,
             database: database.clone(),
+            cfg,
             pool: Arc::new(Mutex::new(Vec::new())),
         };
         cap.send_command(vec![
@@ -45,15 +191,30 @@ impl MongoCapData {
         self.pool.lock().map(|g| g.len()).unwrap_or(0)
     }
 
-    fn dial_stream(&self) -> Result<TcpStream, String> {
-        let stream = TcpStream::connect(&self.endpoint)
-            .map_err(|e| format!("MongoDB: error conectando a '{}': {}", self.endpoint, e))?;
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
-        Ok(stream)
+    fn dial_stream(&self) -> Result<MongoStream, String> {
+        let tcp = connect_tcp_with_timeout(
+            &self.endpoint,
+            Duration::from_millis(self.cfg.connect_timeout_ms.max(1)),
+            Duration::from_millis(self.cfg.read_timeout_ms.max(1)),
+            Duration::from_millis(self.cfg.write_timeout_ms.max(1)),
+        )?;
+        if self.cfg.tls {
+            let tls_cfg = build_mongo_tls_config(self.cfg.ca_file.as_deref())?;
+            let host = extract_host(&self.endpoint);
+            let server_name = rustls::pki_types::ServerName::try_from(host.clone())
+                .map_err(|_| format!("MongoDB TLS: nombre de servidor inválido '{}'", host))?;
+            let client_conn = rustls::ClientConnection::new(tls_cfg, server_name)
+                .map_err(|e| format!("MongoDB TLS: fallo iniciando sesión TLS: {}", e))?;
+            Ok(MongoStream::Tls(Box::new(rustls::StreamOwned::new(
+                client_conn,
+                tcp,
+            ))))
+        } else {
+            Ok(MongoStream::Plain(tcp))
+        }
     }
 
-    fn acquire_stream(&self) -> Result<TcpStream, String> {
+    fn acquire_stream(&self) -> Result<MongoStream, String> {
         if let Ok(mut guard) = self.pool.lock() {
             if let Some(s) = guard.pop() {
                 return Ok(s);
@@ -62,16 +223,16 @@ impl MongoCapData {
         self.dial_stream()
     }
 
-    fn release_stream(&self, stream: TcpStream) {
+    fn release_stream(&self, stream: MongoStream) {
         if let Ok(mut guard) = self.pool.lock() {
-            if guard.len() < MAX_IDLE_STREAMS {
+            if guard.len() < self.cfg.max_idle_streams.max(1) {
                 guard.push(stream);
             }
         }
     }
 
     fn send_on_stream(
-        stream: &mut TcpStream,
+        stream: &mut MongoStream,
         wire: &[u8],
     ) -> Result<BTreeMap<String, JsonVal>, String> {
         stream

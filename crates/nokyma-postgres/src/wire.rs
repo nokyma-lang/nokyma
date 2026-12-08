@@ -3,14 +3,199 @@ use nokyma_json::JsonVal;
 use nokyma_sec::{bytes_to_hex, sha256_bytes};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 static NONCE_SEQ: AtomicU64 = AtomicU64::new(1);
 
+/// PostgreSQL SSLRequest wire message (length = 8, code = 80877103 = 0x04d2162f).
+const PG_SSL_REQUEST: [u8; 8] = [0x00, 0x00, 0x00, 0x08, 0x04, 0xd2, 0x16, 0x2f];
+
+/// TLS negotiation mode for PostgreSQL connections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PgSslMode {
+    /// Plain TCP connection (for trusted loopback/private dev networks).
+    Disable,
+    /// Require TLS upgrade via PostgreSQL `SSLRequest` using `rustls` + trusted roots (`ca_file` or `webpki-roots`).
+    Require,
+    /// Require TLS upgrade via `SSLRequest` with strict RFC 6125 hostname & certificate verification.
+    VerifyFull,
+}
+
+/// Transport-level connection options for `PgConn`.
+#[derive(Debug, Clone)]
+pub struct PgConnConfig {
+    pub connect_timeout_ms: u64,
+    pub read_timeout_ms: u64,
+    pub write_timeout_ms: u64,
+    pub ssl_mode: PgSslMode,
+    pub ca_file: Option<String>,
+}
+
+impl Default for PgConnConfig {
+    fn default() -> Self {
+        Self {
+            connect_timeout_ms: 5_000,
+            read_timeout_ms: 10_000,
+            write_timeout_ms: 10_000,
+            ssl_mode: PgSslMode::Disable,
+            ca_file: None,
+        }
+    }
+}
+
+enum PgStream {
+    Plain(TcpStream),
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
+}
+
+impl Read for PgStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            PgStream::Plain(s) => s.read(buf),
+            PgStream::Tls(s) => s.read(buf),
+        }
+    }
+}
+
+impl Write for PgStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            PgStream::Plain(s) => s.write(buf),
+            PgStream::Tls(s) => s.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            PgStream::Plain(s) => s.flush(),
+            PgStream::Tls(s) => s.flush(),
+        }
+    }
+}
+
+fn connect_tcp_with_timeout(
+    endpoint: &str,
+    connect_timeout: Duration,
+    read_timeout: Duration,
+    write_timeout: Duration,
+) -> Result<TcpStream, String> {
+    let addrs: Vec<_> = endpoint
+        .to_socket_addrs()
+        .map_err(|e| format!("PostgreSQL: error resolviendo '{}': {}", endpoint, e))?
+        .collect();
+    if addrs.is_empty() {
+        return Err(format!("PostgreSQL: sin direcciones para '{}'", endpoint));
+    }
+    let mut last_err = None;
+    for addr in addrs {
+        match TcpStream::connect_timeout(&addr, connect_timeout) {
+            Ok(stream) => {
+                let _ = stream.set_read_timeout(Some(read_timeout));
+                let _ = stream.set_write_timeout(Some(write_timeout));
+                return Ok(stream);
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+    Err(format!(
+        "PostgreSQL: error conectando a '{}': {}",
+        endpoint,
+        last_err
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "timeout".into())
+    ))
+}
+
+fn extract_host(endpoint: &str) -> String {
+    if let Some(rest) = endpoint.strip_prefix('[') {
+        if let Some((host, _)) = rest.split_once(']') {
+            return host.to_string();
+        }
+    }
+    match endpoint.rsplit_once(':') {
+        Some((host, _port)) => host.to_string(),
+        None => endpoint.to_string(),
+    }
+}
+
+fn build_tls_client_config(ca_file: Option<&str>) -> Result<Arc<rustls::ClientConfig>, String> {
+    let mut root_store = rustls::RootCertStore::empty();
+    if let Some(ca_path) = ca_file {
+        let pem_bytes = std::fs::read(ca_path)
+            .map_err(|e| format!("PostgreSQL TLS: fallo leyendo CA '{}': {}", ca_path, e))?;
+        let mut cursor = std::io::Cursor::new(pem_bytes);
+        let certs: Vec<_> = rustls_pemfile::certs(&mut cursor)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("PostgreSQL TLS: PEM inválido en '{}': {}", ca_path, e))?;
+        if certs.is_empty() {
+            return Err(format!(
+                "PostgreSQL TLS: no se encontraron certificados PEM en '{}'",
+                ca_path
+            ));
+        }
+        let (added, _) = root_store.add_parsable_certificates(certs);
+        if added == 0 {
+            return Err(format!(
+                "PostgreSQL TLS: ningún certificado raíz válido en '{}'",
+                ca_path
+            ));
+        }
+    } else {
+        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    }
+
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let cfg = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("PostgreSQL TLS: error de configuración: {}", e))?
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+    Ok(Arc::new(cfg))
+}
+
+fn upgrade_pg_tls(
+    mut tcp: TcpStream,
+    endpoint: &str,
+    ca_file: Option<&str>,
+) -> Result<PgStream, String> {
+    tcp.write_all(&PG_SSL_REQUEST)
+        .and_then(|_| tcp.flush())
+        .map_err(|e| format!("PostgreSQL TLS: error enviando SSLRequest: {}", e))?;
+
+    let mut reply = [0u8; 1];
+    tcp.read_exact(&mut reply)
+        .map_err(|e| format!("PostgreSQL TLS: error leyendo respuesta SSLRequest: {}", e))?;
+
+    match reply[0] {
+        b'S' => {
+            let tls_cfg = build_tls_client_config(ca_file)?;
+            let host = extract_host(endpoint);
+            let server_name = rustls::pki_types::ServerName::try_from(host.clone())
+                .map_err(|_| format!("PostgreSQL TLS: nombre de servidor inválido '{}'", host))?;
+            let client_conn = rustls::ClientConnection::new(tls_cfg, server_name)
+                .map_err(|e| format!("PostgreSQL TLS: fallo iniciando sesión TLS: {}", e))?;
+            Ok(PgStream::Tls(Box::new(rustls::StreamOwned::new(
+                client_conn,
+                tcp,
+            ))))
+        }
+        b'N' => Err(format!(
+            "PostgreSQL TLS: el servidor '{}' rechazó la negociación SSLRequest (respondió 'N')",
+            endpoint
+        )),
+        other => Err(format!(
+            "PostgreSQL TLS: respuesta SSLRequest inesperada: 0x{:02x}",
+            other
+        )),
+    }
+}
+
 pub struct PgConn {
-    stream: TcpStream,
+    stream: PgStream,
 }
 
 impl PgConn {
@@ -20,10 +205,29 @@ impl PgConn {
         password: &str,
         database: &str,
     ) -> Result<Self, String> {
-        let mut stream = TcpStream::connect(endpoint)
-            .map_err(|e| format!("PostgreSQL: error conectando a '{}': {}", endpoint, e))?;
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+        Self::connect_with_config(endpoint, user, password, database, &PgConnConfig::default())
+    }
+
+    pub fn connect_with_config(
+        endpoint: &str,
+        user: &str,
+        password: &str,
+        database: &str,
+        cfg: &PgConnConfig,
+    ) -> Result<Self, String> {
+        let tcp = connect_tcp_with_timeout(
+            endpoint,
+            Duration::from_millis(cfg.connect_timeout_ms.max(1)),
+            Duration::from_millis(cfg.read_timeout_ms.max(1)),
+            Duration::from_millis(cfg.write_timeout_ms.max(1)),
+        )?;
+
+        let mut stream = match cfg.ssl_mode {
+            PgSslMode::Disable => PgStream::Plain(tcp),
+            PgSslMode::Require | PgSslMode::VerifyFull => {
+                upgrade_pg_tls(tcp, endpoint, cfg.ca_file.as_deref())?
+            }
+        };
 
         let mut startup_body = Vec::new();
         startup_body.extend_from_slice(&196608i32.to_be_bytes());

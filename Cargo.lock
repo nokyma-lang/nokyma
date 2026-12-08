@@ -258,6 +258,9 @@ version = "1.0.1"
 dependencies = [
  "nokyma-json",
  "nokyma-sec",
+ "rustls",
+ "rustls-pemfile",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]
@@ -266,6 +269,9 @@ version = "1.0.1"
 dependencies = [
  "nokyma-json",
  "nokyma-sec",
+ "rustls",
+ "rustls-pemfile",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]

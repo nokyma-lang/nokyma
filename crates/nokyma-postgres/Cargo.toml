@@ -10,3 +10,6 @@ homepage.workspace = true
 [dependencies]
 nokyma-json = { path = "../nokyma-json" }
 nokyma-sec = { path = "../nokyma-sec" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+rustls-pemfile = "2"
