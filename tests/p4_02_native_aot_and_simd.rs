@@ -45,11 +45,13 @@ fn main() -> Int {
     let ir = compile_to_ir(src).expect("IR válido");
     let c_code = emit_c11_program(&ir).expect("Emisión C11 exitosa");
     assert!(
-        c_code.contains("static int64_t nk_raw_fib(int64_t"),
+        c_code.contains("static int64_t nk_raw_fib(int64_t")
+            || c_code.contains("static inline int64_t nk_raw_fib(int64_t"),
         "fib debe especializarse a int64_t nativo sin boxing"
     );
     assert!(
-        c_code.contains("static int64_t nk_raw_collatz_5fpasos(int64_t"),
+        c_code.contains("static int64_t nk_raw_collatz_5fpasos(int64_t")
+            || c_code.contains("static inline int64_t nk_raw_collatz_5fpasos(int64_t"),
         "collatz_pasos debe especializarse a int64_t nativo"
     );
 

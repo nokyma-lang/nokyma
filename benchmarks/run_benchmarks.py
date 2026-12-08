@@ -204,11 +204,14 @@ def main() -> int:
         # 3. JSON parse (20,000 objects)
         print("Running json_parse...")
         go_json = td / "json_go"
+        nk_json = td / "json_nk"
         subprocess.run(["go", "build", "-o", str(go_json), str(BENCH_DIR / "json_parse/bench.go")], check=True)
+        subprocess.run([nokymac, "build", "--native", "-o", str(nk_json), str(BENCH_DIR / "json_parse/bench.nk")], check=True)
         results["benchmarks"]["json_parse"] = {
+            "Nokyma AOT (zero-copy JSON)": measure_cmd([str(nk_json)]),
             "Go (encoding/json)": measure_cmd([str(go_json)]),
-            "Python 3.12 (json)": measure_cmd(["python3", str(BENCH_DIR / "json_parse/bench.py")]),
             "Nokyma VM (nokyma-json)": measure_cmd([nokymac, "run", str(BENCH_DIR / "json_parse/bench.nk")]),
+            "Python 3.12 (json)": measure_cmd(["python3", str(BENCH_DIR / "json_parse/bench.py")]),
         }
 
         # 4. Concurrent worker pool (4 workers, 20,000 messages)

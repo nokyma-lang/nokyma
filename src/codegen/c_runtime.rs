@@ -100,6 +100,7 @@ struct NkEnum {
     const char* variant;
     size_t argc;
     NkVal* args;
+    NkVal inline_arg;
 };
 
 struct NkMat {
@@ -133,10 +134,25 @@ struct NkChan {
     size_t len;
     size_t buf_cap;
     size_t head;
+    size_t recv_waiters;
+    size_t send_waiters;
     NkVal* buf;
 };
 
 static uint64_t nk_in_place_reuses = 0;
+
+#define NK_IMMORTAL_RC 0xFFFFFFFFu
+#ifdef NK_SINGLE_THREADED
+#define NK_RC_INC(p) (++((p)->rc))
+#define NK_RC_DEC_ZERO(p) (--((p)->rc) == 0)
+#define NK_RC_IS_UNIQUE(p) ((p)->rc == 1)
+#define NK_REUSE_INC() (++nk_in_place_reuses)
+#else
+#define NK_RC_INC(p) (__atomic_add_fetch(&((p)->rc), 1, __ATOMIC_RELAXED))
+#define NK_RC_DEC_ZERO(p) (__atomic_sub_fetch(&((p)->rc), 1, __ATOMIC_ACQ_REL) == 0)
+#define NK_RC_IS_UNIQUE(p) (__atomic_load_n(&((p)->rc), __ATOMIC_ACQUIRE) == 1)
+#define NK_REUSE_INC() (__atomic_add_fetch(&nk_in_place_reuses, 1, __ATOMIC_RELAXED))
+#endif
 
 static inline NkVal nk_unit(void) {
     NkVal v; v.tag = NK_UNIT; v.u.i = 0; return v;
@@ -150,16 +166,26 @@ static inline NkVal nk_float(double x) {
 static inline NkVal nk_bool(bool x) {
     NkVal v; v.tag = NK_BOOL; v.u.b = x; return v;
 }
+static inline NkVal nk_str_immortal(NkStr* s) {
+    NkVal v; v.tag = NK_STR; v.u.s = s; return v;
+}
 
 #define NK_SHORT_STR_CAP 31
 #define NK_STR_POOL_MAX 64
 static _Thread_local NkStr* nk_str_pool[NK_STR_POOL_MAX];
 static _Thread_local size_t nk_str_pool_len = 0;
 
+#define NK_ENUM_POOL_MAX 64
+static _Thread_local NkEnum* nk_enum_pool[NK_ENUM_POOL_MAX];
+static _Thread_local size_t nk_enum_pool_len = 0;
+
 __attribute__((destructor))
-static void nk_str_pool_cleanup(void) {
+static void nk_pools_cleanup(void) {
     while (nk_str_pool_len > 0) {
         free(nk_str_pool[--nk_str_pool_len]);
+    }
+    while (nk_enum_pool_len > 0) {
+        free(nk_enum_pool[--nk_enum_pool_len]);
     }
 }
 
@@ -184,6 +210,26 @@ static inline void nk_str_free_raw(NkStr* s) {
         return;
     }
     free(s);
+}
+
+static inline NkEnum* nk_enum_alloc_raw(void) {
+    if (nk_enum_pool_len > 0) {
+        NkEnum* en = nk_enum_pool[--nk_enum_pool_len];
+        en->rc = 1;
+        return en;
+    }
+    NkEnum* en = (NkEnum*)malloc(sizeof(NkEnum));
+    if (__builtin_expect(!en, 0)) { fprintf(stderr, "OOM NkEnum\n"); exit(3); }
+    en->rc = 1;
+    return en;
+}
+
+static inline void nk_enum_free_raw(NkEnum* en) {
+    if (nk_enum_pool_len < NK_ENUM_POOL_MAX) {
+        nk_enum_pool[nk_enum_pool_len++] = en;
+        return;
+    }
+    free(en);
 }
 
 static inline NkVal nk_str_from_n(const char* raw, size_t len) {
@@ -214,13 +260,15 @@ static inline NkVal nk_str_lit(const char* raw) {
 
 static inline NkVal nk_retain(NkVal v) {
     switch (v.tag) {
-        case NK_STR: __atomic_add_fetch(&v.u.s->rc, 1, __ATOMIC_RELAXED); break;
-        case NK_LIST: __atomic_add_fetch(&v.u.list->rc, 1, __ATOMIC_RELAXED); break;
-        case NK_STRUCT: __atomic_add_fetch(&v.u.st->rc, 1, __ATOMIC_RELAXED); break;
-        case NK_ENUM: __atomic_add_fetch(&v.u.en->rc, 1, __ATOMIC_RELAXED); break;
-        case NK_MAT: __atomic_add_fetch(&v.u.mat->rc, 1, __ATOMIC_RELAXED); break;
-        case NK_MAP: __atomic_add_fetch(&v.u.map->rc, 1, __ATOMIC_RELAXED); break;
-        case NK_CHAN: __atomic_add_fetch(&v.u.ch->rc, 1, __ATOMIC_RELAXED); break;
+        case NK_STR:
+            if (v.u.s->rc != NK_IMMORTAL_RC) NK_RC_INC(v.u.s);
+            break;
+        case NK_LIST: NK_RC_INC(v.u.list); break;
+        case NK_STRUCT: NK_RC_INC(v.u.st); break;
+        case NK_ENUM: NK_RC_INC(v.u.en); break;
+        case NK_MAT: NK_RC_INC(v.u.mat); break;
+        case NK_MAP: NK_RC_INC(v.u.map); break;
+        case NK_CHAN: NK_RC_INC(v.u.ch); break;
         default: break;
     }
     return v;
@@ -229,37 +277,41 @@ static inline NkVal nk_retain(NkVal v) {
 static void nk_release(NkVal v) {
     switch (v.tag) {
         case NK_STR:
-            if (__atomic_sub_fetch(&v.u.s->rc, 1, __ATOMIC_ACQ_REL) == 0) nk_str_free_raw(v.u.s);
+            if (v.u.s->rc != NK_IMMORTAL_RC && NK_RC_DEC_ZERO(v.u.s)) nk_str_free_raw(v.u.s);
             break;
         case NK_LIST:
-            if (__atomic_sub_fetch(&v.u.list->rc, 1, __ATOMIC_ACQ_REL) == 0) {
+            if (NK_RC_DEC_ZERO(v.u.list)) {
                 for (size_t i = 0; i < v.u.list->len; i++) nk_release(v.u.list->items[i]);
                 free(v.u.list->items);
                 free(v.u.list);
             }
             break;
         case NK_STRUCT:
-            if (__atomic_sub_fetch(&v.u.st->rc, 1, __ATOMIC_ACQ_REL) == 0) {
+            if (NK_RC_DEC_ZERO(v.u.st)) {
                 for (size_t i = 0; i < v.u.st->field_count; i++) nk_release(v.u.st->fields[i].val);
                 free(v.u.st->fields);
                 free(v.u.st);
             }
             break;
         case NK_ENUM:
-            if (__atomic_sub_fetch(&v.u.en->rc, 1, __ATOMIC_ACQ_REL) == 0) {
-                for (size_t i = 0; i < v.u.en->argc; i++) nk_release(v.u.en->args[i]);
-                free(v.u.en->args);
-                free(v.u.en);
+            if (NK_RC_DEC_ZERO(v.u.en)) {
+                if (v.u.en->argc == 1) {
+                    nk_release(v.u.en->inline_arg);
+                } else if (v.u.en->argc > 1) {
+                    for (size_t i = 0; i < v.u.en->argc; i++) nk_release(v.u.en->args[i]);
+                    free(v.u.en->args);
+                }
+                nk_enum_free_raw(v.u.en);
             }
             break;
         case NK_MAT:
-            if (__atomic_sub_fetch(&v.u.mat->rc, 1, __ATOMIC_ACQ_REL) == 0) {
+            if (NK_RC_DEC_ZERO(v.u.mat)) {
                 free(v.u.mat->data);
                 free(v.u.mat);
             }
             break;
         case NK_MAP:
-            if (__atomic_sub_fetch(&v.u.map->rc, 1, __ATOMIC_ACQ_REL) == 0) {
+            if (NK_RC_DEC_ZERO(v.u.map)) {
                 for (size_t i = 0; i < v.u.map->cap; i++) {
                     if (v.u.map->entries[i].state == 1) {
                         nk_release(v.u.map->entries[i].key);
@@ -271,7 +323,7 @@ static void nk_release(NkVal v) {
             }
             break;
         case NK_CHAN:
-            if (__atomic_sub_fetch(&v.u.ch->rc, 1, __ATOMIC_ACQ_REL) == 0) {
+            if (NK_RC_DEC_ZERO(v.u.ch)) {
                 NkChan* c = v.u.ch;
                 for (size_t i = 0; i < c->len; i++) {
                     nk_release(c->buf[(c->head + i) % c->buf_cap]);
@@ -297,6 +349,8 @@ static NkVal nk_chan_create(size_t max_cap) {
     c->max_cap = max_cap;
     c->len = 0;
     c->head = 0;
+    c->recv_waiters = 0;
+    c->send_waiters = 0;
     c->buf_cap = max_cap > 0 ? max_cap : 16;
     c->buf = (NkVal*)malloc(sizeof(NkVal) * c->buf_cap);
     if (!c->buf) { fprintf(stderr, "OOM NkChan buf\n"); exit(3); }
@@ -318,7 +372,9 @@ static NkVal nk_std_send(NkVal ch, NkVal msg) {
     pthread_mutex_lock(&c->mu);
     if (c->max_cap > 0) {
         while (c->len >= c->max_cap) {
+            c->send_waiters++;
             pthread_cond_wait(&c->not_full, &c->mu);
+            c->send_waiters--;
         }
     } else if (c->len == c->buf_cap) {
         size_t new_cap = c->buf_cap * 2;
@@ -332,12 +388,11 @@ static NkVal nk_std_send(NkVal ch, NkVal msg) {
         c->head = 0;
         c->buf_cap = new_cap;
     }
-    bool was_empty = (c->len == 0);
     size_t tail = c->head + c->len;
     if (tail >= c->buf_cap) tail -= c->buf_cap;
     c->buf[tail] = msg;
     c->len++;
-    if (was_empty) pthread_cond_broadcast(&c->not_empty);
+    if (c->recv_waiters > 0) pthread_cond_signal(&c->not_empty);
     pthread_mutex_unlock(&c->mu);
     nk_release(ch);
     return nk_unit();
@@ -347,14 +402,15 @@ static NkVal nk_std_recv(NkVal ch) {
     NkChan* c = ch.u.ch;
     pthread_mutex_lock(&c->mu);
     while (c->len == 0) {
+        c->recv_waiters++;
         pthread_cond_wait(&c->not_empty, &c->mu);
+        c->recv_waiters--;
     }
-    bool was_full = (c->max_cap > 0 && c->len == c->max_cap);
     NkVal out = c->buf[c->head];
     size_t next_head = c->head + 1;
     c->head = (next_head == c->buf_cap) ? 0 : next_head;
     c->len--;
-    if (was_full) pthread_cond_broadcast(&c->not_full);
+    if (c->send_waiters > 0) pthread_cond_signal(&c->not_full);
     pthread_mutex_unlock(&c->mu);
     nk_release(ch);
     return out;
@@ -696,14 +752,21 @@ static NkVal nk_field_get(NkVal base, const char* field) {
     exit(3);
 }
 
-static NkVal nk_enum_new(const char* enum_name, const char* variant, size_t argc, const NkVal* args) {
-    NkEnum* en = (NkEnum*)malloc(sizeof(NkEnum));
-    en->rc = 1;
+static inline NkVal nk_enum_new(const char* enum_name, const char* variant, size_t argc, const NkVal* args) {
+    NkEnum* en = nk_enum_alloc_raw();
     en->enum_name = enum_name;
     en->variant = variant;
     en->argc = argc;
-    en->args = argc > 0 ? (NkVal*)malloc(sizeof(NkVal) * argc) : NULL;
-    for (size_t i = 0; i < argc; i++) en->args[i] = args[i];
+    if (argc == 0) {
+        en->args = NULL;
+    } else if (argc == 1) {
+        en->inline_arg = args[0];
+        en->args = &en->inline_arg;
+    } else {
+        en->args = (NkVal*)malloc(sizeof(NkVal) * argc);
+        if (__builtin_expect(!en->args, 0)) { fprintf(stderr, "OOM NkEnum args\n"); exit(3); }
+        for (size_t i = 0; i < argc; i++) en->args[i] = args[i];
+    }
     NkVal v; v.tag = NK_ENUM; v.u.en = en;
     return v;
 }
@@ -720,13 +783,13 @@ static NkMat* nk_mat_alloc(size_t r, size_t c) {
 }
 
 static NkMat* nk_mat_into_mut(NkMat* m) {
-    if (__atomic_load_n(&m->rc, __ATOMIC_ACQUIRE) == 1) {
-        __atomic_add_fetch(&nk_in_place_reuses, 1, __ATOMIC_RELAXED);
+    if (NK_RC_IS_UNIQUE(m)) {
+        NK_REUSE_INC();
         return m;
     }
     NkMat* copy = nk_mat_alloc(m->rows, m->cols);
     memcpy(copy->data, m->data, m->rows * m->cols * sizeof(double));
-    if (__atomic_sub_fetch(&m->rc, 1, __ATOMIC_ACQ_REL) == 0) {
+    if (NK_RC_DEC_ZERO(m)) {
         free(m->data);
         free(m);
     }
@@ -973,27 +1036,53 @@ static NkVal nk_std_print(NkVal v) {
     return nk_unit();
 }
 
-/* ================= Native Map[String, V] — O(1) FNV-1a Hash Table + Atomic COW ================= */
+/* ================= Native Map[String, V] — O(1) FxHash64 Table + COW ================= */
 
-static uint64_t nk_hash_val(NkVal k) {
-    uint64_t h = 14695981039346656037ULL;
+static inline uint64_t nk_hash_val(NkVal k) {
+    uint64_t h = 0x9e3779b97f4a7c15ULL;
     if (k.tag == NK_STR) {
         const unsigned char* p = (const unsigned char*)k.u.s->data;
-        for (size_t i = 0; i < k.u.s->len; i++) {
-            h ^= (uint64_t)p[i];
-            h *= 1099511628211ULL;
+        size_t len = k.u.s->len;
+        h ^= (uint64_t)len;
+        while (len >= 8) {
+            uint64_t w;
+            memcpy(&w, p, 8);
+            h = (h ^ w) * 0x517cc1b727220a95ULL;
+            p += 8;
+            len -= 8;
         }
+        if (len >= 4) {
+            uint32_t w4;
+            memcpy(&w4, p, 4);
+            h = (h ^ (uint64_t)w4) * 0x517cc1b727220a95ULL;
+            p += 4;
+            len -= 4;
+        }
+        while (len > 0) {
+            h = (h ^ (uint64_t)(*p++)) * 0x517cc1b727220a95ULL;
+            len--;
+        }
+        h ^= h >> 33;
+        h *= 0xff51afd7ed558ccdULL;
+        h ^= h >> 33;
+        return h;
     } else if (k.tag == NK_INT) {
         uint64_t x = (uint64_t)k.u.i;
-        for (int i = 0; i < 8; i++) {
-            h ^= (x >> (i * 8)) & 0xFF;
-            h *= 1099511628211ULL;
-        }
+        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+        return x ^ (x >> 31);
     } else {
-        h ^= (uint64_t)k.tag;
-        h *= 1099511628211ULL;
+        return (h ^ (uint64_t)k.tag) * 0x517cc1b727220a95ULL;
     }
-    return h;
+}
+
+static inline bool nk_key_eq_fast(NkVal a, NkVal b) {
+    if (__builtin_expect(a.tag == NK_STR && b.tag == NK_STR, 1)) {
+        const NkStr* sa = a.u.s;
+        const NkStr* sb = b.u.s;
+        return sa->len == sb->len && memcmp(sa->data, sb->data, sa->len) == 0;
+    }
+    return nk_val_eq(a, b);
 }
 
 static NkVal nk_std_map_new(void) {
@@ -1001,7 +1090,7 @@ static NkVal nk_std_map_new(void) {
     m->rc = 1;
     m->len = 0;
     m->tombstones = 0;
-    m->cap = 16;
+    m->cap = 32;
     m->entries = (NkMapEntry*)nk_xcalloc(m->cap, sizeof(NkMapEntry));
     NkVal v; v.tag = NK_MAP; v.u.map = m;
     return v;
@@ -1025,11 +1114,11 @@ static void nk_map_rehash(NkMap* m, size_t new_cap) {
     m->tombstones = 0;
 }
 
-static NkMap* nk_map_ensure_unique(NkVal* mv) {
-    if (mv->tag != NK_MAP) nk_trap_rt("Error de tipos en Map (esperaba Map)");
+static inline NkMap* nk_map_ensure_unique(NkVal* mv) {
+    if (__builtin_expect(mv->tag != NK_MAP, 0)) nk_trap_rt("Error de tipos en Map (esperaba Map)");
     NkMap* m = mv->u.map;
-    if (__atomic_load_n(&m->rc, __ATOMIC_ACQUIRE) == 1) {
-        __atomic_add_fetch(&nk_in_place_reuses, 1, __ATOMIC_RELAXED);
+    if (__builtin_expect(NK_RC_IS_UNIQUE(m), 1)) {
+        NK_REUSE_INC();
         return m;
     }
     NkMap* copy = (NkMap*)nk_xmalloc(sizeof(NkMap));
@@ -1049,7 +1138,7 @@ static NkMap* nk_map_ensure_unique(NkVal* mv) {
             copy->entries[idx].val = nk_retain(m->entries[i].val);
         }
     }
-    if (__atomic_sub_fetch(&m->rc, 1, __ATOMIC_ACQ_REL) == 0) {
+    if (NK_RC_DEC_ZERO(m)) {
         for (size_t i = 0; i < m->cap; i++) {
             if (m->entries[i].state == 1) {
                 nk_release(m->entries[i].key);
@@ -1063,13 +1152,14 @@ static NkMap* nk_map_ensure_unique(NkVal* mv) {
     return copy;
 }
 
-static bool nk_map_find_slot(const NkMap* m, NkVal key, uint64_t h, size_t* slot_out) {
+static inline bool nk_map_find_slot(const NkMap* m, NkVal key, uint64_t h, size_t* slot_out) {
     size_t mask = m->cap - 1;
     size_t idx = (size_t)h & mask;
+    const NkMapEntry* entries = m->entries;
     for (size_t probe = 0; probe < m->cap; probe++) {
-        uint8_t st = m->entries[idx].state;
+        uint8_t st = entries[idx].state;
         if (st == 0) return false;
-        if (st == 1 && m->entries[idx].hash == h && nk_val_eq(m->entries[idx].key, key)) {
+        if (st == 1 && entries[idx].hash == h && nk_key_eq_fast(entries[idx].key, key)) {
             *slot_out = idx;
             return true;
         }
@@ -1080,32 +1170,33 @@ static bool nk_map_find_slot(const NkMap* m, NkVal key, uint64_t h, size_t* slot
 
 static NkVal nk_std_map_set(NkVal mv, NkVal key, NkVal val) {
     NkMap* m = nk_map_ensure_unique(&mv);
-    if ((m->len + m->tombstones + 1) * 10 >= m->cap * 7) {
+    if (__builtin_expect((m->len + m->tombstones + 1) * 10 >= m->cap * 6, 0)) {
         size_t new_cap = (m->len * 2 >= m->cap) ? (m->cap * 2) : m->cap;
-        if (new_cap < 16) new_cap = 16;
+        if (new_cap < 32) new_cap = 32;
         nk_map_rehash(m, new_cap);
     }
     uint64_t h = nk_hash_val(key);
     size_t mask = m->cap - 1;
     size_t idx = (size_t)h & mask;
     size_t first_tomb = m->cap;
+    NkMapEntry* entries = m->entries;
     for (size_t probe = 0; probe < m->cap; probe++) {
-        uint8_t st = m->entries[idx].state;
+        uint8_t st = entries[idx].state;
         if (st == 0) {
             size_t target = (first_tomb < m->cap) ? first_tomb : idx;
             if (first_tomb < m->cap) m->tombstones--;
-            m->entries[target].state = 1;
-            m->entries[target].hash = h;
-            m->entries[target].key = key;
-            m->entries[target].val = val;
+            entries[target].state = 1;
+            entries[target].hash = h;
+            entries[target].key = key;
+            entries[target].val = val;
             m->len++;
             return mv;
         }
         if (st == 2 && first_tomb == m->cap) {
             first_tomb = idx;
-        } else if (st == 1 && m->entries[idx].hash == h && nk_val_eq(m->entries[idx].key, key)) {
-            nk_release(m->entries[idx].val);
-            m->entries[idx].val = val;
+        } else if (st == 1 && entries[idx].hash == h && nk_key_eq_fast(entries[idx].key, key)) {
+            nk_release(entries[idx].val);
+            entries[idx].val = val;
             nk_release(key);
             return mv;
         }
@@ -1116,7 +1207,7 @@ static NkVal nk_std_map_set(NkVal mv, NkVal key, NkVal val) {
 }
 
 static NkVal nk_std_map_get_checked(NkVal mv, NkVal key, bool* found_out) {
-    if (mv.tag != NK_MAP) nk_trap_rt("Error de tipos en map_get");
+    if (__builtin_expect(mv.tag != NK_MAP, 0)) nk_trap_rt("Error de tipos en map_get");
     uint64_t h = nk_hash_val(key);
     size_t slot = 0;
     if (nk_map_find_slot(mv.u.map, key, h, &slot)) {
@@ -1182,17 +1273,241 @@ static NkVal nk_std_map_len(NkVal mv) {
     nk_release(mv);
     return nk_int(n);
 }
+
+/* ================= Native Zero-Copy RFC 8259 JSON Engine (Phase 19.3) ================= */
+
+static inline void nk_json_skip_ws(const char* s, size_t len, size_t* p) {
+    while (*p < len) {
+        unsigned char c = (unsigned char)s[*p];
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') (*p)++;
+        else break;
+    }
+}
+
+static inline bool nk_json_scan_str(const char* s, size_t len, size_t* p) {
+    if (*p >= len || s[*p] != '"') return false;
+    (*p)++;
+    while (*p < len) {
+        unsigned char c = (unsigned char)s[*p];
+        if (c == '"') { (*p)++; return true; }
+        if (c == '\\') {
+            (*p)++;
+            if (*p >= len) return false;
+            unsigned char e = (unsigned char)s[*p];
+            if (e == '"' || e == '\\' || e == '/' || e == 'b' || e == 'f' || e == 'n' || e == 'r' || e == 't') {
+                (*p)++;
+            } else if (e == 'u') {
+                if (*p + 4 >= len) return false;
+                for (int k = 1; k <= 4; k++) {
+                    unsigned char h = (unsigned char)s[*p + k];
+                    bool is_hex = (h >= '0' && h <= '9') || (h >= 'a' && h <= 'f') || (h >= 'A' && h <= 'F');
+                    if (!is_hex) return false;
+                }
+                *p += 5;
+            } else {
+                return false;
+            }
+            continue;
+        }
+        if (c < 0x20) return false;
+        (*p)++;
+    }
+    return false;
+}
+
+static bool nk_json_scan_val(const char* s, size_t len, size_t* p, int depth) {
+    if (depth > 128) return false;
+    nk_json_skip_ws(s, len, p);
+    if (*p >= len) return false;
+    char c = s[*p];
+    if (c == '"') return nk_json_scan_str(s, len, p);
+    if (c == '{') {
+        (*p)++;
+        nk_json_skip_ws(s, len, p);
+        if (*p < len && s[*p] == '}') { (*p)++; return true; }
+        for (;;) {
+            nk_json_skip_ws(s, len, p);
+            if (!nk_json_scan_str(s, len, p)) return false;
+            nk_json_skip_ws(s, len, p);
+            if (*p >= len || s[*p] != ':') return false;
+            (*p)++;
+            if (!nk_json_scan_val(s, len, p, depth + 1)) return false;
+            nk_json_skip_ws(s, len, p);
+            if (*p >= len) return false;
+            if (s[*p] == ',') { (*p)++; continue; }
+            if (s[*p] == '}') { (*p)++; return true; }
+            return false;
+        }
+    }
+    if (c == '[') {
+        (*p)++;
+        nk_json_skip_ws(s, len, p);
+        if (*p < len && s[*p] == ']') { (*p)++; return true; }
+        for (;;) {
+            if (!nk_json_scan_val(s, len, p, depth + 1)) return false;
+            nk_json_skip_ws(s, len, p);
+            if (*p >= len) return false;
+            if (s[*p] == ',') { (*p)++; continue; }
+            if (s[*p] == ']') { (*p)++; return true; }
+            return false;
+        }
+    }
+    if (c == 't') {
+        if (*p + 4 <= len && memcmp(s + *p, "true", 4) == 0) { *p += 4; return true; }
+        return false;
+    }
+    if (c == 'f') {
+        if (*p + 5 <= len && memcmp(s + *p, "false", 5) == 0) { *p += 5; return true; }
+        return false;
+    }
+    if (c == 'n') {
+        if (*p + 4 <= len && memcmp(s + *p, "null", 4) == 0) { *p += 4; return true; }
+        return false;
+    }
+    if (c == '-' || (c >= '0' && c <= '9')) {
+        if (s[*p] == '-') (*p)++;
+        if (*p >= len || !(s[*p] >= '0' && s[*p] <= '9')) return false;
+        if (s[*p] == '0') { (*p)++; }
+        else { while (*p < len && s[*p] >= '0' && s[*p] <= '9') (*p)++; }
+        if (*p < len && s[*p] == '.') {
+            (*p)++;
+            if (*p >= len || !(s[*p] >= '0' && s[*p] <= '9')) return false;
+            while (*p < len && s[*p] >= '0' && s[*p] <= '9') (*p)++;
+        }
+        if (*p < len && (s[*p] == 'e' || s[*p] == 'E')) {
+            (*p)++;
+            if (*p < len && (s[*p] == '+' || s[*p] == '-')) (*p)++;
+            if (*p >= len || !(s[*p] >= '0' && s[*p] <= '9')) return false;
+            while (*p < len && s[*p] >= '0' && s[*p] <= '9') (*p)++;
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool nk_json_find_field(const char* s, size_t len, const char* key, size_t key_len, size_t* vstart, size_t* vend) {
+    size_t p = 0;
+    nk_json_skip_ws(s, len, &p);
+    if (p >= len || s[p] != '{') return false;
+    p++;
+    nk_json_skip_ws(s, len, &p);
+    if (p < len && s[p] == '}') return false;
+    for (;;) {
+        nk_json_skip_ws(s, len, &p);
+        if (p >= len || s[p] != '"') return false;
+        size_t ks = p + 1;
+        if (!nk_json_scan_str(s, len, &p)) return false;
+        size_t ke = p - 1;
+        nk_json_skip_ws(s, len, &p);
+        if (p >= len || s[p] != ':') return false;
+        p++;
+        nk_json_skip_ws(s, len, &p);
+        size_t vs = p;
+        if (!nk_json_scan_val(s, len, &p, 0)) return false;
+        size_t ve = p;
+        if ((ke - ks) == key_len && memcmp(s + ks, key, key_len) == 0) {
+            *vstart = vs;
+            *vend = ve;
+            return true;
+        }
+        nk_json_skip_ws(s, len, &p);
+        if (p < len && s[p] == ',') { p++; continue; }
+        return false;
+    }
+}
+
+static NkVal nk_std_json_parse(NkVal raw) {
+    if (__builtin_expect(raw.tag != NK_STR, 0)) {
+        nk_release(raw);
+        NkVal args[1] = { nk_str_lit("invalid JSON") };
+        return nk_enum_new("JsonParseResult", "JsonInvalid", 1, args);
+    }
+    size_t pos = 0;
+    size_t len = raw.u.s->len;
+    bool ok = nk_json_scan_val(raw.u.s->data, len, &pos, 0);
+    if (ok) {
+        nk_json_skip_ws(raw.u.s->data, len, &pos);
+        ok = (pos == len);
+    }
+    if (ok) {
+        NkVal args[1] = { raw };
+        return nk_enum_new("JsonParseResult", "JsonOk", 1, args);
+    }
+    nk_release(raw);
+    NkVal args[1] = { nk_str_lit("invalid JSON") };
+    return nk_enum_new("JsonParseResult", "JsonInvalid", 1, args);
+}
+
+static NkVal nk_std_jdoc_int(NkVal doc, NkVal key) {
+    int64_t out = 0;
+    if (doc.tag == NK_STR && key.tag == NK_STR) {
+        size_t vs = 0, ve = 0;
+        if (nk_json_find_field(doc.u.s->data, doc.u.s->len, key.u.s->data, key.u.s->len, &vs, &ve)) {
+            const char* p = doc.u.s->data + vs;
+            const char* end = doc.u.s->data + ve;
+            bool neg = false;
+            if (p < end && *p == '-') { neg = true; p++; }
+            uint64_t acc = 0;
+            while (p < end && *p >= '0' && *p <= '9') {
+                acc = acc * 10ULL + (uint64_t)(*p - '0');
+                p++;
+            }
+            out = neg ? -(int64_t)acc : (int64_t)acc;
+        }
+    }
+    nk_release(doc);
+    nk_release(key);
+    return nk_int(out);
+}
+
+static NkVal nk_std_jdoc_str(NkVal doc, NkVal key) {
+    NkVal out = nk_str_from_n("", 0);
+    if (doc.tag == NK_STR && key.tag == NK_STR) {
+        size_t vs = 0, ve = 0;
+        if (nk_json_find_field(doc.u.s->data, doc.u.s->len, key.u.s->data, key.u.s->len, &vs, &ve)) {
+            if (ve >= vs + 2 && doc.u.s->data[vs] == '"' && doc.u.s->data[ve - 1] == '"') {
+                const char* src = doc.u.s->data + vs + 1;
+                size_t slen = (ve - vs) - 2;
+                if (!memchr(src, '\\', slen)) {
+                    nk_release(out);
+                    out = nk_str_from_n(src, slen);
+                } else {
+                    char* tmp = (char*)nk_xmalloc(slen + 1);
+                    size_t w = 0;
+                    for (size_t i = 0; i < slen; i++) {
+                        if (src[i] == '\\' && i + 1 < slen) {
+                            i++;
+                            switch (src[i]) {
+                                case 'n': tmp[w++] = '\n'; break;
+                                case 'r': tmp[w++] = '\r'; break;
+                                case 't': tmp[w++] = '\t'; break;
+                                case '"': tmp[w++] = '"'; break;
+                                case '\\': tmp[w++] = '\\'; break;
+                                case '/': tmp[w++] = '/'; break;
+                                default: tmp[w++] = src[i]; break;
+                            }
+                        } else {
+                            tmp[w++] = src[i];
+                        }
+                    }
+                    nk_release(out);
+                    out = nk_str_from_n(tmp, w);
+                    free(tmp);
+                }
+            }
+        }
+    }
+    nk_release(doc);
+    nk_release(key);
+    return out;
+}
 "#;
 
 /// Declaraciones C ABI opcionales enlazadas con `libnokyma_rt_cabi.a` cuando un programa AOT
-/// utiliza primitivas de runtime empresarial (`JsonDoc`, `Money`, `i18n`, `Clock`, `HTTP`).
+/// utiliza primitivas de runtime empresarial (`Money`, `i18n`, `Clock`, `HTTP`).
 pub const C11_RT_CABI_BRIDGE: &str = r#"
 /* ================= Full-Stack Native AOT Bridge (libnokyma_rt_cabi.a) ================= */
 extern void nk_cabi_str_free(char* ptr);
-extern int64_t nk_cabi_json_parse(const char* raw);
-extern char* nk_cabi_jdoc_str(int64_t handle, const char* key);
-extern int64_t nk_cabi_jdoc_int(int64_t handle, const char* key);
-extern void nk_cabi_jdoc_free(int64_t handle);
 extern char* nk_cabi_money_format(const char* locale, int64_t minor, const char* currency, const char* style);
 extern char* nk_cabi_i18n_format_iso8601(int64_t ms, const char* tz);
 extern char* nk_cabi_http_get(const char* url);
@@ -1227,29 +1542,6 @@ static NkVal nk_std_http_aot_serve_once(NkVal handle, NkVal status, NkVal body) 
 static NkVal nk_std_http_aot_close(NkVal handle) {
     nk_cabi_http_close(handle.u.i);
     return nk_unit();
-}
-
-static NkVal nk_std_json_parse(NkVal raw) {
-    int64_t h = nk_cabi_json_parse(raw.u.s->data);
-    nk_release(raw);
-    if (h >= 1) {
-        NkVal args[1] = { nk_int(h) };
-        return nk_enum_new("JsonParseResult", "JsonOk", 1, args);
-    }
-    NkVal args[1] = { nk_str_lit("invalid JSON") };
-    return nk_enum_new("JsonParseResult", "JsonInvalid", 1, args);
-}
-
-static NkVal nk_std_jdoc_str(NkVal doc, NkVal key) {
-    NkVal res = nk_cabi_take_str(nk_cabi_jdoc_str(doc.u.i, key.u.s->data));
-    nk_release(doc); nk_release(key);
-    return res;
-}
-
-static NkVal nk_std_jdoc_int(NkVal doc, NkVal key) {
-    int64_t res = nk_cabi_jdoc_int(doc.u.i, key.u.s->data);
-    nk_release(doc); nk_release(key);
-    return nk_int(res);
 }
 
 static NkVal nk_std_money_from_minor(NkVal minor, NkVal currency) {
