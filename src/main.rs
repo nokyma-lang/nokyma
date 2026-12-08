@@ -893,7 +893,7 @@ fn main() {
 
     if command == "doc" {
         let mut out_dir = String::from("docs/api");
-        let mut target_path = String::from("demo");
+        let mut target_path = String::from("std");
         let mut target_set = false;
         let mut idx = 2;
         while idx < args.len() {

@@ -82,21 +82,21 @@ jobs:
         env:
           PG_ENDPOINT: "127.0.0.1:5432"
           MONGO_ENDPOINT: "127.0.0.1:27017"
-        run: cargo run --locked -- run demo/pet_shop/e2e_verify.nk
+        run: cargo run --locked -- run tests/fixtures/pet_shop/e2e_verify.nk
 
       - name: Validate multi-stage CI/CD configurations (dev, staging, prod)
         run: |
-          cargo run --locked -- check-config demo/pet_shop/config dev
-          cargo run --locked -- check-config demo/pet_shop/config staging
-          cargo run --locked -- check-config demo/pet_shop/config prod
+          cargo run --locked -- check-config tests/fixtures/pet_shop/config dev
+          cargo run --locked -- check-config tests/fixtures/pet_shop/config staging
+          cargo run --locked -- check-config tests/fixtures/pet_shop/config prod
 
       - name: Verify Native AOT (-O3 SIMD), Ed25519 Signed Packages, Formatter & Native Tests
         run: |
-          cargo run --locked -- pkg verify demo/signed_packages/vendor/pure_pricing/lib.nk --allow-caps PURE_COMPUTATION
-          cargo run --locked -- build --native -o /tmp/cotizador_ci demo/signed_packages/app/main.nk
+          cargo run --locked -- pkg verify tests/fixtures/signed_packages/vendor/pure_pricing/lib.nk --allow-caps PURE_COMPUTATION
+          cargo run --locked -- build --native -o /tmp/cotizador_ci tests/fixtures/signed_packages/app/main.nk
           /tmp/cotizador_ci
-          cargo run --locked -- fmt --check demo/native_tests
-          cargo run --locked -- test demo/native_tests
+          cargo run --locked -- fmt --check tests/fixtures/native_tests
+          cargo run --locked -- test tests/fixtures/native_tests
           cargo run --locked -- fmt --check std
           cargo run --locked -- test std
 

@@ -512,7 +512,11 @@ pub fn render_portal_html(
 
     for (idx, m) in manifests.iter().enumerate() {
         let id = slugify("mod", idx);
-        let short_name = m.file.strip_prefix("demo/").unwrap_or(&m.file);
+        let short_name = m
+            .file
+            .strip_prefix("std/")
+            .or_else(|| m.file.strip_prefix("tests/fixtures/"))
+            .unwrap_or(&m.file);
         html.push_str(&format!(
             "        <button class=\"nav-item\" data-view=\"{id}\" onclick=\"showView('{id}')\"><span class=\"label\" title=\"{full}\">{short}</span></button>\n",
             id = id,
@@ -741,7 +745,7 @@ fn read_config(fs: FsCap) -> String {
 
 // CLI commands:
 // nokymac fmt --check .
-// nokymac test --json --junit report.xml demo/native_tests
+// nokymac test --json --junit report.xml std
 // nokymac lsp</pre>
       </div>
     </section>
