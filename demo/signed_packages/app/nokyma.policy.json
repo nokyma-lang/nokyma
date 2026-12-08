@@ -1,9 +1,0 @@
-{
-  "default_allow_caps": ["PURE_COMPUTATION"],
-  "dependencies": {
-    "../vendor/pure_pricing": {
-      "pubkey": "c853ad0f0cd2b619aea92ceec4fd56a24d6499d584ce79257e45cfd8139b60a7",
-      "allow_caps": ["PURE_COMPUTATION"]
-    }
-  }
-}

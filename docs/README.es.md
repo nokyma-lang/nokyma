@@ -39,6 +39,6 @@ Diseñadas para agentes autónomos de código y pipelines RAG con el mínimo con
 
 Generado determinísticamente con `nokymac doc --out docs/api std` y publicado en [GitHub Pages](https://nokyma-lang.github.io/nokyma/):
 - [`api/index.html`](api/index.html) — Portal API interactivo versionado (EN/ES + `Ctrl+K`).
-- [`api/stdlib_reference.md`](api/stdlib_reference.md) y [`api/modules_reference.md`](api/modules_reference.md) — Referencia completa de las 212 primitivas stdlib y módulos demo.
+- [`api/stdlib_reference.md`](api/stdlib_reference.md) y [`api/modules_reference.md`](api/modules_reference.md) — Referencia completa de las 212 primitivas stdlib y módulos `std/*.nk`.
 - [`api/openapi.json`](api/openapi.json) — Especificación OpenAPI 3.1 derivada del AST.
 - [`api/llms.txt`](api/llms.txt), [`api/llms-full.txt`](api/llms-full.txt), [`api/llm_training_examples.jsonl`](api/llm_training_examples.jsonl) — Corpus LLM verificado por el compilador.

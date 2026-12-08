@@ -1,6 +1,0 @@
-{
-  "outbox": {
-    "auto_relay": true,
-    "batch_size": 25
-  }
-}
