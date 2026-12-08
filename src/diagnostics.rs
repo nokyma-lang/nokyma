@@ -16,6 +16,13 @@
 use crate::frontend::ast::Span;
 use crate::i18n::{self, Lang};
 
+///// Machine-applicable source patch emitted in `--json` diagnostics and LSP quick-fixes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuggestedFix {
+    pub span: Span,
+    pub replacement: String,
+}
+
 /// Diagnóstico estructurado emitido por cualquiera de las fases del compilador `nokymac`.
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
@@ -30,6 +37,52 @@ pub struct Diagnostic {
     pub line: Option<usize>,
     pub column: Option<usize>,
     pub snippet: Option<String>,
+    pub suggested_fix: Option<SuggestedFix>,
+}
+
+fn infer_suggested_fix(
+    code: Option<&str>,
+    fallback_message: &str,
+    source: Option<&str>,
+    span: Option<&Span>,
+) -> Option<SuggestedFix> {
+    let src = source?;
+    let sp = span?;
+    // 1. Immutable variable reassignment -> suggest inserting `mut ` after `let `
+    if code == Some("NK1201")
+        || fallback_message.contains("inmutable")
+        || fallback_message.contains("immutable")
+    {
+        if let Some(first_quote) = fallback_message.find('\'') {
+            if let Some(rest) = fallback_message.get(first_quote + 1..) {
+                if let Some(end_quote) = rest.find('\'') {
+                    let var_name = &rest[..end_quote];
+                    let pat = format!("let {}", var_name);
+                    if let Some(pos) = src.find(&pat) {
+                        let insert_at = pos + 4; // right after "let "
+                        return Some(SuggestedFix {
+                            span: insert_at..insert_at,
+                            replacement: "mut ".into(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    // 2. Duplicate symbol collision -> suggest adding `as mod_alias`
+    if fallback_message.contains("Colisión de símbolo duplicado") {
+        if let Some(imp_pos) = src.find("import \"") {
+            if let Some(line_end) = src[imp_pos..].find('\n') {
+                let end = imp_pos + line_end;
+                return Some(SuggestedFix {
+                    span: end..end,
+                    replacement: " as mod_alias".into(),
+                });
+            }
+        }
+    }
+    let _ = sp;
+    None
 }
 
 impl Diagnostic {
@@ -50,6 +103,7 @@ impl Diagnostic {
             line: None,
             column: None,
             snippet: None,
+            suggested_fix: None,
         }
     }
 
@@ -83,6 +137,7 @@ impl Diagnostic {
             }
             _ => (None, None, None),
         };
+        let suggested_fix = infer_suggested_fix(code, &fallback_message, source, span);
         let (message, message_en, help) = if let Some(c) = code {
             let m = i18n::render(c, args, lang);
             let m_en = i18n::render(c, args, Lang::En);
@@ -103,6 +158,7 @@ impl Diagnostic {
             line,
             column,
             snippet,
+            suggested_fix,
         }
     }
 
@@ -154,9 +210,18 @@ impl Diagnostic {
             Some(s) => format!("\"{}\"", escape_json(s)),
             None => "null".into(),
         };
+        let fix_json = match &self.suggested_fix {
+            Some(f) => format!(
+                "{{\"span\":[{},{}],\"replacement\":\"{}\"}}",
+                f.span.start,
+                f.span.end,
+                escape_json(&f.replacement)
+            ),
+            None => "null".into(),
+        };
 
         format!(
-            "{{\"ok\":{},\"phase\":\"{}\",\"code\":{},\"lang\":\"{}\",\"file\":\"{}\",\"message\":\"{}\",\"message_en\":\"{}\",\"help\":{},\"line\":{},\"column\":{},\"snippet\":{}}}",
+            "{{\"ok\":{},\"phase\":\"{}\",\"code\":{},\"lang\":\"{}\",\"file\":\"{}\",\"message\":\"{}\",\"message_en\":\"{}\",\"help\":{},\"line\":{},\"column\":{},\"snippet\":{},\"suggested_fix\":{}}}",
             self.ok,
             escape_json(&self.phase),
             code_json,
@@ -167,7 +232,8 @@ impl Diagnostic {
             help_json,
             line_json,
             col_json,
-            snippet_json
+            snippet_json,
+            fix_json,
         )
     }
 }
