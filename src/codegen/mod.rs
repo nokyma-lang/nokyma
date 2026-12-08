@@ -6,6 +6,7 @@
 
 pub mod c_emit;
 pub mod c_runtime;
+pub mod rust_emit;
 
 use crate::ir::IrModule;
 use std::fs;
@@ -14,6 +15,7 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use c_emit::emit_c11_program;
+pub use rust_emit::{emit_rust_cargo_project, emit_rust_source, RustEmitReport};
 
 #[derive(Debug, Clone)]
 pub struct NativeBuildReport {

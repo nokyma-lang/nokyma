@@ -17,7 +17,7 @@ fn print_usage() {
     eprintln!("  check [--json] <archivo.nk>                        : Valida módulos, interfaces, tipos, linealidad y contratos.");
     eprintln!("  inspect [--json] [--with-docs] <archivo.nk>        : Extrae el Manifiesto AI-First (interfaces, contratos y capacidades).");
     eprintln!("  run [--json] [--ir] [--max-steps N] [--max-alloc N] <f.nk> : Ejecuta en Bytecode VM (o --ir) con cuotas opcionales.");
-    eprintln!("  build [--native] [--emit-c] [-o <bin>] <archivo.nk>: Compila Nokyma IR + Perceus a binario nativo AOT (-O3 SIMD).");
+    eprintln!("  build [--native] [--emit-c] [--emit-rust] [-o <bin|dir>] <archivo.nk>: Compila Nokyma a binario nativo AOT (-O3) o proyecto Rust legible (--emit-rust).");
     eprintln!("  disasm <archivo.nk>                                : Compila a bytecode y muestra el desensamblado.");
     eprintln!("  explain [--list] [--json] [<NKxxxx>]               : Explica un código de diagnóstico NKxxxx con ejemplos en 8 idiomas.");
     eprintln!("  version [--json]                                   : Muestra versión del compilador e idiomas soportados.");
@@ -870,6 +870,7 @@ fn main() {
     let mut use_ir_vm = false;
     let mut profile_mode = false;
     let mut emit_c_only = false;
+    let mut emit_rust_only = false;
     let mut output_path: Option<String> = None;
     let mut limits = vm::VmLimits::default();
     let mut filename: Option<String> = None;
@@ -883,6 +884,7 @@ fn main() {
             "--profile" => profile_mode = true,
             "--native" => {}
             "--emit-c" => emit_c_only = true,
+            "--emit-rust" => emit_rust_only = true,
             "-o" | "--out" => {
                 i += 1;
                 let out = args.get(i).cloned().unwrap_or_else(|| {
@@ -1011,6 +1013,43 @@ fn main() {
     perceus::PerceusPass::transform_module(&mut ir_module);
 
     if command == "build" {
+        if emit_rust_only {
+            let pkg_name = Path::new(&filename)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("nokyma_app");
+            if let Some(out_dir) = &output_path {
+                match nokymac::codegen::emit_rust_cargo_project(
+                    &ast,
+                    pkg_name,
+                    Path::new(out_dir),
+                ) {
+                    Ok(rep) => {
+                        println!(
+                            "✅ Proyecto Cargo Rust legible emitido en '{}' ({} bytes en src/main.rs).",
+                            rep.project_dir.display(),
+                            rep.rust_bytes
+                        );
+                        return;
+                    }
+                    Err(e) => {
+                        eprintln!("❌ {}", e);
+                        process::exit(1);
+                    }
+                }
+            } else {
+                match nokymac::codegen::emit_rust_source(&ast) {
+                    Ok(rs_src) => {
+                        print!("{}", rs_src);
+                        return;
+                    }
+                    Err(e) => {
+                        eprintln!("❌ {}", e);
+                        process::exit(1);
+                    }
+                }
+            }
+        }
         if emit_c_only {
             match nokymac::codegen::emit_c11_program(&ir_module) {
                 Ok(c_src) => {
