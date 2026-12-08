@@ -251,6 +251,7 @@ pub(super) fn extract_type_name(ty: &TypeExpr) -> Option<String> {
     match ty {
         TypeExpr::Simple { name, .. } => Some(name.clone()),
         TypeExpr::Channel(_) => Some("Channel".into()),
+        TypeExpr::Fn { .. } => Some("Fn".into()),
         _ => None,
     }
 }

@@ -51,7 +51,7 @@ fn first_or[T](xs: List[T], fallback: T) -> T {
 }
 
 /// Applies closure `f` to every element of `xs` and returns a new list.
-fn list_map[A, B](xs: List[A], f: Fn) -> List[B] {
+fn list_map[A, B](xs: List[A], f: Fn(A) -> B) -> List[B] {
     let mut out: List[B] = []
     let mut i = 0
     while i < xs.length {
@@ -62,7 +62,7 @@ fn list_map[A, B](xs: List[A], f: Fn) -> List[B] {
 }
 
 /// Keeps only elements of `xs` for which predicate closure `pred` returns true.
-fn list_filter[T](xs: List[T], pred: Fn) -> List[T] {
+fn list_filter[T](xs: List[T], pred: Fn(T) -> Bool) -> List[T] {
     let mut out: List[T] = []
     let mut i = 0
     while i < xs.length {

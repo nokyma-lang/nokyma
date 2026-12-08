@@ -96,6 +96,10 @@ pub enum TypeExpr {
     Sum(Vec<Variant>),
     Product(Vec<FieldDecl>),
     Channel(Box<TypeExpr>),
+    Fn {
+        params: Vec<TypeExpr>,
+        ret: Box<TypeExpr>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

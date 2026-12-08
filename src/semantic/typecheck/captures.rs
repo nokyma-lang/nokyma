@@ -110,6 +110,13 @@ impl TypeChecker {
             }
             Expr::Block(b) => self.verify_block_spawn_captures(b, env)?,
             Expr::Try(inner) => self.verify_spawn_captures(inner, env, span)?,
+            Expr::Lambda { params, body } => {
+                let mut filtered_env = env.clone();
+                for p in params {
+                    filtered_env.remove(&p.name);
+                }
+                self.verify_spawn_captures(body, &filtered_env, span)?;
+            }
             _ => {}
         }
         Ok(())

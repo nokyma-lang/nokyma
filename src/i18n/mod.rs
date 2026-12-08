@@ -599,6 +599,10 @@ pub fn type_to_string(ty: &crate::frontend::ast::TypeExpr) -> String {
             }
         }
         TypeExpr::Channel(inner) => format!("Channel[{}]", type_to_string(inner)),
+        TypeExpr::Fn { params, ret } => {
+            let ps: Vec<String> = params.iter().map(type_to_string).collect();
+            format!("Fn({}) -> {}", ps.join(", "), type_to_string(ret))
+        }
         TypeExpr::Sum(variants) => variants
             .iter()
             .map(|v| {

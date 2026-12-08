@@ -210,6 +210,17 @@ fn write_type_expr(out: &mut String, ty: &TypeExpr) {
             write_type_expr(out, inner);
             out.push(']');
         }
+        TypeExpr::Fn { params, ret } => {
+            out.push_str("Fn(");
+            for (i, p) in params.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_type_expr(out, p);
+            }
+            out.push_str(")->");
+            write_type_expr(out, ret);
+        }
     }
 }
 

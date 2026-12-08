@@ -145,6 +145,7 @@ impl LoweringContext {
             TypeExpr::Sum(_) => IrType::Named("Sum".into()),
             TypeExpr::Product(_) => IrType::Named("Product".into()),
             TypeExpr::Channel(_) => IrType::Named("Channel".into()),
+            TypeExpr::Fn { .. } => IrType::Named("Fn".into()),
         }
     }
 

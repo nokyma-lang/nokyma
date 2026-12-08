@@ -27,6 +27,13 @@ pub(crate) fn substitute_self_in_type(ty: &TypeExpr, target_type: &str) -> TypeE
         TypeExpr::Channel(inner) => {
             TypeExpr::Channel(Box::new(substitute_self_in_type(inner, target_type)))
         }
+        TypeExpr::Fn { params, ret } => TypeExpr::Fn {
+            params: params
+                .iter()
+                .map(|p| substitute_self_in_type(p, target_type))
+                .collect(),
+            ret: Box::new(substitute_self_in_type(ret, target_type)),
+        },
         TypeExpr::Sum(variants) => TypeExpr::Sum(
             variants
                 .iter()

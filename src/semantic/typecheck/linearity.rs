@@ -85,7 +85,201 @@ impl TypeChecker {
                 }
             }
             Expr::Try(inner) => self.consume_spawn_captures(inner, env, span)?,
+            Expr::Lambda { params, body } => {
+                let bound: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
+                self.consume_spawn_captures_excluding(body, env, &bound, span)?;
+            }
             _ => {}
+        }
+        Ok(())
+    }
+
+    fn consume_spawn_captures_excluding(
+        &self,
+        expr: &Expr,
+        env: &mut HashMap<String, VarBinding>,
+        bound: &[&str],
+        span: &Span,
+    ) -> Result<(), TypeError> {
+        match expr {
+            Expr::Variable(name) => {
+                if !bound.contains(&name.as_str()) {
+                    self.consume_expr_if_unique(expr, env, span)?;
+                }
+            }
+            Expr::Pipeline { left, right } => {
+                self.consume_spawn_captures_excluding(left, env, bound, span)?;
+                self.consume_spawn_captures_excluding(right, env, bound, span)?;
+            }
+            Expr::Call { callee, args } => {
+                self.consume_spawn_captures_excluding(callee, env, bound, span)?;
+                for arg in args {
+                    self.consume_spawn_captures_excluding(arg, env, bound, span)?;
+                }
+            }
+            Expr::FieldAccess { base, .. } => {
+                self.consume_spawn_captures_excluding(base, env, bound, span)?
+            }
+            Expr::Binary { left, right, .. } => {
+                self.consume_spawn_captures_excluding(left, env, bound, span)?;
+                self.consume_spawn_captures_excluding(right, env, bound, span)?;
+            }
+            Expr::Unary { operand, .. } => {
+                self.consume_spawn_captures_excluding(operand, env, bound, span)?
+            }
+            Expr::StructInit { fields, .. } => {
+                for (_, val) in fields {
+                    self.consume_spawn_captures_excluding(val, env, bound, span)?;
+                }
+            }
+            Expr::ListLiteral(elems) => {
+                for e in elems {
+                    self.consume_spawn_captures_excluding(e, env, bound, span)?;
+                }
+            }
+            Expr::Index { base, index } => {
+                self.consume_spawn_captures_excluding(base, env, bound, span)?;
+                self.consume_spawn_captures_excluding(index, env, bound, span)?;
+            }
+            Expr::Path {
+                args: Some(args), ..
+            } => {
+                for a in args {
+                    self.consume_spawn_captures_excluding(a, env, bound, span)?;
+                }
+            }
+            Expr::Try(inner) => self.consume_spawn_captures_excluding(inner, env, bound, span)?,
+            Expr::Lambda { params, body } => {
+                let mut inner_bound = bound.to_vec();
+                for p in params {
+                    inner_bound.push(p.name.as_str());
+                }
+                self.consume_spawn_captures_excluding(body, env, &inner_bound, span)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Prohibe que un closure reutilizable capture variables `unique` del entorno exterior.
+    pub(super) fn forbid_unique_captures_in_lambda(
+        &self,
+        expr: &Expr,
+        outer_env: &HashMap<String, VarBinding>,
+        bound: &[&str],
+        span: &Span,
+    ) -> Result<(), TypeError> {
+        match expr {
+            Expr::Variable(name) => {
+                if !bound.contains(&name.as_str()) {
+                    if let Some(binding) = outer_env.get(name) {
+                        if Self::is_unique_type(&binding.ty) {
+                            return Err(TypeError {
+                                message: format!(
+                                    "Error de linealidad: el closure no puede capturar la variable 'unique' '{}' porque un closure puede invocarse múltiples veces.",
+                                    name
+                                ),
+                                span: span.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+            Expr::Pipeline { left, right } | Expr::Binary { left, right, .. } => {
+                self.forbid_unique_captures_in_lambda(left, outer_env, bound, span)?;
+                self.forbid_unique_captures_in_lambda(right, outer_env, bound, span)?;
+            }
+            Expr::Call { callee, args } => {
+                self.forbid_unique_captures_in_lambda(callee, outer_env, bound, span)?;
+                for a in args {
+                    self.forbid_unique_captures_in_lambda(a, outer_env, bound, span)?;
+                }
+            }
+            Expr::FieldAccess { base, .. } => {
+                self.forbid_unique_captures_in_lambda(base, outer_env, bound, span)?;
+            }
+            Expr::Unary { operand, .. } | Expr::Try(operand) => {
+                self.forbid_unique_captures_in_lambda(operand, outer_env, bound, span)?;
+            }
+            Expr::StructInit { fields, .. } => {
+                for (_, v) in fields {
+                    self.forbid_unique_captures_in_lambda(v, outer_env, bound, span)?;
+                }
+            }
+            Expr::ListLiteral(elems) => {
+                for e in elems {
+                    self.forbid_unique_captures_in_lambda(e, outer_env, bound, span)?;
+                }
+            }
+            Expr::Index { base, index } => {
+                self.forbid_unique_captures_in_lambda(base, outer_env, bound, span)?;
+                self.forbid_unique_captures_in_lambda(index, outer_env, bound, span)?;
+            }
+            Expr::Path {
+                args: Some(args), ..
+            } => {
+                for a in args {
+                    self.forbid_unique_captures_in_lambda(a, outer_env, bound, span)?;
+                }
+            }
+            Expr::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                self.forbid_unique_captures_in_lambda(condition, outer_env, bound, span)?;
+                self.forbid_unique_captures_in_block(then_branch, outer_env, bound)?;
+                if let Some(eb) = else_branch {
+                    self.forbid_unique_captures_in_block(eb, outer_env, bound)?;
+                }
+            }
+            Expr::Match { target, arms } => {
+                self.forbid_unique_captures_in_lambda(target, outer_env, bound, span)?;
+                for arm in arms {
+                    self.forbid_unique_captures_in_lambda(&arm.body, outer_env, bound, span)?;
+                }
+            }
+            Expr::Block(b) => self.forbid_unique_captures_in_block(b, outer_env, bound)?,
+            Expr::Lambda { params, body } => {
+                let mut inner_bound = bound.to_vec();
+                for p in params {
+                    inner_bound.push(p.name.as_str());
+                }
+                self.forbid_unique_captures_in_lambda(body, outer_env, &inner_bound, span)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn forbid_unique_captures_in_block(
+        &self,
+        block: &Block,
+        outer_env: &HashMap<String, VarBinding>,
+        bound: &[&str],
+    ) -> Result<(), TypeError> {
+        let mut local_bound: Vec<&str> = bound.to_vec();
+        for stmt in &block.statements {
+            match &stmt.node {
+                Statement::Let { name, value, .. } => {
+                    self.forbid_unique_captures_in_lambda(value, outer_env, &local_bound, &stmt.span)?;
+                    local_bound.push(name.as_str());
+                }
+                Statement::Expr(e)
+                | Statement::Assignment { value: e, .. }
+                | Statement::Return(Some(e))
+                | Statement::Spawn(e) => {
+                    self.forbid_unique_captures_in_lambda(e, outer_env, &local_bound, &stmt.span)?;
+                }
+                Statement::Sync(b) => {
+                    self.forbid_unique_captures_in_block(b, outer_env, &local_bound)?;
+                }
+                Statement::While { condition, body } => {
+                    self.forbid_unique_captures_in_lambda(condition, outer_env, &local_bound, &stmt.span)?;
+                    self.forbid_unique_captures_in_block(body, outer_env, &local_bound)?;
+                }
+                Statement::Return(None) | Statement::Break | Statement::Continue => {}
+            }
         }
         Ok(())
     }

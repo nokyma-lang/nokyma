@@ -432,6 +432,35 @@ impl TypeChecker {
         }
 
         if let (
+            TypeExpr::Fn {
+                params: exp_params,
+                ret: exp_ret,
+            },
+            TypeExpr::Fn {
+                params: act_params,
+                ret: act_ret,
+            },
+        ) = (&resolved_exp, &resolved_act)
+        {
+            if exp_params.len() != act_params.len() {
+                return Err(TypeError {
+                    message: format!(
+                        "Incompatibilidad de tipos de función: se esperaban {} parámetros ({}), pero se recibieron {} ({})",
+                        exp_params.len(),
+                        crate::i18n::type_to_string(expected),
+                        act_params.len(),
+                        crate::i18n::type_to_string(actual),
+                    ),
+                    span: span.clone(),
+                });
+            }
+            for (ep, ap) in exp_params.iter().zip(act_params.iter()) {
+                self.expect_type(ep, ap, span)?;
+            }
+            return self.expect_type(exp_ret, act_ret, span);
+        }
+
+        if let (
             TypeExpr::Simple {
                 qualifier: exp_qual,
                 name: exp_name,
@@ -457,13 +486,6 @@ impl TypeChecker {
                 return Ok(());
             }
             if exp_name == "Map" && act_name == "Map" && (exp_gen.is_empty() || act_gen.is_empty()) {
-                return Ok(());
-            }
-            if exp_name == act_name
-                && (exp_gen.is_empty() || act_gen.is_empty())
-                && (self.struct_generics.contains_key(exp_name)
-                    || self.enum_generics.contains_key(exp_name))
-            {
                 return Ok(());
             }
             if exp_name == act_name && exp_gen.len() == act_gen.len() {
@@ -527,6 +549,13 @@ impl TypeChecker {
             TypeExpr::Channel(inner) => {
                 TypeExpr::Channel(Box::new(Self::substitute_type(inner, subst)))
             }
+            TypeExpr::Fn { params, ret } => TypeExpr::Fn {
+                params: params
+                    .iter()
+                    .map(|p| Self::substitute_type(p, subst))
+                    .collect(),
+                ret: Box::new(Self::substitute_type(ret, subst)),
+            },
             other => other.clone(),
         }
     }
@@ -571,6 +600,21 @@ impl TypeChecker {
             }
             (TypeExpr::Channel(pi), TypeExpr::Channel(ai)) => {
                 Self::unify_generic_type(pi, ai, type_params, subst);
+            }
+            (
+                TypeExpr::Fn {
+                    params: pp,
+                    ret: pr,
+                },
+                TypeExpr::Fn {
+                    params: ap,
+                    ret: ar,
+                },
+            ) if pp.len() == ap.len() => {
+                for (p, a) in pp.iter().zip(ap.iter()) {
+                    Self::unify_generic_type(p, a, type_params, subst);
+                }
+                Self::unify_generic_type(pr, ar, type_params, subst);
             }
             _ => {}
         }

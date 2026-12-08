@@ -88,6 +88,10 @@ pub fn format_type_expr(ty: &TypeExpr) -> String {
             }
         }
         TypeExpr::Channel(inner) => format!("Channel[{}]", format_type_expr(inner)),
+        TypeExpr::Fn { params, ret } => {
+            let ps: Vec<String> = params.iter().map(format_type_expr).collect();
+            format!("Fn({}) -> {}", ps.join(", "), format_type_expr(ret))
+        }
         TypeExpr::Sum(variants) => {
             let vs: Vec<String> = variants
                 .iter()
@@ -169,6 +173,12 @@ fn collect_caps_from_type(ty: &TypeExpr, out: &mut BTreeSet<String>) {
             }
         }
         TypeExpr::Channel(inner) => collect_caps_from_type(inner, out),
+        TypeExpr::Fn { params, ret } => {
+            for p in params {
+                collect_caps_from_type(p, out);
+            }
+            collect_caps_from_type(ret, out);
+        }
         TypeExpr::Sum(variants) => {
             for v in variants {
                 for p in &v.parameters {

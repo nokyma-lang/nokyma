@@ -128,6 +128,31 @@ impl Parser {
 
         let name = self.expect_identifier()?;
 
+        // Tipo función tipado `Fn(T1, T2) -> R`
+        if qualifier.is_none() && name == "Fn" && self.match_token(Token::LParen) {
+            let mut params = Vec::new();
+            while !self.check(Token::RParen) && !self.is_at_end() {
+                params.push(self.parse_type_expr()?);
+                if !self.match_token(Token::Comma) {
+                    break;
+                }
+            }
+            self.expect(Token::RParen)?;
+            let ret = if self.match_token(Token::Arrow) {
+                self.parse_type_expr()?
+            } else {
+                TypeExpr::Simple {
+                    qualifier: None,
+                    name: "Unit".into(),
+                    generics: vec![],
+                }
+            };
+            return Ok(TypeExpr::Fn {
+                params,
+                ret: Box::new(ret),
+            });
+        }
+
         // Si no hay calificador ni genéricos `[T]` y sigue `(` o `|`, es un Tipo Suma (ADT)
         if qualifier.is_none() && (self.check(Token::LParen) || self.check(Token::Bar)) {
             let mut variants = Vec::new();

@@ -2094,9 +2094,9 @@ fn map_merge_str(base: Map[String, String], override_map: Map[String, String]) -
 /// Returns the first element of `xs` or `fallback` when the list is empty.
 fn first_or(xs: List[T], fallback: T) -> T
 /// Applies closure `f` to every element of `xs` and returns a new list.
-fn list_map(xs: List[A], f: Fn) -> List[B]
+fn list_map(xs: List[A], f: Fn(A) -> B) -> List[B]
 /// Keeps only elements of `xs` for which predicate closure `pred` returns true.
-fn list_filter(xs: List[T], pred: Fn) -> List[T]
+fn list_filter(xs: List[T], pred: Fn(T) -> Bool) -> List[T]
 ```
 
 ### std/concurrency.nk

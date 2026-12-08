@@ -99,7 +99,7 @@ fn main() -> Int {
 #[test]
 fn p11_03_closures_with_lexical_captures_and_higher_order_generics() {
     let src = r#"
-fn list_map[A, B](xs: List[A], f: Fn) -> List[B] {
+fn list_map[A, B](xs: List[A], f: Fn(A) -> B) -> List[B] {
     let mut out: List[B] = []
     let mut i = 0
     while i < xs.length {
@@ -109,7 +109,7 @@ fn list_map[A, B](xs: List[A], f: Fn) -> List[B] {
     return out
 }
 
-fn list_filter[T](xs: List[T], pred: Fn) -> List[T] {
+fn list_filter[T](xs: List[T], pred: Fn(T) -> Bool) -> List[T] {
     let mut out: List[T] = []
     let mut i = 0
     while i < xs.length {
@@ -138,7 +138,7 @@ fn main() -> Int {
 fn p11_03_formatter_preserves_generics_and_lambdas_idempotently() {
     let src = r#"struct Box[T] { value: T }
 type Maybe[T] = Some(T) | None
-fn apply[T](x: T, f: Fn) -> T {
+fn apply[T](x: T, f: Fn(T) -> T) -> T {
     let g = (v: T) => f(v)
     return g(x)
 }
@@ -148,6 +148,6 @@ fn apply[T](x: T, f: Fn) -> T {
     assert_eq!(fmt1, fmt2, "formatter must be idempotent");
     assert!(fmt1.contains("struct Box[T]"));
     assert!(fmt1.contains("type Maybe[T] = Some(T) | None"));
-    assert!(fmt1.contains("fn apply[T](x: T, f: Fn) -> T"));
+    assert!(fmt1.contains("fn apply[T](x: T, f: Fn(T) -> T) -> T"));
     assert!(fmt1.contains("(v: T) => f(v)"));
 }

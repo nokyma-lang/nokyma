@@ -651,20 +651,39 @@ impl TypeChecker {
 
                         if let Some(binding) = env.get(func_name).cloned() {
                             let resolved = self.resolve_base_type(&binding.ty);
-                            if matches!(resolved, TypeExpr::Simple { ref name, .. } if name == "Fn" || name == "Unknown")
-                            {
-                                let _ =
+                            if let TypeExpr::Fn { params, ret } = resolved {
+                                let total_args = 1 + args.len();
+                                if params.len() != total_args {
+                                    return Err(TypeError {
+                                        message: format!(
+                                            "Número incorrecto de argumentos al invocar '{}' en pipeline: esperados {}, encontrados {}",
+                                            func_name,
+                                            params.len(),
+                                            total_args
+                                        ),
+                                        span: span.clone(),
+                                    });
+                                }
+                                let left_ty =
                                     self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
-                                for arg_expr in args {
-                                    let _ = self.infer_expr(
+                                self.expect_type(&params[0], &left_ty, span)?;
+                                if Self::is_unique_type(&params[0]) {
+                                    self.consume_expr_if_unique(left, env, span)?;
+                                }
+                                for (arg_expr, expected_ty) in args.iter().zip(params.iter().skip(1)) {
+                                    let arg_ty = self.infer_expr(
                                         arg_expr,
                                         env,
                                         fn_return_type,
                                         loop_depth,
                                         span,
                                     )?;
+                                    self.expect_type(expected_ty, &arg_ty, span)?;
+                                    if Self::is_unique_type(expected_ty) {
+                                        self.consume_expr_if_unique(arg_expr, env, span)?;
+                                    }
                                 }
-                                return Ok(Self::simple_type("Unknown"));
+                                return Ok(*ret);
                             }
                         }
 
@@ -682,7 +701,11 @@ impl TypeChecker {
             }
 
             Expr::Lambda { params, body } => {
+                let bound_names: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
+                self.forbid_unique_captures_in_lambda(body, env, &bound_names, span)?;
+
                 let mut lambda_env = env.clone();
+                let mut param_tys = Vec::with_capacity(params.len());
                 for p in params {
                     let mut ty = p.type_expr.clone();
                     if let Some(qual) = &p.qualifier {
@@ -693,6 +716,7 @@ impl TypeChecker {
                             *qualifier = Some(qual.clone());
                         }
                     }
+                    param_tys.push(ty.clone());
                     lambda_env.insert(
                         p.name.clone(),
                         VarBinding {
@@ -703,8 +727,11 @@ impl TypeChecker {
                     );
                 }
                 let unknown_ret = Self::simple_type("Unknown");
-                let _ = self.infer_expr(body, &mut lambda_env, &unknown_ret, 0, span)?;
-                Ok(Self::simple_type("Fn"))
+                let ret_ty = self.infer_expr(body, &mut lambda_env, &unknown_ret, 0, span)?;
+                Ok(TypeExpr::Fn {
+                    params: param_tys,
+                    ret: Box::new(ret_ty),
+                })
             }
 
             Expr::Call { callee, args } => {
@@ -839,18 +866,32 @@ impl TypeChecker {
                             });
                         }
                         let resolved = self.resolve_base_type(&binding.ty);
-                        if matches!(resolved, TypeExpr::Simple { ref name, .. } if name == "Fn" || name == "Unknown")
-                        {
-                            for arg_expr in args {
-                                let _ = self.infer_expr(
+                        if let TypeExpr::Fn { params, ret } = resolved {
+                            if params.len() != args.len() {
+                                return Err(TypeError {
+                                    message: format!(
+                                        "Número incorrecto de argumentos al invocar '{}': esperados {}, encontrados {}",
+                                        func_name,
+                                        params.len(),
+                                        args.len()
+                                    ),
+                                    span: span.clone(),
+                                });
+                            }
+                            for (arg_expr, expected_ty) in args.iter().zip(params.iter()) {
+                                let arg_ty = self.infer_expr(
                                     arg_expr,
                                     env,
                                     fn_return_type,
                                     loop_depth,
                                     span,
                                 )?;
+                                self.expect_type(expected_ty, &arg_ty, span)?;
+                                if Self::is_unique_type(expected_ty) {
+                                    self.consume_expr_if_unique(arg_expr, env, span)?;
+                                }
                             }
-                            return Ok(Self::simple_type("Unknown"));
+                            return Ok(*ret);
                         }
                     }
 
