@@ -1,7 +1,9 @@
-//! Implementación pura en Rust sin dependencias de **SHA-512 (FIPS 180-4)** y
-//! **Ed25519 (RFC 8032)** para firmado asimétrico Zero-Trust de paquetes entre agentes IA.
+//! **SHA-512 (FIPS 180-4)** y **Ed25519 (RFC 8032)** en tiempo constante respaldado por
+//! `ed25519-dalek` + `zeroize` (frontera criptográfica auditada Etapa 1; ver Fase 17.1 para
+//! soberanía verificada formalmente).
 
-use crate::crypto::constant_time_eq_bytes;
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use zeroize::Zeroize;
 
 const K512: [u64; 80] = [
     0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc,
@@ -45,7 +47,9 @@ pub fn sha512_bytes(data: &[u8]) -> [u8; 64] {
     for chunk in padded.chunks_exact(128) {
         let mut w = [0u64; 80];
         for i in 0..16 {
-            w[i] = u64::from_be_bytes(chunk[i * 8..(i + 1) * 8].try_into().unwrap());
+            let mut b = [0u8; 8];
+            b.copy_from_slice(&chunk[i * 8..(i + 1) * 8]);
+            w[i] = u64::from_be_bytes(b);
         }
         for i in 16..80 {
             let s0 = w[i - 15].rotate_right(1) ^ w[i - 15].rotate_right(8) ^ (w[i - 15] >> 7);
@@ -98,376 +102,31 @@ pub fn sha512_bytes(data: &[u8]) -> [u8; 64] {
     out
 }
 
-/* ==================== Aritmética GF(2^255 - 19) y Curva Ed25519 (TweetNaCl / RFC 8032) ==================== */
-
-type Fe = [i64; 16];
-type GePoint = [Fe; 4]; // (X, Y, Z, T) extendidas: X*Y = Z*T
-
-const FE_ZERO: Fe = [0; 16];
-const FE_ONE: Fe = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-
-// d = -121665 / 121666 mod p
-const FE_D: Fe = [
-    0x78a3, 0x1359, 0x4dca, 0x75eb, 0xd8ab, 0x4141, 0x0a4d, 0x0070,
-    0xe898, 0x7779, 0x4079, 0x8cc7, 0xfe73, 0x2b6f, 0x6cee, 0x5203,
-];
-const FE_D2: Fe = [
-    0xf159, 0x26b2, 0x9b94, 0xebd6, 0xb156, 0x8283, 0x149a, 0x00e0,
-    0xd130, 0xeef3, 0x80f2, 0x198e, 0xfce7, 0x56df, 0xd9dc, 0x2406,
-];
-// sqrt(-1) mod p
-const FE_I: Fe = [
-    0xa0b0, 0x4a0e, 0x1b27, 0xc4ee, 0xe478, 0xad2f, 0x1806, 0x2f43,
-    0xd7a7, 0x3dfb, 0x0099, 0x2b4d, 0xdf0b, 0x4fc1, 0x2480, 0x2b83,
-];
-// Punto base B = (Bx, 4/5 mod p)
-const BASE_X: Fe = [
-    0xd51a, 0x8f25, 0x2d60, 0xc956, 0xa7b2, 0x9525, 0xc760, 0x692c,
-    0xdc5c, 0xfdd6, 0xe231, 0xc0a4, 0x53fe, 0xcd6e, 0x36d3, 0x2169,
-];
-const BASE_Y: Fe = [
-    0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666,
-    0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666,
-];
-
-const ORDER_L: [i64; 32] = [
-    0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10,
-];
-
-fn fe_carry(o: &mut Fe) {
-    for i in 0..16 {
-        o[i] += 1 << 16;
-        let c = o[i] >> 16;
-        if i < 15 {
-            o[i + 1] += c - 1;
-        } else {
-            o[0] += 38 * (c - 1);
-        }
-        o[i] -= c << 16;
-    }
-}
-
-fn fe_add(a: &Fe, b: &Fe) -> Fe {
-    let mut o = FE_ZERO;
-    for i in 0..16 {
-        o[i] = a[i] + b[i];
-    }
-    o
-}
-
-fn fe_sub(a: &Fe, b: &Fe) -> Fe {
-    let mut o = FE_ZERO;
-    for i in 0..16 {
-        o[i] = a[i] - b[i];
-    }
-    o
-}
-
-fn fe_mul(a: &Fe, b: &Fe) -> Fe {
-    let mut t = [0i64; 31];
-    for i in 0..16 {
-        for j in 0..16 {
-            t[i + j] += a[i] * b[j];
-        }
-    }
-    for i in 0..15 {
-        t[i] += 38 * t[i + 16];
-    }
-    let mut o = FE_ZERO;
-    o.copy_from_slice(&t[..16]);
-    fe_carry(&mut o);
-    fe_carry(&mut o);
-    o
-}
-
-fn fe_sq(a: &Fe) -> Fe {
-    fe_mul(a, a)
-}
-
-fn fe_inv(a: &Fe) -> Fe {
-    let mut c = *a;
-    for i in (0..=253).rev() {
-        c = fe_sq(&c);
-        if i != 2 && i != 4 {
-            c = fe_mul(&c, a);
-        }
-    }
-    c
-}
-
-fn fe_pow2523(a: &Fe) -> Fe {
-    let mut c = *a;
-    for i in (0..=250).rev() {
-        c = fe_sq(&c);
-        if i != 1 {
-            c = fe_mul(&c, a);
-        }
-    }
-    c
-}
-
-fn fe_unpack(s: &[u8; 32]) -> Fe {
-    let mut o = FE_ZERO;
-    for i in 0..16 {
-        o[i] = (s[2 * i] as i64) + ((s[2 * i + 1] as i64) << 8);
-    }
-    o[15] &= 0x7fff;
-    o
-}
-
-fn fe_pack(n: &Fe) -> [u8; 32] {
-    let mut t = *n;
-    fe_carry(&mut t);
-    fe_carry(&mut t);
-    fe_carry(&mut t);
-    let mut m = FE_ZERO;
-    for _ in 0..2 {
-        m[0] = t[0] - 0xffed;
-        for i in 1..15 {
-            m[i] = t[i] - 0xffff - ((m[i - 1] >> 16) & 1);
-            m[i - 1] &= 0xffff;
-        }
-        m[15] = t[15] - 0x7fff - ((m[14] >> 16) & 1);
-        let b = (m[15] >> 16) & 1;
-        m[14] &= 0xffff;
-        for i in 0..16 {
-            t[i] = if b == 0 { m[i] } else { t[i] };
-        }
-    }
-    let mut out = [0u8; 32];
-    for i in 0..16 {
-        out[2 * i] = (t[i] & 0xff) as u8;
-        out[2 * i + 1] = ((t[i] >> 8) & 0xff) as u8;
-    }
-    out
-}
-
-fn fe_eq(a: &Fe, b: &Fe) -> bool {
-    let pa = fe_pack(a);
-    let pb = fe_pack(b);
-    constant_time_eq_bytes(&pa, &pb)
-}
-
-fn fe_parity(a: &Fe) -> u8 {
-    fe_pack(a)[0] & 1
-}
-
-fn ge_neutral() -> GePoint {
-    [FE_ZERO, FE_ONE, FE_ONE, FE_ZERO]
-}
-
-fn ge_base() -> GePoint {
-    [BASE_X, BASE_Y, FE_ONE, fe_mul(&BASE_X, &BASE_Y)]
-}
-
-fn ge_add(p: &GePoint, q: &GePoint) -> GePoint {
-    let a = fe_mul(&fe_sub(&p[1], &p[0]), &fe_sub(&q[1], &q[0]));
-    let b = fe_mul(&fe_add(&p[1], &p[0]), &fe_add(&q[1], &q[0]));
-    let c = fe_mul(&fe_mul(&p[3], &q[3]), &FE_D2);
-    let d = fe_mul(&p[2], &q[2]);
-    let d2 = fe_add(&d, &d);
-    let e = fe_sub(&b, &a);
-    let f = fe_sub(&d2, &c);
-    let g = fe_add(&d2, &c);
-    let h = fe_add(&b, &a);
-    [fe_mul(&e, &f), fe_mul(&h, &g), fe_mul(&g, &f), fe_mul(&e, &h)]
-}
-
-fn ge_scalarmult(p: &GePoint, s: &[u8; 32]) -> GePoint {
-    let mut q = ge_neutral();
-    let mut cur = *p;
-    for i in 0..256 {
-        let bit = (s[i >> 3] >> (i & 7)) & 1;
-        if bit == 1 {
-            q = ge_add(&q, &cur);
-        }
-        cur = ge_add(&cur, &cur);
-    }
-    q
-}
-
-fn ge_pack(p: &GePoint) -> [u8; 32] {
-    let zi = fe_inv(&p[2]);
-    let tx = fe_mul(&p[0], &zi);
-    let ty = fe_mul(&p[1], &zi);
-    let mut r = fe_pack(&ty);
-    r[31] ^= fe_parity(&tx) << 7;
-    r
-}
-
-fn ge_unpack_neg(s: &[u8; 32]) -> Option<GePoint> {
-    let y = fe_unpack(s);
-    // Rechazar codificaciones Y no canónicas >= p (RFC 8032 §5.1.3)
-    let mut y_canon = fe_pack(&y);
-    y_canon[31] |= s[31] & 0x80;
-    if !constant_time_eq_bytes(&y_canon, s) {
-        return None;
-    }
-
-    let y2 = fe_sq(&y);
-    let u = fe_sub(&y2, &FE_ONE);
-    let v = fe_add(&fe_mul(&y2, &FE_D), &FE_ONE);
-    let v3 = fe_mul(&v, &fe_sq(&v));
-    let v7 = fe_mul(&v3, &fe_sq(&v3));
-    let v7 = fe_mul(&v7, &v); // wait: v3 * v3^2 = v^9 -> fix: u * v^3 * (u * v^7)^((p-5)/8)
-    let _ = v7;
-
-    let v2 = fe_sq(&v);
-    let v4 = fe_sq(&v2);
-    let v7_exact = fe_mul(&v3, &v4);
-    let uv3 = fe_mul(&u, &v3);
-    let uv7 = fe_mul(&u, &v7_exact);
-    let mut x = fe_mul(&uv3, &fe_pow2523(&uv7));
-
-    let vx2 = fe_mul(&v, &fe_sq(&x));
-    if !fe_eq(&vx2, &u) {
-        let neg_u = fe_sub(&FE_ZERO, &u);
-        if fe_eq(&vx2, &neg_u) {
-            x = fe_mul(&x, &FE_I);
-        } else {
-            return None;
-        }
-    }
-
-    let sign_bit = (s[31] >> 7) & 1;
-    if fe_parity(&x) == 0 && sign_bit == 1 {
-        let x_bytes = fe_pack(&x);
-        if x_bytes == [0u8; 32] {
-            return None;
-        }
-    }
-    if fe_parity(&x) != sign_bit {
-        x = fe_sub(&FE_ZERO, &x);
-    }
-
-    Some([x, y, FE_ONE, fe_mul(&x, &y)])
-}
-
-fn mod_l(x: &mut [i64; 64]) -> [u8; 32] {
-    for i in (32..=63).rev() {
-        let mut carry = 0i64;
-        for j in (i - 32)..(i - 12) {
-            x[j] += carry - 16 * x[i] * ORDER_L[j - (i - 32)];
-            carry = (x[j] + 128) >> 8;
-            x[j] -= carry << 8;
-        }
-        x[i - 12] += carry;
-        x[i] = 0;
-    }
-    let mut carry = 0i64;
-    for j in 0..32 {
-        x[j] += carry - (x[31] >> 4) * ORDER_L[j];
-        carry = x[j] >> 8;
-        x[j] &= 0xff;
-    }
-    for j in 0..32 {
-        x[j] -= carry * ORDER_L[j];
-    }
-    let mut out = [0u8; 32];
-    for i in 0..32 {
-        x[i + 1] += x[i] >> 8;
-        out[i] = (x[i] & 0xff) as u8;
-    }
-    out
-}
-
-fn reduce_64_mod_l(hash: &[u8; 64]) -> [u8; 32] {
-    let mut x = [0i64; 64];
-    for i in 0..64 {
-        x[i] = hash[i] as i64;
-    }
-    mod_l(&mut x)
-}
-
-/// Comprueba que un escalar `S` de 32 bytes sea estrictamente `< L` (anti-maleabilidad RFC 8032 §5.1.3).
-fn scalar_is_canonical(s: &[u8; 32]) -> bool {
-    for i in (0..32).rev() {
-        let lim = ORDER_L[i] as u8;
-        if s[i] < lim {
-            return true;
-        }
-        if s[i] > lim {
-            return false;
-        }
-    }
-    false
-}
-
-/// Deriva la clave pública Ed25519 de 32 bytes a partir de una semilla privada de 32 bytes.
+/// Deriva la clave pública Ed25519 (32 bytes) desde una semilla privada de 32 bytes (RFC 8032)
+/// usando aritmética en tiempo constante (`ed25519-dalek`) y borrado seguro (`zeroize`).
 pub fn ed25519_public_from_seed(seed: &[u8; 32]) -> [u8; 32] {
-    let h = sha512_bytes(seed);
-    let mut a = [0u8; 32];
-    a.copy_from_slice(&h[..32]);
-    a[0] &= 248;
-    a[31] &= 127;
-    a[31] |= 64;
-    let pub_pt = ge_scalarmult(&ge_base(), &a);
-    ge_pack(&pub_pt)
+    let mut seed_copy = *seed;
+    let signing = SigningKey::from_bytes(&seed_copy);
+    let pk = signing.verifying_key().to_bytes();
+    seed_copy.zeroize();
+    pk
 }
 
-/// Firma determinista Ed25519 (RFC 8032) de 64 bytes `(R || S)`.
+/// Firma un mensaje `msg` con Ed25519 (RFC 8032) en tiempo constante y limpia la semilla en memoria.
 pub fn ed25519_sign_bytes(seed: &[u8; 32], msg: &[u8]) -> [u8; 64] {
-    let h = sha512_bytes(seed);
-    let mut a = [0u8; 32];
-    a.copy_from_slice(&h[..32]);
-    a[0] &= 248;
-    a[31] &= 127;
-    a[31] |= 64;
-
-    let pub_bytes = ge_pack(&ge_scalarmult(&ge_base(), &a));
-
-    let mut r_in = Vec::with_capacity(32 + msg.len());
-    r_in.extend_from_slice(&h[32..64]);
-    r_in.extend_from_slice(msg);
-    let r_scalar = reduce_64_mod_l(&sha512_bytes(&r_in));
-    let r_bytes = ge_pack(&ge_scalarmult(&ge_base(), &r_scalar));
-
-    let mut k_in = Vec::with_capacity(64 + msg.len());
-    k_in.extend_from_slice(&r_bytes);
-    k_in.extend_from_slice(&pub_bytes);
-    k_in.extend_from_slice(msg);
-    let k_scalar = reduce_64_mod_l(&sha512_bytes(&k_in));
-
-    let mut x = [0i64; 64];
-    for i in 0..32 {
-        x[i] = r_scalar[i] as i64;
-    }
-    for i in 0..32 {
-        for j in 0..32 {
-            x[i + j] += (k_scalar[i] as i64) * (a[j] as i64);
-        }
-    }
-    let s_bytes = mod_l(&mut x);
-
-    let mut sig = [0u8; 64];
-    sig[..32].copy_from_slice(&r_bytes);
-    sig[32..].copy_from_slice(&s_bytes);
+    let mut seed_copy = *seed;
+    let signing = SigningKey::from_bytes(&seed_copy);
+    let sig = signing.sign(msg).to_bytes();
+    seed_copy.zeroize();
     sig
 }
 
-/// Verifica una firma Ed25519 de 64 bytes frente a `pubkey` (32 bytes) y `msg` (`[S]B == R + [k]A`).
+/// Verifica estrictamente una firma Ed25519 de 64 bytes (`verify_strict`: rechaza `S` maleable y
+/// puntos de orden pequeño según Wycheproof / RFC 8032).
 pub fn ed25519_verify_bytes(pubkey: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
-    let r_bytes: [u8; 32] = sig[..32].try_into().unwrap();
-    let s_bytes: [u8; 32] = sig[32..].try_into().unwrap();
-
-    if !scalar_is_canonical(&s_bytes) {
-        return false;
-    }
-    let Some(a_pt) = ge_unpack_neg(pubkey) else {
+    let Ok(vk) = VerifyingKey::from_bytes(pubkey) else {
         return false;
     };
-    let Some(r_pt) = ge_unpack_neg(&r_bytes) else {
-        return false;
-    };
-
-    let mut k_in = Vec::with_capacity(64 + msg.len());
-    k_in.extend_from_slice(&r_bytes);
-    k_in.extend_from_slice(pubkey);
-    k_in.extend_from_slice(msg);
-    let k_scalar = reduce_64_mod_l(&sha512_bytes(&k_in));
-
-    let lhs = ge_pack(&ge_scalarmult(&ge_base(), &s_bytes));
-    let rhs = ge_pack(&ge_add(&r_pt, &ge_scalarmult(&a_pt, &k_scalar)));
-    constant_time_eq_bytes(&lhs, &rhs)
+    let signature = Signature::from_bytes(sig);
+    vk.verify_strict(msg, &signature).is_ok()
 }

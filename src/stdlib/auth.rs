@@ -8,7 +8,7 @@ use crate::i18n::Lang;
 use crate::runtime::vm::Value;
 use nokyma_json::escape_json_str;
 use nokyma_sec::jwt::{
-    JwtClaims, jwt_sign_eddsa, jwt_sign_hs256, jwt_verify_eddsa, jwt_verify_hs256,
+    AuthError, JwtClaims, jwt_sign_eddsa, jwt_sign_hs256, jwt_verify_eddsa, jwt_verify_hs256,
     pbkdf2_sha256_hash, pbkdf2_sha256_verify,
 };
 use std::collections::BTreeMap;
@@ -25,7 +25,7 @@ fn clock_now_secs(val: Option<&Value>, fn_name: &str) -> Result<i64, String> {
     }
 }
 
-fn verify_outcome_to_map(res: Result<JwtClaims, String>) -> Value {
+fn verify_outcome_to_map(res: Result<JwtClaims, AuthError>) -> Value {
     let mut m = BTreeMap::new();
     match res {
         Ok(c) => {
@@ -42,7 +42,7 @@ fn verify_outcome_to_map(res: Result<JwtClaims, String>) -> Value {
             m.insert("roles".into(), Value::String(String::new()));
             m.insert("scopes".into(), Value::String(String::new()));
             m.insert("exp".into(), Value::String("0".into()));
-            m.insert("error".into(), Value::String(e));
+            m.insert("error".into(), Value::String(e.as_code().to_string()));
         }
     }
     Value::Map(m)

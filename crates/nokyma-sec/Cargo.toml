@@ -9,3 +9,6 @@ homepage.workspace = true
 
 [dependencies]
 nokyma-json = { path = "../nokyma-json" }
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
+zeroize = "1"
+getrandom = "0.2"
