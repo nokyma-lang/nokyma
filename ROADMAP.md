@@ -16,8 +16,7 @@ Every phase from **Phase 21 onward** is governed by explicit **Continuity Gates 
 
 ```mermaid
 flowchart LR
-    P1_20["Phases 1–20 ✅ COMPLETED<br/>Compiler, VM, AOT, --emit-rust,<br/>Perceus, MCP, LSP, i18n, CQRS,<br/>Audited Crypto, Perf & Hygiene"]
-    P21["Phase 21 · Cleanup<br/>Remove root demo/<br/>(tests/fixtures/)"]
+    P1_21["Phases 1–21 ✅ COMPLETED<br/>Compiler, VM, AOT, --emit-rust,<br/>Perceus, MCP, LSP, i18n, CQRS,<br/>Audited Crypto, Perf, Hygiene &amp; Fixtures"]
     P22["Phase 22 · Gate A<br/>Green Playground CI,<br/>Version Pins & Crypto Precision"]
     P23["Phase 23 · Gate B<br/>OS Sandbox Isolation<br/>& HTTP Hardening"]
     P24["Phase 24 · Demo UX<br/>Interactive Browser PetShop<br/>(USER & ADMIN RBAC)"]
@@ -25,8 +24,7 @@ flowchart LR
     P26["Phase 26 · Agent UX<br/>Full-Cycle MCP, Incremental<br/>Inspect & Actionable Fix-Its"]
     P27["Phase 27 · Gate D/E<br/>Backend Parity Matrix<br/>& Workload SLOs"]
 
-    P1_20 --> P21
-    P21 --> P22
+    P1_21 --> P22
     P22 --> P23
     P22 --> P24
     P23 --> P25
@@ -36,11 +34,10 @@ flowchart LR
 
 ---
 
-## Active Roadmap (Phases 21–27 🚧)
+## Active Roadmap (Phases 22–27 🚧)
 
 | Phase / Gate | Repository | Milestone & Issues | Exit Criterion |
 | :--- | :--- | :--- | :--- |
-| **Phase 21** — Remove Root `demo/` | `nokyma` | [Milestone #19](https://github.com/nokyma-lang/nokyma/milestone/19): [#81](https://github.com/nokyma-lang/nokyma/issues/81), [#82](https://github.com/nokyma-lang/nokyma/issues/82), [#83](https://github.com/nokyma-lang/nokyma/issues/83) | All 11 integration tests and CI use minimal `tests/fixtures/`; root `demo/` deleted; `nokyma-examples` is the single source of truth for user examples. |
 | **Phase 22 (Gate A)** — Integrity & Alignment | `nokyma`, `nokyma-playground`, `nokyma-examples` | `nokyma` [M#20](https://github.com/nokyma-lang/nokyma/milestone/20) ([#84](https://github.com/nokyma-lang/nokyma/issues/84), [#85](https://github.com/nokyma-lang/nokyma/issues/85)); `playground` [M#5](https://github.com/nokyma-lang/nokyma-playground/milestone/5) ([#6](https://github.com/nokyma-lang/nokyma-playground/issues/6), [#7](https://github.com/nokyma-lang/nokyma-playground/issues/7)); `examples` [M#4](https://github.com/nokyma-lang/nokyma-examples/milestone/4) ([#5](https://github.com/nokyma-lang/nokyma-examples/issues/5)) | Playground streaming test fixed & all 3 CIs 100% green; exact `nokymac` release + SHA256 pinned across Dockerfiles; zero version/primitive/doc drift; internal-evidence security framing. |
 | **Phase 23 (Gate B)** — OS Sandbox & HTTP Hardening | `nokyma-playground` | [Milestone #6](https://github.com/nokyma-lang/nokyma-playground/milestone/6): [#8](https://github.com/nokyma-lang/nokyma-playground/issues/8), [#9](https://github.com/nokyma-lang/nokyma-playground/issues/9), [#10](https://github.com/nokyma-lang/nokyma-playground/issues/10), [#11](https://github.com/nokyma-lang/nokyma-playground/issues/11) | Uniform fail-closed OS isolation for VM and AOT; `execve`/`openat` closed via namespaces/rootfs/Landlock + per-job `pids.max`; true Slowloris deadline, strict RFC 9112 TE/trailers, bounded LRU limiter & red-team suite. |
 | **Phase 24** — Browser PetShop (`USER` & `ADMIN`) | `nokyma-examples` | [Milestone #5](https://github.com/nokyma-lang/nokyma-examples/milestone/5): [#6](https://github.com/nokyma-lang/nokyma-examples/issues/6), [#7](https://github.com/nokyma-lang/nokyma-examples/issues/7), [#8](https://github.com/nokyma-lang/nokyma-examples/issues/8) | `docker compose up` serves an interactive browser UI at `http://localhost:8080` with `POST /auth/login`, `USER` (pet seeker) vs `ADMIN` (space manager) RBAC, live CQRS dashboard & full E2E coverage (`401`/`403`/`200`). |
@@ -50,7 +47,7 @@ flowchart LR
 
 ---
 
-## Completed Milestones (Phases 1–20 ✅)
+## Completed Milestones (Phases 1–21 ✅)
 
 | Phase / Milestone | Verified Deliverables |
 | :--- | :--- |
@@ -66,3 +63,4 @@ flowchart LR
 | **Phases 16–17** | `--emit-rust` enterprise escape hatch, `llms.txt` failure-first corpus, Wycheproof Ed25519 test vectors & optional experimental zero-dep crypto/TLS isolation. |
 | **Phases 18–19** | VM memory optimization, `Map` hash table optimization, zero-copy JSON AOT, isolated `/usr/bin/time` RSS measurement, and performance regression gates. |
 | **Phase 20 (`v1.1.0+`)** | Engineering hygiene (`rustfmt` + `clippy -D warnings` in CI), user generic ADTs & `Result[T, E]`, AOT per-task `setjmp` isolation, MongoDB SCRAM-SHA-256 auth, `NK0203` out-of-root import diagnostics, `suggested_fix` improvements, PetShop fail-closed `NOKYMA_STAGE=prod` + decoupled Outbox relay, and bilingual EN/ES `docs/` standardization. |
+| **Phase 21 (`#81`–`#83`)** | Migrated all 12 compiler integration test suites and CI workflows to minimal `tests/fixtures/`, updated `docgen` and CLI default doc target to `std`, deleted root `demo/`, and established [`nokyma-examples`](https://github.com/nokyma-lang/nokyma-examples) as the single source of truth for user examples. |
