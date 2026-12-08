@@ -1,36 +1,488 @@
 {
-  "suite": "nokyma-multi-llm-evals-v1",
+  "suite": "nokyma-enterprise-llm-evals-v2",
+  "version": "2.0.0",
   "system_prompt": "docs/ai_ready/system_prompt_compact.md",
+  "task_count": 60,
   "tasks": [
     {
-      "id": "eval_01_pipeline_contracts",
-      "category": "contracts",
-      "prompt": "Write a refined Positive type and a function with requires/ensures using |> pipeline, plus a native test.",
+      "id": "eval_01_money_add_exact",
+      "category": "money_fiscal",
+      "difficulty": "basic",
+      "security_focus": "no_float_money",
+      "prompt": "Add 12.50 EUR and 7.50 EUR using exact integer minor units (no floating point) and verify formatted en-US symbol output is €20.00.",
+      "reference": "test \"money add exact\" {\n    let a = money_from_minor(1250, \"EUR\")\n    let b = money_from_minor(750, \"EUR\")\n    let sum = money_add(a, b)\n    assert(money_format(\"en-US\", sum, \"symbol\") == \"€20.00\", \"exact 20.00 EUR\")\n}\n"
+    },
+    {
+      "id": "eval_02_money_sub_minor",
+      "category": "money_fiscal",
+      "difficulty": "basic",
+      "security_focus": "no_float_money",
+      "prompt": "Subtract a 3.75 USD discount from 19.99 USD using exact minor units and assert remaining minor units equal 1624.",
+      "reference": "test \"money sub exact\" {\n    let price = money_from_minor(1999, \"USD\")\n    let disc = money_from_minor(375, \"USD\")\n    let net = money_sub(price, disc)\n    assert(money_minor(net) == 1624, \"1624 cents remaining\")\n    assert(money_currency(net) == \"USD\", \"USD preserved\")\n}\n"
+    },
+    {
+      "id": "eval_03_money_fx_convert",
+      "category": "money_fiscal",
+      "difficulty": "intermediate",
+      "security_focus": "no_float_money",
+      "prompt": "Convert 100.00 EUR to USD at FX rate 1.08 using exact ISO 4217 Money conversion and verify currency and minor units.",
+      "reference": "test \"money fx convert\" {\n    let eur = money_from_minor(10000, \"EUR\")\n    let usd = money_convert(eur, \"1.08\", \"USD\")\n    assert(money_currency(usd) == \"USD\", \"target USD\")\n    assert(money_minor(usd) == 10800, \"108.00 USD exact\")\n}\n"
+    },
+    {
+      "id": "eval_04_money_vat_integer",
+      "category": "money_fiscal",
+      "difficulty": "intermediate",
+      "security_focus": "no_float_money",
+      "prompt": "Compute 21% VAT on an integer-cent order with 10% bulk discount for >= 10 units using half-up integer rounding.",
+      "reference": "fn quote_cents(unit_cents: Int, qty: Int) -> Int\n    requires unit_cents > 0\n    requires qty > 0\n    ensures result > 0\n{\n    let sub = unit_cents * qty\n    let disc = if qty >= 10 { (sub * 90 + 50) / 100 } else { sub }\n    return (disc * 121 + 50) / 100\n}\n\ntest \"vat integer quote\" {\n    assert(quote_cents(5000, 10) == 54450, \"544.50 EUR exact\")\n    assert(quote_cents(1000, 2) == 2420, \"24.20 EUR exact\")\n}\n"
+    },
+    {
+      "id": "eval_05_money_split_penny_safe",
+      "category": "money_fiscal",
+      "difficulty": "enterprise",
+      "security_focus": "no_float_money",
+      "prompt": "Split 1000 cents across 3 recipients without losing any cent (remainder goes to first share) and assert sum equals 1000.",
+      "reference": "fn split_cents(total: Int, n: Int) -> List[Int]\n    requires total >= 0\n    requires n > 0\n{\n    let base = total / n\n    let rem = total - (base * n)\n    let mut out: List[Int] = []\n    let mut i = 0\n    while i < n {\n        let share = if i < rem { base + 1 } else { base }\n        out.push(share)\n        i = i + 1\n    }\n    return out\n}\n\ntest \"penny safe split\" {\n    let parts = split_cents(1000, 3)\n    assert(parts.length == 3, \"3 shares\")\n    assert(parts[0] == 334, \"first gets remainder\")\n    assert(parts[0] + parts[1] + parts[2] == 1000, \"zero cents lost\")\n}\n"
+    },
+    {
+      "id": "eval_06_money_jpy_zero_decimals",
+      "category": "money_fiscal",
+      "difficulty": "basic",
+      "security_focus": "iso4217_precision",
+      "prompt": "Construct 1500 JPY (0-decimal ISO 4217 currency) and verify formatted output and minor units.",
+      "reference": "test \"jpy zero decimal\" {\n    let m = money_from_minor(1500, \"JPY\")\n    assert(money_minor(m) == 1500, \"1500 yen\")\n    assert(money_currency(m) == \"JPY\", \"JPY\")\n    let s = money_format(\"ja-JP\", m, \"symbol\")\n    assert(str_contains(s, \"1,500\"), \"formatted JPY\")\n}\n"
+    },
+    {
+      "id": "eval_07_money_locale_formatting",
+      "category": "money_fiscal",
+      "difficulty": "intermediate",
+      "security_focus": "i18n_money",
+      "prompt": "Format 450 EUR cents in es-ES and en-US locales and verify both contain the currency symbol.",
+      "reference": "test \"money multi locale\" {\n    let m = money_from_minor(450, \"EUR\")\n    let en = money_format(\"en-US\", m, \"symbol\")\n    let es = money_format(\"es-ES\", m, \"symbol\")\n    assert(en == \"€4.50\", \"en-US format\")\n    assert(str_contains(es, \"4,50\"), \"es-ES comma decimal\")\n}\n"
+    },
+    {
+      "id": "eval_08_money_invoice_total",
+      "category": "money_fiscal",
+      "difficulty": "enterprise",
+      "security_focus": "no_float_money",
+      "prompt": "Sum a list of line-item cent amounts and format the total in EUR.",
+      "reference": "fn sum_cents(items: List[Int]) -> Int {\n    let mut acc = 0\n    let mut i = 0\n    while i < items.length {\n        acc = acc + items[i]\n        i = i + 1\n    }\n    return acc\n}\n\ntest \"invoice total cents\" {\n    let tot = sum_cents([1299, 2501, 4200])\n    let m = money_from_minor(tot, \"EUR\")\n    assert(money_minor(m) == 8000, \"80.00 EUR\")\n    assert(money_format(\"en-US\", m, \"symbol\") == \"€80.00\", \"formatted 80.00\")\n}\n"
+    },
+    {
+      "id": "eval_09_jwt_hs256_rbac",
+      "category": "auth_security",
+      "difficulty": "intermediate",
+      "security_focus": "jwt_rbac",
+      "prompt": "Sign an HS256 JWT with ADMIN,WRITER roles using deterministic ClockCap, verify it via std/auth, and check RBAC roles.",
+      "reference": "import \"std/auth.nk\"\n\ntest \"jwt hs256 and rbac\" {\n    let clk = clock_fixed(1770000000000)\n    let tok = jwt_sign_hs256(\"s3cret_key_enterprise\", \"usr_1\", \"ADMIN,WRITER\", \"pets:write\", 120, clk)\n    let ok = match auth_verify_hs256(\"s3cret_key_enterprise\", \"Bearer \" + tok, clk) {\n        AuthResult::AuthOk(p) => auth_has_role(p, \"ADMIN\") and auth_has_scope(p, \"pets:write\") and not auth_has_role(p, \"ROOT\"),\n        AuthResult::AuthErr(_) => false\n    }\n    assert(ok, \"valid JWT with RBAC\")\n}\n"
+    },
+    {
+      "id": "eval_10_jwt_expired_rejected",
+      "category": "auth_security",
+      "difficulty": "intermediate",
+      "security_focus": "jwt_expiry",
+      "prompt": "Verify that an HS256 JWT signed with 60s TTL is rejected as TOKEN_EXPIRED when checked 120s later via ClockCap.",
+      "reference": "import \"std/auth.nk\"\n\ntest \"jwt expired fail closed\" {\n    let t0 = clock_fixed(1770000000000)\n    let tok = jwt_sign_hs256(\"k_exp_secret\", \"usr_2\", \"USER\", \"read\", 60, t0)\n    let t1 = clock_fixed(1770000120000)\n    let code = match auth_verify_hs256(\"k_exp_secret\", tok, t1) {\n        AuthResult::AuthOk(_) => \"\",\n        AuthResult::AuthErr(e) => e\n    }\n    assert(code == \"TOKEN_EXPIRED\", \"expired token must be rejected\")\n}\n"
+    },
+    {
+      "id": "eval_11_jwt_wrong_secret_rejected",
+      "category": "auth_security",
+      "difficulty": "basic",
+      "security_focus": "jwt_signature",
+      "prompt": "Verify that a JWT signed with secret A fails verification under secret B.",
+      "reference": "import \"std/auth.nk\"\n\ntest \"jwt forged secret rejected\" {\n    let clk = clock_fixed(1770000000000)\n    let tok = jwt_sign_hs256(\"secret_A_12345678\", \"usr_3\", \"ADMIN\", \"all\", 300, clk)\n    let rejected = match auth_verify_hs256(\"secret_B_87654321\", tok, clk) {\n        AuthResult::AuthOk(_) => false,\n        AuthResult::AuthErr(_) => true\n    }\n    assert(rejected, \"wrong secret must fail closed\")\n}\n"
+    },
+    {
+      "id": "eval_12_pbkdf2_password_hash",
+      "category": "auth_security",
+      "difficulty": "intermediate",
+      "security_focus": "password_hashing",
+      "prompt": "Hash a password with PBKDF2-HMAC-SHA256, verify the matching password succeeds, and verify a wrong password fails.",
+      "reference": "test \"pbkdf2 hash and verify\" {\n    let h = password_hash(\"CorrectHorseBatteryStaple!\", \"salt_eval_12\", 1000)\n    assert(password_verify(\"CorrectHorseBatteryStaple!\", h), \"matching password\")\n    assert(not password_verify(\"WrongPassword!\", h), \"wrong password rejected\")\n}\n"
+    },
+    {
+      "id": "eval_13_constant_time_eq",
+      "category": "auth_security",
+      "difficulty": "basic",
+      "security_focus": "timing_attack_resistance",
+      "prompt": "Compare two API secrets using constant_time_eq and assert equal secrets match while differing secrets fail.",
+      "reference": "test \"constant time equality\" {\n    assert(constant_time_eq(\"tok_abc_123\", \"tok_abc_123\"), \"equal tokens\")\n    assert(not constant_time_eq(\"tok_abc_123\", \"tok_abc_124\"), \"different tokens\")\n}\n"
+    },
+    {
+      "id": "eval_14_sha256_deterministic_id",
+      "category": "auth_security",
+      "difficulty": "basic",
+      "security_focus": "collision_resistance",
+      "prompt": "Generate a 128-bit (32 hex char) deterministic ID from SHA-256 of an input string.",
+      "reference": "test \"128 bit hex id\" {\n    let digest = sha256(\"order:42:customer:ada\")\n    assert(digest.length == 64, \"sha256 is 64 hex chars\")\n    let id128 = str_slice(digest, 0, 32)\n    assert(id128.length == 32, \"128-bit hex id\")\n}\n"
+    },
+    {
+      "id": "eval_15_auth_bearer_extraction",
+      "category": "auth_security",
+      "difficulty": "basic",
+      "security_focus": "header_parsing",
+      "prompt": "Extract the raw token from an 'Authorization: Bearer <jwt>' header using std/auth.",
+      "reference": "import \"std/auth.nk\"\n\ntest \"extract bearer\" {\n    assert(auth_extract_bearer(\"Bearer abc.def.ghi\") == \"abc.def.ghi\", \"stripped Bearer\")\n    assert(auth_extract_bearer(\"  raw_token  \") == \"raw_token\", \"trimmed raw\")\n}\n"
+    },
+    {
+      "id": "eval_16_auth_error_i18n",
+      "category": "auth_security",
+      "difficulty": "basic",
+      "security_focus": "structured_auth_error",
+      "prompt": "Produce a localized HTTP 403 FORBIDDEN JSON payload in Spanish using auth_error_json_i18n.",
+      "reference": "test \"localized 403 json\" {\n    let j = auth_error_json_i18n(403, \"FORBIDDEN\", \"es\")\n    assert(str_contains(j, \"403\"), \"status 403\")\n    assert(str_contains(j, \"Permisos insuficientes\"), \"Spanish message\")\n}\n"
+    },
+    {
+      "id": "eval_17_env_sandbox_allowlist",
+      "category": "capabilities_confinement",
+      "difficulty": "basic",
+      "security_focus": "least_privilege_env",
+      "prompt": "Create an EnvCap restricted to ['APP_STAGE'] and read its value with default 'dev' using env_get_or.",
+      "reference": "test \"env sandbox allowlist\" {\n    let env = env_sandbox([\"APP_STAGE\"])\n    let stage = env_get_or(env, \"APP_STAGE\", \"dev\")\n    assert(stage.length > 0, \"non-empty stage\")\n}\n"
+    },
+    {
+      "id": "eval_18_clock_fixed_determinism",
+      "category": "capabilities_confinement",
+      "difficulty": "basic",
+      "security_focus": "deterministic_time",
+      "prompt": "Use clock_fixed to guarantee reproducible timestamps and ISO-8601 UTC formatting.",
+      "reference": "test \"deterministic clock\" {\n    let clk = clock_fixed(1770000000000)\n    assert(clock_now_ms(clk) == 1770000000000, \"exact ms\")\n    let iso = i18n_format_iso8601(clock_now_ms(clk), \"UTC\")\n    assert(str_contains(iso, \"2026\"), \"deterministic year\")\n}\n"
+    },
+    {
+      "id": "eval_19_netcap_blocks_ssrf",
+      "category": "capabilities_confinement",
+      "difficulty": "enterprise",
+      "security_focus": "anti_ssrf",
+      "prompt": "Create a NetCap allowing only '127.0.0.1:9999' and verify an HTTP GET to an unauthorized endpoint '169.254.169.254:80' returns HttpErr.",
+      "reference": "test \"netcap blocks ssrf metadata\" {\n    let net = net_sandbox([\"127.0.0.1:9999\"])\n    let blocked = match http_get(net, \"http://169.254.169.254:80/latest/meta-data/\") {\n        HttpResult::HttpOk(_, _) => false,\n        HttpResult::HttpErr(e) => str_contains(e, \"NetCap\")\n    }\n    assert(blocked, \"SSRF metadata endpoint must be blocked by NetCap\")\n}\n"
+    },
+    {
+      "id": "eval_20_fs_readonly_sandbox",
+      "category": "capabilities_confinement",
+      "difficulty": "intermediate",
+      "security_focus": "anti_path_traversal",
+      "prompt": "Open a read-only FsCap confined to 'std' and verify 'auth.nk' exists while a nonexistent file returns false.",
+      "reference": "test \"fs readonly sandbox\" {\n    let fs = fs_readonly(fs_sandbox(\"std\"))\n    assert(fs_exists(fs, \"auth.nk\"), \"auth.nk exists in std\")\n    assert(not fs_exists(fs, \"does_not_exist_999.nk\"), \"missing file is false\")\n}\n"
+    },
+    {
+      "id": "eval_21_prod_secret_guard",
+      "category": "capabilities_confinement",
+      "difficulty": "intermediate",
+      "security_focus": "fail_closed_secrets",
+      "prompt": "Write a function validate_prod_secret(stage, secret) that rejects empty or short (<16) secrets in 'prod' stage.",
+      "reference": "import \"std/result.nk\"\n\nfn validate_prod_secret(stage: String, secret: String) -> StdResult {\n    if stage == \"prod\" {\n        if secret.length < 16 {\n            return StdResult::Err(\"SECRET_TOO_SHORT\")\n        }\n    }\n    return StdResult::Ok(\"ok\")\n}\n\ntest \"prod secret fail closed\" {\n    assert(not result_is_ok(validate_prod_secret(\"prod\", \"short\")), \"short prod secret rejected\")\n    assert(result_is_ok(validate_prod_secret(\"prod\", \"super_secure_prod_secret_2026\")), \"strong prod secret ok\")\n    assert(result_is_ok(validate_prod_secret(\"dev\", \"dev\")), \"dev allowed\")\n}\n"
+    },
+    {
+      "id": "eval_22_fs_read_text_confined",
+      "category": "capabilities_confinement",
+      "difficulty": "intermediate",
+      "security_focus": "confined_io",
+      "prompt": "Read 'result.nk' from the confined read-only 'std' directory and assert it defines 'StdResult'.",
+      "reference": "test \"read confined std file\" {\n    let fs = fs_readonly(fs_sandbox(\"std\"))\n    let content = fs_read_text(fs, \"result.nk\")\n    assert(str_contains(content, \"StdResult\"), \"contains StdResult\")\n}\n"
+    },
+    {
+      "id": "eval_23_env_default_fallback",
+      "category": "capabilities_confinement",
+      "difficulty": "basic",
+      "security_focus": "safe_defaults",
+      "prompt": "Read an unset allowed environment variable with a deterministic default port string '8080'.",
+      "reference": "test \"env fallback port\" {\n    let env = env_sandbox([\"NOKYMA_EVAL_UNSET_PORT\"])\n    let port = env_get_or(env, \"NOKYMA_EVAL_UNSET_PORT\", \"8080\")\n    assert(port == \"8080\", \"default port 8080\")\n}\n"
+    },
+    {
+      "id": "eval_24_netcap_loopback_ephemeral",
+      "category": "capabilities_confinement",
+      "difficulty": "intermediate",
+      "security_focus": "scoped_listener",
+      "prompt": "Bind an ephemeral loopback HTTP listener using net_sandbox(['127.0.0.1:*']) and verify its bound address starts with '127.0.0.1:'.",
+      "reference": "test \"ephemeral loopback bind\" {\n    let net = net_sandbox([\"127.0.0.1:*\"])\n    let srv = http_listen(net, \"127.0.0.1:0\")\n    let addr = http_listener_addr(srv)\n    assert(str_starts_with(addr, \"127.0.0.1:\"), \"loopback address bound\")\n}\n"
+    },
+    {
+      "id": "eval_25_http_router_match_params",
+      "category": "http_routing_parsing",
+      "difficulty": "basic",
+      "security_focus": "no_manual_slicing",
+      "prompt": "Use std/http_router to match '/orders/:id/items/:item_id' and extract both parameters.",
+      "reference": "import \"std/http_router.nk\"\n\ntest \"router params\" {\n    let target = \"/orders/ord-9/items/sku-7?lang=en\"\n    assert(route_match(\"/orders/:id/items/:item_id\", target), \"route matches\")\n    let p = route_params(\"/orders/:id/items/:item_id\", target)\n    assert(map_get_or(p, \"id\", \"\") == \"ord-9\", \"order id\")\n    assert(map_get_or(p, \"item_id\", \"\") == \"sku-7\", \"item id\")\n}\n"
+    },
+    {
+      "id": "eval_26_http_router_query_decode",
+      "category": "http_routing_parsing",
+      "difficulty": "basic",
+      "security_focus": "query_parsing",
+      "prompt": "Parse query parameters from '/search?q=hello%20world&currency=EUR' using std/http_router.",
+      "reference": "import \"std/http_router.nk\"\n\ntest \"router query decode\" {\n    let q = route_parse_query(\"/search?q=hello%20world&currency=EUR\")\n    assert(map_get_or(q, \"q\", \"\") == \"hello world\", \"url decoded q\")\n    assert(map_get_or(q, \"currency\", \"USD\") == \"EUR\", \"currency EUR\")\n    assert(map_get_or(q, \"missing\", \"none\") == \"none\", \"default fallback\")\n}\n"
+    },
+    {
+      "id": "eval_27_json_parse_and_try",
+      "category": "http_routing_parsing",
+      "difficulty": "intermediate",
+      "security_focus": "error_propagation",
+      "prompt": "Parse a JSON string using ? in a typed result function, extract integer 'qty', and verify both valid and malformed JSON.",
+      "reference": "type QtyResult = Ok(Int) | Err(String)\n\nfn parse_qty(raw: String) -> QtyResult {\n    let doc = json_parse(raw)?\n    let q = jdoc_int(doc, \"qty\")\n    if q <= 0 {\n        return QtyResult::Err(\"non_positive\")\n    }\n    return QtyResult::Ok(q)\n}\n\ntest \"json parse try\" {\n    let ok_v = match parse_qty(\"{\\\"qty\\\":5}\") {\n        QtyResult::Ok(n) => n,\n        QtyResult::Err(_) => 0\n    }\n    let is_err = match parse_qty(\"{bad\") {\n        QtyResult::Ok(_) => false,\n        QtyResult::Err(_) => true\n    }\n    assert(ok_v == 5, \"ok 5\")\n    assert(is_err, \"invalid json propagated\")\n}\n"
+    },
+    {
+      "id": "eval_28_err_context_chaining",
+      "category": "http_routing_parsing",
+      "difficulty": "intermediate",
+      "security_focus": "error_context",
+      "prompt": "Use std/result result_with_context to wrap an Err with a contextual prefix.",
+      "reference": "import \"std/result.nk\"\n\ntest \"err context prefix\" {\n    let r = result_with_context(StdResult::Err(\"timeout\"), \"pg_connect\")\n    let msg = match r {\n        StdResult::Ok(_) => \"\",\n        StdResult::Err(e) => e\n    }\n    assert(msg == \"pg_connect: timeout\", \"context attached\")\n}\n"
+    },
+    {
+      "id": "eval_29_canonical_json_stringify",
+      "category": "http_routing_parsing",
+      "difficulty": "basic",
+      "security_focus": "deterministic_serialization",
+      "prompt": "Verify json_stringify produces deterministic sorted-key JSON for a Map[String, Int].",
+      "reference": "test \"canonical json map\" {\n    let m = map_new() |> map_set(\"z\", 9) |> map_set(\"a\", 1)\n    assert(json_stringify(m) == \"{\\\"a\\\":1,\\\"z\\\":9}\", \"sorted keys\")\n}\n"
+    },
+    {
+      "id": "eval_30_jdoc_has_all_required",
+      "category": "http_routing_parsing",
+      "difficulty": "basic",
+      "security_focus": "input_validation",
+      "prompt": "Verify a parsed JsonDoc contains all required keys ['name', 'price_cents'] using jdoc_has_all.",
+      "reference": "test \"jdoc required keys\" {\n    match json_parse(\"{\\\"name\\\":\\\"Tea\\\",\\\"price_cents\\\":350}\") {\n        JsonParseResult::JsonOk(doc) => {\n            assert(jdoc_has_all(doc, [\"name\", \"price_cents\"]), \"all required keys present\")\n            assert(not jdoc_has_all(doc, [\"name\", \"missing_key\"]), \"missing key detected\")\n        },\n        JsonParseResult::JsonInvalid(_) => {\n            assert(false, \"valid json\")\n        },\n    }\n}\n"
+    },
+    {
+      "id": "eval_31_http_loopback_roundtrip",
+      "category": "http_routing_parsing",
+      "difficulty": "enterprise",
+      "security_focus": "linear_http_reply",
+      "prompt": "Spawn an HTTP handler task on 127.0.0.1:0 that responds 200 JSON to GET /ping, call it with http_get, and assert 200.",
+      "reference": "struct PingResp {\n    ok: Bool\n}\n\ntask serve_ping(srv: HttpListener) {\n    match http_accept_req(srv) {\n        HttpInboundReq::HttpReqFull(_m, _p, _t, _l, _b, reply) => {\n            reply |> http_json(200, PingResp { ok: true })\n        },\n    }\n}\n\ntest \"http loopback roundtrip\" {\n    let net = net_sandbox([\"127.0.0.1:*\"])\n    let srv = http_listen(net, \"127.0.0.1:0\")\n    let url = \"http://\" + http_listener_addr(srv) + \"/ping\"\n    let mut code = 0\n    sync {\n        spawn serve_ping(srv)\n        code = match http_get(net, url) {\n            HttpResult::HttpOk(c, _b) => c,\n            HttpResult::HttpErr(_) => 0\n        }\n    }\n    assert(code == 200, \"200 OK\")\n}\n"
+    },
+    {
+      "id": "eval_32_http_router_reject_empty_param",
+      "category": "http_routing_parsing",
+      "difficulty": "basic",
+      "security_focus": "route_validation",
+      "prompt": "Verify std/http_router rejects an empty :id segment ('/pets/') against '/pets/:id'.",
+      "reference": "import \"std/http_router.nk\"\n\ntest \"reject empty route param\" {\n    assert(not route_match(\"/pets/:id\", \"/pets/\"), \"empty param rejected\")\n    assert(route_match(\"/pets/:id\", \"/pets/pet-1\"), \"valid param accepted\")\n}\n"
+    },
+    {
+      "id": "eval_33_cumulative_validation_multi",
+      "category": "validation_i18n",
+      "difficulty": "intermediate",
+      "security_focus": "input_validation",
+      "prompt": "Use std/validation to accumulate all errors (required name, valid email, positive cents) in a single pass.",
+      "reference": "import \"std/validation.nk\"\n\ntest \"cumulative validation\" {\n    let errs = val_new()\n        |> val_required(\"name\", \"  \")\n        |> val_email(\"email\", \"bad-email\")\n        |> val_min_int(\"cents\", -5, 1)\n    assert(not val_is_ok(errs), \"must fail\")\n    assert(errs.length == 3, \"all 3 errors collected\")\n}\n"
+    },
+    {
+      "id": "eval_34_validation_valid_pass",
+      "category": "validation_i18n",
+      "difficulty": "basic",
+      "security_focus": "input_validation",
+      "prompt": "Verify a valid signup payload passes std/validation with zero errors.",
+      "reference": "import \"std/validation.nk\"\n\ntest \"validation ok\" {\n    let errs = val_new()\n        |> val_required(\"name\", \"Ada\")\n        |> val_email(\"email\", \"ada@nokyma.dev\")\n        |> val_min_int(\"cents\", 500, 100)\n    assert(val_is_ok(errs), \"valid input\")\n    assert(errs.length == 0, \"0 errors\")\n}\n"
+    },
+    {
+      "id": "eval_35_validation_len_between",
+      "category": "validation_i18n",
+      "difficulty": "basic",
+      "security_focus": "input_bounds",
+      "prompt": "Validate a username length is between 3 and 12 characters using val_len_between.",
+      "reference": "import \"std/validation.nk\"\n\ntest \"length bounds\" {\n    let ok = val_new() |> val_len_between(\"user\", \"nokyma\", 3, 12)\n    let too_short = val_new() |> val_len_between(\"user\", \"ab\", 3, 12)\n    assert(val_is_ok(ok), \"valid len\")\n    assert(not val_is_ok(too_short), \"short rejected\")\n}\n"
+    },
+    {
+      "id": "eval_36_validation_uuid",
+      "category": "validation_i18n",
+      "difficulty": "basic",
+      "security_focus": "id_validation",
+      "prompt": "Validate canonical UUID format using std/validation val_uuid.",
+      "reference": "import \"std/validation.nk\"\n\ntest \"uuid validation\" {\n    let ok = val_new() |> val_uuid(\"id\", \"550e8400-e29b-41d4-a716-446655440000\")\n    let bad = val_new() |> val_uuid(\"id\", \"not-a-uuid\")\n    assert(val_is_ok(ok), \"valid uuid\")\n    assert(not val_is_ok(bad), \"invalid uuid\")\n}\n"
+    },
+    {
+      "id": "eval_37_validation_i18n_8_langs",
+      "category": "validation_i18n",
+      "difficulty": "intermediate",
+      "security_focus": "i18n_errors",
+      "prompt": "Render validation errors in English, Spanish, and Japanese using val_errors_json_i18n.",
+      "reference": "import \"std/validation.nk\"\n\ntest \"validation 3 locales\" {\n    let errs = val_new() |> val_email(\"email\", \"invalid\")\n    assert(str_contains(val_errors_json_i18n(errs, \"en\"), \"valid email\"), \"EN\")\n    assert(str_contains(val_errors_json_i18n(errs, \"es\"), \"correo electrónico\"), \"ES\")\n    assert(str_contains(val_errors_json_i18n(errs, \"ja\"), \"メールアドレス\"), \"JA\")\n}\n"
+    },
+    {
+      "id": "eval_38_i18n_accept_language",
+      "category": "validation_i18n",
+      "difficulty": "basic",
+      "security_focus": "rfc4647_negotiation",
+      "prompt": "Negotiate best language from 'fr-CA,fr;q=0.9,en;q=0.8' against ['en', 'es', 'fr'] with fallback 'en'.",
+      "reference": "test \"accept language rfc4647\" {\n    let lang = i18n_negotiate_lang(\"fr-CA,fr;q=0.9,en;q=0.8\", [\"en\", \"es\", \"fr\"], \"en\")\n    assert(lang == \"fr\", \"negotiated fr\")\n    let fb = i18n_negotiate_lang(\"ko-KR\", [\"en\", \"es\", \"fr\"], \"en\")\n    assert(fb == \"en\", \"fallback en\")\n}\n"
+    },
+    {
+      "id": "eval_39_validation_typed_adt",
+      "category": "validation_i18n",
+      "difficulty": "intermediate",
+      "security_focus": "no_stringly_typed_results",
+      "prompt": "Wrap std/validation into a function returning a typed ADT `Accepted(String) | Rejected(String)`.",
+      "reference": "import \"std/validation.nk\"\n\ntype CheckOutcome = Accepted(String) | Rejected(String)\n\nfn check_email(email: String) -> CheckOutcome {\n    let e = val_new() |> val_email(\"email\", email)\n    if val_is_ok(e) {\n        return CheckOutcome::Accepted(email)\n    }\n    return CheckOutcome::Rejected(val_errors_json_i18n(e, \"en\"))\n}\n\ntest \"typed validation adt\" {\n    let ok = match check_email(\"dev@nokyma.dev\") {\n        CheckOutcome::Accepted(s) => s == \"dev@nokyma.dev\",\n        CheckOutcome::Rejected(_) => false\n    }\n    assert(ok, \"accepted\")\n}\n"
+    },
+    {
+      "id": "eval_40_bounded_worker_adt",
+      "category": "concurrency_channels",
+      "difficulty": "enterprise",
+      "security_focus": "bounded_backpressure",
+      "prompt": "Implement a 2-worker bounded channel pool using an explicit JobMsg ADT (Work(Int) | Stop) and sum squares of 1..=5.",
+      "reference": "type JobMsg = Work(Int) | Stop\n\ntask sq_worker(jobs: Channel[JobMsg], out: Channel[Int]) {\n    let mut active = true\n    while active {\n        match recv(jobs) {\n            JobMsg::Work(n) => {\n                let _ = send(out, n * n)\n            },\n            JobMsg::Stop => {\n                active = false\n            },\n        }\n    }\n}\n\ntest \"bounded worker pool adt\" {\n    let jobs: Channel[JobMsg] = channel_bounded(4)\n    let out: Channel[Int] = channel_bounded(8)\n    let mut total = 0\n    sync {\n        spawn sq_worker(jobs, out)\n        spawn sq_worker(jobs, out)\n        let mut i = 1\n        while i <= 5 {\n            let _ = send(jobs, JobMsg::Work(i))\n            i = i + 1\n        }\n        let _ = send(jobs, JobMsg::Stop)\n        let _ = send(jobs, JobMsg::Stop)\n        let mut c = 0\n        while c < 5 {\n            total = total + recv(out)\n            c = c + 1\n        }\n    }\n    assert(total == 55, \"1+4+9+16+25 == 55\")\n}\n"
+    },
+    {
+      "id": "eval_41_single_producer_consumer",
+      "category": "concurrency_channels",
+      "difficulty": "basic",
+      "security_focus": "structured_concurrency",
+      "prompt": "Spawn a producer task sending 3 integers over a bounded channel and sum them in the main sync block.",
+      "reference": "task emit_three(ch: Channel[Int]) {\n    let _ = send(ch, 10)\n    let _ = send(ch, 20)\n    let _ = send(ch, 30)\n}\n\ntest \"producer consumer\" {\n    let ch: Channel[Int] = channel_bounded(4)\n    let mut sum = 0\n    sync {\n        spawn emit_three(ch)\n        sum = recv(ch) + recv(ch) + recv(ch)\n    }\n    assert(sum == 60, \"sum 60\")\n}\n"
+    },
+    {
+      "id": "eval_42_two_stage_pipeline",
+      "category": "concurrency_channels",
+      "difficulty": "intermediate",
+      "security_focus": "structured_concurrency",
+      "prompt": "Build a 2-stage channel pipeline where stage 1 doubles an Int and stage 2 adds 1.",
+      "reference": "task stage_double(inp: Channel[Int], mid: Channel[Int]) {\n    let x = recv(inp)\n    let _ = send(mid, x * 2)\n}\n\ntask stage_inc(mid: Channel[Int], out: Channel[Int]) {\n    let y = recv(mid)\n    let _ = send(out, y + 1)\n}\n\ntest \"two stage pipeline\" {\n    let c1: Channel[Int] = channel_bounded(2)\n    let c2: Channel[Int] = channel_bounded(2)\n    let c3: Channel[Int] = channel_bounded(2)\n    let mut res = 0\n    sync {\n        spawn stage_double(c1, c2)\n        spawn stage_inc(c2, c3)\n        let _ = send(c1, 20)\n        res = recv(c3)\n    }\n    assert(res == 41, \"20*2+1 == 41\")\n}\n"
+    },
+    {
+      "id": "eval_43_fan_in_results",
+      "category": "concurrency_channels",
+      "difficulty": "intermediate",
+      "security_focus": "structured_concurrency",
+      "prompt": "Spawn 3 tasks that each send a distinct integer to a shared bounded channel and assert their sum.",
+      "reference": "task send_val(ch: Channel[Int], v: Int) {\n    let _ = send(ch, v)\n}\n\ntest \"fan in 3 tasks\" {\n    let ch: Channel[Int] = channel_bounded(4)\n    let mut sum = 0\n    sync {\n        spawn send_val(ch, 7)\n        spawn send_val(ch, 11)\n        spawn send_val(ch, 13)\n        sum = recv(ch) + recv(ch) + recv(ch)\n    }\n    assert(sum == 31, \"7+11+13 == 31\")\n}\n"
+    },
+    {
+      "id": "eval_44_string_message_channel",
+      "category": "concurrency_channels",
+      "difficulty": "basic",
+      "security_focus": "share_nothing",
+      "prompt": "Send a String message from a spawned task to the caller through a Channel[String].",
+      "reference": "task greet_task(ch: Channel[String], name: String) {\n    let _ = send(ch, \"hello:\" + name)\n}\n\ntest \"string channel\" {\n    let ch: Channel[String] = channel_bounded(2)\n    let mut msg = \"\"\n    sync {\n        spawn greet_task(ch, \"nokyma\")\n        msg = recv(ch)\n    }\n    assert(msg == \"hello:nokyma\", \"received greeting\")\n}\n"
+    },
+    {
+      "id": "eval_45_std_concurrency_helpers",
+      "category": "concurrency_channels",
+      "difficulty": "basic",
+      "security_focus": "bounded_channel",
+      "prompt": "Create a bounded channel of capacity 2, send two values, and verify FIFO order.",
+      "reference": "test \"bounded channel fifo\" {\n    let ch: Channel[Int] = channel_bounded(2)\n    let _ = send(ch, 100)\n    let _ = send(ch, 200)\n    assert(recv(ch) == 100, \"first in first out 1\")\n    assert(recv(ch) == 200, \"first in first out 2\")\n}\n"
+    },
+    {
+      "id": "eval_46_worker_batch_accumulator",
+      "category": "concurrency_channels",
+      "difficulty": "enterprise",
+      "security_focus": "deterministic_aggregation",
+      "prompt": "Process 4 positive amounts through a worker task that adds a fixed 10-cent fee and verify total.",
+      "reference": "task fee_worker(inp: Channel[Int], out: Channel[Int], count: Int) {\n    let mut i = 0\n    while i < count {\n        let amt = recv(inp)\n        let _ = send(out, amt + 10)\n        i = i + 1\n    }\n}\n\ntest \"worker fee batch\" {\n    let inp: Channel[Int] = channel_bounded(4)\n    let out: Channel[Int] = channel_bounded(4)\n    let mut total = 0\n    sync {\n        spawn fee_worker(inp, out, 4)\n        let _ = send(inp, 100)\n        let _ = send(inp, 200)\n        let _ = send(inp, 300)\n        let _ = send(inp, 400)\n        let mut i = 0\n        while i < 4 {\n            total = total + recv(out)\n            i = i + 1\n        }\n    }\n    assert(total == 1040, \"1000 + 4*10 == 1040\")\n}\n"
+    },
+    {
+      "id": "eval_47_refined_positive_pipeline",
+      "category": "contracts_refinements",
+      "difficulty": "basic",
+      "security_focus": "design_by_contract",
+      "prompt": "Define a refined Positive type (> 0) and a function with requires/ensures invoked via |> pipeline.",
       "reference": "type Positive = Int where value > 0\n\nfn double_pos(x: Positive) -> Int\n    requires x > 0\n    ensures result == x * 2\n{\n    return x * 2\n}\n\ntest \"pipeline contracts\" {\n    assert((21 |> double_pos) == 42, \"21 * 2 == 42\")\n}\n"
     },
     {
-      "id": "eval_02_map_and_json",
-      "category": "collections",
-      "prompt": "Create an ordered Map[String, Int], insert two keys, test indexing and canonical json_stringify.",
-      "reference": "test \"map and canonical json\" {\n    let m = map_new() |> map_set(\"b\", 2) |> map_set(\"a\", 1)\n    assert(m[\"a\"] == 1, \"index a\")\n    assert(m.length == 2, \"length 2\")\n    assert(json_stringify(m) == \"{\\\"a\\\":1,\\\"b\\\":2}\", \"canonical json\")\n}\n"
+      "id": "eval_48_safe_division_contract",
+      "category": "contracts_refinements",
+      "difficulty": "basic",
+      "security_focus": "no_div_by_zero",
+      "prompt": "Write a safe integer division function guarded by `requires divisor != 0`.",
+      "reference": "fn safe_div(n: Int, d: Int) -> Int\n    requires d != 0\n{\n    return n / d\n}\n\ntest \"safe division\" {\n    assert(safe_div(84, 2) == 42, \"84/2 == 42\")\n}\n"
     },
     {
-      "id": "eval_03_try_propagation",
-      "category": "error_handling",
-      "prompt": "Parse JSON using the ? operator inside a Result-returning function and verify both Ok and Err paths.",
-      "reference": "type QtyResult = Ok(Int) | Err(String)\n\nfn parse_qty(raw: String) -> QtyResult {\n    let doc = json_parse(raw)?\n    let q = jdoc_int(doc, \"qty\")\n    if q <= 0 {\n        return QtyResult::Err(\"non_positive\")\n    }\n    return QtyResult::Ok(q)\n}\n\ntest \"try operator ok and err\" {\n    let ok_v = match parse_qty(\"{\\\"qty\\\":5}\") {\n        QtyResult::Ok(n) => n,\n        QtyResult::Err(_) => 0\n    }\n    let err_v = match parse_qty(\"{invalid\") {\n        QtyResult::Ok(_) => \"ok\",\n        QtyResult::Err(_) => \"err\"\n    }\n    assert(ok_v == 5, \"ok 5\")\n    assert(err_v == \"err\", \"propagated json err\")\n}\n"
+      "id": "eval_49_percentage_refinement",
+      "category": "contracts_refinements",
+      "difficulty": "intermediate",
+      "security_focus": "range_invariant",
+      "prompt": "Define a refined Percentage type (0 <= value <= 100) and apply a discount in integer cents.",
+      "reference": "type Percentage = Int where value >= 0 and value <= 100\n\nfn apply_discount(cents: Int, pct: Percentage) -> Int\n    requires cents >= 0\n    ensures result >= 0\n{\n    return cents - (cents * pct) / 100\n}\n\ntest \"percentage discount\" {\n    assert(apply_discount(1000, 15) == 850, \"15% off 1000\")\n    assert(apply_discount(1000, 0) == 1000, \"0% off\")\n}\n"
     },
     {
-      "id": "eval_04_exact_money_i18n",
-      "category": "i18n_money",
-      "prompt": "Use exact ISO 4217 Money and deterministic ClockCap in a native test.",
-      "reference": "test \"exact money and clock\" {\n    let clk = clock_fixed(1770000000000)\n    let iso = i18n_format_iso8601(clock_now_ms(clk), \"UTC\")\n    assert(iso != \"\", \"non-empty iso\")\n    let a = money_from_minor(1250, \"EUR\")\n    let b = money_from_minor(750, \"EUR\")\n    let sum = money_add(a, b)\n    assert(money_format(\"en-US\", sum, \"symbol\") == \"€20.00\", \"exact 20.00 EUR\")\n}\n"
-    },
-    {
-      "id": "eval_05_interface_adt_match",
-      "category": "polymorphism",
-      "prompt": "Define an interface, implement it on a struct, and match exhaustively over an ADT.",
+      "id": "eval_50_interface_adt_match",
+      "category": "contracts_refinements",
+      "difficulty": "intermediate",
+      "security_focus": "exhaustive_match",
+      "prompt": "Define an interface, implement it on a struct, and match exhaustively over a sum type.",
       "reference": "interface Discount {\n    fn apply(base: Int) -> Int\n}\n\nstruct FlatTen {}\n\nimpl Discount for FlatTen {\n    fn apply(base: Int) -> Int {\n        return base - 10\n    }\n}\n\ntype Tier = Free | Pro(Int)\n\nfn tier_price(t: Tier) -> Int {\n    return match t {\n        Tier::Free => 0,\n        Tier::Pro(p) => FlatTen::apply(p)\n    }\n}\n\ntest \"interface and adt\" {\n    assert(tier_price(Tier::Free) == 0, \"free\")\n    assert(tier_price(Tier::Pro(100)) == 90, \"pro discounted\")\n}\n"
+    },
+    {
+      "id": "eval_51_typed_fn_higher_order",
+      "category": "contracts_refinements",
+      "difficulty": "intermediate",
+      "security_focus": "typed_closures",
+      "prompt": "Write a higher-order function accepting a typed `Fn(Int) -> Int` callback and apply it twice.",
+      "reference": "fn apply_twice(f: Fn(Int) -> Int, x: Int) -> Int {\n    return f(f(x))\n}\n\ntest \"typed fn callback\" {\n    let inc = (n: Int) => n + 3\n    assert(apply_twice(inc, 10) == 16, \"10 + 3 + 3 == 16\")\n}\n"
+    },
+    {
+      "id": "eval_52_state_machine_adt",
+      "category": "contracts_refinements",
+      "difficulty": "enterprise",
+      "security_focus": "illegal_states_unrepresentable",
+      "prompt": "Model an order state machine ADT (`Draft | Paid(Int) | Cancelled`) with a transition function.",
+      "reference": "type OrderState = Draft | Paid(Int) | Cancelled\n\nfn can_ship(s: OrderState) -> Bool {\n    return match s {\n        OrderState::Draft => false,\n        OrderState::Paid(cents) => cents > 0,\n        OrderState::Cancelled => false\n    }\n}\n\ntest \"order state machine\" {\n    assert(not can_ship(OrderState::Draft), \"draft cannot ship\")\n    assert(can_ship(OrderState::Paid(2500)), \"paid can ship\")\n    assert(not can_ship(OrderState::Cancelled), \"cancelled cannot ship\")\n}\n"
+    },
+    {
+      "id": "eval_53_clamped_batch_size",
+      "category": "contracts_refinements",
+      "difficulty": "basic",
+      "security_focus": "bounded_resources",
+      "prompt": "Write a function clamping a requested batch size into [1, 100] with an ensures postcondition.",
+      "reference": "fn clamp_batch(n: Int) -> Int\n    ensures result >= 1\n    ensures result <= 100\n{\n    if n < 1 {\n        return 1\n    }\n    if n > 100 {\n        return 100\n    }\n    return n\n}\n\ntest \"clamp batch\" {\n    assert(clamp_batch(-5) == 1, \"min 1\")\n    assert(clamp_batch(50) == 50, \"mid 50\")\n    assert(clamp_batch(999) == 100, \"max 100\")\n}\n"
+    },
+    {
+      "id": "eval_54_map_get_or_canonical",
+      "category": "collections_algorithms",
+      "difficulty": "basic",
+      "security_focus": "safe_lookup",
+      "prompt": "Build a Map[String, Int], look up existing and missing keys with map_get_or, and verify length.",
+      "reference": "test \"map_get_or lookup\" {\n    let m = map_new() |> map_set(\"b\", 2) |> map_set(\"a\", 1)\n    assert(map_get_or(m, \"a\", 0) == 1, \"key a\")\n    assert(map_get_or(m, \"missing\", 99) == 99, \"fallback 99\")\n    assert(m.length == 2, \"len 2\")\n}\n"
+    },
+    {
+      "id": "eval_55_map_frequency_counter",
+      "category": "collections_algorithms",
+      "difficulty": "intermediate",
+      "security_focus": "deterministic_collections",
+      "prompt": "Count occurrences of each word in a List[String] using Map[String, Int].",
+      "reference": "fn count_words(words: List[String]) -> Map[String, Int] {\n    let mut freq: Map[String, Int] = map_new()\n    let mut i = 0\n    while i < words.length {\n        let w = words[i]\n        let cur = map_get_or(freq, w, 0)\n        freq = map_set(freq, w, cur + 1)\n        i = i + 1\n    }\n    return freq\n}\n\ntest \"word frequency\" {\n    let f = count_words([\"cat\", \"dog\", \"cat\", \"bird\", \"cat\"])\n    assert(map_get_or(f, \"cat\", 0) == 3, \"cat == 3\")\n    assert(map_get_or(f, \"dog\", 0) == 1, \"dog == 1\")\n    assert(map_get_or(f, \"fish\", 0) == 0, \"fish == 0\")\n}\n"
+    },
+    {
+      "id": "eval_56_map_has_and_remove",
+      "category": "collections_algorithms",
+      "difficulty": "basic",
+      "security_focus": "safe_mutation",
+      "prompt": "Insert two entries into a Map, check map_has, remove one with map_remove, and verify updated length.",
+      "reference": "test \"map has and remove\" {\n    let m1 = map_new() |> map_set(\"k1\", \"v1\") |> map_set(\"k2\", \"v2\")\n    assert(map_has(m1, \"k1\"), \"k1 exists\")\n    let m2 = map_remove(m1, \"k1\")\n    assert(not map_has(m2, \"k1\"), \"k1 removed\")\n    assert(m2.length == 1, \"len 1\")\n}\n"
+    },
+    {
+      "id": "eval_57_list_filter_positive",
+      "category": "collections_algorithms",
+      "difficulty": "basic",
+      "security_focus": "bounds_safety",
+      "prompt": "Filter only positive integers from a List[Int] and return the new list.",
+      "reference": "fn filter_positive(xs: List[Int]) -> List[Int] {\n    let mut out: List[Int] = []\n    let mut i = 0\n    while i < xs.length {\n        if xs[i] > 0 {\n            out.push(xs[i])\n        }\n        i = i + 1\n    }\n    return out\n}\n\ntest \"filter positive\" {\n    let res = filter_positive([-3, 0, 4, -1, 9])\n    assert(res.length == 2, \"2 positives\")\n    assert(res[0] == 4 and res[1] == 9, \"values 4 and 9\")\n}\n"
+    },
+    {
+      "id": "eval_58_binary_search_sorted",
+      "category": "collections_algorithms",
+      "difficulty": "intermediate",
+      "security_focus": "bounds_safety",
+      "prompt": "Implement binary search over a sorted List[Int] returning index or -1 if absent.",
+      "reference": "fn binary_search(xs: List[Int], target: Int) -> Int {\n    let mut lo = 0\n    let mut hi = xs.length - 1\n    while lo <= hi {\n        let mid = lo + (hi - lo) / 2\n        if xs[mid] == target {\n            return mid\n        }\n        if xs[mid] < target {\n            lo = mid + 1\n        } else {\n            hi = mid - 1\n        }\n    }\n    return -1\n}\n\ntest \"binary search\" {\n    let arr = [2, 5, 8, 12, 16, 23, 38]\n    assert(binary_search(arr, 16) == 4, \"found at 4\")\n    assert(binary_search(arr, 99) == -1, \"absent returns -1\")\n}\n"
+    },
+    {
+      "id": "eval_59_csv_line_normalize",
+      "category": "collections_algorithms",
+      "difficulty": "basic",
+      "security_focus": "string_sanitization",
+      "prompt": "Split a comma-separated string, trim each field, and count non-empty items.",
+      "reference": "fn count_non_empty_csv(line: String) -> Int {\n    let parts = str_split(line, \",\")\n    let mut count = 0\n    let mut i = 0\n    while i < parts.length {\n        if str_trim(parts[i]).length > 0 {\n            count = count + 1\n        }\n        i = i + 1\n    }\n    return count\n}\n\ntest \"csv normalize\" {\n    assert(count_non_empty_csv(\" alpha , , beta , gamma \") == 3, \"3 non-empty fields\")\n}\n"
+    },
+    {
+      "id": "eval_60_dedup_ids_preserve_order",
+      "category": "collections_algorithms",
+      "difficulty": "enterprise",
+      "security_focus": "idempotency",
+      "prompt": "Deduplicate a list of string event IDs while preserving first-seen order using a Map.",
+      "reference": "fn dedup_ids(ids: List[String]) -> List[String] {\n    let mut seen: Map[String, Bool] = map_new()\n    let mut out: List[String] = []\n    let mut i = 0\n    while i < ids.length {\n        let id = ids[i]\n        if not map_has(seen, id) {\n            seen = map_set(seen, id, true)\n            out.push(id)\n        }\n        i = i + 1\n    }\n    return out\n}\n\ntest \"dedup event ids\" {\n    let uniq = dedup_ids([\"e1\", \"e2\", \"e1\", \"e3\", \"e2\"])\n    assert(uniq.length == 3, \"3 unique ids\")\n    assert(uniq[0] == \"e1\" and uniq[1] == \"e2\" and uniq[2] == \"e3\", \"order preserved\")\n}\n"
     }
   ]
 }

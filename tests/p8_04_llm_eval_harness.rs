@@ -31,7 +31,11 @@ fn test_compact_system_prompt_token_budget_and_eval_reference_suite() {
         },
         _ => panic!("root must be object"),
     };
-    assert!(tasks.len() >= 5, "expected at least 5 eval tasks");
+    assert!(
+        tasks.len() >= 60,
+        "expected at least 60 enterprise eval tasks, found {}",
+        tasks.len()
+    );
 
     let dir = make_temp_dir("p8_evals");
     for task in &tasks {
