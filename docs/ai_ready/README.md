@@ -56,7 +56,7 @@ nokymac pkg verify demo/signed_packages/vendor/pure_pricing/lib.nk --allow-caps 
 nokymac migrate status --json <migrations_dir>
 
 # Verify all /// .nk doctests & regenerate HTML Portal, OpenAPI 3.1, Markdown & LLM JSONL Corpus
-nokymac doc --out docs/api demo
+nokymac doc --out docs/api std
 
 # Launch official Model Context Protocol (MCP) JSON-RPC 2.0 server or LSP server over stdio
 nokymac mcp
@@ -77,4 +77,4 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 2. **Dual-VM Parity:** Any new IR construct or builtin MUST behave identically in `src/runtime/bytecode/` (default) and `src/runtime/vm/` (`--ir`).
 3. **Audited Production Cryptography & TLS:** Production builds use `ed25519-dalek` + `zeroize` and `rustls 0.23` (`ring`) + `webpki-roots`. Optional zero-dep modules (`--features zero-dep-crypto` / `--features zero-dep-tls`) are strictly `EXPERIMENTAL / UNAUDITED` opt-in only.
 4. **100% Catalog & Doctest Verification:** Every builtin in `src/stdlib/` MUST have named parameters and a compilable `.nk` example in `src/stdlib/docs_catalog.rs`.
-5. **Bilingual Human Docs & API Docs Sync:** Keep `docs/human_ready/*.md` (English) and `docs/human_ready/*.es.md` (Spanish) in sync, keep `docs/ai_ready/` in English, and regenerate `docs/api/` with `nokymac doc --out docs/api demo` whenever stdlib or syntax changes.
+5. **Bilingual Human Docs & API Docs Sync:** Keep `docs/human_ready/*.md` (English) and `docs/human_ready/*.es.md` (Spanish) in sync, keep `docs/ai_ready/` in English, and regenerate `docs/api/` with `nokymac doc --out docs/api std` whenever stdlib or syntax changes.

@@ -37,7 +37,7 @@ Diseñadas para agentes autónomos de código y pipelines RAG con el mínimo con
 
 ## 3. Portal API Autogenerado y OpenAPI (`docs/api/`)
 
-Generado determinísticamente con `nokymac doc --out docs/api demo` y publicado en [GitHub Pages](https://nokyma-lang.github.io/nokyma/):
+Generado determinísticamente con `nokymac doc --out docs/api std` y publicado en [GitHub Pages](https://nokyma-lang.github.io/nokyma/):
 - [`api/index.html`](api/index.html) — Portal API interactivo versionado (EN/ES + `Ctrl+K`).
 - [`api/stdlib_reference.md`](api/stdlib_reference.md) y [`api/modules_reference.md`](api/modules_reference.md) — Referencia completa de las 212 primitivas stdlib y módulos demo.
 - [`api/openapi.json`](api/openapi.json) — Especificación OpenAPI 3.1 derivada del AST.

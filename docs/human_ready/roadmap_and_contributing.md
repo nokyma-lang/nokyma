@@ -32,7 +32,7 @@ REQUIRE_DB_TESTS=1 cargo test --workspace --locked
 
 # 3. Rustdoc & API docs determinism
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-cargo run --locked -- doc --out docs/api demo
+cargo run --locked -- doc --out docs/api std
 
 # 4. ASan/UBSan & TSan AOT checks
 NOKYMA_AOT_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" cargo test --test p14_06_differential_vm_vs_aot
