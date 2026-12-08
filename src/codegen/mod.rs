@@ -68,9 +68,19 @@ pub fn compile_native_binary(
     let mut cmd = Command::new(&compiler);
     cmd.arg("-std=c11")
         .arg("-O3")
-        .arg("-march=native")
         .arg("-fno-math-errno")
-        .arg(&temp_c)
+        .arg("-fstack-protector-strong")
+        .arg("-D_FORTIFY_SOURCE=2")
+        .arg("-fPIE");
+    if std::env::var("NOKYMA_NATIVE_CPU").as_deref() == Ok("1") {
+        cmd.arg("-march=native");
+    }
+    if let Ok(extra) = std::env::var("NOKYMA_AOT_CFLAGS") {
+        for flag in extra.split_whitespace() {
+            cmd.arg(flag);
+        }
+    }
+    cmd.arg(&temp_c)
         .arg("-o")
         .arg(output_bin);
 

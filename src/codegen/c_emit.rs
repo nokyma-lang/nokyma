@@ -464,6 +464,24 @@ impl<'a> ScalarEmitter<'a> {
                 }
                 let l = self.emit_expr(left, vars);
                 let r = self.emit_expr(right, vars);
+                match op {
+                    BinaryOp::Add => {
+                        return format!("_Generic(({}), double: nk_f64_add, default: nk_i64_add)(({}), ({}))", l, l, r);
+                    }
+                    BinaryOp::Sub => {
+                        return format!("_Generic(({}), double: nk_f64_sub, default: nk_i64_sub)(({}), ({}))", l, l, r);
+                    }
+                    BinaryOp::Mul => {
+                        return format!("_Generic(({}), double: nk_f64_mul, default: nk_i64_mul)(({}), ({}))", l, l, r);
+                    }
+                    BinaryOp::Div => {
+                        return format!("_Generic(({}), double: nk_f64_div, default: nk_i64_div)(({}), ({}))", l, l, r);
+                    }
+                    BinaryOp::Mod => {
+                        return format!("nk_i64_mod(({}), ({}))", l, r);
+                    }
+                    _ => {}
+                }
                 let c_op = match op {
                     BinaryOp::Add => "+",
                     BinaryOp::Sub => "-",
