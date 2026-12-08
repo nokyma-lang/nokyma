@@ -13,7 +13,7 @@ flowchart LR
     A["Código .nk + std/*.nk"] --> B["frontend (lexer, parser, loader confinado NK0203)"]
     B --> C["semantic (TypeChecker, ADTs Genéricos, Linealidad, Capturas, Contratos)"]
     C --> D["ir (Lowering + Pase Perceus Dup/Drop/Move)"]
-    D --> E1["BytecodeVm (run: 212 primitivas enterprise I/O, ~4 MB RSS)"]
+    D --> E1["BytecodeVm (run: 213 primitivas enterprise I/O, ~4 MB RSS)"]
     D --> E2["AOT C11 (--native: -O3, FxHash64, JSON Zero-Copy, pthreads + setjmp, ~0.5 MB RSS)"]
     B --> E3["Transpilador Rust (--emit-rust: proyecto Cargo sin dependencias)"]
     B --> F["Herramientas (fmt, lsp, test, inspect, doc/OpenAPI/Portal, mcp)"]
@@ -43,7 +43,7 @@ flowchart LR
 
 ## 3. Fronteras Honestas de Ejecución
 
-- **Bytecode VM (`nokymac run`)**: Ejecuta las **212 primitivas stdlib** (HTTP/TLS, PostgreSQL 16, MongoDB 7, SFTP, Email, KV, Queue, closures) con slots locales indexados, mapas COW `Arc<BTreeMap>`, trazado Perceus acotado y cuotas deterministas (`--max-steps`, `--max-alloc`). Intérprete sin JIT (`~4.1 MB` RSS).
+- **Bytecode VM (`nokymac run`)**: Ejecuta las **213 primitivas stdlib** (HTTP/TLS, PostgreSQL 16, MongoDB 7, SFTP, Email, KV, Queue, closures) con slots locales indexados, mapas COW `Arc<BTreeMap>`, trazado Perceus acotado y cuotas deterministas (`--max-steps`, `--max-alloc`). Intérprete sin JIT (`~4.1 MB` RSS).
 - **AOT C11 (`nokymac build --native`)**: Compila cómputo escalar (con *strength reduction* probada y trampas de overflow por defecto), `NkMap` (FxHash64 + splitmix64), JSON zero-copy RFC 8259 nativo, `Matrix` SIMD y concurrencia `pthreads` (con aislamiento `setjmp` por tarea y pool slab `NkEnum`) a ELFs endurecidos de `~50 KB` (`0.50–0.75 MB` RSS). Emite automáticamente RC no-atómico (`NK_SINGLE_THREADED`) y literales inmortales en `.rodata` en módulos single-thread. **No** ejecuta la E/S enterprise completa (`pg_*`, `mongo_*`, `http_respond`, closures).
 - **Vía de Escape a Rust (`nokymac build --emit-rust`)**: Genera proyectos Cargo Rust limpios sin dependencias externas que superan `cargo clippy -- -D warnings`.
 

@@ -130,4 +130,4 @@ nokymac test --json .
 
 - Lee el [Manual de Referencia del Lenguaje (LRM)](language_reference.es.md).
 - Consulta la [Arquitectura del Compilador y Workspace](architecture.es.md) y los [Benchmarks y Frontera AOT/VM](benchmarks.es.md).
-- Explora los 10 módulos embebidos `std/*.nk` y las 212 primitivas stdlib en [`../api/stdlib_reference.md`](../api/stdlib_reference.md).
+- Explora los 10 módulos embebidos `std/*.nk` y las 213 primitivas stdlib en [`../api/stdlib_reference.md`](../api/stdlib_reference.md).

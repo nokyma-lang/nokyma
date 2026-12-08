@@ -19,7 +19,7 @@ Nokyma adopta el enfoque opuesto: **hacer explícitos cada efecto, contrato, tra
 4. **Herramientas Estructuradas LLM-a-LLM:**
    `nokymac check --json`, `nokymac explain --json`, `nokymac inspect --json`, `nokymac lsp` y `nokymac mcp` emiten diagnósticos estructurados con códigos estables `NKxxxx` en 8 idiomas y parches aplicables `suggested_fix`.
 5. **Honestidad Radical sobre Fronteras:**
-   Nokyma distingue explícitamente **garantías en compilación** de **aserciones en runtime** (los contratos son chequeos en runtime, no pruebas SMT), **cripto/TLS auditado en producción** (`ed25519-dalek` + `rustls`) de los módulos opt-in experimentales zero-dep, y **AOT C11 (`--native`)** (cómputo, `Map`, JSON zero-copy, `Matrix` SIMD, `pthreads` en `~0.5 MB` RSS) de **Bytecode VM (`run`)** (runtime enterprise completo de 212 primitivas) y **`--emit-rust`** (vía de escape a Rust nativo).
+   Nokyma distingue explícitamente **garantías en compilación** de **aserciones en runtime** (los contratos son chequeos en runtime, no pruebas SMT), **cripto/TLS auditado en producción** (`ed25519-dalek` + `rustls`) de los módulos opt-in experimentales zero-dep, y **AOT C11 (`--native`)** (cómputo, `Map`, JSON zero-copy, `Matrix` SIMD, `pthreads` en `~0.5 MB` RSS) de **Bytecode VM (`run`)** (runtime enterprise completo de 213 primitivas) y **`--emit-rust`** (vía de escape a Rust nativo).
 
 ---
 

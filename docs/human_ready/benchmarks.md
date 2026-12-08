@@ -6,7 +6,7 @@ All benchmarks in this document are **100% reproducible** from [`benchmarks/run_
 
 > **Honest AOT vs. VM Runtime Boundary:**
 > - **Nokyma AOT (`nokymac build --native`)** compiles compute, `Map`, zero-copy RFC 8259 JSON, SIMD `Matrix`, and `pthreads` concurrency (with `setjmp` task isolation) to `~50 KB` `-O3` ELF binaries using **`0.50–0.75 MB` RSS**. It does **not** execute full enterprise I/O (`pg_*`, `mongo_*`, `http_listen`/`http_respond`, closures).
-> - **Nokyma Bytecode VM (`nokymac run`)** executes all 212 enterprise I/O primitives (HTTP/TLS, PostgreSQL 16, MongoDB 7 with SCRAM-SHA-256, SFTP, Email, KV, Queue, closures) in **`~4–5 MB` RSS**. It is a non-JIT bytecode interpreter (slower than Python on pure CPU loops, fast on I/O & JSON). For native full-stack codegen, use `nokymac build --emit-rust`.
+> - **Nokyma Bytecode VM (`nokymac run`)** executes all 213 enterprise I/O primitives (HTTP/TLS, PostgreSQL 16, MongoDB 7 with SCRAM-SHA-256, SFTP, Email, KV, Queue, closures) in **`~4–5 MB` RSS**. It is a non-JIT bytecode interpreter (slower than Python on pure CPU loops, fast on I/O & JSON). For native full-stack codegen, use `nokymac build --emit-rust`.
 
 ## Hardware & Toolchain Environment
 
