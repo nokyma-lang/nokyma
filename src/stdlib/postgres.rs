@@ -241,9 +241,17 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
             match conn.simple_exec("COMMIT") {
                 Ok(_) => {
                     guard.return_to_pool(conn);
-                    Ok(Value::Bool(true))
+                    Ok(Value::Enum {
+                        enum_name: "PgCommitResult".into(),
+                        variant: "Ok".into(),
+                        args: vec![Value::Bool(true)],
+                    })
                 }
-                Err(e) => Err(e),
+                Err(e) => Ok(Value::Enum {
+                    enum_name: "PgCommitResult".into(),
+                    variant: "Err".into(),
+                    args: vec![Value::String(e)],
+                }),
             }
         }),
         "pg_rollback" => Some({

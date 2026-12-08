@@ -36,6 +36,7 @@
 - **`HttpInboundReq`** = `HttpReqFull(String, String, String, String, String, unique HttpReply)`
 - **`QueueLease`** = `QueueItem(unique QueueMsg) | QueueEmpty`
 - **`JsonParseResult`** = `JsonOk(JsonDoc) | JsonInvalid(String)`
+- **`PgCommitResult`** = `Ok(Bool) | Err(String)`
 
 ## 3. Catálogo Detallado de Primitivas y Ejemplos de Uso
 
@@ -982,7 +983,7 @@ fn demo_pg_query(pg: PgCap) -> String {
 - **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
-fn demo_pg_begin(pg: PgCap) -> Bool {
+fn demo_pg_begin(pg: PgCap) -> PgCommitResult {
     let tx = pg_begin(pg)
     return pg_commit(tx)
 }
@@ -994,7 +995,7 @@ fn demo_pg_begin(pg: PgCap) -> Bool {
 - **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
-fn demo_pg_tx_exec(pg: PgCap) -> Bool {
+fn demo_pg_tx_exec(pg: PgCap) -> PgCommitResult {
     let tx = pg_begin(pg)
     let tx = pg_tx_exec(tx, "DELETE FROM pets WHERE id = $1", ["pet-1"])
     return pg_commit(tx)
@@ -1012,13 +1013,13 @@ fn demo_pg_tx_q(borrow tx: PgTx) -> String {
 }
 ```
 
-#### `fn pg_commit(tx: unique PgTx) -> Bool`
+#### `fn pg_commit(tx: unique PgTx) -> PgCommitResult`
 
-- **Descripción:** Envía `COMMIT` a PostgreSQL y consume definitivamente `unique PgTx` (impidiendo doble commit en compilación).
+- **Descripción:** Envía `COMMIT` a PostgreSQL, consume definitivamente `unique PgTx` (impidiendo doble commit en compilación) y devuelve `PgCommitResult::Ok(true)` o `PgCommitResult::Err(motivo)`.
 - **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
 
 ```nokyma
-fn demo_pg_commit(unique tx: PgTx) -> Bool {
+fn demo_pg_commit(unique tx: PgTx) -> PgCommitResult {
     return pg_commit(tx)
 }
 ```

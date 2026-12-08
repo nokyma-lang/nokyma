@@ -9,7 +9,7 @@
 //! use nokymac::frontend::{lexer, parser};
 //! use nokymac::semantic::typecheck::TypeChecker;
 //!
-//! let bad = "fn leak(pg: PgCap) -> Bool { let tx = pg_begin(pg)\n let a = pg_commit(tx)\n return pg_commit(tx) }";
+//! let bad = "fn leak(pg: PgCap) -> PgCommitResult { let tx = pg_begin(pg)\n let a = pg_commit(tx)\n return pg_commit(tx) }";
 //! let ast = parser::Parser::new(lexer::tokenize(bad).unwrap()).parse_program().unwrap();
 //! let err = TypeChecker::new().check_program(&ast).expect_err("debe detectar use-after-move en tx");
 //! assert!(err.message.contains("tx"));

@@ -1538,7 +1538,7 @@ fn demo_stringify(e: Evento) -&gt; String {
         <div class="fn-sig-row"><span class="fn-sig">fn pg_begin(pg_cap: borrow PgCap) -&gt; unique PgTx</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn pg_begin(pg_cap: borrow PgCap) -&gt; unique PgTx">Copy</button></div>
         <div class="fn-desc">Abre una transacción SQL real (`BEGIN`) devolviendo `unique PgTx`; cualquier salida sin `pg_commit` dispara `ROLLBACK` automático en `PERCEUS_DROP`.</div>
         <div class="fn-note">Linear (`unique` — moved/consumed or automatic Perceus Drop)</div>
-        <details><summary>Verified .nk example</summary><pre>fn demo_pg_begin(pg: PgCap) -&gt; Bool {
+        <details><summary>Verified .nk example</summary><pre>fn demo_pg_begin(pg: PgCap) -&gt; PgCommitResult {
     let tx = pg_begin(pg)
     return pg_commit(tx)
 }</pre></details>
@@ -1547,7 +1547,7 @@ fn demo_stringify(e: Evento) -&gt; String {
         <div class="fn-sig-row"><span class="fn-sig">fn pg_tx_exec(tx: unique PgTx, sql_parametrizado: String, parametros: List[String]) -&gt; unique PgTx</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn pg_tx_exec(tx: unique PgTx, sql_parametrizado: String, parametros: List[String]) -&gt; unique PgTx">Copy</button></div>
         <div class="fn-desc">Ejecuta una sentencia parametrizada dentro de la transacción lineal `unique PgTx` y devuelve el handle `unique PgTx`.</div>
         <div class="fn-note">Linear (`unique` — moved/consumed or automatic Perceus Drop)</div>
-        <details><summary>Verified .nk example</summary><pre>fn demo_pg_tx_exec(pg: PgCap) -&gt; Bool {
+        <details><summary>Verified .nk example</summary><pre>fn demo_pg_tx_exec(pg: PgCap) -&gt; PgCommitResult {
     let tx = pg_begin(pg)
     let tx = pg_tx_exec(tx, &quot;DELETE FROM pets WHERE id = $1&quot;, [&quot;pet-1&quot;])
     return pg_commit(tx)
@@ -1561,11 +1561,11 @@ fn demo_stringify(e: Evento) -&gt; String {
     return pg_tx_query_json(tx, &quot;SELECT id FROM pets WHERE id = $1&quot;, [&quot;pet-1&quot;])
 }</pre></details>
       </div>
-      <div class="fn-card searchable-item" data-kind="Stdlib · PostgreSQL v3.0 &amp; Linear Outbox (PgCap / unique PgTx)" data-title="fn pg_commit(tx: unique PgTx) -&gt; Bool">
-        <div class="fn-sig-row"><span class="fn-sig">fn pg_commit(tx: unique PgTx) -&gt; Bool</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn pg_commit(tx: unique PgTx) -&gt; Bool">Copy</button></div>
-        <div class="fn-desc">Envía `COMMIT` a PostgreSQL y consume definitivamente `unique PgTx` (impidiendo doble commit en compilación).</div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · PostgreSQL v3.0 &amp; Linear Outbox (PgCap / unique PgTx)" data-title="fn pg_commit(tx: unique PgTx) -&gt; PgCommitResult">
+        <div class="fn-sig-row"><span class="fn-sig">fn pg_commit(tx: unique PgTx) -&gt; PgCommitResult</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn pg_commit(tx: unique PgTx) -&gt; PgCommitResult">Copy</button></div>
+        <div class="fn-desc">Envía `COMMIT` a PostgreSQL, consume definitivamente `unique PgTx` (impidiendo doble commit en compilación) y devuelve `PgCommitResult::Ok(true)` o `PgCommitResult::Err(motivo)`.</div>
         <div class="fn-note">Linear (`unique` — moved/consumed or automatic Perceus Drop)</div>
-        <details><summary>Verified .nk example</summary><pre>fn demo_pg_commit(unique tx: PgTx) -&gt; Bool {
+        <details><summary>Verified .nk example</summary><pre>fn demo_pg_commit(unique tx: PgTx) -&gt; PgCommitResult {
     return pg_commit(tx)
 }</pre></details>
       </div>

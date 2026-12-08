@@ -125,11 +125,11 @@ fn main() -> Int {
 
     // 4. Linealidad estática: prohibido hacer doble commit o reutilizar `unique PgTx` tras `pg_commit`
     let src_double_commit = r#"
-fn probar_doble_commit(pg: PgCap) -> Bool {
+fn probar_doble_commit(pg: PgCap) -> PgCommitResult {
     let tx = pg_begin(pg)
     let ok1 = pg_commit(tx)
     let ok2 = pg_commit(tx)
-    return ok1 and ok2
+    return ok2
 }
 fn main() -> Int { return 0 }
 "#;

@@ -17,8 +17,6 @@ fn init_pg_schema(pg: PgCap) -> Bool {
 impl CommandStorePets for RepoPostgresOutbox {
     /// Registra o actualiza una mascota leyendo en `O(log K)` sobre `doc` ya parseado y escribiendo en `unique PgTx`.
     fn registrar_mascota(borrow self: Self, id: String, borrow doc: JsonDoc) -> CmdResult {
-        let tx = pg_begin(self.pg)
-
         if not jdoc_has_all(doc, ["name", "category", "price"]) {
             return CmdResult::CmdErr(400, ApiError { error: "missing_required_fields" })
         }
@@ -27,6 +25,8 @@ impl CommandStorePets for RepoPostgresOutbox {
         let category = jdoc_str(doc, "category")
         let price = jdoc_float(doc, "price")
         let status = jdoc_str_or(doc, "status", "available")
+
+        let tx = pg_begin(self.pg)
 
         let sql_insert = "INSERT INTO pets (id, name, category, price, status) VALUES ($1, $2, $3, CAST($4 AS DOUBLE PRECISION), $5) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, category = EXCLUDED.category, price = EXCLUDED.price, status = EXCLUDED.status"
         let tx = pg_tx_exec(tx, sql_insert, [id, name, category, to_string(price), status])
@@ -49,21 +49,16 @@ impl CommandStorePets for RepoPostgresOutbox {
         let sql_outbox = "INSERT INTO outbox_events (event_type, aggregate_id, payload_json, published) VALUES ($1, $2, $3, FALSE)"
         let tx = pg_tx_exec(tx, sql_outbox, ["PET_UPSERTED", id, payload])
 
-        let _ = pg_commit(tx)
-        return CmdResult::CmdOk(201, entidad)
+        return match pg_commit(tx) {
+            PgCommitResult::Ok(_) => CmdResult::CmdOk(201, entidad),
+            PgCommitResult::Err(_) => CmdResult::CmdErr(500, ApiError { error: "pg_commit_failed" })
+        }
     }
 
     /// Actualiza una mascota verificando existencia con `pg_tx_query_doc` (cero serialización/parseo intermedio).
     fn actualizar_mascota(borrow self: Self, id: String, borrow doc: JsonDoc) -> CmdResult {
-        let tx = pg_begin(self.pg)
-
         if not jdoc_has_all(doc, ["name", "category", "price"]) {
             return CmdResult::CmdErr(400, ApiError { error: "missing_required_fields" })
-        }
-
-        let existe_doc = pg_tx_query_doc(tx, "SELECT id FROM pets WHERE id = $1", [id])
-        if jdoc_len(existe_doc) == 0 {
-            return CmdResult::CmdErr(404, ApiError { error: "pet_not_found" })
         }
 
         let name = jdoc_str(doc, "name")
@@ -73,6 +68,13 @@ impl CommandStorePets for RepoPostgresOutbox {
 
         if (name.length == 0) or (price <= 0.0) {
             return CmdResult::CmdErr(400, ApiError { error: "invalid_domain_price_or_name_rolled_back" })
+        }
+
+        let tx = pg_begin(self.pg)
+
+        let existe_doc = pg_tx_query_doc(tx, "SELECT id FROM pets WHERE id = $1", [id])
+        if jdoc_len(existe_doc) == 0 {
+            return CmdResult::CmdErr(404, ApiError { error: "pet_not_found" })
         }
 
         let sql_upd = "UPDATE pets SET name = $2, category = $3, price = CAST($4 AS DOUBLE PRECISION), status = $5 WHERE id = $1"
@@ -90,8 +92,10 @@ impl CommandStorePets for RepoPostgresOutbox {
         let sql_outbox = "INSERT INTO outbox_events (event_type, aggregate_id, payload_json, published) VALUES ($1, $2, $3, FALSE)"
         let tx = pg_tx_exec(tx, sql_outbox, ["PET_UPSERTED", id, payload])
 
-        let _ = pg_commit(tx)
-        return CmdResult::CmdOk(200, entidad)
+        return match pg_commit(tx) {
+            PgCommitResult::Ok(_) => CmdResult::CmdOk(200, entidad),
+            PgCommitResult::Err(_) => CmdResult::CmdErr(500, ApiError { error: "pg_commit_failed" })
+        }
     }
 
     /// Elimina una mascota y publica `PET_DELETED` en `outbox_events` dentro de la misma `unique PgTx`.
@@ -108,7 +112,9 @@ impl CommandStorePets for RepoPostgresOutbox {
         let sql_outbox = "INSERT INTO outbox_events (event_type, aggregate_id, payload_json, published) VALUES ($1, $2, $3, FALSE)"
         let tx = pg_tx_exec(tx, sql_outbox, ["PET_DELETED", id, json_stringify(del_info)])
 
-        let _ = pg_commit(tx)
-        return CmdResult::CmdDeleted(del_info)
+        return match pg_commit(tx) {
+            PgCommitResult::Ok(_) => CmdResult::CmdDeleted(del_info),
+            PgCommitResult::Err(_) => CmdResult::CmdErr(500, ApiError { error: "pg_commit_failed" })
+        }
     }
 }

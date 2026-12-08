@@ -968,13 +968,13 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         name: "pg_begin",
         param_names: &["pg_cap"],
         summary: "Abre una transacción SQL real (`BEGIN`) devolviendo `unique PgTx`; cualquier salida sin `pg_commit` dispara `ROLLBACK` automático en `PERCEUS_DROP`.",
-        example: "fn demo_pg_begin(pg: PgCap) -> Bool {\n    let tx = pg_begin(pg)\n    return pg_commit(tx)\n}",
+        example: "fn demo_pg_begin(pg: PgCap) -> PgCommitResult {\n    let tx = pg_begin(pg)\n    return pg_commit(tx)\n}",
     },
     PrimitiveDocMeta {
         name: "pg_tx_exec",
         param_names: &["tx", "sql_parametrizado", "parametros"],
         summary: "Ejecuta una sentencia parametrizada dentro de la transacción lineal `unique PgTx` y devuelve el handle `unique PgTx`.",
-        example: "fn demo_pg_tx_exec(pg: PgCap) -> Bool {\n    let tx = pg_begin(pg)\n    let tx = pg_tx_exec(tx, \"DELETE FROM pets WHERE id = $1\", [\"pet-1\"])\n    return pg_commit(tx)\n}",
+        example: "fn demo_pg_tx_exec(pg: PgCap) -> PgCommitResult {\n    let tx = pg_begin(pg)\n    let tx = pg_tx_exec(tx, \"DELETE FROM pets WHERE id = $1\", [\"pet-1\"])\n    return pg_commit(tx)\n}",
     },
     PrimitiveDocMeta {
         name: "pg_tx_query_json",
@@ -985,8 +985,8 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
     PrimitiveDocMeta {
         name: "pg_commit",
         param_names: &["tx"],
-        summary: "Envía `COMMIT` a PostgreSQL y consume definitivamente `unique PgTx` (impidiendo doble commit en compilación).",
-        example: "fn demo_pg_commit(unique tx: PgTx) -> Bool {\n    return pg_commit(tx)\n}",
+        summary: "Envía `COMMIT` a PostgreSQL, consume definitivamente `unique PgTx` (impidiendo doble commit en compilación) y devuelve `PgCommitResult::Ok(true)` o `PgCommitResult::Err(motivo)`.",
+        example: "fn demo_pg_commit(unique tx: PgTx) -> PgCommitResult {\n    return pg_commit(tx)\n}",
     },
     PrimitiveDocMeta {
         name: "pg_rollback",

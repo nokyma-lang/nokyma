@@ -172,6 +172,19 @@ pub fn builtin_enums() -> Vec<(&'static str, Vec<Variant>)> {
                 },
             ],
         ),
+        (
+            "PgCommitResult",
+            vec![
+                Variant {
+                    name: "Ok".into(),
+                    parameters: vec![t_simple("Bool")],
+                },
+                Variant {
+                    name: "Err".into(),
+                    parameters: vec![t_simple("String")],
+                },
+            ],
+        ),
     ]
 }
 
@@ -780,7 +793,7 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
         StdlibSignature {
             name: "pg_commit",
             params: vec![t_unique("PgTx")],
-            return_type: t_simple("Bool"),
+            return_type: t_simple("PgCommitResult"),
         },
         StdlibSignature {
             name: "pg_rollback",
