@@ -131,7 +131,7 @@ Esta carpeta es generada de forma determinista por el propio compilador **`nokym
 - [`llm_training_examples.jsonl`](llm_training_examples.jsonl) — Dataset JSON Lines con **{} ejemplos verificados por el compilador** listos para *fine-tuning* o RAG.\n\n\
 ## Regeneración Local\n\n\
 ```bash\n\
-cargo run -- doc --out docs/api demo\n\
+cargo run -- doc --out docs/api std\n\
 ```\n",
         summary.endpoints_discovered,
         summary.stdlib_primitives,

@@ -1,4 +1,4 @@
-// Módulo de utilidades compartidas para demo/modular_app (Hito 8 - nokymac v1.0)
+// Módulo de utilidades compartidas para tests/fixtures/modular_app (Hito 8 - nokymac v1.0)
 
 type EscalaPositiva = Int where value > 0
 

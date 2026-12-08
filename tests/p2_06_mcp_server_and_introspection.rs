@@ -122,11 +122,11 @@ fn test_servidor_mcp_jsonrpc_stdio_end_to_end_y_resiliencia_ante_bucle_infinito(
     assert!(list_resp.contains("nokyma_run"));
     assert!(list_resp.contains("nokyma_disasm"));
 
-    // 3. tools/call -> nokyma_inspect sobre demo/multi_agent_mesh/main.nk
+    // 3. tools/call -> nokyma_inspect sobre tests/fixtures/multi_agent_mesh/main.nk
     let inspect_resp = send_req(
         &mut stdin,
         &mut reader,
-        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nokyma_inspect","arguments":{"path":"demo/multi_agent_mesh/main.nk"}}}"#,
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nokyma_inspect","arguments":{"path":"tests/fixtures/multi_agent_mesh/main.nk"}}}"#,
     );
     assert!(
         inspect_resp.contains("\"isError\":false"),
@@ -190,7 +190,7 @@ fn test_cli_inspect_humano_y_json() {
     let bin = env!("CARGO_BIN_EXE_nokymac");
 
     let out_human = Command::new(bin)
-        .args(["inspect", "demo/interfaces_and_contracts/main.nk"])
+        .args(["inspect", "tests/fixtures/interfaces_and_contracts/main.nk"])
         .output()
         .unwrap();
     assert!(out_human.status.success());
@@ -199,7 +199,11 @@ fn test_cli_inspect_humano_y_json() {
     assert!(human_s.contains("interface PasarelaPago"));
 
     let out_json = Command::new(bin)
-        .args(["inspect", "--json", "demo/multi_agent_mesh/main.nk"])
+        .args([
+            "inspect",
+            "--json",
+            "tests/fixtures/multi_agent_mesh/main.nk",
+        ])
         .output()
         .unwrap();
     assert!(out_json.status.success());

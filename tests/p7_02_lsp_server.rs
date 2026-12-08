@@ -8,7 +8,7 @@ fn frame(json: &str) -> String {
 
 #[test]
 fn test_lsp_initialize_diagnostics_hover_definition_formatting_and_code_action() {
-    let uri = "file:///demo/sample.nk";
+    let uri = "file:///tests/fixtures/sample.nk";
     let broken_src = "fn main() -> Int {\n    return \"not_an_int\"\n}\n";
     let valid_src = "/// Doubles a positive integer.\nfn double(x: Int) -> Int\n    requires x > 0\n    ensures result == x * 2\n{\n    return x * 2\n}\n\nfn main() -> Int {\n    return double(21)\n}\n";
 
@@ -65,7 +65,7 @@ fn test_lsp_initialize_diagnostics_hover_definition_formatting_and_code_action()
     assert!(out_str.contains("\"diagnostics\":[]"));
     assert!(out_str.contains("Doubles a positive integer."));
     assert!(out_str.contains("Requires:"));
-    assert!(out_str.contains("\"id\":3,\"result\":{\"uri\":\"file:///demo/sample.nk\""));
+    assert!(out_str.contains("\"id\":3,\"result\":{\"uri\":\"file:///tests/fixtures/sample.nk\""));
     assert!(out_str.contains("\"id\":4,\"result\":[{\"range\""));
     assert!(out_str.contains("Explain NK1201"));
 }

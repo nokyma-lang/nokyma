@@ -18,5 +18,5 @@ Esta carpeta es generada de forma determinista por el propio compilador **`nokym
 ## Regeneración Local
 
 ```bash
-cargo run -- doc --out docs/api demo
+cargo run -- doc --out docs/api std
 ```

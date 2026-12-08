@@ -8,8 +8,8 @@ use std::process::Command;
 
 #[test]
 fn p12_01_multithreaded_worker_pool_runs_identically_in_vm_and_native_aot_pthreads() {
-    let src = std::fs::read_to_string("demo/concurrency_pool/main.nk")
-        .expect("read demo/concurrency_pool/main.nk");
+    let src = std::fs::read_to_string("tests/fixtures/concurrency_pool/main.nk")
+        .expect("read tests/fixtures/concurrency_pool/main.nk");
     let tokens = lexer::tokenize(&src).expect("tokenize");
     let ast = parser::Parser::new(tokens).parse_program().expect("parse");
     TypeChecker::new().check_program(&ast).expect("typecheck");

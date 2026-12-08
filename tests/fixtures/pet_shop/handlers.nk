@@ -2,9 +2,9 @@ import "domain.nk"
 import "create_pet.nk"
 import "outbox_relay.nk"
 
-/// Traduce una clave de error HTTP desde `demo/pet_shop/i18n/<lang>.json` (con fallback determinista a `en`).
+/// Traduce una clave de error HTTP desde `tests/fixtures/pet_shop/i18n/<lang>.json` (con fallback determinista a `en`).
 fn traducir_error_api(code: String, lang: String) -> String {
-    let fs_i18n = fs_readonly(fs_sandbox("demo/pet_shop/i18n"))
+    let fs_i18n = fs_readonly(fs_sandbox("tests/fixtures/pet_shop/i18n"))
     let ruta_cat = lang + ".json"
     if fs_exists(fs_i18n, ruta_cat) {
         let raw = fs_read_text(fs_i18n, ruta_cat)

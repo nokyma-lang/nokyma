@@ -88,23 +88,25 @@ flowchart LR
 # 1. Ejecutar todas las pruebas del workspace (requiere PostgreSQL 16 + MongoDB 7 para tests DB en vivo)
 REQUIRE_DB_TESTS=1 cargo test --workspace --locked
 
-# 2. Formatear, ejecutar tests nativos .nk (JSON / JUnit) o iniciar el servidor LSP
-cargo run -- fmt --check demo/native_tests
-cargo run -- test --json demo/native_tests
+# 2. Formatear, ejecutar tests nativos .nk (JSON / JUnit) en std/ o iniciar el servidor LSP
+cargo run -- fmt --check std
+cargo run -- test --json std
 cargo run -- lsp
 
-# 3. Comprobar, ejecutar y explicar diagnósticos en 8 idiomas (en, es, fr, de, pt, it, ja, zh)
-cargo run -- --lang es check --json demo/pet_shop/server.nk
+# 3. Comprobar y explicar diagnósticos en 8 idiomas (en, es, fr, de, pt, it, ja, zh)
+cargo run -- --lang es check --json std/auth.nk
 cargo run -- --lang ja explain NK1201
 
-# 4. Inicializar manifiesto, firmar y verificar paquetes Ed25519
+# 4. Inicializar manifiesto y verificar paquetes Ed25519
 cargo run -- pkg init --name mi-servicio --dir /tmp/mi-servicio
-cargo run -- pkg verify demo/signed_packages/vendor/pure_pricing/lib.nk --allow-caps PURE_COMPUTATION
+cargo run -- pkg verify tests/fixtures/signed_packages/vendor/pure_pricing/lib.nk --allow-caps PURE_COMPUTATION
 
 # 5. Compilar a binario nativo ELF (-O3) o regenerar el Portal API
-cargo run --release -- build --native -o /tmp/fib_aot demo/aot_benchmarks/fib_collatz.nk && /tmp/fib_aot
+cargo run --release -- build --native -o /tmp/fib_aot tests/fixtures/aot_benchmarks/fib_collatz.nk && /tmp/fib_aot
 cargo run -- doc --out docs/api std
 ```
+
+> ¿Buscas aplicaciones escaparate completas (PetShop CQRS, pool multihilo, paquetes firmados, benchmarks AOT) o un entorno interactivo? Visita [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) y [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground).
 
 ## Licencia
 

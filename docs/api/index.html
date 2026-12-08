@@ -485,16 +485,16 @@
     <div class="nav-group collapsed">
       <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Modules &amp; Contracts (10)</span><span>▾</span></div>
       <div class="nav-items">
-        <button class="nav-item" data-view="mod-0" onclick="showView('mod-0')"><span class="label" title="std/auth.nk">std/auth.nk</span></button>
-        <button class="nav-item" data-view="mod-1" onclick="showView('mod-1')"><span class="label" title="std/collections.nk">std/collections.nk</span></button>
-        <button class="nav-item" data-view="mod-2" onclick="showView('mod-2')"><span class="label" title="std/concurrency.nk">std/concurrency.nk</span></button>
-        <button class="nav-item" data-view="mod-3" onclick="showView('mod-3')"><span class="label" title="std/context.nk">std/context.nk</span></button>
-        <button class="nav-item" data-view="mod-4" onclick="showView('mod-4')"><span class="label" title="std/http_client.nk">std/http_client.nk</span></button>
-        <button class="nav-item" data-view="mod-5" onclick="showView('mod-5')"><span class="label" title="std/http_router.nk">std/http_router.nk</span></button>
-        <button class="nav-item" data-view="mod-6" onclick="showView('mod-6')"><span class="label" title="std/resp.nk">std/resp.nk</span></button>
-        <button class="nav-item" data-view="mod-7" onclick="showView('mod-7')"><span class="label" title="std/result.nk">std/result.nk</span></button>
-        <button class="nav-item" data-view="mod-8" onclick="showView('mod-8')"><span class="label" title="std/session.nk">std/session.nk</span></button>
-        <button class="nav-item" data-view="mod-9" onclick="showView('mod-9')"><span class="label" title="std/validation.nk">std/validation.nk</span></button>
+        <button class="nav-item" data-view="mod-0" onclick="showView('mod-0')"><span class="label" title="std/auth.nk">auth.nk</span></button>
+        <button class="nav-item" data-view="mod-1" onclick="showView('mod-1')"><span class="label" title="std/collections.nk">collections.nk</span></button>
+        <button class="nav-item" data-view="mod-2" onclick="showView('mod-2')"><span class="label" title="std/concurrency.nk">concurrency.nk</span></button>
+        <button class="nav-item" data-view="mod-3" onclick="showView('mod-3')"><span class="label" title="std/context.nk">context.nk</span></button>
+        <button class="nav-item" data-view="mod-4" onclick="showView('mod-4')"><span class="label" title="std/http_client.nk">http_client.nk</span></button>
+        <button class="nav-item" data-view="mod-5" onclick="showView('mod-5')"><span class="label" title="std/http_router.nk">http_router.nk</span></button>
+        <button class="nav-item" data-view="mod-6" onclick="showView('mod-6')"><span class="label" title="std/resp.nk">resp.nk</span></button>
+        <button class="nav-item" data-view="mod-7" onclick="showView('mod-7')"><span class="label" title="std/result.nk">result.nk</span></button>
+        <button class="nav-item" data-view="mod-8" onclick="showView('mod-8')"><span class="label" title="std/session.nk">session.nk</span></button>
+        <button class="nav-item" data-view="mod-9" onclick="showView('mod-9')"><span class="label" title="std/validation.nk">validation.nk</span></button>
       </div>
     </div>
 
@@ -700,7 +700,7 @@ fn read_config(fs: FsCap) -> String {
 
 // CLI commands:
 // nokymac fmt --check .
-// nokymac test --json --junit report.xml demo/native_tests
+// nokymac test --json --junit report.xml std
 // nokymac lsp</pre>
       </div>
     </section>

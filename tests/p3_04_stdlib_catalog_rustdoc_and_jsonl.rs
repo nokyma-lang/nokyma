@@ -82,8 +82,8 @@ fn test_catalogo_stdlib_cubre_100_por_ciento_con_parametros_nombrados_y_ejemplos
 #[test]
 fn test_generacion_corpus_llm_llms_full_txt_y_dataset_jsonl_valido() {
     let out_dir = make_temp_dir("llm_corpus");
-    let summary =
-        generate_api_docs(Path::new("demo"), &out_dir).expect("nokymac doc debe generar corpus");
+    let summary = generate_api_docs(Path::new("tests/fixtures"), &out_dir)
+        .expect("nokymac doc debe generar corpus");
 
     assert!(
         summary.llm_training_pairs >= 135,

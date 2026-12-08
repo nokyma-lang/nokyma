@@ -1,5 +1,5 @@
 // Punto de Entrada Empresarial del Microservicio PetShop CQRS (Multi-Stage CI/CD Ready)
-// - Parametrización por entorno (`dev` / `staging` / `prod`) vía `ConfigCap` (`demo/pet_shop/config/`).
+// - Parametrización por entorno (`dev` / `staging` / `prod`) vía `ConfigCap` (`tests/fixtures/pet_shop/config/`).
 // - Secretos estrictamente aislados en `EnvCap` (`PG_PASS`, `API_SECRET`) + overrides `NOKYMA_CFG__*`.
 
 import "handlers.nk"
@@ -17,7 +17,7 @@ fn main() -> String {
     ])
 
     let stage = env_get_or(env, "NOKYMA_STAGE", "dev")
-    let cfg_dir = env_get_or(env, "NOKYMA_CONFIG_DIR", "demo/pet_shop/config")
+    let cfg_dir = env_get_or(env, "NOKYMA_CONFIG_DIR", "tests/fixtures/pet_shop/config")
     let fs_cfg = fs_readonly(fs_sandbox(cfg_dir))
     let cfg = config_load(fs_cfg, env, stage)
 

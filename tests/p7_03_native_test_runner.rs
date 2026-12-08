@@ -10,14 +10,14 @@ fn test_cli_nokymac_test_json_junit_filter_and_failure_exit_code() {
     let dir = make_temp_dir("p7_test_runner");
     let junit_file = dir.join("junit.xml");
 
-    // 1. Run demo/native_tests with --json and --junit
+    // 1. Run tests/fixtures/native_tests with --json and --junit
     let ok_run = Command::new(exe)
         .args([
             "test",
             "--json",
             "--junit",
             junit_file.to_str().unwrap(),
-            "demo/native_tests",
+            "tests/fixtures/native_tests",
         ])
         .output()
         .unwrap();
@@ -37,7 +37,13 @@ fn test_cli_nokymac_test_json_junit_filter_and_failure_exit_code() {
 
     // 2. Verify --filter selects only matching test
     let filtered = Command::new(exe)
-        .args(["test", "--json", "--filter", "clock", "demo/native_tests"])
+        .args([
+            "test",
+            "--json",
+            "--filter",
+            "clock",
+            "tests/fixtures/native_tests",
+        ])
         .output()
         .unwrap();
     assert!(filtered.status.success());

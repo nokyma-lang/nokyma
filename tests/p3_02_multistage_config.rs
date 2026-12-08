@@ -93,7 +93,12 @@ fn test_cli_check_config_valida_stages_petshop_y_rechaza_errores() {
 
     for stage in ["dev", "staging", "prod"] {
         let out = Command::new(exe)
-            .args(["check-config", "--json", "demo/pet_shop/config", stage])
+            .args([
+                "check-config",
+                "--json",
+                "tests/fixtures/pet_shop/config",
+                stage,
+            ])
             .output()
             .expect("ejecución check-config");
         assert!(
@@ -110,7 +115,7 @@ fn test_cli_check_config_valida_stages_petshop_y_rechaza_errores() {
         .args([
             "check-config",
             "--json",
-            "demo/pet_shop/config",
+            "tests/fixtures/pet_shop/config",
             "inexistente",
         ])
         .output()

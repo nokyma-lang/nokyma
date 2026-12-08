@@ -10,8 +10,8 @@ use std::process::Command;
 #[test]
 fn test_docgen_genera_portal_html_markdown_y_openapi_31_valido() {
     let out_dir = make_temp_dir("apidocs");
-    let summary =
-        generate_api_docs(Path::new("demo"), &out_dir).expect("nokymac doc debe triunfar");
+    let summary = generate_api_docs(Path::new("tests/fixtures"), &out_dir)
+        .expect("nokymac doc debe triunfar");
 
     assert!(summary.modules_documented >= 15);
     assert_eq!(summary.endpoints_discovered, 8);
@@ -44,7 +44,7 @@ fn test_docgen_genera_portal_html_markdown_y_openapi_31_valido() {
 
     let modules_md =
         fs::read_to_string(out_dir.join("modules_reference.md")).expect("modules_reference.md");
-    assert!(modules_md.contains("demo/pet_shop/domain.nk"));
+    assert!(modules_md.contains("tests/fixtures/pet_shop/domain.nk"));
     assert!(modules_md.contains("CommandStorePets"));
     assert!(modules_md.contains("QueryViewPets"));
 
@@ -61,7 +61,12 @@ fn test_cli_nokymac_doc_subcomando_end_to_end() {
     let exe = env!("CARGO_BIN_EXE_nokymac");
 
     let output = Command::new(exe)
-        .args(["doc", "--out", out_dir.to_str().unwrap(), "demo/pet_shop"])
+        .args([
+            "doc",
+            "--out",
+            out_dir.to_str().unwrap(),
+            "tests/fixtures/pet_shop",
+        ])
         .output()
         .expect("Ejecución CLI nokymac doc");
 

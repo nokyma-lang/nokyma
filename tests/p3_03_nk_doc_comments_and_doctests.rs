@@ -41,7 +41,11 @@ fn duplicar(x: Int) -> Int
     // 3. Verificación vía CLI `--with-docs`
     let exe = env!("CARGO_BIN_EXE_nokymac");
     let out = Command::new(exe)
-        .args(["inspect", "--with-docs", "demo/pet_shop/domain.nk"])
+        .args([
+            "inspect",
+            "--with-docs",
+            "tests/fixtures/pet_shop/domain.nk",
+        ])
         .output()
         .expect("CLI inspect --with-docs");
     assert!(out.status.success());
@@ -51,13 +55,13 @@ fn duplicar(x: Int) -> Int
 
 #[test]
 fn test_nokymac_doc_compila_ejemplos_validos_y_rechaza_ejemplos_rotos() {
-    // 1. Los doctests reales en `demo/pet_shop/` deben compilar y verificarse al 100%
+    // 1. Los doctests reales en `tests/fixtures/pet_shop/` deben compilar y verificarse al 100%
     let out_ok = make_temp_dir("doctests_ok");
-    let summary = generate_api_docs(Path::new("demo/pet_shop"), &out_ok)
-        .expect("Los doctests de demo/pet_shop deben pasar");
+    let summary = generate_api_docs(Path::new("tests/fixtures/pet_shop"), &out_ok)
+        .expect("Los doctests de tests/fixtures/pet_shop deben pasar");
     assert!(
         summary.doctests_verified >= 4,
-        "Se esperaban >= 4 doctests verificados en demo/pet_shop, obtenidos {}",
+        "Se esperaban >= 4 doctests verificados en tests/fixtures/pet_shop, obtenidos {}",
         summary.doctests_verified
     );
     let _ = fs::remove_dir_all(&out_ok);

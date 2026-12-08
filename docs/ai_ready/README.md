@@ -31,7 +31,7 @@ nokymac fmt --check <path>
 nokymac test --json <path>
 
 # Validate multi-stage CI/CD JSON configurations (default.json + <stage>.json)
-nokymac check-config --json demo/pet_shop/config prod
+nokymac check-config --json <config_dir> prod
 
 # Extract AI-First contract header (0 body/comment noise by default; --with-docs opt-in)
 nokymac inspect --json <path/to/file.nk>
@@ -50,7 +50,7 @@ nokymac build --native -o /tmp/app_bin <path/to/file.nk>
 nokymac build --emit-rust -o /tmp/rust_proj <path/to/file.nk>
 
 # Verify Ed25519 signed package + canonical AST SHA-256 + capability policy
-nokymac pkg verify demo/signed_packages/vendor/pure_pricing/lib.nk --allow-caps PURE_COMPUTATION
+nokymac pkg verify <path/to/lib.nk> --allow-caps PURE_COMPUTATION
 
 # Deterministic SQL migrations with SHA-256 tamper detection
 nokymac migrate status --json <migrations_dir>

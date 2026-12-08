@@ -101,8 +101,8 @@ fn main() -> String {
 #[test]
 fn test_openapi_31_extrae_components_schemas_reales_desde_structs() {
     let out_dir = make_temp_dir("openapi_schemas");
-    let _ = generate_api_docs(Path::new("demo/pet_shop"), &out_dir)
-        .expect("nokymac doc sobre demo/pet_shop");
+    let _ = generate_api_docs(Path::new("tests/fixtures/pet_shop"), &out_dir)
+        .expect("nokymac doc sobre tests/fixtures/pet_shop");
 
     let raw = fs::read_to_string(out_dir.join("openapi.json")).expect("openapi.json existe");
     let parsed = parse_json_str(&raw).expect("JSON válido");
