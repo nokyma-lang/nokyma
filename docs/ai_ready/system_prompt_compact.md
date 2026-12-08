@@ -41,3 +41,5 @@ test "example" {
 }
 ```
 Always validate with: `nokymac --lang en check --json <file>`, `nokymac fmt --check <file>`, `nokymac test --json <file>`, or `nokymac mcp`.
+
+- **Uniform Stdlib Convention**: `(resource, key, default)` argument order with `*_or` suffix (`map_get_or`, `env_get_or`, `jdoc_str_or`, `jdoc_int_or`, `jdoc_float_or`, `recv_timeout_or`). Use `import "std/http_router.nk"` (`route_match`, `route_params`, `route_parse_query`) instead of manual path slicing.

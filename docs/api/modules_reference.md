@@ -93,6 +93,28 @@ fn parse_http_response(raw: String) -> NativeHttpResponse
 fn http_native_get(net: NetCap, host_port: String, path: String) -> NativeHttpResponse
 ```
 
+### `std/http_router.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: std/http_router.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Declarative HTTP path router, `:param` extractor, and RFC query string parser.
+/// Eliminates hand-rolled character-offset slicing across Nokyma HTTP services.
+fn route_replace_all(raw: String, needle: String, rep: String) -> String
+/// Returns only the path component of a request target (strips `?query` if present).
+fn route_path_only(raw_target: String) -> String
+/// Returns the raw query string after `?` (or `""` if none is present).
+fn route_query_string(raw_target: String) -> String
+/// Decodes common URL query escapes (`+` -> space, `%20`, `%2F`, `%3A`, `%40`).
+fn route_url_decode(raw: String) -> String
+/// Parses `key=value&key2=value2` from a request target into `Map[String, String]`.
+fn route_parse_query(raw_target: String) -> Map[String, String]
+/// Matches a declarative route pattern (e.g. `"/pets/:id/quote"`) against an HTTP target.
+fn route_match(pattern: String, raw_target: String) -> Bool
+/// Extracts named `:param` segments from `raw_target` according to `pattern`.
+fn route_params(pattern: String, raw_target: String) -> Map[String, String]
+```
+
 ### `std/resp.nk` — `CAPABILITY_GATED`
 
 - **Capacidades requeridas en firmas:** `NetCap`

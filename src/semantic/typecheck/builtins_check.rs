@@ -132,7 +132,7 @@ impl TypeChecker {
                     generics: vec![Self::simple_type("String"), val_ty],
                 }))
             }
-            "map_get" => {
+            "map_get" | "map_get_or" => {
                 if args.len() != 3 {
                     return Some(Err(TypeError {
                         message: format!("'map_get(map, key, default)' expects 3 arguments, got {}", args.len()),

@@ -234,8 +234,14 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
     PrimitiveDocMeta {
         name: "map_get",
         param_names: &["map", "key", "default"],
-        summary: "Returns the value associated with `key` in `map`, or `default` if absent.",
+        summary: "Returns the value associated with `key` in `map`, or `default` if absent (legacy alias of `map_get_or`).",
         example: "test \"map get\" {\n    let m = map_new()\n    assert(map_get(m, \"missing\", 7) == 7, \"fallback\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "map_get_or",
+        param_names: &["map", "key", "default"],
+        summary: "Canonical fallback lookup following the uniform `(resource, key, default)` + `*_or` stdlib convention.",
+        example: "test \"map get or\" {\n    let m = map_new()\n    assert(map_get_or(m, \"missing\", 7) == 7, \"fallback\")\n}",
     },
     PrimitiveDocMeta {
         name: "map_has",

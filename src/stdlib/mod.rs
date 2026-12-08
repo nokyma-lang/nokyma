@@ -194,6 +194,7 @@ pub fn all_builtin_names() -> Vec<&'static str> {
         "map_new",
         "map_set",
         "map_get",
+        "map_get_or",
         "map_has",
         "map_remove",
         "map_keys",

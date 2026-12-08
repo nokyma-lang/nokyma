@@ -50,12 +50,22 @@ test "map set" {
 ```
 
 #### `fn map_get(map: Map[String, V], key: String, default: V) -> V`
-- **Memoria/Propiedad:** Typed lookup with default
-- **Comportamiento:** Returns the value associated with `key` in `map`, or `default` if absent.
+- **Memoria/Propiedad:** Typed lookup with default (alias of map_get_or)
+- **Comportamiento:** Returns the value associated with `key` in `map`, or `default` if absent (legacy alias of `map_get_or`).
 ```nokyma
 test "map get" {
     let m = map_new()
     assert(map_get(m, "missing", 7) == 7, "fallback")
+}
+```
+
+#### `fn map_get_or(map: Map[String, V], key: String, default: V) -> V`
+- **Memoria/Propiedad:** Canonical typed lookup with fallback default (uniform *_or convention)
+- **Comportamiento:** Canonical fallback lookup following the uniform `(resource, key, default)` + `*_or` stdlib convention.
+```nokyma
+test "map get or" {
+    let m = map_new()
+    assert(map_get_or(m, "missing", 7) == 7, "fallback")
 }
 ```
 
@@ -2137,6 +2147,27 @@ struct NativeHttpResponse = { status: Int, body: String }
 fn parse_http_response(raw: String) -> NativeHttpResponse
 /// Executes a real HTTP/1.1 GET request over raw TCP confined by NetCap.
 fn http_native_get(net: NetCap, host_port: String, path: String) -> NativeHttpResponse
+```
+
+### std/http_router.nk
+```nokyma
+# Nokyma AI Contract Header: std/http_router.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Declarative HTTP path router, `:param` extractor, and RFC query string parser.
+/// Eliminates hand-rolled character-offset slicing across Nokyma HTTP services.
+fn route_replace_all(raw: String, needle: String, rep: String) -> String
+/// Returns only the path component of a request target (strips `?query` if present).
+fn route_path_only(raw_target: String) -> String
+/// Returns the raw query string after `?` (or `""` if none is present).
+fn route_query_string(raw_target: String) -> String
+/// Decodes common URL query escapes (`+` -> space, `%20`, `%2F`, `%3A`, `%40`).
+fn route_url_decode(raw: String) -> String
+/// Parses `key=value&key2=value2` from a request target into `Map[String, String]`.
+fn route_parse_query(raw_target: String) -> Map[String, String]
+/// Matches a declarative route pattern (e.g. `"/pets/:id/quote"`) against an HTTP target.
+fn route_match(pattern: String, raw_target: String) -> Bool
+/// Extracts named `:param` segments from `raw_target` according to `pattern`.
+fn route_params(pattern: String, raw_target: String) -> Map[String, String]
 ```
 
 ### std/resp.nk

@@ -435,9 +435,9 @@
       </div>
     </div>
     <div class="nav-group">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Core, Collections &amp; Concurrency (47)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Core, Collections &amp; Concurrency (48)</span><span>▾</span></div>
       <div class="nav-items">
-        <button class="nav-item" data-view="cat-0" onclick="showView('cat-0')"><span class="label" title="Core Primitives, Strings &amp; Concurrency">Core Primitives, Strings &amp; Concurrency</span><span class="count-pill">29</span></button>
+        <button class="nav-item" data-view="cat-0" onclick="showView('cat-0')"><span class="label" title="Core Primitives, Strings &amp; Concurrency">Core Primitives, Strings &amp; Concurrency</span><span class="count-pill">30</span></button>
         <button class="nav-item" data-view="cat-1" onclick="showView('cat-1')"><span class="label" title="2D Contiguous Matrix &amp; Perceus Zero-Copy (unique Matrix)">2D Contiguous Matrix &amp; Perceus Zero-Copy (unique Matrix)</span><span class="count-pill">18</span></button>
       </div>
     </div>
@@ -483,17 +483,18 @@
       </div>
     </div>
     <div class="nav-group collapsed">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Modules &amp; Contracts (9)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Modules &amp; Contracts (10)</span><span>▾</span></div>
       <div class="nav-items">
         <button class="nav-item" data-view="mod-0" onclick="showView('mod-0')"><span class="label" title="std/auth.nk">std/auth.nk</span></button>
         <button class="nav-item" data-view="mod-1" onclick="showView('mod-1')"><span class="label" title="std/collections.nk">std/collections.nk</span></button>
         <button class="nav-item" data-view="mod-2" onclick="showView('mod-2')"><span class="label" title="std/concurrency.nk">std/concurrency.nk</span></button>
         <button class="nav-item" data-view="mod-3" onclick="showView('mod-3')"><span class="label" title="std/context.nk">std/context.nk</span></button>
         <button class="nav-item" data-view="mod-4" onclick="showView('mod-4')"><span class="label" title="std/http_client.nk">std/http_client.nk</span></button>
-        <button class="nav-item" data-view="mod-5" onclick="showView('mod-5')"><span class="label" title="std/resp.nk">std/resp.nk</span></button>
-        <button class="nav-item" data-view="mod-6" onclick="showView('mod-6')"><span class="label" title="std/result.nk">std/result.nk</span></button>
-        <button class="nav-item" data-view="mod-7" onclick="showView('mod-7')"><span class="label" title="std/session.nk">std/session.nk</span></button>
-        <button class="nav-item" data-view="mod-8" onclick="showView('mod-8')"><span class="label" title="std/validation.nk">std/validation.nk</span></button>
+        <button class="nav-item" data-view="mod-5" onclick="showView('mod-5')"><span class="label" title="std/http_router.nk">std/http_router.nk</span></button>
+        <button class="nav-item" data-view="mod-6" onclick="showView('mod-6')"><span class="label" title="std/resp.nk">std/resp.nk</span></button>
+        <button class="nav-item" data-view="mod-7" onclick="showView('mod-7')"><span class="label" title="std/result.nk">std/result.nk</span></button>
+        <button class="nav-item" data-view="mod-8" onclick="showView('mod-8')"><span class="label" title="std/session.nk">std/session.nk</span></button>
+        <button class="nav-item" data-view="mod-9" onclick="showView('mod-9')"><span class="label" title="std/validation.nk">std/validation.nk</span></button>
       </div>
     </div>
 
@@ -517,13 +518,13 @@
         <img src="logo.jpeg" alt="Nokyma Logo" />
         <div>
           <h1>Nokyma (<code>nokymac</code> v1.0.1 Technical Preview) — API &amp; Contract Reference</h1>
-          <p><strong>Pre-Audit Technical Preview</strong> — Auto-generated from the AST, Perceus linear type-checker, and stdlib catalog. Contracts (<code>requires</code>/<code>ensures</code>/<code>where</code>) are checked at runtime; linear ownership (<code>unique</code>) and capability types are checked at compile time. Press <code>Ctrl+K</code> to search 212 primitives, 9 modules, and 0 OpenAPI 3.1 endpoints.</p>
+          <p><strong>Pre-Audit Technical Preview</strong> — Auto-generated from the AST, Perceus linear type-checker, and stdlib catalog. Contracts (<code>requires</code>/<code>ensures</code>/<code>where</code>) are checked at runtime; linear ownership (<code>unique</code>) and capability types are checked at compile time. Press <code>Ctrl+K</code> to search 213 primitives, 10 modules, and 0 OpenAPI 3.1 endpoints.</p>
         </div>
       </div>
 
       <div class="stats">
-        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">212</div><div class="stat-label">Stdlib Primitives (18 categories)</div></div>
-        <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">9</div><div class="stat-label">Audited .nk Modules</div></div>
+        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">213</div><div class="stat-label">Stdlib Primitives (18 categories)</div></div>
+        <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">10</div><div class="stat-label">Audited .nk Modules</div></div>
         <div class="stat-card" onclick="showView('rest-api')"><div class="stat-num">0</div><div class="stat-label">REST OpenAPI 3.1 Endpoints</div></div>
         <div class="stat-card" onclick="window.location.href='rustdoc/nokymac/index.html'"><div class="stat-num">12</div><div class="stat-label">Core Workspace Crates (Rustdoc)</div></div>
       </div>
@@ -833,7 +834,7 @@ let val = recv_timeout_or(ch, 50, -1)  // waits up to 50ms, returns -1 on timeou
     </section>
     <section id="view-cat-0" class="view-pane">
       <div class="section-hdr">
-        <h2>Core Primitives, Strings &amp; Concurrency <span class="count-pill">29</span></h2>
+        <h2>Core Primitives, Strings &amp; Concurrency <span class="count-pill">30</span></h2>
         <p>Polymorphic core primitives, string routing helpers, and Share-Nothing channels.</p>
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn err_context(result: R, context: String) -&gt; R">
@@ -869,11 +870,20 @@ let val = recv_timeout_or(ch, 50, -1)  // waits up to 50ms, returns -1 on timeou
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn map_get(map: Map[String, V], key: String, default: V) -&gt; V">
         <div class="fn-sig-row"><span class="fn-sig">fn map_get(map: Map[String, V], key: String, default: V) -&gt; V</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn map_get(map: Map[String, V], key: String, default: V) -&gt; V">Copy</button></div>
-        <div class="fn-desc">Returns the value associated with `key` in `map`, or `default` if absent.</div>
-        <div class="fn-note">Typed lookup with default</div>
+        <div class="fn-desc">Returns the value associated with `key` in `map`, or `default` if absent (legacy alias of `map_get_or`).</div>
+        <div class="fn-note">Typed lookup with default (alias of map_get_or)</div>
         <details><summary>Verified .nk example</summary><pre>test &quot;map get&quot; {
     let m = map_new()
     assert(map_get(m, &quot;missing&quot;, 7) == 7, &quot;fallback&quot;)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn map_get_or(map: Map[String, V], key: String, default: V) -&gt; V">
+        <div class="fn-sig-row"><span class="fn-sig">fn map_get_or(map: Map[String, V], key: String, default: V) -&gt; V</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn map_get_or(map: Map[String, V], key: String, default: V) -&gt; V">Copy</button></div>
+        <div class="fn-desc">Canonical fallback lookup following the uniform `(resource, key, default)` + `*_or` stdlib convention.</div>
+        <div class="fn-note">Canonical typed lookup with fallback default (uniform *_or convention)</div>
+        <details><summary>Verified .nk example</summary><pre>test &quot;map get or&quot; {
+    let m = map_new()
+    assert(map_get_or(m, &quot;missing&quot;, 7) == 7, &quot;fallback&quot;)
 }</pre></details>
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn map_has(map: Map[String, V], key: String) -&gt; Bool">
@@ -2825,6 +2835,32 @@ fn http_native_get(net: NetCap, host_port: String, path: String) -&gt; NativeHtt
     </section>
     <section id="view-mod-5" class="view-pane">
       <div class="section-hdr">
+        <h2><code>std/http_router.nk</code></h2>
+        <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
+      </div>
+      <div class="card searchable-item" data-kind="Module" data-title="std/http_router.nk">
+        <pre># Nokyma AI Contract Header: std/http_router.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Declarative HTTP path router, `:param` extractor, and RFC query string parser.
+/// Eliminates hand-rolled character-offset slicing across Nokyma HTTP services.
+fn route_replace_all(raw: String, needle: String, rep: String) -&gt; String
+/// Returns only the path component of a request target (strips `?query` if present).
+fn route_path_only(raw_target: String) -&gt; String
+/// Returns the raw query string after `?` (or `&quot;&quot;` if none is present).
+fn route_query_string(raw_target: String) -&gt; String
+/// Decodes common URL query escapes (`+` -&gt; space, `%20`, `%2F`, `%3A`, `%40`).
+fn route_url_decode(raw: String) -&gt; String
+/// Parses `key=value&amp;key2=value2` from a request target into `Map[String, String]`.
+fn route_parse_query(raw_target: String) -&gt; Map[String, String]
+/// Matches a declarative route pattern (e.g. `&quot;/pets/:id/quote&quot;`) against an HTTP target.
+fn route_match(pattern: String, raw_target: String) -&gt; Bool
+/// Extracts named `:param` segments from `raw_target` according to `pattern`.
+fn route_params(pattern: String, raw_target: String) -&gt; Map[String, String]
+</pre>
+      </div>
+    </section>
+    <section id="view-mod-6" class="view-pane">
+      <div class="section-hdr">
         <h2><code>std/resp.nk</code></h2>
         <p><span class="badge badge-cap">CAPABILITY_GATED: req=[NetCap] mint=[]</span></p>
       </div>
@@ -2842,7 +2878,7 @@ fn resp_get(net: NetCap, addr: String, key: String) -&gt; String
 </pre>
       </div>
     </section>
-    <section id="view-mod-6" class="view-pane">
+    <section id="view-mod-7" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/result.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
@@ -2860,7 +2896,7 @@ fn result_with_context(r: StdResult, ctx: String) -&gt; StdResult
 </pre>
       </div>
     </section>
-    <section id="view-mod-7" class="view-pane">
+    <section id="view-mod-8" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/session.nk</code></h2>
         <p><span class="badge badge-cap">CAPABILITY_GATED: req=[ClockCap, KvStore] mint=[KvStore]</span></p>
@@ -2877,7 +2913,7 @@ fn session_revoke(kv: KvStore, sid: String) -&gt; Unit
 </pre>
       </div>
     </section>
-    <section id="view-mod-8" class="view-pane">
+    <section id="view-mod-9" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/validation.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>

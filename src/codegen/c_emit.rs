@@ -30,6 +30,7 @@ const AOT_STDLIB_MAP: &[(&str, &str)] = &[
     ("map_new", "nk_std_map_new"),
     ("map_set", "nk_std_map_set"),
     ("map_get", "nk_std_map_get"),
+    ("map_get_or", "nk_std_map_get"),
     ("map_has", "nk_std_map_has"),
     ("map_remove", "nk_std_map_remove"),
     ("map_keys", "nk_std_map_keys"),

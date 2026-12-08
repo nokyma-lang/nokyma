@@ -79,7 +79,7 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             }
             _ => Err("map_set(map, key, value) requires (Map, String, T)".into()),
         }),
-        "map_get" => Some(match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+        "map_get" | "map_get_or" => Some(match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
             (Some(Value::Map(m)), Some(Value::String(k)), Some(default)) => {
                 Ok(m.get(k).cloned().unwrap_or_else(|| default.clone()))
             }

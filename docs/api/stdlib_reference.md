@@ -86,13 +86,25 @@ test "map set" {
 
 #### `fn map_get(map: Map[String, V], key: String, default: V) -> V`
 
-- **Descripción:** Returns the value associated with `key` in `map`, or `default` if absent.
-- **Memoria / Perceus:** Typed lookup with default
+- **Descripción:** Returns the value associated with `key` in `map`, or `default` if absent (legacy alias of `map_get_or`).
+- **Memoria / Perceus:** Typed lookup with default (alias of map_get_or)
 
 ```nokyma
 test "map get" {
     let m = map_new()
     assert(map_get(m, "missing", 7) == 7, "fallback")
+}
+```
+
+#### `fn map_get_or(map: Map[String, V], key: String, default: V) -> V`
+
+- **Descripción:** Canonical fallback lookup following the uniform `(resource, key, default)` + `*_or` stdlib convention.
+- **Memoria / Perceus:** Canonical typed lookup with fallback default (uniform *_or convention)
+
+```nokyma
+test "map get or" {
+    let m = map_new()
+    assert(map_get_or(m, "missing", 7) == 7, "fallback")
 }
 ```
 
