@@ -63,9 +63,8 @@ Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)**
 
 ```mermaid
 flowchart LR
-    P1_22["Phases 1–22 ✅<br/>Compiler, VM, AOT, --emit-rust,<br/>Audited Crypto, Perf, Hygiene<br/>& Gate A Alignment"] --> P23["Phase 23 · Gate B<br/>OS Sandbox Isolation<br/>& HTTP Hardening"]
-    P1_22 --> P24["Phase 24 · Demo UX<br/>Browser PetShop<br/>(USER & ADMIN RBAC)"]
-    P23 --> P25["Phase 25 · Gate C<br/>Neutral LLM Benchmark v2<br/>(Cost-to-Green)"]
+    P1_23["Phases 1–23 ✅<br/>Compiler, VM, AOT, --emit-rust,<br/>Audited Crypto, Perf, Hygiene,<br/>Gate A & Gate B OS Sandbox"] --> P24["Phase 24 · Demo UX<br/>Browser PetShop<br/>(USER & ADMIN RBAC)"]
+    P1_23 --> P25["Phase 25 · Gate C<br/>Neutral LLM Benchmark v2<br/>(Cost-to-Green)"]
     P25 --> P26["Phase 26 · Agent UX<br/>Full-Cycle MCP<br/>& Fix-Its"]
     P26 --> P27["Phase 27 · Gate D/E<br/>Backend Parity Matrix<br/>& Workload SLOs"]
 ```

@@ -63,9 +63,8 @@ Nokyma separa las garantías **estáticas (en compilación)** de las comprobacio
 
 ```mermaid
 flowchart LR
-    P1_22["Fases 1–22 ✅<br/>Compilador, VM, AOT, --emit-rust,<br/>Cripto Auditada, Perf, Higiene<br/>y Alineación Gate A"] --> P23["Fase 23 · Gate B<br/>Aislamiento OS Real<br/>y HTTP Hardening"]
-    P1_22 --> P24["Fase 24 · Demo UX<br/>PetShop en Navegador<br/>(Roles USER y ADMIN)"]
-    P23 --> P25["Fase 25 · Gate C<br/>Benchmark LLM v2 Neutral<br/>(Cost-to-Green)"]
+    P1_23["Fases 1–23 ✅<br/>Compilador, VM, AOT, --emit-rust,<br/>Cripto Auditada, Perf, Higiene,<br/>Gate A y Sandbox OS Gate B"] --> P24["Fase 24 · Demo UX<br/>PetShop en Navegador<br/>(Roles USER y ADMIN)"]
+    P1_23 --> P25["Fase 25 · Gate C<br/>Benchmark LLM v2 Neutral<br/>(Cost-to-Green)"]
     P25 --> P26["Fase 26 · Ciclo Agente<br/>MCP Ciclo Completo<br/>y Fix-Its"]
     P26 --> P27["Fase 27 · Gate D/E<br/>Matriz de Paridad<br/>y SLOs por Workload"]
 ```
