@@ -1,0 +1,10 @@
+import "split.nk"
+
+test "t05 penny-safe split preserves exact sum" {
+    let s = split_cents(100, 3)
+    assert(s.length == 3 and s[0] == 34 and s[1] == 33 and s[2] == 33, "100/3")
+    let s2 = split_cents(5, 3)
+    assert(s2[0] == 2 and s2[1] == 2 and s2[2] == 1, "5/3")
+    assert(split_cents(100, 0).length == 0, "0 parts")
+    assert(split_cents(-10, 2).length == 0, "negative total")
+}

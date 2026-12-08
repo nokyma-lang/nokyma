@@ -1,0 +1,13 @@
+fn split_cents(total_cents: Int, parts: Int) -> List[Int] {
+    let mut out: List[Int] = []
+    if parts <= 0 or total_cents < 0 {
+        return out
+    }
+    let base = total_cents / parts
+    let mut i = 0
+    while i < parts {
+        out.push(base)
+        i = i + 1
+    }
+    return out
+}

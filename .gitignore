@@ -1,2 +1,6 @@
 /target
 /sandbox
+__pycache__/
+*.pyc
+.pytest_cache/
+evals/v2/artifacts/*.jsonl

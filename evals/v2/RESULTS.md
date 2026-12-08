@@ -1,0 +1,102 @@
+# Nokyma Neutral LLM Benchmark v2 — Methodology, Blind Rubric & Results (`evals/v2/`)
+
+> [!IMPORTANT]
+> **Radical Honesty & Gate C Verdict: `INFRASTRUCTURE VERIFIED / LIVE MULTI-MODEL SWEEP PENDING`.**
+> All 24 multi-stage tasks, 96 hidden external oracle suites (24 × 4 languages), strict real verifiers, 3 fair experimental arms, exact provider API token/USD telemetry, and blind quality review tooling are implemented and CI-verified (`96 / 96` reference pass). However, **no live multi-model LLM API sweep (`3+ model families × 5 repetitions`) has been executed in this repository yet** because external provider API keys are not stored in CI. Therefore, **Nokyma does NOT claim empirical LLM superiority over TypeScript, Python, or Rust yet.** Once a live sweep is executed with real API keys, raw JSONL logs and blind review scores will populate Section 4 below and emit the final empirical Go/No-Go verdict.
+
+---
+
+## 1. Benchmark Suite Coverage (`evals/v2/tasks/manifest.json` — 24 Realistic Tasks)
+
+Every task has a **language-neutral prompt** (`prompt.md`), **hidden external oracle tests** (`oracles/<lang>/`, never shown to the model), and **compiler-verified reference implementations** (`reference/<lang>/`) across **Nokyma, TypeScript, Python, and Rust**:
+
+| Category | Tasks | Scope & Engineering Realism | Starter Code Included | Reference Verified (4 Langs) |
+| :--- | :---: | :--- | :---: | :---: |
+| `multifile` | 4 | Multi-module invoice (cents + bps + VAT), double-entry ledger, HTTP route matcher + query parser, hierarchical config merger | No | 16 / 16 (100%) |
+| `bugfix` | 4 | Penny-safe split remainder loss, token-bucket refill clamping, unsorted/touching interval merge, RFC 4180 quoted CSV unescaping | Yes (buggy starter verified to fail oracle) | 16 / 16 (100%) |
+| `refactor` | 4 | Order lifecycle state machine, composable integer pricing pipeline, redacting JSON log formatter, clamped pagination calculator | Yes (fragile starter) | 16 / 16 (100%) |
+| `error_handling` | 4 | Line-numbered `KEY=VALUE` parser with duplicate rejection, strict SemVer comparator, atomic transfer rollback, capped exponential backoff | No | 16 / 16 (100%) |
+| `validation` | 4 | Cumulative multi-field user registration, RFC 4647 `Accept-Language` negotiation, Luhn checksum, cron field expander | No | 16 / 16 (100%) |
+| `concurrency_security` | 4 | Bounded concurrent worker pool, 2-stage filter-map pipeline with clean shutdown, fail-closed RBAC + deterministic clock expiry, path traversal & anti-SSRF allowlist guard | No | 16 / 16 (100%) |
+| **Total** | **24** | **Full realistic backend & systems surface** | **8 / 24 with starter** | **96 / 96 (100%)** |
+
+---
+
+## 2. Verified Toolchain & Experimental Fairness Telemetry (CI Gate)
+
+### 2.1 Real External Verifiers (`runner.py verify-reference`)
+
+Measured deterministically across all 24 tasks (27 hidden oracle test cases per language) on Linux x86_64:
+
+| Language | Strict External Verifier | Tasks Passed | Oracle Cases | Total Verifier Time | Mean / Task | Static Defects |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **Nokyma** | `nokymac check --json` + `nokymac test --json` | 24 / 24 | 27 / 27 | `518.24 ms` | `21.6 ms` | 0 |
+| **TypeScript** | `tsc --strict --noUncheckedIndexedAccess` + `node --test` | 24 / 24 | 27 / 27 | `9,164.06 ms` | `381.8 ms` | 0 |
+| **Python** | `mypy --strict` + `pytest -v` | 24 / 24 | 27 / 27 | `35,702.97 ms` | `1,487.6 ms` | 0 |
+| **Rust** | `cargo test --offline --test oracle` (Edition 2021) | 24 / 24 | 27 / 27 | `12,042.15 ms` | `501.8 ms` | 0 |
+
+*(Note: Fast verifier latency directly reduces `Time-to-Green` in Arm C tool-assisted repair loops, which is measured alongside model API latency in the JSONL telemetry.)*
+
+### 2.2 Three Fair Experimental Arms (`runner.py verify-arm-budgets`)
+
+| Arm | Description | Fairness Guarantee |
+| :---: | :--- | :--- |
+| **Arm A** | Zero language-specific prompt (`contexts/arm_a_zero.md`) | Identical neutral formatting instructions for all 4 languages |
+| **Arm B** | Token-budget-matched docs (`contexts/arm_b_<lang>.md`) | CI-enforced within **±5%** across all 4 languages (measured: Nokyma `2,618` chars / `853` pieces, TypeScript `2,833` / `801`, Python `2,802` / `824`, Rust `2,651` / `824` — max deviation `±3.96%`) |
+| **Arm C** | Comparable tool/feedback repair loop (`max_repairs=3`) | Identical 2,500-char diagnostic cap and oracle-path redaction for all 4 languages |
+
+---
+
+## 3. Blind Quality Review Rubric & Defect Escape Rate (DER)
+
+Full scoring criteria live in [`RUBRIC.md`](RUBRIC.md) and are automated via `harness/blind_review.py`:
+- **Readability** (`1–5`), **Maintainability** (`1–5`), **Error Handling** (`1–5`).
+- **Residual Defects**: classified as `none`, `minor`, `major`, or `critical`.
+- **Defect Escape Rate (DER)**: percentage of oracle-passing solutions carrying $\ge 1$ `major` or `critical` residual defect upon blind review of shuffled opaque `SUB-XXXX` packets.
+
+---
+
+## 4. Live Multi-Model Results (3+ Model Families × 5 Repetitions)
+
+*Status: Awaiting funded live API sweep across OpenAI (`gpt-4.1`), Anthropic (`claude-sonnet-4-20250514`), and Google (`gemini-2.5-pro`) × 5 repetitions (`temperature = 0.2`).*
+
+| Model Family / Model | Language | Arm | `pass@1` | `pass@3` | `repair-success@3` | Cost-to-Green (Mean / p50 USD) | Time-to-Green (Mean s) | Context Overhead (tok) | Blind DER |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `openai` / `gpt-4.1` | Nokyma / TS / Py / Rust | A, B, C | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* |
+| `anthropic` / `claude-sonnet-4-20250514` | Nokyma / TS / Py / Rust | A, B, C | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* |
+| `google` / `gemini-2.5-pro` | Nokyma / TS / Py / Rust | A, B, C | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* |
+
+### Reproducing the Full Live Sweep & Blind Review
+
+```bash
+# 1. Run 3+ model families x 5 repetitions across all 4 languages and 3 arms
+export OPENAI_API_KEY="sk-..."
+export ANTHROPIC_API_KEY="sk-ant-..."
+export GEMINI_API_KEY="..."
+
+python3 evals/v2/harness/runner.py live \
+  --models gpt-4.1,claude-sonnet-4-20250514,gemini-2.5-pro \
+  --langs nokyma,typescript,python,rust \
+  --arms A,B,C \
+  --reps 5 \
+  --temperature 0.2 \
+  --max-repairs 3 \
+  --out evals/v2/artifacts/live_sweep.jsonl
+
+# 2. Compute pass@1, pass@3, repair-success@3, Cost-to-Green, Time-to-Green, Context Overhead
+python3 evals/v2/harness/runner.py analyze \
+  evals/v2/artifacts/live_sweep.jsonl \
+  --out evals/v2/artifacts/live_summary.json
+
+# 3. Prepare anonymized blind review packets & compute Defect Escape Rate (DER)
+python3 evals/v2/harness/runner.py blind-prepare \
+  evals/v2/artifacts/live_sweep.jsonl \
+  --out-dir /tmp/gatec_blind_review
+```
+
+---
+
+## 5. Honest Gate C Verdict
+
+- **Infrastructure & Methodology Gate**: **PASS** — Neutral tasks, hidden external oracles, strict real verifiers, ±5% Arm B parity, exact API usage JSONL telemetry, unbiased `pass@k` vs `repair-success@N` separation, and blind DER tooling are complete and CI-enforced.
+- **Empirical Hypothesis Claim**: **WITHHELD PENDING LIVE SWEEP** — In accordance with Nokyma's radical honesty standard, no claim of LLM cost or defect advantage is asserted until the live `3+ families × 5 reps` JSONL artifacts and blind review scores are published here. The harness is ready to serve as the exact baseline for **Phase 26** (`Cost-to-Green` / `repair-success@3` delta verification) and **Phase 27** (data-driven ergonomics fixes).

@@ -1,0 +1,4 @@
+[package]
+name = "t04_multifile_config"
+version = "0.1.0"
+edition = "2021"

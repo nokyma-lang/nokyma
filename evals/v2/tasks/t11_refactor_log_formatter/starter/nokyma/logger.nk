@@ -1,0 +1,3 @@
+fn format_log_line(level: String, message: String, secret_key: String, secret_val: String) -> String {
+    return "{\"level\":\"" + level + "\",\"msg\":\"" + message + "\",\"" + secret_key + "\":\"" + secret_val + "\"}"
+}

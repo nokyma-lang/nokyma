@@ -1,0 +1,12 @@
+import "bucket.nk"
+
+test "t06 clamps refill and denies insufficient tokens" {
+    let s1 = consume_bucket(5, 10, 4, 5, 3)
+    assert(s1.allowed and s1.remaining == 7, "clamped to 10 then -3")
+    let s2 = consume_bucket(2, 10, 1, 0, 5)
+    assert(not s2.allowed and s2.remaining == 2, "denied without deducting")
+    let s3 = consume_bucket(5, 10, 2, -3, 2)
+    assert(s3.allowed and s3.remaining == 3, "negative elapsed ignored")
+    let s4 = consume_bucket(5, 10, 1, 0, 0)
+    assert(not s4.allowed and s4.remaining == 5, "non-positive cost rejected")
+}

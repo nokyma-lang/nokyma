@@ -1,0 +1,80 @@
+fn parse_q_millis(raw: String) -> Int {
+    let s = str_trim(raw)
+    if s == "1" or s == "1.0" or s == "1.00" or s == "1.000" {
+        return 1000
+    }
+    if s == "0" or s == "0.0" or s == "0.00" or s == "0.000" {
+        return 0
+    }
+    if not str_starts_with(s, "0.") {
+        return 1000
+    }
+    let frac = str_slice(s, 2, s.length)
+    let mut acc = 0
+    let mut mult = 100
+    let mut i = 0
+    while i < frac.length and mult >= 1 {
+        let d = str_index_of("0123456789", str_slice(frac, i, i + 1))
+        if d < 0 {
+            return 0
+        }
+        acc = acc + d * mult
+        mult = mult / 10
+        i = i + 1
+    }
+    return acc
+}
+
+fn find_supported(tag: String, supported: List[String]) -> String {
+    let mut i = 0
+    while i < supported.length {
+        if supported[i] == tag {
+            return supported[i]
+        }
+        i = i + 1
+    }
+    let dash = str_index_of(tag, "-")
+    if dash > 0 {
+        let primary = str_slice(tag, 0, dash)
+        let mut j = 0
+        while j < supported.length {
+            if supported[j] == primary {
+                return supported[j]
+            }
+            j = j + 1
+        }
+    }
+    return ""
+}
+
+fn negotiate_locale(header: String, supported: List[String], default_locale: String) -> String {
+    if str_trim(header) == "" {
+        return default_locale
+    }
+    let items = str_split(header, ",")
+    let mut best_loc = default_locale
+    let mut best_q = 0
+    let mut i = 0
+    while i < items.length {
+        let part = str_trim(items[i])
+        let semi = str_index_of(part, ";")
+        let mut tag = part
+        let mut q = 1000
+        if semi >= 0 {
+            tag = str_trim(str_slice(part, 0, semi))
+            let rest = str_trim(str_slice(part, semi + 1, part.length))
+            if str_starts_with(rest, "q=") {
+                q = parse_q_millis(str_slice(rest, 2, rest.length))
+            }
+        }
+        if q > best_q {
+            let matched = find_supported(tag, supported)
+            if matched != "" {
+                best_q = q
+                best_loc = matched
+            }
+        }
+        i = i + 1
+    }
+    return best_loc
+}

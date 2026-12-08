@@ -1,0 +1,8 @@
+import "logger.nk"
+
+test "t11 redacts secrets and escapes quotes and newlines" {
+    let line1 = format_log_line("INFO", "user \"ada\"\nlogin", "auth_token", "eyJhbGciOi")
+    assert(line1 == "{\"level\":\"INFO\",\"msg\":\"user \\\"ada\\\"\\nlogin\",\"auth_token\":\"[REDACTED]\"}", "redacted and escaped")
+    let line2 = format_log_line("WARN", "ok", "region", "eu-west")
+    assert(line2 == "{\"level\":\"WARN\",\"msg\":\"ok\",\"region\":\"eu-west\"}", "non-sensitive kept")
+}

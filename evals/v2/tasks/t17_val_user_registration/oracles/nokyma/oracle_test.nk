@@ -1,0 +1,8 @@
+import "registration.nk"
+
+test "t17 accumulates all field errors at once" {
+    assert(validate_registration("ada_99", "ada@example.com", 32).length == 0, "valid")
+    let errs = validate_registration("a!", "bad-email", 9)
+    assert(errs.length == 4, "all 4 errors returned")
+    assert(errs[0] == "USERNAME_LENGTH" and errs[1] == "USERNAME_CHARS" and errs[2] == "INVALID_EMAIL" and errs[3] == "INVALID_AGE", "exact order")
+}

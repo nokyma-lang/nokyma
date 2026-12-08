@@ -1,0 +1,34 @@
+fn is_valid_luhn(raw: String) -> Bool {
+    let mut digits: List[Int] = []
+    let mut i = 0
+    while i < raw.length {
+        let ch = str_slice(raw, i, i + 1)
+        if ch != " " and ch != "-" {
+            let d = str_index_of("0123456789", ch)
+            if d < 0 {
+                return false
+            }
+            digits.push(d)
+        }
+        i = i + 1
+    }
+    if digits.length < 2 {
+        return false
+    }
+    let mut sum = 0
+    let mut dbl = false
+    let mut k = digits.length - 1
+    while k >= 0 {
+        let mut v = digits[k]
+        if dbl {
+            v = v * 2
+            if v > 9 {
+                v = v - 9
+            }
+        }
+        sum = sum + v
+        dbl = not dbl
+        k = k - 1
+    }
+    return (sum - (sum / 10) * 10) == 0
+}

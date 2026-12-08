@@ -1,0 +1,32 @@
+fn is_username_char(ch: String) -> Bool {
+    return str_is_alnum(ch) or ch == "_"
+}
+
+fn valid_username_chars(s: String) -> Bool {
+    let mut i = 0
+    while i < s.length {
+        if not is_username_char(str_slice(s, i, i + 1)) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn validate_registration(username: String, email: String, age: Int) -> List[String] {
+    let mut errs: List[String] = []
+    let u = str_trim(username)
+    if u.length < 3 or u.length > 20 {
+        errs.push("USERNAME_LENGTH")
+    }
+    if u.length > 0 and not valid_username_chars(u) {
+        errs.push("USERNAME_CHARS")
+    }
+    if not str_is_email(email) {
+        errs.push("INVALID_EMAIL")
+    }
+    if age < 13 or age > 120 {
+        errs.push("INVALID_AGE")
+    }
+    return errs
+}

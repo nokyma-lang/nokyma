@@ -1,0 +1,3 @@
+fn final_price_cents(unit_cents: Int, qty: Int, coupon_cents: Int, max_discount_pct: Int) -> Int {
+    return unit_cents * qty - coupon_cents
+}

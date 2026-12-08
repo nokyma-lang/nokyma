@@ -1,0 +1,17 @@
+import "money.nk"
+
+fn compute_invoice_total(line_totals_cents: List[Int], discount_bps: Int, vat_bps: Int) -> Int {
+    let mut subtotal = 0
+    let mut i = 0
+    while i < line_totals_cents.length {
+        subtotal = add_cents(subtotal, line_totals_cents[i])
+        i = i + 1
+    }
+    let discount = apply_bps(subtotal, discount_bps)
+    let mut net = subtotal - discount
+    if net < 0 {
+        net = 0
+    }
+    let vat = apply_bps(net, vat_bps)
+    return add_cents(net, vat)
+}

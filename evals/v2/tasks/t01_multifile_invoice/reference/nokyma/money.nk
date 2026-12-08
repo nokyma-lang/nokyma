@@ -1,0 +1,10 @@
+fn apply_bps(amount_cents: Int, bps: Int) -> Int {
+    if amount_cents <= 0 or bps <= 0 {
+        return 0
+    }
+    return (amount_cents * bps + 5000) / 10000
+}
+
+fn add_cents(a: Int, b: Int) -> Int {
+    return a + b
+}

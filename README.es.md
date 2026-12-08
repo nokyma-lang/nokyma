@@ -11,7 +11,7 @@
 </p>
 
 > [!WARNING]
-> **Estado: Technical Preview (Sin Auditoría Externa Aún).** Nokyma `v1.1.0` ha completado las Fases 1–22 ([`ROADMAP.es.md`](ROADMAP.es.md)) y registra sus controles internos de ingeniería en [`docs/human_ready/security_checklist_v1_1.es.md`](docs/human_ready/security_checklist_v1_1.es.md). **No** ha pasado todavía una auditoría externa independiente de criptografía ni seguridad de memoria; consulta [`docs/manifest.json`](docs/manifest.json) como fuente única de verdad generada por el compilador para versiones y conteos de primitivas.
+> **Estado: Technical Preview (Sin Auditoría Externa Aún).** Nokyma `v1.1.0` ha completado las Fases 1–23 y 25 ([`ROADMAP.es.md`](ROADMAP.es.md)) y registra sus controles internos de ingeniería en [`docs/human_ready/security_checklist_v1_1.es.md`](docs/human_ready/security_checklist_v1_1.es.md). **No** ha pasado todavía una auditoría externa independiente de criptografía ni seguridad de memoria; consulta [`docs/manifest.json`](docs/manifest.json) como fuente única de verdad generada por el compilador para versiones y conteos de primitivas.
 
 ```bash
 # Instalación en 1 línea (Linux x86_64 con verificación SHA-256)
@@ -63,9 +63,8 @@ Nokyma separa las garantías **estáticas (en compilación)** de las comprobacio
 
 ```mermaid
 flowchart LR
-    P1_23["Fases 1–23 ✅<br/>Compilador, VM, AOT, --emit-rust,<br/>Cripto Auditada, Perf, Higiene,<br/>Gate A y Sandbox OS Gate B"] --> P24["Fase 24 · Demo UX<br/>PetShop en Navegador<br/>(Roles USER y ADMIN)"]
-    P1_23 --> P25["Fase 25 · Gate C<br/>Benchmark LLM v2 Neutral<br/>(Cost-to-Green)"]
-    P25 --> P26["Fase 26 · Ciclo Agente<br/>MCP Ciclo Completo<br/>y Fix-Its"]
+    P1_23["Fases 1–23 y 25 ✅<br/>Compilador, VM, AOT, --emit-rust,<br/>Gate A, Sandbox OS Gate B<br/>y Evals Neutrales v2 Gate C"] --> P24["Fase 24 · Demo UX<br/>PetShop en Navegador<br/>(Roles USER y ADMIN)"]
+    P1_23 --> P26["Fase 26 · Ciclo Agente<br/>MCP Ciclo Completo<br/>y Fix-Its"]
     P26 --> P27["Fase 27 · Gate D/E<br/>Matriz de Paridad<br/>y SLOs por Workload"]
 ```
 
@@ -76,7 +75,7 @@ flowchart LR
 - [**Portal Interactivo API Versionado (6 Dominios + 10 Guías + `Ctrl+K` + EN/ES + Selector de Versión)**](https://nokyma-lang.github.io/nokyma/) — Explora las **213 primitivas stdlib**, 10 Guías del Lenguaje y Arquitectura, y 10 módulos *self-hosted* `std/*.nk` entre versiones.
 - [**Internos del Compilador (Rustdoc)**](https://nokyma-lang.github.io/nokyma/rustdoc/nokymac/index.html) — Documentación Rust completa de `nokymac` y los 12 crates del workspace.
 - [**Corpus LLM RAG / SFT (`llms.txt`, `llms-full.txt`, `llm_training_examples.jsonl`)**](https://nokyma-lang.github.io/nokyma/llms.txt) — Dataset verificado por el compilador.
-- **Guías Humanas**: [`docs/README.es.md`](docs/README.es.md) ([Filosofía](docs/human_ready/philosophy.es.md) · [Tutorial](docs/human_ready/tutorial.es.md) · [LRM](docs/human_ready/language_reference.es.md) · [Arquitectura](docs/human_ready/architecture.es.md) · [Benchmarks](docs/human_ready/benchmarks.es.md) · [Evidencia de Seguridad](docs/human_ready/security_checklist_v1_1.es.md)).
+- **Guías Humanas**: [`docs/README.es.md`](docs/README.es.md) ([Filosofía](docs/human_ready/philosophy.es.md) · [Tutorial](docs/human_ready/tutorial.es.md) · [LRM](docs/human_ready/language_reference.es.md) · [Arquitectura](docs/human_ready/architecture.es.md) · [Benchmarks](docs/human_ready/benchmarks.es.md) · [Evidencia de Seguridad](docs/human_ready/security_checklist_v1_1.es.md) · [Evals LLM Neutrales v2](evals/v2/RESULTS.md)).
 - **Especificaciones AI-Ready**: [`docs/ai_ready/`](docs/ai_ready/) ([Prompt Compacto <1.5k tok](docs/ai_ready/system_prompt_compact.md) · [Prompt Completo](docs/ai_ready/system_prompt.md) · [Gramática EBNF](docs/ai_ready/grammar.ebnf) · [Reglas Perceus](docs/ai_ready/memory_rules.md) · [CLI y MCP](docs/ai_ready/diagnostics_and_cli.md)).
 
 ---

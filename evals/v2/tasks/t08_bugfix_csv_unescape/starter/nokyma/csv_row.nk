@@ -1,0 +1,3 @@
+fn parse_csv_row(line: String) -> List[String] {
+    return str_split(line, ",")
+}

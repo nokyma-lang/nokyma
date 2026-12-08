@@ -1,0 +1,15 @@
+fn apply_order_event(state: String, event: String) -> String {
+    if state == "Draft" and event == "confirm" {
+        return "OK:Confirmed"
+    }
+    if (state == "Draft" or state == "Confirmed") and event == "cancel" {
+        return "OK:Cancelled"
+    }
+    if state == "Confirmed" and event == "pay" {
+        return "OK:Paid"
+    }
+    if state == "Paid" and event == "ship" {
+        return "OK:Shipped"
+    }
+    return "ERR:INVALID_TRANSITION:" + state + ":" + event
+}

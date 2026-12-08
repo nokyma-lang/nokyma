@@ -1,0 +1,13 @@
+import "intervals.nk"
+
+test "t07 merges unsorted touching and nested intervals" {
+    let res = merge_intervals([
+        Interval { start: 8, end: 10 },
+        Interval { start: 1, end: 3 },
+        Interval { start: 3, end: 5 },
+        Interval { start: 2, end: 4 }
+    ])
+    assert(res.length == 2, "2 merged intervals")
+    assert(res[0].start == 1 and res[0].end == 5, "first 1..5")
+    assert(res[1].start == 8 and res[1].end == 10, "second 8..10")
+}

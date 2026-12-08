@@ -1,0 +1,12 @@
+struct PageMeta {
+    page: Int,
+    page_size: Int,
+    total_pages: Int,
+    offset: Int,
+    has_prev: Bool,
+    has_next: Bool
+}
+
+fn paginate(total_items: Int, page: Int, page_size: Int) -> PageMeta {
+    return PageMeta { page: page, page_size: page_size, total_pages: 1, offset: 0, has_prev: false, has_next: false }
+}

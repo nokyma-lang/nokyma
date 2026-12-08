@@ -1,0 +1,50 @@
+struct Interval {
+    start: Int,
+    end: Int
+}
+
+fn merge_intervals(intervals: List[Interval]) -> List[Interval] {
+    if intervals.length <= 1 {
+        return intervals
+    }
+    let mut used: Map[String, Bool] = map_new()
+    let mut sorted: List[Interval] = []
+    let mut step = 0
+    while step < intervals.length {
+        let mut best_idx = -1
+        let mut i = 0
+        while i < intervals.length {
+            if not map_has(used, to_string(i)) {
+                if best_idx < 0 {
+                    best_idx = i
+                } else {
+                    let cur = intervals[i]
+                    let best = intervals[best_idx]
+                    if cur.start < best.start or (cur.start == best.start and cur.end < best.end) {
+                        best_idx = i
+                    }
+                }
+            }
+            i = i + 1
+        }
+        used = map_set(used, to_string(best_idx), true)
+        sorted.push(intervals[best_idx])
+        step = step + 1
+    }
+    let mut out: List[Interval] = []
+    let mut cur = sorted[0]
+    let mut k = 1
+    while k < sorted.length {
+        let nxt = sorted[k]
+        if nxt.start <= cur.end {
+            let new_end = if nxt.end > cur.end { nxt.end } else { cur.end }
+            cur = Interval { start: cur.start, end: new_end }
+        } else {
+            out.push(cur)
+            cur = nxt
+        }
+        k = k + 1
+    }
+    out.push(cur)
+    return out
+}

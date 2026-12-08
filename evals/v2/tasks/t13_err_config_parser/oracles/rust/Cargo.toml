@@ -1,0 +1,4 @@
+[package]
+name = "t13_err_config_parser"
+version = "0.1.0"
+edition = "2021"

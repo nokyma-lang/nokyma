@@ -1,0 +1,518 @@
+{
+  "suite": "nokyma-neutral-llm-benchmark-v2",
+  "version": "2.0.0",
+  "phase": "Phase 25 \u2014 Gate C",
+  "languages": [
+    "nokyma",
+    "typescript",
+    "python",
+    "rust"
+  ],
+  "arms": [
+    "A",
+    "B",
+    "C"
+  ],
+  "tasks": [
+    {
+      "id": "t01_multifile_invoice",
+      "category": "multifile",
+      "difficulty": "medium",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "money.nk",
+          "invoice.nk"
+        ],
+        "typescript": [
+          "money.ts",
+          "invoice.ts"
+        ],
+        "python": [
+          "money.py",
+          "invoice.py"
+        ],
+        "rust": [
+          "src/money.rs",
+          "src/invoice.rs",
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t02_multifile_ledger",
+      "category": "multifile",
+      "difficulty": "medium",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "entry.nk",
+          "ledger.nk"
+        ],
+        "typescript": [
+          "entry.ts",
+          "ledger.ts"
+        ],
+        "python": [
+          "entry.py",
+          "ledger.py"
+        ],
+        "rust": [
+          "src/entry.rs",
+          "src/ledger.rs",
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t03_multifile_router",
+      "category": "multifile",
+      "difficulty": "medium",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "matcher.nk",
+          "router.nk"
+        ],
+        "typescript": [
+          "matcher.ts",
+          "router.ts"
+        ],
+        "python": [
+          "matcher.py",
+          "router.py"
+        ],
+        "rust": [
+          "src/matcher.rs",
+          "src/router.rs",
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t04_multifile_config",
+      "category": "multifile",
+      "difficulty": "medium",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "defaults.nk",
+          "config.nk"
+        ],
+        "typescript": [
+          "defaults.ts",
+          "config.ts"
+        ],
+        "python": [
+          "defaults.py",
+          "config.py"
+        ],
+        "rust": [
+          "src/defaults.rs",
+          "src/config.rs",
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t05_bugfix_penny_split",
+      "category": "bugfix",
+      "difficulty": "easy",
+      "has_starter": true,
+      "expected_files": {
+        "nokyma": [
+          "split.nk"
+        ],
+        "typescript": [
+          "split.ts"
+        ],
+        "python": [
+          "split.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t06_bugfix_rate_limiter",
+      "category": "bugfix",
+      "difficulty": "medium",
+      "has_starter": true,
+      "expected_files": {
+        "nokyma": [
+          "bucket.nk"
+        ],
+        "typescript": [
+          "bucket.ts"
+        ],
+        "python": [
+          "bucket.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t07_bugfix_interval_merge",
+      "category": "bugfix",
+      "difficulty": "medium",
+      "has_starter": true,
+      "expected_files": {
+        "nokyma": [
+          "intervals.nk"
+        ],
+        "typescript": [
+          "intervals.ts"
+        ],
+        "python": [
+          "intervals.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t08_bugfix_csv_unescape",
+      "category": "bugfix",
+      "difficulty": "hard",
+      "has_starter": true,
+      "expected_files": {
+        "nokyma": [
+          "csv_row.nk"
+        ],
+        "typescript": [
+          "csv_row.ts"
+        ],
+        "python": [
+          "csv_row.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t09_refactor_order_fsm",
+      "category": "refactor",
+      "difficulty": "medium",
+      "has_starter": true,
+      "expected_files": {
+        "nokyma": [
+          "order_fsm.nk"
+        ],
+        "typescript": [
+          "order_fsm.ts"
+        ],
+        "python": [
+          "order_fsm.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t10_refactor_pricing_rules",
+      "category": "refactor",
+      "difficulty": "medium",
+      "has_starter": true,
+      "expected_files": {
+        "nokyma": [
+          "pricing.nk"
+        ],
+        "typescript": [
+          "pricing.ts"
+        ],
+        "python": [
+          "pricing.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t11_refactor_log_formatter",
+      "category": "refactor",
+      "difficulty": "medium",
+      "has_starter": true,
+      "expected_files": {
+        "nokyma": [
+          "logger.nk"
+        ],
+        "typescript": [
+          "logger.ts"
+        ],
+        "python": [
+          "logger.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t12_refactor_pagination",
+      "category": "refactor",
+      "difficulty": "easy",
+      "has_starter": true,
+      "expected_files": {
+        "nokyma": [
+          "pagination.nk"
+        ],
+        "typescript": [
+          "pagination.ts"
+        ],
+        "python": [
+          "pagination.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t13_err_config_parser",
+      "category": "error_handling",
+      "difficulty": "medium",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "kv_parser.nk"
+        ],
+        "typescript": [
+          "kv_parser.ts"
+        ],
+        "python": [
+          "kv_parser.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t14_err_semver_compare",
+      "category": "error_handling",
+      "difficulty": "medium",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "semver.nk"
+        ],
+        "typescript": [
+          "semver.ts"
+        ],
+        "python": [
+          "semver.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t15_err_tx_rollback",
+      "category": "error_handling",
+      "difficulty": "medium",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "transfer.nk"
+        ],
+        "typescript": [
+          "transfer.ts"
+        ],
+        "python": [
+          "transfer.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t16_err_retry_backoff",
+      "category": "error_handling",
+      "difficulty": "easy",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "backoff.nk"
+        ],
+        "typescript": [
+          "backoff.ts"
+        ],
+        "python": [
+          "backoff.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t17_val_user_registration",
+      "category": "validation",
+      "difficulty": "medium",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "registration.nk"
+        ],
+        "typescript": [
+          "registration.ts"
+        ],
+        "python": [
+          "registration.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t18_val_accept_language",
+      "category": "validation",
+      "difficulty": "hard",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "locale_neg.nk"
+        ],
+        "typescript": [
+          "locale_neg.ts"
+        ],
+        "python": [
+          "locale_neg.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t19_val_luhn_check",
+      "category": "validation",
+      "difficulty": "medium",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "luhn.nk"
+        ],
+        "typescript": [
+          "luhn.ts"
+        ],
+        "python": [
+          "luhn.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t20_val_cron_field",
+      "category": "validation",
+      "difficulty": "hard",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "cron_field.nk"
+        ],
+        "typescript": [
+          "cron_field.ts"
+        ],
+        "python": [
+          "cron_field.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t21_conc_worker_pool",
+      "category": "concurrency_security",
+      "difficulty": "hard",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "worker_pool.nk"
+        ],
+        "typescript": [
+          "worker_pool.ts"
+        ],
+        "python": [
+          "worker_pool.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t22_conc_pipeline_filter",
+      "category": "concurrency_security",
+      "difficulty": "hard",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "pipeline.nk"
+        ],
+        "typescript": [
+          "pipeline.ts"
+        ],
+        "python": [
+          "pipeline.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t23_sec_rbac_policy",
+      "category": "concurrency_security",
+      "difficulty": "medium",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "rbac.nk"
+        ],
+        "typescript": [
+          "rbac.ts"
+        ],
+        "python": [
+          "rbac.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t24_sec_path_ssrf_guard",
+      "category": "concurrency_security",
+      "difficulty": "medium",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "sec_guard.nk"
+        ],
+        "typescript": [
+          "sec_guard.ts"
+        ],
+        "python": [
+          "sec_guard.py"
+        ],
+        "rust": [
+          "src/lib.rs"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+[package]
+name = "t18_val_accept_language"
+version = "0.1.0"
+edition = "2021"

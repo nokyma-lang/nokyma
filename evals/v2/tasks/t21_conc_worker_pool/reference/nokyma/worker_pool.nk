@@ -1,0 +1,54 @@
+type PoolMsg = Job(Int) | Stop
+
+task sq_worker(jobs: Channel[PoolMsg], results: Channel[Int]) {
+    let mut running = true
+    while running {
+        let msg = recv(jobs)
+        match msg {
+            PoolMsg::Job(x) => {
+                send(results, x * x)
+            },
+            PoolMsg::Stop => {
+                running = false
+            }
+        }
+    }
+}
+
+task sq_feeder(inputs: List[Int], workers: Int, jobs: Channel[PoolMsg]) {
+    let mut i = 0
+    while i < inputs.length {
+        send(jobs, PoolMsg::Job(inputs[i]))
+        i = i + 1
+    }
+    let mut w = 0
+    while w < workers {
+        send(jobs, PoolMsg::Stop)
+        w = w + 1
+    }
+}
+
+fn parallel_square_sum(inputs: List[Int], workers: Int, queue_cap: Int) -> Int {
+    if inputs.length == 0 {
+        return 0
+    }
+    let w_cnt = if workers < 1 { 1 } else { workers }
+    let cap = if queue_cap < 1 { 1 } else { queue_cap }
+    let jobs: Channel[PoolMsg] = channel_bounded(cap)
+    let results: Channel[Int] = channel_bounded(cap)
+    let mut total = 0
+    sync {
+        spawn sq_feeder(inputs, w_cnt, jobs)
+        let mut w = 0
+        while w < w_cnt {
+            spawn sq_worker(jobs, results)
+            w = w + 1
+        }
+        let mut r = 0
+        while r < inputs.length {
+            total = total + recv(results)
+            r = r + 1
+        }
+    }
+    return total
+}

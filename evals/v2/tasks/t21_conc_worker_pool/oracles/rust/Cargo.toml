@@ -1,0 +1,4 @@
+[package]
+name = "t21_conc_worker_pool"
+version = "0.1.0"
+edition = "2021"
