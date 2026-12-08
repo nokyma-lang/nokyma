@@ -45,7 +45,7 @@ fn verify_outcome_to_map(res: Result<JwtClaims, AuthError>) -> Value {
             m.insert("error".into(), Value::String(e.as_code().to_string()));
         }
     }
-    Value::Map(m)
+    Value::Map(std::sync::Arc::new(m))
 }
 
 fn localized_auth_message(lang: Lang, code: &str) -> &'static str {

@@ -167,8 +167,8 @@ fn test_bytecode_perceus_memory_stats_y_disasm() {
 
     assert!(listing.contains("fn procesar(t):"), "Listado:\n{}", listing);
     assert!(
-        listing.contains("MOVE_VAR"),
-        "Debe emitir MOVE_VAR:\n{}",
+        listing.contains("MOVE_VAR") || listing.contains("MOVE_LOCAL"),
+        "Debe emitir MOVE_VAR o MOVE_LOCAL:\n{}",
         listing
     );
     assert!(

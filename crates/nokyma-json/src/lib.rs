@@ -152,7 +152,25 @@ impl<'a> JsonParser<'a> {
             return Err("Se esperaba '\"' en JSON".into());
         }
         self.pos += 1;
-        let mut out = String::new();
+        let start = self.pos;
+        // Phase 18.5 fast-path: scan raw bytes until '"' or '\\' without per-char UTF-8 decode/push.
+        while self.pos < self.bytes.len() {
+            let b = self.bytes[self.pos];
+            if b == b'"' {
+                let s = self.src[start..self.pos].to_string();
+                self.pos += 1;
+                return Ok(s);
+            }
+            if b == b'\\' {
+                break;
+            }
+            self.pos += 1;
+        }
+        if self.pos >= self.bytes.len() {
+            return Err("Cadena JSON sin cerrar".into());
+        }
+        let mut out = String::with_capacity(self.pos - start + 16);
+        out.push_str(&self.src[start..self.pos]);
         while self.pos < self.bytes.len() {
             let rest = &self.src[self.pos..];
             let ch = rest.chars().next().ok_or("Fin inesperado en string JSON")?;
@@ -279,3 +297,190 @@ pub fn parse_json_str(raw: &str) -> Result<JsonVal, String> {
     }
     Ok(val)
 }
+
+/// Cinta zero-copy de pares `(clave, valor_raw)` sobre un objeto JSON plano (Phase 18.5).
+///
+/// Evita construir un `BTreeMap<String, JsonVal>` y evita copias de claves/valores
+/// cuando solo se necesitan extraer campos concretos en rutas calientes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JsonTape<'a> {
+    entries: Vec<(&'a str, &'a str)>,
+}
+
+impl<'a> JsonTape<'a> {
+    /// Indexa un objeto JSON de nivel superior en una sola pasada `O(|raw|)` sin copiar cadenas.
+    pub fn parse_object(raw: &'a str) -> Result<Self, String> {
+        let bytes = raw.as_bytes();
+        let len = bytes.len();
+        let mut pos = 0usize;
+
+        let skip_ws = |p: &mut usize| {
+            while *p < len && matches!(bytes[*p], b' ' | b'\t' | b'\n' | b'\r') {
+                *p += 1;
+            }
+        };
+
+        let scan_string = |p: &mut usize| -> Result<&'a str, String> {
+            if *p >= len || bytes[*p] != b'"' {
+                return Err("Se esperaba '\"' en JsonTape".into());
+            }
+            *p += 1;
+            let start = *p;
+            while *p < len {
+                match bytes[*p] {
+                    b'"' => {
+                        let s = &raw[start..*p];
+                        *p += 1;
+                        return Ok(s);
+                    }
+                    b'\\' => {
+                        *p += 2;
+                        if *p > len {
+                            return Err("Escape incompleto en JsonTape".into());
+                        }
+                    }
+                    _ => *p += 1,
+                }
+            }
+            Err("Cadena JSON sin cerrar en JsonTape".into())
+        };
+
+        skip_ws(&mut pos);
+        if pos >= len || bytes[pos] != b'{' {
+            return Err("JsonTape::parse_object espera un objeto '{...}'".into());
+        }
+        pos += 1;
+        skip_ws(&mut pos);
+
+        let mut entries = Vec::with_capacity(8);
+        if pos < len && bytes[pos] == b'}' {
+            pos += 1;
+            skip_ws(&mut pos);
+            if pos != len {
+                return Err("JSON inválido: contenido sobrante tras '}'".into());
+            }
+            return Ok(Self { entries });
+        }
+
+        loop {
+            skip_ws(&mut pos);
+            let key = scan_string(&mut pos)?;
+            skip_ws(&mut pos);
+            if pos >= len || bytes[pos] != b':' {
+                return Err("Se esperaba ':' tras clave en JsonTape".into());
+            }
+            pos += 1;
+            skip_ws(&mut pos);
+            if pos >= len {
+                return Err("Valor JSON incompleto en JsonTape".into());
+            }
+            let val_start = pos;
+            match bytes[pos] {
+                b'"' => {
+                    let _ = scan_string(&mut pos)?;
+                }
+                b'{' | b'[' => {
+                    let mut depth = 0usize;
+                    while pos < len {
+                        match bytes[pos] {
+                            b'"' => {
+                                let _ = scan_string(&mut pos)?;
+                                continue;
+                            }
+                            b'{' | b'[' => depth += 1,
+                            b'}' | b']' => {
+                                depth -= 1;
+                                pos += 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                                continue;
+                            }
+                            _ => {}
+                        }
+                        pos += 1;
+                    }
+                    if depth != 0 {
+                        return Err("Estructura JSON anidada sin cerrar en JsonTape".into());
+                    }
+                }
+                _ => {
+                    while pos < len
+                        && !matches!(bytes[pos], b',' | b'}' | b' ' | b'\t' | b'\n' | b'\r')
+                    {
+                        pos += 1;
+                    }
+                }
+            }
+            let val_raw = &raw[val_start..pos];
+            entries.push((key, val_raw));
+            skip_ws(&mut pos);
+            if pos >= len {
+                return Err("Objeto JSON sin cerrar en JsonTape".into());
+            }
+            match bytes[pos] {
+                b',' => pos += 1,
+                b'}' => {
+                    pos += 1;
+                    skip_ws(&mut pos);
+                    if pos != len {
+                        return Err("JSON inválido: contenido sobrante tras '}'".into());
+                    }
+                    return Ok(Self { entries });
+                }
+                _ => return Err("Se esperaba ',' o '}' en JsonTape".into()),
+            }
+        }
+    }
+
+    /// Número de campos indexados en la cinta.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Devuelve `true` si el objeto JSON no contiene campos.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Devuelve el slice crudo (incluyendo comillas si es string) de una clave.
+    pub fn get_raw(&self, key: &str) -> Option<&'a str> {
+        self.entries
+            .iter()
+            .rev()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| *v)
+    }
+
+    /// Devuelve el slice de cadena sin comillas si el valor es un string JSON sin escapes.
+    pub fn get_str(&self, key: &str) -> Option<&'a str> {
+        let raw = self.get_raw(key)?;
+        if raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') {
+            let inner = &raw[1..raw.len() - 1];
+            if !inner.as_bytes().contains(&b'\\') {
+                return Some(inner);
+            }
+        }
+        None
+    }
+
+    /// Extrae un entero `i64` directamente desde el slice sin asignación.
+    pub fn get_i64(&self, key: &str) -> Option<i64> {
+        self.get_raw(key)?.parse::<i64>().ok()
+    }
+
+    /// Extrae un flotante `f64` directamente desde el slice sin asignación.
+    pub fn get_f64(&self, key: &str) -> Option<f64> {
+        self.get_raw(key)?.parse::<f64>().ok()
+    }
+
+    /// Extrae un booleano directamente desde el slice sin asignación.
+    pub fn get_bool(&self, key: &str) -> Option<bool> {
+        match self.get_raw(key)? {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        }
+    }
+}
+

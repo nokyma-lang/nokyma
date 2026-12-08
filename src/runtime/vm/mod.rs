@@ -27,7 +27,7 @@ pub enum Value {
     String(String),
     Tensor(i64),
     List(Vec<Value>),
-    Map(std::collections::BTreeMap<String, Value>),
+    Map(Arc<std::collections::BTreeMap<String, Value>>),
     Channel(ChannelHandle),
     Handle(NativeHandle),
     Enum {

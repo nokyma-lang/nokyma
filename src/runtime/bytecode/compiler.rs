@@ -30,12 +30,88 @@ impl BytecodeCompiler {
             fc.emit(OpCode::Return);
         }
 
+        let params: Vec<String> = func.params.iter().map(|p| p.name.clone()).collect();
+        let local_count = Self::lower_to_local_slots(&params, &mut fc.code);
+
         Ok(CompiledFunction {
             name: func.name.clone(),
-            params: func.params.iter().map(|p| p.name.clone()).collect(),
+            params,
             is_task: func.is_task,
+            local_count,
             code: fc.code,
         })
+    }
+
+    fn lower_to_local_slots(params: &[String], code: &mut [OpCode]) -> usize {
+        // Always specialize integer literals to PushInt(i64)
+        for op in code.iter_mut() {
+            if let OpCode::PushConst(crate::frontend::ast::Literal::Int(n)) = op {
+                *op = OpCode::PushInt(*n);
+            }
+        }
+
+        // Only lower to flat local slots when no dynamic env features are present in this function.
+        let mut var_names: std::collections::HashSet<&str> =
+            params.iter().map(|s| s.as_str()).collect();
+        for op in code.iter() {
+            match op {
+                OpCode::Spawn { .. }
+                | OpCode::TryMatch { .. }
+                | OpCode::EndMatchArm
+                | OpCode::ListPush(_) => return 0,
+                OpCode::StoreLet(n) | OpCode::StoreAssign(n) => {
+                    var_names.insert(n.as_str());
+                }
+                _ => {}
+            }
+        }
+        // If any Call targets a local variable (closure call), keep HashMap env for simplicity.
+        for op in code.iter() {
+            if let OpCode::Call { name, .. } = op {
+                if var_names.contains(name.as_str()) {
+                    return 0;
+                }
+            }
+        }
+
+        let mut slot_map: HashMap<String, usize> = HashMap::new();
+        for p in params {
+            let id = slot_map.len();
+            slot_map.entry(p.clone()).or_insert(id);
+        }
+        let mut get_slot = |name: &str| -> usize {
+            if let Some(&id) = slot_map.get(name) {
+                id
+            } else {
+                let id = slot_map.len();
+                slot_map.insert(name.to_string(), id);
+                id
+            }
+        };
+
+        for op in code.iter_mut() {
+            match op {
+                OpCode::LoadVar(n) => {
+                    let s = get_slot(n);
+                    *op = OpCode::LoadLocal(s);
+                }
+                OpCode::MoveVar(n) => {
+                    let s = get_slot(n);
+                    *op = OpCode::MoveLocal(s);
+                }
+                OpCode::StoreLet(n) | OpCode::StoreAssign(n) => {
+                    let s = get_slot(n);
+                    *op = OpCode::StoreLocal(s);
+                }
+                OpCode::Drop(n) => {
+                    let s = get_slot(n);
+                    *op = OpCode::DropLocal(s);
+                }
+                _ => {}
+            }
+        }
+
+        slot_map.len()
     }
 }
 

@@ -16,6 +16,8 @@ pub struct CompiledFunction {
     pub name: String,
     pub params: Vec<String>,
     pub is_task: bool,
+    /// When > 0, all local variables in `code` are addressed via O(1) indexed slots instead of HashMap.
+    pub local_count: usize,
     pub code: Vec<OpCode>,
 }
 
@@ -23,6 +25,7 @@ pub struct CompiledFunction {
 #[derive(Debug, Clone)]
 pub enum OpCode {
     PushConst(Literal),
+    PushInt(i64),
     PushUnit,
     Pop,
 
@@ -30,6 +33,12 @@ pub enum OpCode {
     MoveVar(String),
     StoreLet(String),
     StoreAssign(String),
+
+    LoadLocal(usize),
+    MoveLocal(usize),
+    StoreLocal(usize),
+    DropLocal(usize),
+    IncLocal(usize, i64),
 
     Dup(String),
     Drop(String),
@@ -85,12 +94,18 @@ impl fmt::Display for OpCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             OpCode::PushConst(lit) => write!(f, "PUSH_CONST {:?}", lit),
+            OpCode::PushInt(n) => write!(f, "PUSH_INT {}", n),
             OpCode::PushUnit => write!(f, "PUSH_UNIT"),
             OpCode::Pop => write!(f, "POP"),
             OpCode::LoadVar(n) => write!(f, "LOAD_VAR {}", n),
             OpCode::MoveVar(n) => write!(f, "MOVE_VAR {}", n),
             OpCode::StoreLet(n) => write!(f, "STORE_LET {}", n),
             OpCode::StoreAssign(n) => write!(f, "STORE_ASSIGN {}", n),
+            OpCode::LoadLocal(s) => write!(f, "LOAD_LOCAL {}", s),
+            OpCode::MoveLocal(s) => write!(f, "MOVE_LOCAL {}", s),
+            OpCode::StoreLocal(s) => write!(f, "STORE_LOCAL {}", s),
+            OpCode::DropLocal(s) => write!(f, "DROP_LOCAL {}", s),
+            OpCode::IncLocal(s, d) => write!(f, "INC_LOCAL {} += {}", s, d),
             OpCode::Dup(n) => write!(f, "PERCEUS_DUP {}", n),
             OpCode::Drop(n) => write!(f, "PERCEUS_DROP {}", n),
             OpCode::Unary(op) => write!(f, "UNARY {:?}", op),

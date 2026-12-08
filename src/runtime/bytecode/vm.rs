@@ -8,11 +8,15 @@ use std::time::Instant;
 
 type SavedBindings = Vec<(String, Option<Value>)>;
 
+const MAX_TRACE_VARS: usize = 2048;
+
 /// Máquina Virtual de pila de alto rendimiento (Bytecode VM v1.0+) de Nokyma.
 /// Comparte `Value`, `MemoryStats`, `VmLimits`, stdlib y concurrencia Share-Nothing con la VM IR.
 pub struct BytecodeVm {
     module: Arc<CompiledModule>,
     env: HashMap<String, Value>,
+    env_pool: Vec<HashMap<String, Value>>,
+    locals_pool: Vec<Vec<Value>>,
     sync_stack: Vec<Vec<JoinHandle<Result<(), String>>>>,
     match_saved_stack: Vec<SavedBindings>,
     call_stack: Vec<String>,
@@ -27,6 +31,8 @@ impl BytecodeVm {
         Self {
             module: Arc::new(module),
             env: HashMap::new(),
+            env_pool: Vec::with_capacity(16),
+            locals_pool: Vec::with_capacity(16),
             sync_stack: Vec::new(),
             match_saved_stack: Vec::new(),
             call_stack: Vec::new(),
@@ -55,6 +61,8 @@ impl BytecodeVm {
         Self {
             module,
             env,
+            env_pool: Vec::with_capacity(8),
+            locals_pool: Vec::with_capacity(8),
             sync_stack: vec![Vec::new()],
             match_saved_stack: Vec::new(),
             call_stack: Vec::new(),
@@ -101,11 +109,22 @@ impl BytecodeVm {
         self.fn_profiles.clear();
         self.stats = MemoryStats::default();
 
-        for (i, param) in func.params.iter().enumerate() {
-            if let Some(val) = args.get(i) {
-                self.env.insert(param.clone(), val.clone());
+        let mut root_locals = if func.local_count > 0 {
+            let mut v = vec![Value::Unit; func.local_count];
+            for (i, val) in args.into_iter().enumerate() {
+                if i < v.len() {
+                    v[i] = val;
+                }
             }
-        }
+            v
+        } else {
+            for (i, param) in func.params.iter().enumerate() {
+                if let Some(val) = args.get(i) {
+                    self.env.insert(param.clone(), val.clone());
+                }
+            }
+            Vec::new()
+        };
 
         self.call_stack.push(name.to_string());
         let t0 = if self.profiling_enabled {
@@ -113,7 +132,7 @@ impl BytecodeVm {
         } else {
             None
         };
-        let exec_res = self.run_code(&func.code);
+        let exec_res = self.run_code(&func.code, &mut root_locals);
         if let Some(start) = t0 {
             let entry = self.fn_profiles.entry(name.to_string()).or_insert((0, 0));
             entry.0 += 1;
@@ -134,15 +153,21 @@ impl BytecodeVm {
         Ok(val)
     }
 
-    fn run_code(&mut self, code: &[OpCode]) -> Result<Value, String> {
+    fn run_code(&mut self, code: &[OpCode], locals: &mut [Value]) -> Result<Value, String> {
         let mut stack: Vec<Value> = Vec::with_capacity(32);
         let mut ip: usize = 0;
 
         while ip < code.len() {
             self.stats.steps += 1;
-            self.limits.check_steps(self.stats.steps)?;
+            if self.limits.max_steps.is_some() {
+                self.limits.check_steps(self.stats.steps)?;
+            }
 
             match &code[ip] {
+                OpCode::PushInt(v) => {
+                    stack.push(Value::Int(*v));
+                    ip += 1;
+                }
                 OpCode::PushConst(lit) => {
                     let val = match lit {
                         Literal::Int(v) => Value::Int(*v),
@@ -164,6 +189,42 @@ impl BytecodeVm {
                     stack
                         .pop()
                         .ok_or_else(|| "Underflow de pila en POP".to_string())?;
+                    ip += 1;
+                }
+                OpCode::LoadLocal(slot) => {
+                    let v = match &locals[*slot] {
+                        Value::Int(n) => Value::Int(*n),
+                        Value::Bool(b) => Value::Bool(*b),
+                        Value::Float(f) => Value::Float(*f),
+                        other => other.clone(),
+                    };
+                    stack.push(v);
+                    ip += 1;
+                }
+                OpCode::MoveLocal(slot) => {
+                    self.stats.moves += 1;
+                    let val = std::mem::replace(&mut locals[*slot], Value::Unit);
+                    stack.push(val);
+                    ip += 1;
+                }
+                OpCode::StoreLocal(slot) => {
+                    let val = stack
+                        .pop()
+                        .ok_or_else(|| "Underflow de pila en STORE_LOCAL".to_string())?;
+                    locals[*slot] = val;
+                    ip += 1;
+                }
+                OpCode::DropLocal(slot) => {
+                    locals[*slot] = Value::Unit;
+                    self.stats.drops += 1;
+                    ip += 1;
+                }
+                OpCode::IncLocal(slot, delta) => {
+                    if let Value::Int(n) = &mut locals[*slot] {
+                        *n = n.checked_add(*delta).ok_or("Overflow entero en '+'")?;
+                    } else {
+                        return Err("IncLocal requiere Int".into());
+                    }
                     ip += 1;
                 }
                 OpCode::LoadVar(name) => {
@@ -188,18 +249,26 @@ impl BytecodeVm {
                     let val = stack
                         .pop()
                         .ok_or_else(|| "Underflow de pila en STORE".to_string())?;
-                    self.env.insert(name.clone(), val);
+                    if let Some(slot) = self.env.get_mut(name) {
+                        *slot = val;
+                    } else {
+                        self.env.insert(name.clone(), val);
+                    }
                     ip += 1;
                 }
                 OpCode::Dup(name) => {
                     self.stats.dups += 1;
-                    self.stats.duped_vars.push(name.clone());
+                    if self.stats.duped_vars.len() < MAX_TRACE_VARS {
+                        self.stats.duped_vars.push(name.clone());
+                    }
                     ip += 1;
                 }
                 OpCode::Drop(name) => {
                     self.env.remove(name);
                     self.stats.drops += 1;
-                    self.stats.dropped_vars.push(name.clone());
+                    if self.stats.dropped_vars.len() < MAX_TRACE_VARS {
+                        self.stats.dropped_vars.push(name.clone());
+                    }
                     ip += 1;
                 }
                 OpCode::Unary(op) => {
@@ -216,10 +285,42 @@ impl BytecodeVm {
                     let l_val = stack
                         .pop()
                         .ok_or_else(|| "Underflow de pila en BINARY (lhs)".to_string())?;
-                    let out = ops::eval_binary(op, l_val, r_val)?;
-                    if let Value::String(ref s) = out {
-                        self.limits.check_alloc(s.len(), "String")?;
-                    }
+                    let out = match (&l_val, &r_val) {
+                        (Value::Int(a), Value::Int(b)) => {
+                            use crate::frontend::ast::BinaryOp::*;
+                            match op {
+                                Add => Value::Int(a.checked_add(*b).ok_or("Overflow entero en '+'")?),
+                                Sub => Value::Int(a.checked_sub(*b).ok_or("Overflow entero en '-'")?),
+                                Mul => Value::Int(a.checked_mul(*b).ok_or("Overflow entero en '*'")?),
+                                Div => {
+                                    if *b == 0 {
+                                        return Err("División por cero".into());
+                                    }
+                                    Value::Int(a.checked_div(*b).ok_or("Overflow entero en '/'")?)
+                                }
+                                Mod => {
+                                    if *b == 0 {
+                                        return Err("Módulo por cero".into());
+                                    }
+                                    Value::Int(a.checked_rem(*b).ok_or("Overflow entero en '%'")?)
+                                }
+                                Eq => Value::Bool(a == b),
+                                Neq => Value::Bool(a != b),
+                                Lt => Value::Bool(a < b),
+                                Lte => Value::Bool(a <= b),
+                                Gt => Value::Bool(a > b),
+                                Gte => Value::Bool(a >= b),
+                                _ => ops::eval_binary(op, l_val, r_val)?,
+                            }
+                        }
+                        _ => {
+                            let res = ops::eval_binary(op, l_val, r_val)?;
+                            if let Value::String(ref s) = res {
+                                self.limits.check_alloc(s.len(), "String")?;
+                            }
+                            res
+                        }
+                    };
                     stack.push(out);
                     ip += 1;
                 }
@@ -426,11 +527,24 @@ impl BytecodeVm {
                         let parent_env = std::mem::take(&mut self.env);
                         let parent_saved = std::mem::take(&mut self.match_saved_stack);
 
-                        for (i, param) in user_func.params.iter().enumerate() {
-                            if let Some(val) = full_args.get(i) {
-                                self.env.insert(param.clone(), val.clone());
+                        let mut closure_locals = if user_func.local_count > 0 {
+                            let mut v = self.locals_pool.pop().unwrap_or_default();
+                            v.clear();
+                            v.resize(user_func.local_count, Value::Unit);
+                            for (i, val) in full_args.into_iter().enumerate() {
+                                if i < v.len() {
+                                    v[i] = val;
+                                }
                             }
-                        }
+                            v
+                        } else {
+                            for (i, param) in user_func.params.iter().enumerate() {
+                                if let Some(val) = full_args.get(i) {
+                                    self.env.insert(param.clone(), val.clone());
+                                }
+                            }
+                            Vec::new()
+                        };
 
                         self.call_stack.push(lambda_fn.clone());
                         let t0 = if self.profiling_enabled {
@@ -438,39 +552,15 @@ impl BytecodeVm {
                         } else {
                             None
                         };
-                        let result = self.run_code(&user_func.code);
+                        let result = self.run_code(&user_func.code, &mut closure_locals);
                         if let Some(start) = t0 {
                             let entry = self.fn_profiles.entry(lambda_fn).or_insert((0, 0));
                             entry.0 += 1;
                             entry.1 += start.elapsed().as_nanos();
                         }
-                        self.env = parent_env;
-                        self.match_saved_stack = parent_saved;
-
-                        let val = result?;
-                        self.call_stack.pop();
-                        stack.push(val);
-                    } else if let Some(user_func) = self.module.functions.get(name).cloned() {
-                        let parent_env = std::mem::take(&mut self.env);
-                        let parent_saved = std::mem::take(&mut self.match_saved_stack);
-
-                        for (i, param) in user_func.params.iter().enumerate() {
-                            if let Some(val) = eval_args.get(i) {
-                                self.env.insert(param.clone(), val.clone());
-                            }
-                        }
-
-                        self.call_stack.push(name.clone());
-                        let t0 = if self.profiling_enabled {
-                            Some(Instant::now())
-                        } else {
-                            None
-                        };
-                        let result = self.run_code(&user_func.code);
-                        if let Some(start) = t0 {
-                            let entry = self.fn_profiles.entry(name.clone()).or_insert((0, 0));
-                            entry.0 += 1;
-                            entry.1 += start.elapsed().as_nanos();
+                        if user_func.local_count > 0 && self.locals_pool.len() < 32 {
+                            closure_locals.clear();
+                            self.locals_pool.push(closure_locals);
                         }
                         self.env = parent_env;
                         self.match_saved_stack = parent_saved;
@@ -479,13 +569,156 @@ impl BytecodeVm {
                         self.call_stack.pop();
                         stack.push(val);
                     } else {
-                        let native_val = builtins::call_builtin(
-                            name,
-                            eval_args,
-                            &mut self.stats,
-                            &self.limits,
-                        )?;
-                        stack.push(native_val);
+                        let module_ref = Arc::clone(&self.module);
+                        if let Some(user_func) = module_ref.functions.get(name) {
+                            if user_func.local_count > 0 {
+                                // Ultra-fast path: O(1) indexed local slots with zero HashMap ops
+                                let mut callee_locals = self.locals_pool.pop().unwrap_or_default();
+                                callee_locals.clear();
+                                callee_locals.resize(user_func.local_count, Value::Unit);
+                                for (i, val) in eval_args.into_iter().enumerate() {
+                                    if i < callee_locals.len() {
+                                        callee_locals[i] = val;
+                                    }
+                                }
+                                let t0 = if self.profiling_enabled {
+                                    self.call_stack.push(name.clone());
+                                    Some(Instant::now())
+                                } else {
+                                    None
+                                };
+                                let result = self.run_code(&user_func.code, &mut callee_locals);
+                                if let Some(start) = t0 {
+                                    let entry =
+                                        self.fn_profiles.entry(name.clone()).or_insert((0, 0));
+                                    entry.0 += 1;
+                                    entry.1 += start.elapsed().as_nanos();
+                                    self.call_stack.pop();
+                                }
+                                callee_locals.clear();
+                                if self.locals_pool.len() < 32 {
+                                    self.locals_pool.push(callee_locals);
+                                }
+                                let val = match result {
+                                    Ok(v) => v,
+                                    Err(e) => {
+                                        if !self.profiling_enabled {
+                                            self.call_stack.push(name.clone());
+                                        }
+                                        return Err(e);
+                                    }
+                                };
+                                stack.push(val);
+                            } else {
+                                let fresh_env = self
+                                    .env_pool
+                                    .pop()
+                                    .unwrap_or_else(|| HashMap::with_capacity(8));
+                                let parent_env = std::mem::replace(&mut self.env, fresh_env);
+                                let parent_saved = std::mem::take(&mut self.match_saved_stack);
+
+                                for (param, val) in
+                                    user_func.params.iter().zip(eval_args.into_iter())
+                                {
+                                    self.env.insert(param.clone(), val);
+                                }
+
+                                self.call_stack.push(name.clone());
+                                let t0 = if self.profiling_enabled {
+                                    Some(Instant::now())
+                                } else {
+                                    None
+                                };
+                                let result = self.run_code(&user_func.code, &mut []);
+                                if let Some(start) = t0 {
+                                    let entry =
+                                        self.fn_profiles.entry(name.clone()).or_insert((0, 0));
+                                    entry.0 += 1;
+                                    entry.1 += start.elapsed().as_nanos();
+                                }
+                                let mut old_env = std::mem::replace(&mut self.env, parent_env);
+                                old_env.clear();
+                                if self.env_pool.len() < 32 {
+                                    self.env_pool.push(old_env);
+                                }
+                                self.match_saved_stack = parent_saved;
+
+                                let val = result?;
+                                self.call_stack.pop();
+                                stack.push(val);
+                            }
+                        } else if name == "map_set" && eval_args.len() == 3 {
+                            let mut it = eval_args.into_iter();
+                            let map_v = it.next().unwrap();
+                            let key_v = it.next().unwrap();
+                            let val_v = it.next().unwrap();
+                            match (map_v, key_v) {
+                                (Value::Map(mut arc_m), Value::String(k)) => {
+                                    // Perceus COW in-place reuse: if the very next op overwrites the same local slot/var holding this Arc, release it first so strong_count == 1!
+                                    match code.get(ip + 1) {
+                                        Some(OpCode::StoreLocal(slot)) => {
+                                            if let Value::Map(existing) = &locals[*slot] {
+                                                if Arc::ptr_eq(existing, &arc_m) {
+                                                    locals[*slot] = Value::Unit;
+                                                }
+                                            }
+                                        }
+                                        Some(OpCode::StoreAssign(var_name))
+                                        | Some(OpCode::StoreLet(var_name)) => {
+                                            let same = matches!(
+                                                self.env.get(var_name),
+                                                Some(Value::Map(existing)) if Arc::ptr_eq(existing, &arc_m)
+                                            );
+                                            if same {
+                                                self.env.remove(var_name);
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                    if Arc::strong_count(&arc_m) == 1 {
+                                        self.stats.in_place_reuses += 1;
+                                    }
+                                    Arc::make_mut(&mut arc_m).insert(k, val_v);
+                                    stack.push(Value::Map(arc_m));
+                                }
+                                _ => {
+                                    return Err(
+                                        "map_set(map, key, value) requires (Map, String, T)".into(),
+                                    );
+                                }
+                            }
+                        } else if name == "map_remove" && eval_args.len() == 2 {
+                            let mut it = eval_args.into_iter();
+                            let map_v = it.next().unwrap();
+                            let key_v = it.next().unwrap();
+                            match (map_v, key_v) {
+                                (Value::Map(mut arc_m), Value::String(k)) => {
+                                    if let Some(OpCode::StoreLocal(slot)) = code.get(ip + 1) {
+                                        if let Value::Map(existing) = &locals[*slot] {
+                                            if Arc::ptr_eq(existing, &arc_m) {
+                                                locals[*slot] = Value::Unit;
+                                            }
+                                        }
+                                    }
+                                    if Arc::strong_count(&arc_m) == 1 {
+                                        self.stats.in_place_reuses += 1;
+                                    }
+                                    Arc::make_mut(&mut arc_m).remove(&k);
+                                    stack.push(Value::Map(arc_m));
+                                }
+                                _ => {
+                                    return Err("map_remove(map, key) requires (Map, String)".into());
+                                }
+                            }
+                        } else {
+                            let native_val = builtins::call_builtin(
+                                name,
+                                eval_args,
+                                &mut self.stats,
+                                &self.limits,
+                            )?;
+                            stack.push(native_val);
+                        }
                     }
                     ip += 1;
                 }
@@ -536,7 +769,7 @@ impl BytecodeVm {
                         let task_outcome = {
                             let mut child_vm =
                                 BytecodeVm::new_for_thread(module_arc, child_env, child_limits);
-                            let res = child_vm.run_code(&chunk_clone).map(|_| ());
+                            let res = child_vm.run_code(&chunk_clone, &mut []).map(|_| ());
                             let mut join_res = Ok(());
                             while let Some(nested_handles) = child_vm.sync_stack.pop() {
                                 if let Err(e) = concurrency::join_all(nested_handles) {

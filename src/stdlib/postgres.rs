@@ -91,7 +91,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 "total_checkouts".to_string(),
                 Value::Int(st.total_checkouts as i64),
             );
-            Ok(Value::Map(m))
+            Ok(Value::Map(std::sync::Arc::new(m)))
         }),
         "pg_exec" => Some({
             let pg = match borrow_pg(args.first(), "pg_exec") {

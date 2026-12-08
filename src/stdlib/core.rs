@@ -70,12 +70,14 @@ pub fn format_value(val: &Value) -> String {
 
 pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, String>> {
     match func_name {
-        "map_new" => Some(Ok(Value::Map(std::collections::BTreeMap::new()))),
+        "map_new" => Some(Ok(Value::Map(std::sync::Arc::new(
+            std::collections::BTreeMap::new(),
+        )))),
         "map_set" => Some(match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
             (Some(Value::Map(m)), Some(Value::String(k)), Some(v)) => {
-                let mut next = m.clone();
+                let mut next = (**m).clone();
                 next.insert(k.clone(), v.clone());
-                Ok(Value::Map(next))
+                Ok(Value::Map(std::sync::Arc::new(next)))
             }
             _ => Err("map_set(map, key, value) requires (Map, String, T)".into()),
         }),
@@ -91,9 +93,9 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
         }),
         "map_remove" => Some(match (eval_args.first(), eval_args.get(1)) {
             (Some(Value::Map(m)), Some(Value::String(k))) => {
-                let mut next = m.clone();
+                let mut next = (**m).clone();
                 next.remove(k);
-                Ok(Value::Map(next))
+                Ok(Value::Map(std::sync::Arc::new(next)))
             }
             _ => Err("map_remove(map, key) requires (Map, String)".into()),
         }),

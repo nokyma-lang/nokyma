@@ -151,15 +151,61 @@ static inline NkVal nk_bool(bool x) {
     NkVal v; v.tag = NK_BOOL; v.u.b = x; return v;
 }
 
-static NkVal nk_str_from_n(const char* raw, size_t len) {
-    NkStr* s = (NkStr*)malloc(sizeof(NkStr) + len + 1);
-    if (!s) { fprintf(stderr, "OOM NkStr\n"); exit(3); }
+#define NK_SHORT_STR_CAP 31
+#define NK_STR_POOL_MAX 64
+static _Thread_local NkStr* nk_str_pool[NK_STR_POOL_MAX];
+static _Thread_local size_t nk_str_pool_len = 0;
+
+__attribute__((destructor))
+static void nk_str_pool_cleanup(void) {
+    while (nk_str_pool_len > 0) {
+        free(nk_str_pool[--nk_str_pool_len]);
+    }
+}
+
+static inline NkStr* nk_str_alloc_raw(size_t len) {
+    if (len <= NK_SHORT_STR_CAP && nk_str_pool_len > 0) {
+        NkStr* s = nk_str_pool[--nk_str_pool_len];
+        s->rc = 1;
+        s->len = len;
+        return s;
+    }
+    size_t alloc_len = (len <= NK_SHORT_STR_CAP) ? NK_SHORT_STR_CAP : len;
+    NkStr* s = (NkStr*)malloc(sizeof(NkStr) + alloc_len + 1);
+    if (__builtin_expect(!s, 0)) { fprintf(stderr, "OOM NkStr\n"); exit(3); }
     s->rc = 1;
     s->len = len;
+    return s;
+}
+
+static inline void nk_str_free_raw(NkStr* s) {
+    if (s->len <= NK_SHORT_STR_CAP && nk_str_pool_len < NK_STR_POOL_MAX) {
+        nk_str_pool[nk_str_pool_len++] = s;
+        return;
+    }
+    free(s);
+}
+
+static inline NkVal nk_str_from_n(const char* raw, size_t len) {
+    NkStr* s = nk_str_alloc_raw(len);
     if (len > 0) memcpy(s->data, raw, len);
     s->data[len] = '\0';
     NkVal v; v.tag = NK_STR; v.u.s = s;
     return v;
+}
+
+static inline NkVal nk_str_from_i64(int64_t val) {
+    char tmp[24];
+    char* p = tmp + sizeof(tmp);
+    bool neg = val < 0;
+    uint64_t u = neg ? (0ULL - (uint64_t)val) : (uint64_t)val;
+    do {
+        *--p = (char)('0' + (u % 10));
+        u /= 10;
+    } while (u != 0);
+    if (neg) *--p = '-';
+    size_t len = (size_t)((tmp + sizeof(tmp)) - p);
+    return nk_str_from_n(p, len);
 }
 
 static inline NkVal nk_str_lit(const char* raw) {
@@ -183,7 +229,7 @@ static inline NkVal nk_retain(NkVal v) {
 static void nk_release(NkVal v) {
     switch (v.tag) {
         case NK_STR:
-            if (__atomic_sub_fetch(&v.u.s->rc, 1, __ATOMIC_ACQ_REL) == 0) free(v.u.s);
+            if (__atomic_sub_fetch(&v.u.s->rc, 1, __ATOMIC_ACQ_REL) == 0) nk_str_free_raw(v.u.s);
             break;
         case NK_LIST:
             if (__atomic_sub_fetch(&v.u.list->rc, 1, __ATOMIC_ACQ_REL) == 0) {
@@ -286,9 +332,12 @@ static NkVal nk_std_send(NkVal ch, NkVal msg) {
         c->head = 0;
         c->buf_cap = new_cap;
     }
-    c->buf[(c->head + c->len) % c->buf_cap] = msg;
+    bool was_empty = (c->len == 0);
+    size_t tail = c->head + c->len;
+    if (tail >= c->buf_cap) tail -= c->buf_cap;
+    c->buf[tail] = msg;
     c->len++;
-    pthread_cond_signal(&c->not_empty);
+    if (was_empty) pthread_cond_broadcast(&c->not_empty);
     pthread_mutex_unlock(&c->mu);
     nk_release(ch);
     return nk_unit();
@@ -300,10 +349,12 @@ static NkVal nk_std_recv(NkVal ch) {
     while (c->len == 0) {
         pthread_cond_wait(&c->not_empty, &c->mu);
     }
+    bool was_full = (c->max_cap > 0 && c->len == c->max_cap);
     NkVal out = c->buf[c->head];
-    c->head = (c->head + 1) % c->buf_cap;
+    size_t next_head = c->head + 1;
+    c->head = (next_head == c->buf_cap) ? 0 : next_head;
     c->len--;
-    pthread_cond_signal(&c->not_full);
+    if (was_full) pthread_cond_broadcast(&c->not_full);
     pthread_mutex_unlock(&c->mu);
     nk_release(ch);
     return out;
@@ -443,34 +494,35 @@ static bool nk_val_eq(NkVal a, NkVal b) {
     }
 }
 
-static inline void nk_trap_rt(const char* msg) {
+__attribute__((cold, noreturn))
+static void nk_trap_rt(const char* msg) {
     fprintf(stderr, "🚨 PANIC AOT C11: %s\n", msg);
     exit(3);
 }
 
 static inline int64_t nk_i64_add(int64_t a, int64_t b) {
     int64_t r;
-    if (__builtin_add_overflow(a, b, &r)) nk_trap_rt("Desbordamiento de entero (Int overflow) en '+'");
+    if (__builtin_expect(__builtin_add_overflow(a, b, &r), 0)) nk_trap_rt("Desbordamiento de entero (Int overflow) en '+'");
     return r;
 }
 static inline int64_t nk_i64_sub(int64_t a, int64_t b) {
     int64_t r;
-    if (__builtin_sub_overflow(a, b, &r)) nk_trap_rt("Desbordamiento de entero (Int overflow) en '-'");
+    if (__builtin_expect(__builtin_sub_overflow(a, b, &r), 0)) nk_trap_rt("Desbordamiento de entero (Int overflow) en '-'");
     return r;
 }
 static inline int64_t nk_i64_mul(int64_t a, int64_t b) {
     int64_t r;
-    if (__builtin_mul_overflow(a, b, &r)) nk_trap_rt("Desbordamiento de entero (Int overflow) en '*'");
+    if (__builtin_expect(__builtin_mul_overflow(a, b, &r), 0)) nk_trap_rt("Desbordamiento de entero (Int overflow) en '*'");
     return r;
 }
 static inline int64_t nk_i64_div(int64_t a, int64_t b) {
-    if (b == 0) nk_trap_rt("División por cero");
-    if (a == INT64_MIN && b == -1) nk_trap_rt("Desbordamiento de entero (INT64_MIN / -1)");
+    if (__builtin_expect(b == 0, 0)) nk_trap_rt("División por cero");
+    if (__builtin_expect(a == INT64_MIN && b == -1, 0)) nk_trap_rt("Desbordamiento de entero (INT64_MIN / -1)");
     return a / b;
 }
 static inline int64_t nk_i64_mod(int64_t a, int64_t b) {
-    if (b == 0) nk_trap_rt("Módulo por cero");
-    if (a == INT64_MIN && b == -1) return 0;
+    if (__builtin_expect(b == 0, 0)) nk_trap_rt("Módulo por cero");
+    if (__builtin_expect(a == INT64_MIN && b == -1, 0)) return 0;
     return a % b;
 }
 static inline double nk_f64_add(double a, double b) { return a + b; }
@@ -483,15 +535,13 @@ static NkVal nk_std_map_get_checked(NkVal mv, NkVal key, bool* found_out);
 static NkVal nk_add(NkVal a, NkVal b) {
     if (a.tag == NK_INT && b.tag == NK_INT) {
         int64_t r;
-        if (__builtin_add_overflow(a.u.i, b.u.i, &r)) nk_trap_rt("Desbordamiento de entero (Int overflow) en '+'");
+        if (__builtin_expect(__builtin_add_overflow(a.u.i, b.u.i, &r), 0)) nk_trap_rt("Desbordamiento de entero (Int overflow) en '+'");
         return nk_int(r);
     }
     if (a.tag == NK_FLOAT && b.tag == NK_FLOAT) return nk_float(a.u.f + b.u.f);
     if (a.tag == NK_STR && b.tag == NK_STR) {
         size_t len = a.u.s->len + b.u.s->len;
-        NkStr* s = (NkStr*)nk_xmalloc(sizeof(NkStr) + len + 1);
-        s->rc = 1;
-        s->len = len;
+        NkStr* s = nk_str_alloc_raw(len);
         memcpy(s->data, a.u.s->data, a.u.s->len);
         memcpy(s->data + a.u.s->len, b.u.s->data, b.u.s->len);
         s->data[len] = '\0';
@@ -500,7 +550,6 @@ static NkVal nk_add(NkVal a, NkVal b) {
         return v;
     }
     nk_trap_rt("Error de tipos en nk_add");
-    return nk_unit();
 }
 
 static inline NkVal nk_sub(NkVal a, NkVal b) {
@@ -858,7 +907,7 @@ static NkVal nk_std_assert(NkVal cond, NkVal msg) {
 static NkVal nk_std_to_string(NkVal v) {
     char buf[64];
     switch (v.tag) {
-        case NK_INT: snprintf(buf, sizeof(buf), "%lld", (long long)v.u.i); return nk_str_lit(buf);
+        case NK_INT: return nk_str_from_i64(v.u.i);
         case NK_FLOAT:
             if (floor(v.u.f) == v.u.f && fabs(v.u.f) < 1e15) {
                 snprintf(buf, sizeof(buf), "%.0f", v.u.f);

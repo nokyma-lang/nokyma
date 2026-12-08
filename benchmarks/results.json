@@ -8,116 +8,122 @@
   "benchmarks": {
     "compute_collatz": {
       "C (gcc -O3)": {
-        "median_ms": 58.54,
-        "min_ms": 58.31,
-        "peak_rss_mb": 16.75,
+        "median_ms": 60.31,
+        "min_ms": 59.87,
+        "peak_rss_mb": 16.88,
         "output_sample": "22938602"
       },
       "Rust (rustc -O)": {
-        "median_ms": 39.87,
-        "min_ms": 36.85,
-        "peak_rss_mb": 16.75,
+        "median_ms": 40.68,
+        "min_ms": 39.87,
+        "peak_rss_mb": 16.88,
         "output_sample": "22938602"
       },
       "Nokyma AOT (-O3)": {
-        "median_ms": 65.7,
-        "min_ms": 64.09,
+        "median_ms": 80.39,
+        "min_ms": 78.74,
         "peak_rss_mb": 16.88,
         "output_sample": "22938602"
       },
       "Go (1.24)": {
-        "median_ms": 114.71,
-        "min_ms": 96.32,
+        "median_ms": 88.95,
+        "min_ms": 88.66,
         "peak_rss_mb": 16.88,
         "output_sample": "22938602"
       },
       "Nokyma VM": {
-        "median_ms": 21340.26,
-        "min_ms": 20781.4,
-        "peak_rss_mb": 1239.67,
+        "median_ms": 9392.33,
+        "min_ms": 9342.83,
+        "peak_rss_mb": 16.88,
         "output_sample": ">> RESULTADO FINAL: Int(22938602)"
       },
       "Python 3.12": {
-        "median_ms": 2654.72,
-        "min_ms": 2579.2,
-        "peak_rss_mb": 17.0,
+        "median_ms": 2712.03,
+        "min_ms": 2612.41,
+        "peak_rss_mb": 16.88,
         "output_sample": "22938602"
       }
     },
     "map_100k": {
       "Rust (HashMap)": {
-        "median_ms": 88.0,
-        "min_ms": 71.77,
-        "peak_rss_mb": 17.0,
+        "median_ms": 71.48,
+        "min_ms": 71.43,
+        "peak_rss_mb": 16.88,
         "output_sample": "4999950000"
       },
       "Go (map)": {
-        "median_ms": 65.11,
-        "min_ms": 62.41,
-        "peak_rss_mb": 17.0,
+        "median_ms": 87.08,
+        "min_ms": 54.14,
+        "peak_rss_mb": 16.88,
         "output_sample": "4999950000"
       },
       "Nokyma AOT (NkMap)": {
-        "median_ms": 117.28,
-        "min_ms": 116.95,
-        "peak_rss_mb": 21.38,
+        "median_ms": 94.27,
+        "min_ms": 93.9,
+        "peak_rss_mb": 24.02,
         "output_sample": "4999950000"
       },
       "Python 3.12 (dict)": {
-        "median_ms": 135.94,
-        "min_ms": 130.66,
+        "median_ms": 125.57,
+        "min_ms": 125.3,
         "peak_rss_mb": 19.34,
         "output_sample": "4999950000"
       },
       "Nokyma VM": {
-        "median_ms": null,
-        "min_ms": null,
-        "peak_rss_mb": 17.0,
-        "timed_out_s": 10.0
+        "median_ms": 218.94,
+        "min_ms": 218.11,
+        "peak_rss_mb": 24.77,
+        "output_sample": ">> RESULTADO FINAL: Int(4999950000)"
       }
     },
     "json_parse": {
       "Go (encoding/json)": {
-        "median_ms": 54.76,
-        "min_ms": 52.58,
+        "median_ms": 53.92,
+        "min_ms": 52.35,
         "peak_rss_mb": 17.0,
         "output_sample": "250000000"
       },
       "Python 3.12 (json)": {
-        "median_ms": 115.55,
-        "min_ms": 115.25,
+        "median_ms": 114.85,
+        "min_ms": 112.4,
         "peak_rss_mb": 17.0,
         "output_sample": "250000000"
       },
       "Nokyma VM (nokyma-json)": {
-        "median_ms": 57.6,
-        "min_ms": 57.59,
+        "median_ms": 56.97,
+        "min_ms": 54.99,
         "peak_rss_mb": 17.0,
         "output_sample": ">> RESULTADO FINAL: Int(250000000)"
       }
     },
     "workers_pool": {
       "Go (goroutines)": {
-        "median_ms": 16.16,
-        "min_ms": 10.84,
+        "median_ms": 11.01,
+        "min_ms": 10.93,
         "peak_rss_mb": 17.0,
         "output_sample": "400000000"
       },
       "Rust (mpsc threads)": {
-        "median_ms": 10.93,
-        "min_ms": 10.89,
+        "median_ms": 16.13,
+        "min_ms": 16.1,
+        "peak_rss_mb": 17.0,
+        "output_sample": "400000000"
+      },
+      "Nokyma AOT (pthreads)": {
+        "median_ms": 36.8,
+        "min_ms": 21.21,
         "peak_rss_mb": 17.0,
         "output_sample": "400000000"
       },
       "Python 3.12 (Queue)": {
-        "median_ms": 195.12,
-        "min_ms": 183.47,
+        "median_ms": 180.58,
+        "min_ms": 179.91,
         "peak_rss_mb": 17.0,
         "output_sample": "400000000"
       },
       "Nokyma VM (sync/spawn)": {
-        "median_ms": 134.05,
-        "min_ms": 133.45,
+        "median_ms": 280.06,
+        "min_ms": 208.13,
         "peak_rss_mb": 17.0,
         "output_sample": ">> RESULTADO FINAL: Int(400000000)"
       }
@@ -125,21 +131,21 @@
     "http_json": {
       "Go (net/http)": {
         "requests": 500,
-        "req_per_sec": 1476.9,
-        "p50_ms": 0.635,
-        "p99_ms": 1.522
+        "req_per_sec": 1498.1,
+        "p50_ms": 0.653,
+        "p99_ms": 1.131
       },
       "Nokyma VM (nokyma-http)": {
         "requests": 500,
-        "req_per_sec": 2114.8,
-        "p50_ms": 0.447,
-        "p99_ms": 1.042
+        "req_per_sec": 2081.5,
+        "p50_ms": 0.46,
+        "p99_ms": 0.905
       },
       "Python 3.12 (http.server)": {
         "requests": 500,
-        "req_per_sec": 1324.6,
-        "p50_ms": 0.731,
-        "p99_ms": 1.035
+        "req_per_sec": 1292.3,
+        "p50_ms": 0.721,
+        "p99_ms": 1.637
       }
     }
   }

@@ -198,7 +198,7 @@ def main() -> int:
             "Go (map)": measure_cmd([str(go_map)]),
             "Nokyma AOT (NkMap)": measure_cmd([str(nk_map)]),
             "Python 3.12 (dict)": measure_cmd(["python3", str(BENCH_DIR / "map_100k/bench.py")]),
-            "Nokyma VM": measure_cmd([nokymac, "run", str(BENCH_DIR / "map_100k/bench.nk")], runs=1, timeout_s=10.0),
+            "Nokyma VM": measure_cmd([nokymac, "run", str(BENCH_DIR / "map_100k/bench.nk")]),
         }
 
         # 3. JSON parse (20,000 objects)
@@ -215,11 +215,14 @@ def main() -> int:
         print("Running workers_pool...")
         rs_w = td / "workers_rs"
         go_w = td / "workers_go"
+        nk_w = td / "workers_nk"
         subprocess.run(["rustc", "-O", str(BENCH_DIR / "workers_pool/bench.rs"), "-o", str(rs_w)], check=True)
         subprocess.run(["go", "build", "-o", str(go_w), str(BENCH_DIR / "workers_pool/bench.go")], check=True)
+        subprocess.run([nokymac, "build", "--native", "-o", str(nk_w), str(BENCH_DIR / "workers_pool/bench.nk")], check=True)
         results["benchmarks"]["workers_pool"] = {
             "Go (goroutines)": measure_cmd([str(go_w)]),
             "Rust (mpsc threads)": measure_cmd([str(rs_w)]),
+            "Nokyma AOT (pthreads)": measure_cmd([str(nk_w)]),
             "Python 3.12 (Queue)": measure_cmd(["python3", str(BENCH_DIR / "workers_pool/bench.py")]),
             "Nokyma VM (sync/spawn)": measure_cmd([nokymac, "run", str(BENCH_DIR / "workers_pool/bench.nk")]),
         }

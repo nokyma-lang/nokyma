@@ -83,6 +83,7 @@ pub fn accept_http_once(
         .0
         .accept()
         .map_err(|e| format!("Error http_accept_once: {}", e))?;
+    let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 
@@ -204,6 +205,18 @@ pub fn build_http11_request(
     body: Option<&str>,
     token: Option<&str>,
 ) -> Result<Vec<u8>, String> {
+    build_http11_request_with_connection(method, path, host_header, body, token, false)
+}
+
+/// Centralized, CRLF-safe HTTP/1.1 request builder with explicit `keep_alive` control (Phase 18.6).
+pub fn build_http11_request_with_connection(
+    method: &str,
+    path: &str,
+    host_header: &str,
+    body: Option<&str>,
+    token: Option<&str>,
+    keep_alive: bool,
+) -> Result<Vec<u8>, String> {
     if method.is_empty()
         || !method
             .bytes()
@@ -241,7 +254,11 @@ pub fn build_http11_request(
     } else {
         req.push_str("Content-Length: 0\r\n");
     }
-    req.push_str("Connection: close\r\n\r\n");
+    if keep_alive {
+        req.push_str("Connection: keep-alive\r\n\r\n");
+    } else {
+        req.push_str("Connection: close\r\n\r\n");
+    }
     let mut bytes = req.into_bytes();
     bytes.extend_from_slice(payload.as_bytes());
     Ok(bytes)
@@ -257,6 +274,7 @@ fn connect_tcp_with_timeout(host_port: &str, timeout: Duration) -> Result<TcpStr
         .ok_or_else(|| format!("No socket addresses resolved for '{}'", host_port))?;
     let stream = TcpStream::connect_timeout(&addr, timeout)
         .map_err(|e| format!("Error conectando a '{}': {}", host_port, e))?;
+    let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
     Ok(stream)
@@ -726,4 +744,215 @@ impl Default for GracefulShutdown {
         Self::new()
     }
 }
+
+/// Cliente HTTP/1.1 persistente (`Connection: keep-alive` + `TCP_NODELAY`) confinado por `NetCap` (Phase 18.6).
+///
+/// Reutiliza el mismo socket TCP entre peticiones sucesivas al mismo `host:port`,
+/// reconectando automáticamente una vez si el servidor cerró la conexión inactiva.
+pub struct HttpKeepAliveClient {
+    host_port: String,
+    timeout: Duration,
+    stream: Option<TcpStream>,
+    requests_sent: u64,
+    connections_opened: u64,
+}
+
+impl HttpKeepAliveClient {
+    /// Crea un cliente persistente validando previamente la capacidad `NetCapData`.
+    pub fn new(cap: &NetCapData, host_port: &str, timeout: Duration) -> Result<Self, String> {
+        if !cap.allows(host_port) {
+            return Err(format!(
+                "Violación NetCap: cliente HTTP keep-alive no autorizado para '{}'",
+                host_port
+            ));
+        }
+        Ok(Self {
+            host_port: host_port.to_string(),
+            timeout,
+            stream: None,
+            requests_sent: 0,
+            connections_opened: 0,
+        })
+    }
+
+    /// Devuelve `(requests_sent, connections_opened)` para observabilidad y pruebas de reutilización.
+    pub fn stats(&self) -> (u64, u64) {
+        (self.requests_sent, self.connections_opened)
+    }
+
+    fn ensure_connected(&mut self) -> Result<&mut TcpStream, String> {
+        if self.stream.is_none() {
+            let s = connect_tcp_with_timeout(&self.host_port, self.timeout)?;
+            self.stream = Some(s);
+            self.connections_opened += 1;
+        }
+        Ok(self.stream.as_mut().unwrap())
+    }
+
+    /// Envía una petición HTTP/1.1 sobre la conexión persistente y lee la respuesta por `Content-Length`.
+    pub fn request(
+        &mut self,
+        method: &str,
+        path: &str,
+        body: Option<&str>,
+        token: Option<&str>,
+        max_body_bytes: Option<usize>,
+    ) -> HttpClientOutcome {
+        let req_bytes = match build_http11_request_with_connection(
+            method,
+            path,
+            &self.host_port,
+            body,
+            token,
+            true,
+        ) {
+            Ok(b) => b,
+            Err(e) => return HttpClientOutcome::Err(e),
+        };
+
+        for attempt in 0..2 {
+            let had_existing = self.stream.is_some();
+            let stream = match self.ensure_connected() {
+                Ok(s) => s,
+                Err(e) => return HttpClientOutcome::Err(e),
+            };
+            if stream.write_all(&req_bytes).is_err() || stream.flush().is_err() {
+                self.stream = None;
+                if had_existing && attempt == 0 {
+                    continue;
+                }
+                return HttpClientOutcome::Err("Error enviando petición HTTP keep-alive".into());
+            }
+
+            let read_clone = match stream.try_clone() {
+                Ok(s) => s,
+                Err(e) => {
+                    self.stream = None;
+                    return HttpClientOutcome::Err(format!("Error clonando socket keep-alive: {}", e));
+                }
+            };
+            let (outcome, server_closed) =
+                read_http11_response_keepalive(read_clone, max_body_bytes);
+            match outcome {
+                HttpClientOutcome::Ok { status, body } => {
+                    self.requests_sent += 1;
+                    if server_closed {
+                        self.stream = None;
+                    }
+                    return HttpClientOutcome::Ok { status, body };
+                }
+                HttpClientOutcome::Err(e) => {
+                    self.stream = None;
+                    if had_existing && attempt == 0 {
+                        continue;
+                    }
+                    return HttpClientOutcome::Err(e);
+                }
+            }
+        }
+        HttpClientOutcome::Err("Error inesperado en HttpKeepAliveClient".into())
+    }
+}
+
+fn read_http11_response_keepalive<R: Read>(
+    stream: R,
+    max_body_bytes: Option<usize>,
+) -> (HttpClientOutcome, bool) {
+    let mut reader = BufReader::new(stream);
+    let mut status_line = String::new();
+    match reader.read_line(&mut status_line) {
+        Ok(0) => {
+            return (
+                HttpClientOutcome::Err("Conexión cerrada por el servidor".into()),
+                true,
+            )
+        }
+        Ok(_) => {}
+        Err(e) => {
+            return (
+                HttpClientOutcome::Err(format!("Error leyendo respuesta HTTP: {}", e)),
+                true,
+            )
+        }
+    }
+    let status = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0);
+    if status == 0 {
+        return (
+            HttpClientOutcome::Err("Respuesta HTTP malformada".into()),
+            true,
+        );
+    }
+
+    let mut content_len: Option<usize> = None;
+    let mut server_closed = false;
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) => {
+                server_closed = true;
+                break;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                return (
+                    HttpClientOutcome::Err(format!("Error leyendo cabeceras HTTP: {}", e)),
+                    true,
+                )
+            }
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            if k.eq_ignore_ascii_case("content-length") {
+                content_len = v.trim().parse::<usize>().ok();
+            } else if k.eq_ignore_ascii_case("connection")
+                && v.trim().eq_ignore_ascii_case("close")
+            {
+                server_closed = true;
+            }
+        }
+    }
+
+    let resp_body = if let Some(len) = content_len {
+        if let Some(limit) = max_body_bytes {
+            if len > limit {
+                return (
+                    HttpClientOutcome::Err(format!(
+                        "Cuota de memoria excedida en HttpBody: solicitó {} elementos (máximo permitido: {})",
+                        len, limit
+                    )),
+                    true,
+                );
+            }
+        }
+        let mut buf = vec![0u8; len];
+        if let Err(e) = reader.read_exact(&mut buf) {
+            return (
+                HttpClientOutcome::Err(format!("Error leyendo cuerpo HTTP: {}", e)),
+                true,
+            );
+        }
+        String::from_utf8_lossy(&buf).to_string()
+    } else {
+        server_closed = true;
+        let mut buf = Vec::new();
+        let _ = reader.read_to_end(&mut buf);
+        String::from_utf8_lossy(&buf).to_string()
+    };
+
+    (
+        HttpClientOutcome::Ok {
+            status,
+            body: resp_body,
+        },
+        server_closed,
+    )
+}
+
 
