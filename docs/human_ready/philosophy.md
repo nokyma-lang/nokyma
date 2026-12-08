@@ -19,7 +19,7 @@ Nokyma takes the opposite stance: **make every effect, contract, ownership trans
 4. **Structured LLM-to-LLM Tooling:**
    `nokymac check --json`, `nokymac explain --json`, `nokymac inspect --json`, `nokymac lsp`, and `nokymac mcp` emit structured diagnostics with stable `NKxxxx` codes in 8 languages and machine-applicable `suggested_fix` patches.
 5. **Radical Honesty About Boundaries:**
-   Nokyma explicitly distinguishes **compile-time checks** from **runtime assertions** (contracts are runtime checks, not SMT proofs), **audited production crypto/TLS** (`ed25519-dalek` + `rustls`) from opt-in experimental zero-dep modules, and **C11 AOT (`--native`)** (compute, `Map`, zero-copy JSON, SIMD `Matrix`, `pthreads` in `~0.5 MB` RSS) from **Bytecode VM (`run`)** (full 212-primitive enterprise I/O runtime) and **`--emit-rust`** (native Rust escape hatch).
+   Nokyma explicitly distinguishes **compile-time checks** from **runtime assertions** (contracts are runtime checks, not SMT proofs), **audited production crypto/TLS** (`ed25519-dalek` + `rustls`) from opt-in experimental zero-dep modules, and **C11 AOT (`--native`)** (compute, `Map`, zero-copy JSON, SIMD `Matrix`, `pthreads` in `~0.5 MB` RSS) from **Bytecode VM (`run`)** (full 213-primitive enterprise I/O runtime) and **`--emit-rust`** (native Rust escape hatch).
 
 ---
 

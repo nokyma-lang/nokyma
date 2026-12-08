@@ -28,7 +28,7 @@ Diseñadas para agentes autónomos de código y pipelines RAG con el mínimo con
 
 - [`ai_ready/README.md`](ai_ready/README.md) — Enrutamiento rápido de contexto y comandos canónicos de verificación.
 - [`ai_ready/system_prompt_compact.md`](ai_ready/system_prompt_compact.md) — Prompt compacto *failure-first* (<1.5k tokens).
-- [`ai_ready/system_prompt.md`](ai_ready/system_prompt.md) — Especificación completa del lenguaje y las 212 primitivas stdlib.
+- [`ai_ready/system_prompt.md`](ai_ready/system_prompt.md) — Especificación completa del lenguaje y las 213 primitivas stdlib.
 - [`ai_ready/grammar.ebnf`](ai_ready/grammar.ebnf) — Gramática formal EBNF.
 - [`ai_ready/memory_rules.md`](ai_ready/memory_rules.md) — Invariantes de linealidad Perceus, `PERCEUS_DROP`, mapas COW y concurrencia Share-Nothing.
 - [`ai_ready/diagnostics_and_cli.md`](ai_ready/diagnostics_and_cli.md) — CLI, esquema JSON de diagnósticos `NKxxxx` (`suggested_fix`), políticas Ed25519, LSP y servidor MCP.
@@ -39,6 +39,6 @@ Diseñadas para agentes autónomos de código y pipelines RAG con el mínimo con
 
 Generado determinísticamente con `nokymac doc --out docs/api std` y publicado en [GitHub Pages](https://nokyma-lang.github.io/nokyma/):
 - [`api/index.html`](api/index.html) — Portal API interactivo versionado (EN/ES + `Ctrl+K`).
-- [`api/stdlib_reference.md`](api/stdlib_reference.md) y [`api/modules_reference.md`](api/modules_reference.md) — Referencia completa de las 212 primitivas stdlib y módulos `std/*.nk`.
+- [`api/stdlib_reference.md`](api/stdlib_reference.md) y [`api/modules_reference.md`](api/modules_reference.md) — Referencia completa de las 213 primitivas stdlib y módulos `std/*.nk`.
 - [`api/openapi.json`](api/openapi.json) — Especificación OpenAPI 3.1 derivada del AST.
 - [`api/llms.txt`](api/llms.txt), [`api/llms-full.txt`](api/llms-full.txt), [`api/llm_training_examples.jsonl`](api/llm_training_examples.jsonl) — Corpus LLM verificado por el compilador.

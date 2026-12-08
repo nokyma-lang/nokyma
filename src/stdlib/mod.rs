@@ -206,6 +206,7 @@ pub fn all_builtin_names() -> Vec<&'static str> {
         "http_json",
         "to_int",
         "to_float",
+        "err_context",
         "channel",
         "channel_bounded",
         "send",

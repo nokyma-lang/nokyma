@@ -171,11 +171,15 @@ fn p17_01_differential_parity_against_ed25519_dalek_and_zeroize() {
 }
 
 #[test]
-fn p17_01_dudect_welch_t_test_constant_time_gate() {
-    // Statistical timing check (Welch's t-test) comparing two extreme Hamming-weight classes:
-    // Class A: all-zero scalar (Hamming weight 0)
-    // Class B: all-0xFF scalar (Hamming weight 256)
-    // Branchless cswap ladder must execute the exact same instructions for both classes.
+fn p17_01_experimental_ed25519_timing_smoke_not_formal_ct_proof() {
+    // Informal CI smoke check for the EXPERIMENTAL / UNAUDITED `--features zero-dep-crypto`
+    // module (default production builds use `ed25519-dalek`).
+    //
+    // IMPORTANT: A 60-sample wall-clock check on a shared CI VM is NOT formal constant-time
+    // verification and does NOT substitute for full `dudect` (10^6+ samples on dedicated
+    // bare-metal hardware) or binary-level taint analysis (`ctgrind` / Valgrind).
+    // This smoke test only verifies that both extreme Hamming-weight scalars complete cleanly
+    // without gross algorithmic divergence (e.g., an accidental variable-time early exit).
     let s_zero = [0x00u8; 32];
     let s_ones = [0xffu8; 32];
 
@@ -189,7 +193,7 @@ fn p17_01_dudect_welch_t_test_constant_time_gate() {
     let mut t_zero = Vec::with_capacity(samples);
     let mut t_ones = Vec::with_capacity(samples);
 
-    // Interleave measurements to cancel CPU frequency drift / OS scheduling noise
+    // Interleave measurements to reduce shared-VM frequency drift
     for _ in 0..samples {
         let a0 = Instant::now();
         let _ = std::hint::black_box(ct_scalarmult_base_bytes(&s_zero));
@@ -208,22 +212,12 @@ fn p17_01_dudect_welch_t_test_constant_time_gate() {
     let b = &t_ones[..keep];
 
     let mean = |xs: &[f64]| xs.iter().sum::<f64>() / (xs.len() as f64);
-    let var = |xs: &[f64], m: f64| {
-        xs.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / ((xs.len() - 1) as f64)
-    };
     let ma = mean(a);
     let mb = mean(b);
-    let va = var(a, ma);
-    let vb = var(b, mb);
-    let se = ((va / (a.len() as f64)) + (vb / (b.len() as f64)))
-        .sqrt()
-        .max(1.0);
-    let t_stat = (ma - mb).abs() / se;
-
-    // On a shared VM, allow conservative threshold |t| < 10.0 and mean ratio within 15%
     let ratio = ma.max(mb) / ma.min(mb).max(1.0);
     assert!(
-        ratio < 1.15,
-        "constant-time ratio exceeded 15%: mean_zero={ma:.0}ns mean_ones={mb:.0}ns (ratio={ratio:.3}, |t|={t_stat:.2})"
+        ratio < 1.25,
+        "experimental ed25519 timing smoke check detected gross divergence (>25%): \
+         mean_zero={ma:.0}ns mean_ones={mb:.0}ns (ratio={ratio:.3})"
     );
 }

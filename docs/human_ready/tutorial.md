@@ -130,4 +130,4 @@ nokymac test --json .
 
 - Read the full [Language Reference Manual](language_reference.md).
 - Understand the [Compiler & Workspace Architecture](architecture.md) and [Benchmarks & AOT/VM Boundary](benchmarks.md).
-- Explore the 10 embedded `std/*.nk` modules and 212 stdlib primitives in [`../api/stdlib_reference.md`](../api/stdlib_reference.md).
+- Explore the 10 embedded `std/*.nk` modules and 213 stdlib primitives in [`../api/stdlib_reference.md`](../api/stdlib_reference.md).

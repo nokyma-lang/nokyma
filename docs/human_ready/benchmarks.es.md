@@ -6,7 +6,7 @@ Todos los benchmarks de este documento son **100% reproducibles** con [`benchmar
 
 > **Frontera Honesta AOT vs. VM:**
 > - **Nokyma AOT (`nokymac build --native`)** compila cómputo, `Map`, JSON RFC 8259 zero-copy, `Matrix` SIMD y concurrencia `pthreads` (con aislamiento `setjmp` por tarea) a binarios ELF `-O3` de `~50 KB` usando **`0.50–0.75 MB` de RSS**. **No** ejecuta la E/S enterprise completa (`pg_*`, `mongo_*`, `http_listen`/`http_respond`, closures).
-> - **Nokyma Bytecode VM (`nokymac run`)** ejecuta las 212 primitivas enterprise de E/S (HTTP/TLS, PostgreSQL 16, MongoDB 7 con SCRAM-SHA-256, SFTP, Email, KV, Queue, closures) en **`~4–5 MB` de RSS**. Es un intérprete de bytecode sin JIT (más lento que Python en bucles puros de CPU, rápido en I/O y JSON). Para generación nativa full-stack, usa `nokymac build --emit-rust`.
+> - **Nokyma Bytecode VM (`nokymac run`)** ejecuta las 213 primitivas enterprise de E/S (HTTP/TLS, PostgreSQL 16, MongoDB 7 con SCRAM-SHA-256, SFTP, Email, KV, Queue, closures) en **`~4–5 MB` de RSS**. Es un intérprete de bytecode sin JIT (más lento que Python en bucles puros de CPU, rápido en I/O y JSON). Para generación nativa full-stack, usa `nokymac build --emit-rust`.
 
 ## Entorno de Hardware y Compiladores
 

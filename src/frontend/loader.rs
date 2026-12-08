@@ -73,6 +73,20 @@ fn find_std_roots() -> Vec<PathBuf> {
     roots
 }
 
+/// Canonical sorted list of embedded self-hosted `std/*.nk` modules.
+pub const EMBEDDED_STD_MODULES: &[&str] = &[
+    "std/auth.nk",
+    "std/collections.nk",
+    "std/concurrency.nk",
+    "std/context.nk",
+    "std/http_client.nk",
+    "std/http_router.nk",
+    "std/resp.nk",
+    "std/result.nk",
+    "std/session.nk",
+    "std/validation.nk",
+];
+
 /// Embedded self-hosted `std/*.nk` modules so standalone `nokymac` binaries
 /// resolve `import "std/..."` anywhere without requiring a sibling `std/` folder.
 pub fn embedded_std_module(std_sub: &str) -> Option<&'static str> {

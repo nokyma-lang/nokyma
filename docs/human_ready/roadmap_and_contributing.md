@@ -1,12 +1,12 @@
 > 🇬🇧 **English** | [🇪🇸 Español](roadmap_and_contributing.es.md)
 
-# Strategic Roadmap & Contributing Guide (`v1.1.0+`)
+# Strategic Roadmap & Contributing Guide (`v1.1.0`)
 
-Nokyma has completed **Phases 1 through 20** across `nokyma-lang/nokyma`, `nokyma-lang/nokyma-examples`, and `nokyma-lang/nokyma-playground` (full historical traceability in [`ROADMAP.md`](../../ROADMAP.md) and [GitHub Milestones](https://github.com/nokyma-lang/nokyma/milestones?state=closed)).
+Nokyma has completed **Phases 1 through 22** across `nokyma-lang/nokyma`, `nokyma-lang/nokyma-examples`, and `nokyma-lang/nokyma-playground` (full historical traceability in [`ROADMAP.md`](../../ROADMAP.md) and [GitHub Milestones](https://github.com/nokyma-lang/nokyma/milestones?state=closed)).
 
 ---
 
-## 1. Completed Milestones Summary (Phases 1–20)
+## 1. Completed Milestones Summary (Phases 1–22)
 
 | Phases | Scope | Status |
 | :--- | :--- | :---: |
@@ -15,6 +15,8 @@ Nokyma has completed **Phases 1 through 20** across `nokyma-lang/nokyma`, `nokym
 | **Phase 17** | Opt-in zero-dep Ed25519 & TLS 1.3 (`EXPERIMENTAL / UNAUDITED` feature-gated) + hardened Playground HTTP/1.1 engine (chunked encoding, anti-smuggling, rate limiter, 100k fuzz). | ✅ Closed |
 | **Phases 18–19** | Bytecode VM 1.24 GB RSS leak fixed (`4.10 MB`), `Arc<BTreeMap>` COW maps (>480× faster), single-thread AOT RC, immortal string literals, `FxHash64`, `NkEnum` slab pool, native zero-copy C11 JSON AOT (`16.5 ms / 0.62 MB` — #1), provably-safe strength reduction. | ✅ Closed |
 | **Phase 20** | CI `rustfmt` + `clippy -D warnings` gates, true `/usr/bin/time -f '%M'` isolated RSS, real `setjmp` task isolation in AOT `pthreads`, MongoDB `SCRAM-SHA-256`, user-defined generic ADTs (`type Res[T]`), `NK0203` + `suggested_fix`, `--emit-rust` match fix, PetShop fail-closed `prod` + lock-free outbox relay, Playground `RLIMIT_NPROC` + strict `seccomp-bpf` allowlist. | ✅ Closed |
+| **Phase 21** | Migrated compiler integration tests & CI off root `demo/` into minimal `tests/fixtures/`, deleted root `demo/`, and established `nokyma-examples` as the single source of truth for user examples. | ✅ Closed |
+| **Phase 22 (Gate A)** | Fixed Playground `RLIMIT_NPROC` CI failure + async-signal-safe `pre_exec` + streaming/pgid tests, pinned `nokymac v1.1.0` + SHA-256 across Dockerfiles/CI/READMEs, added single-source-of-truth `nokymac manifest` (`docs/manifest.json`) + `scripts/check_docs_drift.py` CI gate, and reframed `security_checklist_v1_1*.md` as internal engineering evidence. | ✅ Closed |
 
 ---
 
@@ -30,9 +32,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 # 2. Full test suite (with live PostgreSQL 16 + MongoDB 7)
 REQUIRE_DB_TESTS=1 cargo test --workspace --locked
 
-# 3. Rustdoc & API docs determinism
+# 3. Rustdoc, API docs determinism & manifest/docs drift gate
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 cargo run --locked -- doc --out docs/api std
+python3 scripts/check_docs_drift.py --nokymac target/debug/nokymac
 
 # 4. ASan/UBSan & TSan AOT checks
 NOKYMA_AOT_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" cargo test --test p14_06_differential_vm_vs_aot

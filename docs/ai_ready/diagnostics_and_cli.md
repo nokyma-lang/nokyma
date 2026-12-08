@@ -21,7 +21,7 @@ This specification defines the CLI commands, diagnostic JSON schema (`NK0001`–
 | `nokymac migrate <up\|status\|verify> [--json] [--url URL] <dir>` | Deterministic SQL migrations over `nokyma-postgres` (`PgTx` RAII rollback + SHA-256 drift detection) |
 | `nokymac check-config [--json] <dir> <stage>` | Validate hierarchical CI/CD JSON config (`default.json` + `<stage>.json`) |
 | `nokymac inspect [--json] [--with-docs] <file.nk>` | Emit AI-First contract manifest (0 body/comment noise by default; `--with-docs` includes `///`) |
-| `nokymac run [--ir] [--profile] [--json] [--max-steps N] [--max-alloc N] <file.nk>` | Execute on `BytecodeVm` (all 212 enterprise I/O primitives) or `--ir` with optional quotas and Perceus profiler |
+| `nokymac run [--ir] [--profile] [--json] [--max-steps N] [--max-alloc N] <file.nk>` | Execute on `BytecodeVm` (all 213 enterprise I/O primitives) or `--ir` with optional quotas and Perceus profiler |
 | `nokymac disasm <file.nk>` | Deterministic bytecode & Perceus (`LOAD_LOCAL`/`MOVE_LOCAL`/`PERCEUS_DUP`/`DROP`) listing |
 | `nokymac doc [--out <dir>] [--lang en\|es] [<path>]` | Compile-check all `///` `.nk` doctests and generate Versioned HTML API Portal, OpenAPI 3.1, Markdown, `llms-full.txt`, and `.jsonl` |
 | `nokymac mcp` | Start official **MCP JSON-RPC 2.0 server** over `stdio` |

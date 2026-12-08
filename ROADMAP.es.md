@@ -16,17 +16,15 @@ Cada fase a partir de la **Fase 21** se rige por **Gates de Continuidad explíci
 
 ```mermaid
 flowchart LR
-    P1_21["Fases 1–21 ✅ COMPLETADAS<br/>Compilador, VM, AOT, --emit-rust,<br/>Perceus, MCP, LSP, i18n, CQRS,<br/>Cripto Auditada, Perf, Higiene y Fixtures"]
-    P22["Fase 22 · Gate A<br/>CI Verde Playground,<br/>Versiones y Precisión Cripto"]
+    P1_22["Fases 1–22 ✅ COMPLETADAS<br/>Compilador, VM, AOT, --emit-rust,<br/>Perceus, MCP, LSP, i18n, CQRS,<br/>Cripto Auditada, Perf, Higiene y Gate A"]
     P23["Fase 23 · Gate B<br/>Aislamiento OS Real<br/>y HTTP Hardening"]
     P24["Fase 24 · Demo UX<br/>PetShop en Navegador<br/>(Roles USER y ADMIN)"]
     P25["Fase 25 · Gate C<br/>Benchmark LLM v2 Neutral<br/>(Oráculos Ocultos + Cost-to-Green)"]
     P26["Fase 26 · Ciclo Agente<br/>MCP Ciclo Completo, Inspect<br/>Incremental y Fix-Its"]
     P27["Fase 27 · Gate D/E<br/>Matriz de Paridad Backends<br/>y SLOs por Workload"]
 
-    P1_21 --> P22
-    P22 --> P23
-    P22 --> P24
+    P1_22 --> P23
+    P1_22 --> P24
     P23 --> P25
     P25 --> P26
     P26 --> P27
@@ -34,11 +32,10 @@ flowchart LR
 
 ---
 
-## Hoja de Ruta Activa (Fases 22–27 🚧)
+## Hoja de Ruta Activa (Fases 23–27 🚧)
 
 | Fase / Gate | Repositorio | Milestone e Issues | Criterio de salida |
 | :--- | :--- | :--- | :--- |
-| **Fase 22 (Gate A)** — Integridad y Alineación | `nokyma`, `nokyma-playground`, `nokyma-examples` | `nokyma` [M#20](https://github.com/nokyma-lang/nokyma/milestone/20) ([#84](https://github.com/nokyma-lang/nokyma/issues/84), [#85](https://github.com/nokyma-lang/nokyma/issues/85)); `playground` [M#5](https://github.com/nokyma-lang/nokyma-playground/milestone/5) ([#6](https://github.com/nokyma-lang/nokyma-playground/issues/6), [#7](https://github.com/nokyma-lang/nokyma-playground/issues/7)); `examples` [M#4](https://github.com/nokyma-lang/nokyma-examples/milestone/4) ([#5](https://github.com/nokyma-lang/nokyma-examples/issues/5)) | Test de streaming del Playground corregido y los 3 CI 100% verdes; release exacta de `nokymac` + SHA256 fijada en Dockerfiles; cero contradicciones de versión/primitivas/docs; lenguaje de seguridad como evidencia interna. |
 | **Fase 23 (Gate B)** — Sandbox OS y HTTP Hardening | `nokyma-playground` | [Milestone #6](https://github.com/nokyma-lang/nokyma-playground/milestone/6): [#8](https://github.com/nokyma-lang/nokyma-playground/issues/8), [#9](https://github.com/nokyma-lang/nokyma-playground/issues/9), [#10](https://github.com/nokyma-lang/nokyma-playground/issues/10), [#11](https://github.com/nokyma-lang/nokyma-playground/issues/11) | Aislamiento OS homogéneo y fail-closed para VM y AOT; cierre de `execve`/`openat` con namespaces/rootfs/Landlock + `pids.max` por job; deadline anti-Slowloris real, TE/trailers RFC 9112 estrictos, rate limiter LRU acotado y suite red-team. |
 | **Fase 24** — PetShop en Navegador (`USER` y `ADMIN`) | `nokyma-examples` | [Milestone #5](https://github.com/nokyma-lang/nokyma-examples/milestone/5): [#6](https://github.com/nokyma-lang/nokyma-examples/issues/6), [#7](https://github.com/nokyma-lang/nokyma-examples/issues/7), [#8](https://github.com/nokyma-lang/nokyma-examples/issues/8) | `docker compose up` sirve una UI interactiva en `http://localhost:8080` con `POST /auth/login`, roles `USER` (buscador de mascotas) y `ADMIN` (gestor del espacio), dashboard CQRS en vivo y cobertura E2E completa (`401`/`403`/`200`). |
 | **Fase 25 (Gate C)** — Benchmark LLM v2 Neutral | `nokyma` | [Milestone #21](https://github.com/nokyma-lang/nokyma/milestone/21): [#86](https://github.com/nokyma-lang/nokyma/issues/86), [#87](https://github.com/nokyma-lang/nokyma/issues/87), [#88](https://github.com/nokyma-lang/nokyma/issues/88), [#89](https://github.com/nokyma-lang/nokyma/issues/89) | 24–30 tareas realistas, oráculos ocultos externos, `tsc --strict`/`pytest`+`mypy`/`cargo test`/`nokymac`, 3 brazos justos de contexto, tokens/USD exactos (**Cost-to-Green**), `pass@k` separado de `repair-success@N` y revisión ciega con 3+ familias de modelos × 5 repeticiones. |
@@ -47,7 +44,7 @@ flowchart LR
 
 ---
 
-## Hitos Completados (Fases 1–21 ✅)
+## Hitos Completados (Fases 1–22 ✅)
 
 | Fase / Hito | Entregables Verificados |
 | :--- | :--- |
@@ -62,5 +59,6 @@ flowchart LR
 | **Fases 13–15** | Contención de sandbox y honestidad radical, solidez de tipos/Perceus y cripto/TLS auditada por defecto (`ed25519-dalek`, `zeroize`, `rustls`), ergonomía LLM, namespaces de módulos, LSP multiarchivo y golden paths. |
 | **Fases 16–17** | Vía de escape `--emit-rust`, corpus `llms.txt` failure-first, vectores Wycheproof Ed25519 y aislamiento opcional de módulos cripto/TLS zero-dep experimentales. |
 | **Fases 18–19** | Optimización de memoria en VM, optimización de `Map`, JSON AOT zero-copy, medición aislada de RSS con `/usr/bin/time` y gates de regresión de rendimiento. |
-| **Fase 20 (`v1.1.0+`)** | Higiene de ingeniería (`rustfmt` + `clippy -D warnings` en CI), ADTs genéricos de usuario y `Result[T, E]`, aislamiento por tarea `setjmp` en AOT, autenticación SCRAM-SHA-256 en MongoDB, diagnóstico `NK0203` para imports fuera de raíz, mejoras en `suggested_fix`, PetShop fail-closed (`NOKYMA_STAGE=prod`) + relay desacoplado y estandarización bilingüe EN/ES de `docs/`. |
-| **Fase 21 (`#81`–`#83`)** | Migración de las 12 suites de tests de integración y CI a `tests/fixtures/` mínimos, actualización de `docgen` y ruta por defecto de `nokymac doc` a `std`, eliminación de `demo/` en raíz y consolidación de [`nokyma-examples`](https://github.com/nokyma-lang/nokyma-examples) como fuente única de verdad de ejemplos. |
+| **Fase 20 (`v1.1.0`)** | Higiene de ingeniería (`rustfmt` + `clippy -D warnings` en CI), ADTs genéricos de usuario y `Result[T, E]`, aislamiento por tarea `setjmp` en AOT, autenticación SCRAM-SHA-256 en MongoDB, diagnóstico `NK0203` para imports fuera de raíz, mejoras en `suggested_fix`, PetShop fail-closed (`NOKYMA_STAGE=prod`) + relay desacoplado y estandarización bilingüe EN/ES de `docs/`. |
+| **Fase 21 (`#81`–`#83`)** | Migración de todas las suites de integración y CI desde `demo/` raíz a `tests/fixtures/` mínimos, eliminación de `demo/` raíz y consolidación de `nokyma-examples` como fuente única de verdad de ejemplos. |
+| **Fase 22 — Gate A (`#84`–`#85`, `playground#6`–`#7`, `examples#5`)** | Restauración de CI verde en Playground (fix `RLIMIT_NPROC` por UID, `pre_exec` async-signal-safe, tests de streaming simultáneo stdout/stderr y `-pgid` kill), fijación de `nokymac v1.1.0` + SHA-256 en Dockerfiles/CI/READMEs, manifiesto único `nokymac manifest` (`docs/manifest.json`) + detector automático de deriva en CI (`scripts/check_docs_drift.py`), y reencuadre de `security_checklist_v1_1*.md` como evidencia interna de ingeniería con test de tiempos experimental acotado. |

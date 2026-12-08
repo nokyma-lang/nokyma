@@ -1,0 +1,24 @@
+{
+  "version": "1.1.0",
+  "version_tag": "v1.1.0",
+  "workspace_crates": 12,
+  "stdlib_primitives_total": 213,
+  "stdlib_primitives_fixed": 192,
+  "stdlib_primitives_polymorphic": 21,
+  "std_modules_count": 10,
+  "std_modules": [
+    "std/auth.nk",
+    "std/collections.nk",
+    "std/concurrency.nk",
+    "std/context.nk",
+    "std/http_client.nk",
+    "std/http_router.nk",
+    "std/resp.nk",
+    "std/result.nk",
+    "std/session.nk",
+    "std/validation.nk"
+  ],
+  "diagnostic_codes_count": 39,
+  "diagnostic_languages_count": 8,
+  "diagnostic_languages": ["en", "es", "fr", "de", "pt", "it", "ja", "zh"]
+}

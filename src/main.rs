@@ -271,7 +271,67 @@ fn extract_global_lang(raw_args: &[String]) -> (Vec<String>, Lang) {
     (cleaned, lang)
 }
 
+fn count_workspace_crates() -> usize {
+    const ROOT_CARGO_TOML: &str = include_str!("../Cargo.toml");
+    let mut in_members = false;
+    let mut count = 0usize;
+    for line in ROOT_CARGO_TOML.lines() {
+        let t = line.trim();
+        if t.starts_with("members") && t.contains('[') {
+            in_members = true;
+            continue;
+        }
+        if in_members {
+            if t.starts_with(']') {
+                break;
+            }
+            if t.starts_with("\"crates/") {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+fn render_compiler_manifest_json() -> String {
+    let ver = env!("CARGO_PKG_VERSION");
+    let workspace_crates = count_workspace_crates();
+    let all_builtins = nokymac::stdlib::all_builtin_names();
+    let fixed_count = nokymac::stdlib::fixed_signatures().len();
+    let total_count = all_builtins.len();
+    let poly_count = total_count.saturating_sub(fixed_count);
+    let std_modules = nokymac::frontend::loader::EMBEDDED_STD_MODULES;
+    let diag_codes = i18n::all_codes();
+    let langs: Vec<String> = Lang::ALL
+        .iter()
+        .map(|l| format!("\"{}\"", l.tag()))
+        .collect();
+    let std_mod_json: Vec<String> = std_modules
+        .iter()
+        .map(|m| format!("    \"{}\"", m))
+        .collect();
+
+    format!(
+        "{{\n  \"version\": \"{}\",\n  \"version_tag\": \"v{}\",\n  \"workspace_crates\": {},\n  \"stdlib_primitives_total\": {},\n  \"stdlib_primitives_fixed\": {},\n  \"stdlib_primitives_polymorphic\": {},\n  \"std_modules_count\": {},\n  \"std_modules\": [\n{}\n  ],\n  \"diagnostic_codes_count\": {},\n  \"diagnostic_languages_count\": {},\n  \"diagnostic_languages\": [{}]\n}}",
+        ver,
+        ver,
+        workspace_crates,
+        total_count,
+        fixed_count,
+        poly_count,
+        std_modules.len(),
+        std_mod_json.join(",\n"),
+        diag_codes.len(),
+        Lang::ALL.len(),
+        langs.join(", ")
+    )
+}
+
 fn handle_version_subcommand(args: &[String]) {
+    if args.iter().any(|a| a == "--manifest") {
+        println!("{}", render_compiler_manifest_json());
+        return;
+    }
     let json_mode = args.iter().any(|a| a == "--json");
     let ver = env!("CARGO_PKG_VERSION");
     if json_mode {
@@ -662,6 +722,10 @@ fn main() {
     let command = args[1].as_str();
     if command == "version" || command == "--version" || command == "-V" {
         handle_version_subcommand(&args[2..]);
+        return;
+    }
+    if command == "manifest" {
+        println!("{}", render_compiler_manifest_json());
         return;
     }
     if command == "explain" {

@@ -13,7 +13,7 @@ flowchart LR
     A[".nk Source + std/*.nk"] --> B["frontend (lexer, parser, confined loader NK0203)"]
     B --> C["semantic (TypeChecker, Generic ADTs, Linearity, Captures, Contracts)"]
     C --> D["ir (Lowering + Perceus Dup/Drop/Move Pass)"]
-    D --> E1["BytecodeVm (run: 212 enterprise I/O primitives, ~4 MB RSS)"]
+    D --> E1["BytecodeVm (run: 213 enterprise I/O primitives, ~4 MB RSS)"]
     D --> E2["C11 AOT (--native: -O3, FxHash64, Zero-Copy JSON, pthreads + setjmp, ~0.5 MB RSS)"]
     B --> E3["Rust Transpiler (--emit-rust: zero-dep Cargo project)"]
     B --> F["Tooling (fmt, lsp, test, inspect, doc/OpenAPI/Portal, mcp)"]
@@ -43,7 +43,7 @@ flowchart LR
 
 ## 3. Runtime Execution Boundaries (Honest Matrix)
 
-- **Bytecode VM (`nokymac run`)**: Executes all **212 stdlib primitives** (HTTP/TLS, PostgreSQL 16, MongoDB 7, SFTP, Email, KV, Queue, closures) with indexed local slots, `Arc<BTreeMap>` COW maps, bounded Perceus trace, and optional CPU/memory quotas (`--max-steps`, `--max-alloc`). Non-JIT interpreter (`~4.1 MB` RSS).
+- **Bytecode VM (`nokymac run`)**: Executes all **213 stdlib primitives** (HTTP/TLS, PostgreSQL 16, MongoDB 7, SFTP, Email, KV, Queue, closures) with indexed local slots, `Arc<BTreeMap>` COW maps, bounded Perceus trace, and optional CPU/memory quotas (`--max-steps`, `--max-alloc`). Non-JIT interpreter (`~4.1 MB` RSS).
 - **C11 AOT (`nokymac build --native`)**: Compiles scalar compute (with provably-safe strength reduction and default overflow traps), `NkMap` (FxHash64 + splitmix64), native zero-copy RFC 8259 JSON, SIMD `Matrix`, and `pthreads` concurrency (with `setjmp` task isolation and `NkEnum` slab pool) into `~50 KB` hardened ELF binaries (`0.50–0.75 MB` RSS). Automatically emits non-atomic RC (`NK_SINGLE_THREADED`) and immortal `.rodata` string literals for single-threaded modules. Does **not** execute full enterprise I/O (`pg_*`, `mongo_*`, `http_respond`, closures).
 - **Rust Escape Hatch (`nokymac build --emit-rust`)**: Generates clean, zero-dependency Cargo Rust projects that compile with `cargo clippy -- -D warnings`.
 

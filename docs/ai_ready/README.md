@@ -36,7 +36,7 @@ nokymac check-config --json <config_dir> prod
 # Extract AI-First contract header (0 body/comment noise by default; --with-docs opt-in)
 nokymac inspect --json <path/to/file.nk>
 
-# Execute on Bytecode VM (all 212 enterprise I/O primitives, optional CPU/memory budgets & profiler)
+# Execute on Bytecode VM (all 213 enterprise I/O primitives, optional CPU/memory budgets & profiler)
 nokymac run --profile --max-steps 50000 --max-alloc 16384 <path/to/file.nk>
 
 # Execute on Reference IR VM (verbose Perceus/contract trace, dual-VM parity check)
