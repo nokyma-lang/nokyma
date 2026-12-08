@@ -33,7 +33,9 @@ fn spawn_static_http_registry(root: PathBuf) -> String {
                 let _ = s.write_all(hdr.as_bytes());
                 let _ = s.write_all(&bytes);
             } else {
-                let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                let _ = s.write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
             }
         }
     });
@@ -50,7 +52,11 @@ fn test_manifest_publish_http_fetch_lockfile_and_tamper_rejection() {
 
     // 1. Author creates a pure package and signs/publishes it to the registry
     let lib_nk = pkg_src_dir.join("lib.nk");
-    fs::write(&lib_nk, "fn discount(price: Int) -> Int {\n    return price - 10\n}\n").unwrap();
+    fs::write(
+        &lib_nk,
+        "fn discount(price: Int) -> Int {\n    return price - 10\n}\n",
+    )
+    .unwrap();
     let (priv_hex, pub_hex) = generate_ed25519_keypair(None).expect("keygen must succeed");
     let manifest = publish_package(&lib_nk, "pure-discount", "1.0.0", &priv_hex, &reg_dir)
         .expect("publish must succeed");

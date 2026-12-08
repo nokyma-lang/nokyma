@@ -1,10 +1,12 @@
 pub use nokyma_sec::ed25519::{
     ed25519_public_from_seed, ed25519_sign_bytes, ed25519_verify_bytes, sha512_bytes,
 };
-pub use nokyma_sec::envelope::{seal_envelope_str, verify_envelope_str, EnvelopeOutcome};
+pub use nokyma_sec::envelope::{EnvelopeOutcome, seal_envelope_str, verify_envelope_str};
 
 use crate::runtime::vm::Value;
-use nokyma_sec::{bytes_to_hex, constant_time_eq_bytes, hex_to_bytes, hmac_sha256_bytes, sha256_bytes};
+use nokyma_sec::{
+    bytes_to_hex, constant_time_eq_bytes, hex_to_bytes, hmac_sha256_bytes, sha256_bytes,
+};
 
 fn parse_32_hex(hex: &str, label: &str) -> Result<[u8; 32], String> {
     let raw = hex_to_bytes(hex).map_err(|e| format!("{}: {}", label, e))?;
@@ -27,7 +29,11 @@ pub fn verify_envelope_val(secret: &str, raw: &str, min_seq: i64) -> Value {
         } => Value::Enum {
             enum_name: "EnvelopeResult".into(),
             variant: "Verified".into(),
-            args: vec![Value::String(sender), Value::Int(seq), Value::String(payload)],
+            args: vec![
+                Value::String(sender),
+                Value::Int(seq),
+                Value::String(payload),
+            ],
         },
         EnvelopeOutcome::Rejected(reason) => Value::Enum {
             enum_name: "EnvelopeResult".into(),
@@ -50,9 +56,9 @@ pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value
             _ => Err("hmac_sha256 espera (String, String)".into()),
         }),
         "constant_time_eq" => Some(match (args.first(), args.get(1)) {
-            (Some(Value::String(a)), Some(Value::String(b))) => {
-                Ok(Value::Bool(constant_time_eq_bytes(a.as_bytes(), b.as_bytes())))
-            }
+            (Some(Value::String(a)), Some(Value::String(b))) => Ok(Value::Bool(
+                constant_time_eq_bytes(a.as_bytes(), b.as_bytes()),
+            )),
             _ => Err("constant_time_eq espera (String, String)".into()),
         }),
         "seal_envelope" => Some(
@@ -67,11 +73,9 @@ pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value
             },
         ),
         "verify_envelope" => Some(match (args.first(), args.get(1), args.get(2)) {
-            (
-                Some(Value::String(secret)),
-                Some(Value::String(raw)),
-                Some(Value::Int(min_seq)),
-            ) => Ok(verify_envelope_val(secret, raw, *min_seq)),
+            (Some(Value::String(secret)), Some(Value::String(raw)), Some(Value::Int(min_seq))) => {
+                Ok(verify_envelope_val(secret, raw, *min_seq))
+            }
             _ => Err("verify_envelope espera (String, String, Int)".into()),
         }),
         "ed25519_public_key" => Some(match args.first() {
@@ -96,7 +100,9 @@ pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value
                 parse_32_hex(pub_hex, "ed25519_verify(pubkey)"),
                 parse_64_hex(sig_hex, "ed25519_verify(sig)"),
             ) {
-                (Ok(pk), Ok(sig)) => Ok(Value::Bool(ed25519_verify_bytes(&pk, msg.as_bytes(), &sig))),
+                (Ok(pk), Ok(sig)) => {
+                    Ok(Value::Bool(ed25519_verify_bytes(&pk, msg.as_bytes(), &sig)))
+                }
                 _ => Ok(Value::Bool(false)),
             },
             _ => Err("ed25519_verify espera (String, String, String)".into()),

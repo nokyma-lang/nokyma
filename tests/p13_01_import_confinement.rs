@@ -15,7 +15,11 @@ fn p13_01_import_rejects_absolute_and_parent_traversal_without_leaking_host_file
 
     // 1. Absolute path to /etc/hostname
     let f_abs = proj.join("abs.nk");
-    fs::write(&f_abs, "import \"/etc/hostname\"\nfn main() -> Int { return 0 }\n").expect("write");
+    fs::write(
+        &f_abs,
+        "import \"/etc/hostname\"\nfn main() -> Int { return 0 }\n",
+    )
+    .expect("write");
     let err_abs = loader::load_program_from_file(&f_abs).expect_err("absolute import must fail");
     assert_eq!(err_abs.phase, "module");
     assert!(err_abs.source.is_none(), "must not leak host source");
@@ -29,7 +33,10 @@ fn p13_01_import_rejects_absolute_and_parent_traversal_without_leaking_host_file
     .expect("write");
     let err_trav = loader::load_program_from_file(&f_trav).expect_err("traversal import must fail");
     assert_eq!(err_trav.phase, "module");
-    assert!(err_trav.source.is_none(), "must not leak outside file source");
+    assert!(
+        err_trav.source.is_none(),
+        "must not leak outside file source"
+    );
     assert!(!err_trav.message.contains("SUPER_SECRET_HOST_TOKEN_998877"));
 
     // 3. CLI inspect --json must also leak zero host content
@@ -56,8 +63,7 @@ fn p13_01_import_rejects_absolute_and_parent_traversal_without_leaking_host_file
         "import \"std/../../etc/hostname\"\nfn main() -> Int { return 0 }\n",
     )
     .expect("write");
-    let err_std =
-        loader::load_program_from_file(&f_std_trav).expect_err("std traversal must fail");
+    let err_std = loader::load_program_from_file(&f_std_trav).expect_err("std traversal must fail");
     assert_eq!(err_std.phase, "module");
     assert!(err_std.source.is_none());
 

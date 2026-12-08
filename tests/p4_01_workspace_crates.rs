@@ -1,12 +1,12 @@
 mod common;
 
 use common::make_temp_dir;
-use nokyma_json::{count_json_nodes, parse_json_str, JsonVal};
+use nokyma_json::{JsonVal, count_json_nodes, parse_json_str};
 use nokyma_kv::KvStoreHandle;
-use nokyma_mongodb::{bson::BsonVal, MongoCapData};
+use nokyma_mongodb::{MongoCapData, bson::BsonVal};
 use nokyma_postgres::PgCapData;
 use nokyma_queue::QueueCapHandle;
-use nokyma_sec::{bytes_to_hex, hex_to_bytes, sha256_bytes, FsCapData, NetCapData};
+use nokyma_sec::{FsCapData, NetCapData, bytes_to_hex, hex_to_bytes, sha256_bytes};
 use nokyma_sftp::SftpCapData;
 use nokyma_tensor::{ComputeBackend, MatrixData, TensorNd};
 use std::collections::HashSet;
@@ -66,14 +66,21 @@ fn test_crates_independientes_json_sec_tensor_nd_queue_kv_sftp() {
     let net_cap = NetCapData {
         allowed_endpoints: eps,
     };
-    let sftp = SftpCapData::connect(&net_cap, "sftp.internal:22".into(), Arc::clone(&fs_cap)).unwrap();
+    let sftp =
+        SftpCapData::connect(&net_cap, "sftp.internal:22".into(), Arc::clone(&fs_cap)).unwrap();
     assert!(sftp.put_verified("lote.csv", "id,val\n1,99").unwrap());
-    assert_eq!(sftp.get_verified("lote.csv", Some(1024)).unwrap(), "id,val\n1,99");
+    assert_eq!(
+        sftp.get_verified("lote.csv", Some(1024)).unwrap(),
+        "id,val\n1,99"
+    );
 
     let kv = KvStoreHandle::open();
     {
         let tx = kv.begin().unwrap();
-        tx.0.lock().unwrap().staged_puts.insert("k".into(), "v".into());
+        tx.0.lock()
+            .unwrap()
+            .staged_puts
+            .insert("k".into(), "v".into());
         // Sin commit -> Drop incrementa rollbacks
     }
     assert_eq!(kv.0.lock().unwrap().rollbacks, 1);
@@ -85,12 +92,16 @@ fn test_live_pool_conexiones_y_consultas_asincronas_postgres_y_mongodb() {
     let pg_ep = std::env::var("PG_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:5432".into());
     let mongo_ep = std::env::var("MONGO_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:27017".into());
     let pg_ok = TcpStream::connect_timeout(
-        &pg_ep.parse().unwrap_or_else(|_| "127.0.0.1:5432".parse().unwrap()),
+        &pg_ep
+            .parse()
+            .unwrap_or_else(|_| "127.0.0.1:5432".parse().unwrap()),
         Duration::from_millis(500),
     )
     .is_ok();
     let mongo_ok = TcpStream::connect_timeout(
-        &mongo_ep.parse().unwrap_or_else(|_| "127.0.0.1:27017".parse().unwrap()),
+        &mongo_ep
+            .parse()
+            .unwrap_or_else(|_| "127.0.0.1:27017".parse().unwrap()),
         Duration::from_millis(500),
     )
     .is_ok();
@@ -105,15 +116,16 @@ fn test_live_pool_conexiones_y_consultas_asincronas_postgres_y_mongodb() {
     }
 
     let pg_user = std::env::var("PG_USER").unwrap_or_else(|_| "nokyma".into());
-    let pg_pass =
-        std::env::var("PG_PASS").unwrap_or_else(|_| "nokyma_secret_pg_password".into());
+    let pg_pass = std::env::var("PG_PASS").unwrap_or_else(|_| "nokyma_secret_pg_password".into());
     let pg_db = std::env::var("PG_DB").unwrap_or_else(|_| "petshop".into());
 
     let pg = PgCapData::connect_pooled(pg_ep, pg_user, pg_pass, pg_db).expect("pool PG conectado");
     assert_eq!(pg.idle_pool_len(), 1);
 
     // Ejecutar consulta y transacción verificando reciclaje de conexiones al pool
-    let rows = pg.query_rows_pooled("SELECT 21 + 21 AS total", &[]).unwrap();
+    let rows = pg
+        .query_rows_pooled("SELECT 21 + 21 AS total", &[])
+        .unwrap();
     assert_eq!(pg.idle_pool_len(), 1);
     if let Some(JsonVal::Obj(m)) = rows.first() {
         assert_eq!(m.get("total"), Some(&JsonVal::Num(42.0)));

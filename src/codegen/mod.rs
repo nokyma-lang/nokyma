@@ -15,7 +15,7 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use c_emit::emit_c11_program;
-pub use rust_emit::{emit_rust_cargo_project, emit_rust_source, RustEmitReport};
+pub use rust_emit::{RustEmitReport, emit_rust_cargo_project, emit_rust_source};
 
 #[derive(Debug, Clone)]
 pub struct NativeBuildReport {
@@ -35,10 +35,10 @@ pub fn compile_native_binary(
 
     let temp_c = match emit_c_path {
         Some(p) => {
-            if let Some(parent) = p.parent() {
-                if !parent.as_os_str().is_empty() {
-                    let _ = fs::create_dir_all(parent);
-                }
+            if let Some(parent) = p.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                let _ = fs::create_dir_all(parent);
             }
             fs::write(p, c_source.as_bytes())
                 .map_err(|e| format!("Error escribiendo archivo C '{}': {}", p.display(), e))?;
@@ -60,10 +60,10 @@ pub fn compile_native_binary(
         }
     };
 
-    if let Some(parent) = output_bin.parent() {
-        if !parent.as_os_str().is_empty() {
-            let _ = fs::create_dir_all(parent);
-        }
+    if let Some(parent) = output_bin.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        let _ = fs::create_dir_all(parent);
     }
 
     let compiler = std::env::var("CC").unwrap_or_else(|_| "gcc".into());
@@ -82,9 +82,7 @@ pub fn compile_native_binary(
             cmd.arg(flag);
         }
     }
-    cmd.arg(&temp_c)
-        .arg("-o")
-        .arg(output_bin);
+    cmd.arg(&temp_c).arg("-o").arg(output_bin);
 
     if c_source.contains("nk_cabi_") {
         let rt_lib = resolve_or_build_rt_cabi()?;

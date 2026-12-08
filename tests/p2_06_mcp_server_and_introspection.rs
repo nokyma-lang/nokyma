@@ -62,7 +62,10 @@ fn test_introspect_detecta_capacidades_ocultan_comentarios_prompt_injection() {
     let prog2 = parser::Parser::new(tok2).parse_program().unwrap();
     let man2 = inspect_program("sneaky.nk", &prog2);
 
-    assert!(!man2.pure_computation, "No debe marcarse puro si acuña FsCap");
+    assert!(
+        !man2.pure_computation,
+        "No debe marcarse puro si acuña FsCap"
+    );
     assert_eq!(man2.capabilities_minted, vec!["FsCap".to_string()]);
 }
 
@@ -125,9 +128,21 @@ fn test_servidor_mcp_jsonrpc_stdio_end_to_end_y_resiliencia_ante_bucle_infinito(
         &mut reader,
         r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nokyma_inspect","arguments":{"path":"demo/multi_agent_mesh/main.nk"}}}"#,
     );
-    assert!(inspect_resp.contains("\"isError\":false"), "inspect: {}", inspect_resp);
-    assert!(inspect_resp.contains("HttpListener"), "inspect: {}", inspect_resp);
-    assert!(inspect_resp.contains("QueueCap"), "inspect: {}", inspect_resp);
+    assert!(
+        inspect_resp.contains("\"isError\":false"),
+        "inspect: {}",
+        inspect_resp
+    );
+    assert!(
+        inspect_resp.contains("HttpListener"),
+        "inspect: {}",
+        inspect_resp
+    );
+    assert!(
+        inspect_resp.contains("QueueCap"),
+        "inspect: {}",
+        inspect_resp
+    );
 
     // 4. tools/call -> nokyma_run con código inline usando Matrix e in-place Perceus
     let run_ok = send_req(
@@ -145,7 +160,11 @@ fn test_servidor_mcp_jsonrpc_stdio_end_to_end_y_resiliencia_ante_bucle_infinito(
         &mut reader,
         r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"nokyma_run","arguments":{"max_steps":120,"source":"fn main() -> Int { while true {} return 0 }"}}}"#,
     );
-    assert!(run_timeout.contains("\"isError\":true"), "timeout: {}", run_timeout);
+    assert!(
+        run_timeout.contains("\"isError\":true"),
+        "timeout: {}",
+        run_timeout
+    );
     assert!(
         run_timeout.contains("NK2201") && run_timeout.contains("120"),
         "timeout: {}",

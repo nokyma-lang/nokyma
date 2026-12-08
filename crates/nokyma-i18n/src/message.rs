@@ -1,7 +1,7 @@
 //! ICU MessageFormat subset (`{name}`, `{n, number}`, `{n, plural, ...}`, `{g, select, ...}`)
 //! and JSON translation catalogs ([`Catalog`], [`CatalogSet`]) with BCP 47 fallback resolution.
 
-use crate::locale::{resolve_locale, Locale};
+use crate::locale::{Locale, resolve_locale};
 use crate::number::{format_decimal, format_int};
 use crate::plural::plural_category;
 use std::collections::BTreeMap;
@@ -206,7 +206,8 @@ fn eval_placeholder(
     match kind {
         "number" => Ok(val.as_number_formatted(loc)),
         "plural" => {
-            let body = body_opt.ok_or_else(|| format!("missing plural branches at byte {}", pos))?;
+            let body =
+                body_opt.ok_or_else(|| format!("missing plural branches at byte {}", pos))?;
             let (offset, branches) = parse_plural_branches(body, pos)?;
             let raw_num = val.as_f64()?;
             let exact_key = if raw_num.fract() == 0.0 {
@@ -234,7 +235,8 @@ fn eval_placeholder(
             render_segment(loc, chosen, args, Some(&adj_formatted))
         }
         "select" => {
-            let body = body_opt.ok_or_else(|| format!("missing select branches at byte {}", pos))?;
+            let body =
+                body_opt.ok_or_else(|| format!("missing select branches at byte {}", pos))?;
             let (_, branches) = parse_plural_branches(body, pos)?;
             let key = val.as_str_key();
             let chosen = branches
@@ -298,7 +300,10 @@ pub struct Catalog {
 impl Catalog {
     /// Parses a JSON object string, flattening nested objects into dotted keys (`"errors.not_found"`).
     pub fn from_json(raw: &str) -> Result<Self, String> {
-        let mut p = MiniJson { s: raw.as_bytes(), i: 0 };
+        let mut p = MiniJson {
+            s: raw.as_bytes(),
+            i: 0,
+        };
         let mut entries = BTreeMap::new();
         p.parse_object("", &mut entries)?;
         Ok(Self { entries })
@@ -442,12 +447,30 @@ impl<'a> MiniJson<'a> {
                     return Err("unterminated escape in catalog JSON".into());
                 }
                 match self.s[self.i] {
-                    b'"' => { out.push('"'); self.i += 1; }
-                    b'\\' => { out.push('\\'); self.i += 1; }
-                    b'/' => { out.push('/'); self.i += 1; }
-                    b'n' => { out.push('\n'); self.i += 1; }
-                    b'r' => { out.push('\r'); self.i += 1; }
-                    b't' => { out.push('\t'); self.i += 1; }
+                    b'"' => {
+                        out.push('"');
+                        self.i += 1;
+                    }
+                    b'\\' => {
+                        out.push('\\');
+                        self.i += 1;
+                    }
+                    b'/' => {
+                        out.push('/');
+                        self.i += 1;
+                    }
+                    b'n' => {
+                        out.push('\n');
+                        self.i += 1;
+                    }
+                    b'r' => {
+                        out.push('\r');
+                        self.i += 1;
+                    }
+                    b't' => {
+                        out.push('\t');
+                        self.i += 1;
+                    }
                     b'u' => {
                         if self.i + 4 >= self.s.len() {
                             return Err("invalid \\u escape in catalog JSON".into());

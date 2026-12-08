@@ -2,7 +2,7 @@ mod common;
 
 use common::{assert_compile_err, assert_parity_str, make_temp_dir};
 use nokymac::docgen::generate_api_docs;
-use nokymac::stdlib::json::{parse_json_str, JsonVal};
+use nokymac::stdlib::json::{JsonVal, parse_json_str};
 use std::fs;
 use std::path::Path;
 
@@ -120,7 +120,10 @@ fn test_openapi_31_extrae_components_schemas_reales_desde_structs() {
         // Verificar que los structs de dominio y respuesta están tipados al 100% en OpenAPI 3.1
         assert!(schemas.contains_key("Mascota"), "Falta schema Mascota");
         assert!(schemas.contains_key("ApiError"), "Falta schema ApiError");
-        assert!(schemas.contains_key("HealthStatus"), "Falta schema HealthStatus");
+        assert!(
+            schemas.contains_key("HealthStatus"),
+            "Falta schema HealthStatus"
+        );
         assert!(
             schemas.contains_key("OutboxFlushResult"),
             "Falta schema OutboxFlushResult"

@@ -121,13 +121,13 @@ pub fn accept_http_once(
         }
     }
 
-    if let Some(limit) = max_body_bytes {
-        if content_len > limit {
-            return Err(format!(
-                "Cuota de memoria excedida en HttpRequestBody: solicitó {} elementos (máximo permitido: {})",
-                content_len, limit
-            ));
-        }
+    if let Some(limit) = max_body_bytes
+        && content_len > limit
+    {
+        return Err(format!(
+            "Cuota de memoria excedida en HttpRequestBody: solicitó {} elementos (máximo permitido: {})",
+            content_len, limit
+        ));
     }
 
     let mut body_buf = vec![0u8; content_len];
@@ -186,7 +186,12 @@ pub fn write_http_reply(reply: HttpReplyHandle, status: i64, body: &str) -> Resu
 /// Validates that an HTTP token/header value contains no CRLF, NUL, or control characters.
 fn reject_control_or_crlf(label: &str, value: &str, allow_spaces: bool) -> Result<(), String> {
     for b in value.bytes() {
-        if b == b'\r' || b == b'\n' || b == 0 || b < 0x20 || b == 0x7f || (!allow_spaces && b == b' ')
+        if b == b'\r'
+            || b == b'\n'
+            || b == 0
+            || b < 0x20
+            || b == 0x7f
+            || (!allow_spaces && b == b' ')
         {
             return Err(format!(
                 "Invalid HTTP {} (forbidden CRLF/control character)",
@@ -225,7 +230,10 @@ pub fn build_http11_request_with_connection(
         return Err(format!("Invalid HTTP method: '{}'", method));
     }
     if !path.starts_with('/') {
-        return Err(format!("Invalid HTTP path (must start with '/'): '{}'", path));
+        return Err(format!(
+            "Invalid HTTP path (must start with '/'): '{}'",
+            path
+        ));
     }
     reject_control_or_crlf("path", path, false)?;
     if host_header.is_empty() {
@@ -237,14 +245,11 @@ pub fn build_http11_request_with_connection(
     }
 
     let payload = body.unwrap_or("");
-    let mut req = format!(
-        "{} {} HTTP/1.1\r\nHost: {}\r\n",
-        method, path, host_header
-    );
-    if let Some(t) = token {
-        if !t.is_empty() {
-            req.push_str(&format!("X-Nokyma-Token: {}\r\n", t));
-        }
+    let mut req = format!("{} {} HTTP/1.1\r\nHost: {}\r\n", method, path, host_header);
+    if let Some(t) = token
+        && !t.is_empty()
+    {
+        req.push_str(&format!("X-Nokyma-Token: {}\r\n", t));
     }
     if body.is_some() {
         req.push_str(&format!(
@@ -280,10 +285,7 @@ fn connect_tcp_with_timeout(host_port: &str, timeout: Duration) -> Result<TcpStr
     Ok(stream)
 }
 
-fn read_http11_response<R: Read>(
-    stream: R,
-    max_body_bytes: Option<usize>,
-) -> HttpClientOutcome {
+fn read_http11_response<R: Read>(stream: R, max_body_bytes: Option<usize>) -> HttpClientOutcome {
     let mut reader = BufReader::new(stream);
     let mut status_line = String::new();
     if let Err(e) = reader.read_line(&mut status_line) {
@@ -304,27 +306,29 @@ fn read_http11_response<R: Read>(
         match reader.read_line(&mut line) {
             Ok(0) => break,
             Ok(_) => {}
-            Err(e) => return HttpClientOutcome::Err(format!("Error leyendo cabeceras HTTP: {}", e)),
+            Err(e) => {
+                return HttpClientOutcome::Err(format!("Error leyendo cabeceras HTTP: {}", e));
+            }
         }
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
             break;
         }
-        if let Some((k, v)) = trimmed.split_once(':') {
-            if k.eq_ignore_ascii_case("content-length") {
-                content_len = v.trim().parse::<usize>().ok();
-            }
+        if let Some((k, v)) = trimmed.split_once(':')
+            && k.eq_ignore_ascii_case("content-length")
+        {
+            content_len = v.trim().parse::<usize>().ok();
         }
     }
 
     let resp_body = if let Some(len) = content_len {
-        if let Some(limit) = max_body_bytes {
-            if len > limit {
-                return HttpClientOutcome::Err(format!(
-                    "Cuota de memoria excedida en HttpBody: solicitó {} elementos (máximo permitido: {})",
-                    len, limit
-                ));
-            }
+        if let Some(limit) = max_body_bytes
+            && len > limit
+        {
+            return HttpClientOutcome::Err(format!(
+                "Cuota de memoria excedida en HttpBody: solicitó {} elementos (máximo permitido: {})",
+                len, limit
+            ));
         }
         let mut buf = vec![0u8; len];
         if let Err(e) = reader.read_exact(&mut buf) {
@@ -335,10 +339,10 @@ fn read_http11_response<R: Read>(
         let mut buf = Vec::new();
         if let Some(limit) = max_body_bytes {
             let mut limited = reader.take((limit + 1) as u64);
-            if let Err(e) = limited.read_to_end(&mut buf) {
-                if buf.is_empty() {
-                    return HttpClientOutcome::Err(format!("Error leyendo cuerpo HTTP: {}", e));
-                }
+            if let Err(e) = limited.read_to_end(&mut buf)
+                && buf.is_empty()
+            {
+                return HttpClientOutcome::Err(format!("Error leyendo cuerpo HTTP: {}", e));
             }
             if buf.len() > limit {
                 return HttpClientOutcome::Err(format!(
@@ -347,10 +351,10 @@ fn read_http11_response<R: Read>(
                     limit
                 ));
             }
-        } else if let Err(e) = reader.read_to_end(&mut buf) {
-            if buf.is_empty() {
-                return HttpClientOutcome::Err(format!("Error leyendo cuerpo HTTP: {}", e));
-            }
+        } else if let Err(e) = reader.read_to_end(&mut buf)
+            && buf.is_empty()
+        {
+            return HttpClientOutcome::Err(format!("Error leyendo cuerpo HTTP: {}", e));
         }
         String::from_utf8_lossy(&buf).to_string()
     };
@@ -497,7 +501,7 @@ pub fn send_https_request_with_timeout(
                 return HttpClientOutcome::Err(format!(
                     "Failed to read CA file '{}': {}",
                     ca_path, e
-                ))
+                ));
             }
         };
         let mut cursor = std::io::Cursor::new(pem_bytes);
@@ -508,13 +512,13 @@ pub fn send_https_request_with_timeout(
                 return HttpClientOutcome::Err(format!(
                     "No valid PEM certificates found in CA file '{}'",
                     ca_path
-                ))
+                ));
             }
             Err(e) => {
                 return HttpClientOutcome::Err(format!(
                     "Invalid PEM certificate in CA file '{}': {}",
                     ca_path, e
-                ))
+                ));
             }
         };
         let (added, _ignored) = root_store.add_parsable_certificates(certs);
@@ -543,7 +547,7 @@ pub fn send_https_request_with_timeout(
             return HttpClientOutcome::Err(format!(
                 "Invalid TLS server name (RFC 6125): '{}'",
                 host
-            ))
+            ));
         }
     };
 
@@ -577,25 +581,16 @@ pub struct ConcurrentHttpAcceptor {
 impl ConcurrentHttpAcceptor {
     /// Spawns a background acceptor thread that parses incoming HTTP/1.1 requests
     /// concurrently and enqueues them onto a bounded channel (`capacity`).
-    pub fn spawn(
-        srv: HttpListenerHandle,
-        capacity: usize,
-        max_body_bytes: Option<usize>,
-    ) -> Self {
+    pub fn spawn(srv: HttpListenerHandle, capacity: usize, max_body_bytes: Option<usize>) -> Self {
         let (tx, rx) = std::sync::mpsc::sync_channel::<InboundHttpMessage>(capacity.max(1));
         std::thread::spawn(move || {
-            loop {
-                match srv.0.accept() {
-                    Ok((stream, _)) => {
-                        let tx_clone = tx.clone();
-                        std::thread::spawn(move || {
-                            if let Ok(msg) = parse_inbound_stream(stream, max_body_bytes) {
-                                let _ = tx_clone.send(msg);
-                            }
-                        });
+            while let Ok((stream, _)) = srv.0.accept() {
+                let tx_clone = tx.clone();
+                std::thread::spawn(move || {
+                    if let Ok(msg) = parse_inbound_stream(stream, max_body_bytes) {
+                        let _ = tx_clone.send(msg);
                     }
-                    Err(_) => break,
-                }
+                });
             }
         });
         Self { rx }
@@ -648,13 +643,13 @@ fn parse_inbound_stream(
         }
     }
 
-    if let Some(limit) = max_body_bytes {
-        if content_len > limit {
-            return Err(format!(
-                "HTTP body quota exceeded: {} bytes (max {})",
-                content_len, limit
-            ));
-        }
+    if let Some(limit) = max_body_bytes
+        && content_len > limit
+    {
+        return Err(format!(
+            "HTTP body quota exceeded: {} bytes (max {})",
+            content_len, limit
+        ));
     }
     let mut body_buf = vec![0u8; content_len];
     if content_len > 0 {
@@ -706,8 +701,7 @@ impl GracefulShutdown {
     }
 
     pub fn is_shutting_down(&self) -> bool {
-        self.shutting_down
-            .load(std::sync::atomic::Ordering::SeqCst)
+        self.shutting_down.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub fn in_flight_count(&self) -> usize {
@@ -828,7 +822,10 @@ impl HttpKeepAliveClient {
                 Ok(s) => s,
                 Err(e) => {
                     self.stream = None;
-                    return HttpClientOutcome::Err(format!("Error clonando socket keep-alive: {}", e));
+                    return HttpClientOutcome::Err(format!(
+                        "Error clonando socket keep-alive: {}",
+                        e
+                    ));
                 }
             };
             let (outcome, server_closed) =
@@ -865,14 +862,14 @@ fn read_http11_response_keepalive<R: Read>(
             return (
                 HttpClientOutcome::Err("Conexión cerrada por el servidor".into()),
                 true,
-            )
+            );
         }
         Ok(_) => {}
         Err(e) => {
             return (
                 HttpClientOutcome::Err(format!("Error leyendo respuesta HTTP: {}", e)),
                 true,
-            )
+            );
         }
     }
     let status = status_line
@@ -901,7 +898,7 @@ fn read_http11_response_keepalive<R: Read>(
                 return (
                     HttpClientOutcome::Err(format!("Error leyendo cabeceras HTTP: {}", e)),
                     true,
-                )
+                );
             }
         }
         let trimmed = line.trim_end_matches(['\r', '\n']);
@@ -911,8 +908,7 @@ fn read_http11_response_keepalive<R: Read>(
         if let Some((k, v)) = trimmed.split_once(':') {
             if k.eq_ignore_ascii_case("content-length") {
                 content_len = v.trim().parse::<usize>().ok();
-            } else if k.eq_ignore_ascii_case("connection")
-                && v.trim().eq_ignore_ascii_case("close")
+            } else if k.eq_ignore_ascii_case("connection") && v.trim().eq_ignore_ascii_case("close")
             {
                 server_closed = true;
             }
@@ -920,16 +916,16 @@ fn read_http11_response_keepalive<R: Read>(
     }
 
     let resp_body = if let Some(len) = content_len {
-        if let Some(limit) = max_body_bytes {
-            if len > limit {
-                return (
-                    HttpClientOutcome::Err(format!(
-                        "Cuota de memoria excedida en HttpBody: solicitó {} elementos (máximo permitido: {})",
-                        len, limit
-                    )),
-                    true,
-                );
-            }
+        if let Some(limit) = max_body_bytes
+            && len > limit
+        {
+            return (
+                HttpClientOutcome::Err(format!(
+                    "Cuota de memoria excedida en HttpBody: solicitó {} elementos (máximo permitido: {})",
+                    len, limit
+                )),
+                true,
+            );
         }
         let mut buf = vec![0u8; len];
         if let Err(e) = reader.read_exact(&mut buf) {
@@ -954,5 +950,3 @@ fn read_http11_response_keepalive<R: Read>(
         server_closed,
     )
 }
-
-

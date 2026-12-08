@@ -64,10 +64,10 @@ impl MethodResolver {
                     }
                 },
                 TopLevelDecl::Fn(f) => {
-                    if let Some(ref rt) = f.return_type {
-                        if let Some(tn) = extract_type_name(rt) {
-                            self.fn_return_types.insert(f.name.clone(), tn);
-                        }
+                    if let Some(ref rt) = f.return_type
+                        && let Some(tn) = extract_type_name(rt)
+                    {
+                        self.fn_return_types.insert(f.name.clone(), tn);
                     }
                 }
                 _ => {}
@@ -94,10 +94,10 @@ impl MethodResolver {
                         .or_default()
                         .push(imp.target_type.clone());
 
-                    if let Some(ref rt) = mat_fn.return_type {
-                        if let Some(tn) = extract_type_name(rt) {
-                            self.fn_return_types.insert(mat_fn.name.clone(), tn);
-                        }
+                    if let Some(ref rt) = mat_fn.return_type
+                        && let Some(tn) = extract_type_name(rt)
+                    {
+                        self.fn_return_types.insert(mat_fn.name.clone(), tn);
                     }
                 }
             }
@@ -175,10 +175,10 @@ impl MethodResolver {
             return raw_ty;
         }
 
-        if let Some(owners) = self.method_owners.get(method) {
-            if let Some(first) = owners.first() {
-                return first.clone();
-            }
+        if let Some(owners) = self.method_owners.get(method)
+            && let Some(first) = owners.first()
+        {
+            return first.clone();
         }
         "Unknown".into()
     }

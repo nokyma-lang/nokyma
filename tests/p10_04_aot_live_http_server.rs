@@ -87,8 +87,16 @@ fn main() -> Int {
     let status = child.wait().unwrap();
     let _ = fs::remove_dir_all(&dir);
 
-    assert!(status.success(), "AOT ELF HTTP server exited with {:?}", status);
-    assert!(response.contains("HTTP/1.1 200 OK"), "response={}", response);
+    assert!(
+        status.success(),
+        "AOT ELF HTTP server exited with {:?}",
+        status
+    );
+    assert!(
+        response.contains("HTTP/1.1 200 OK"),
+        "response={}",
+        response
+    );
     assert!(
         response.contains("\"service\":\"nokyma-aot\"") && response.contains("€29.99"),
         "response={}",

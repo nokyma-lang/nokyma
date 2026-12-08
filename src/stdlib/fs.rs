@@ -86,19 +86,16 @@ pub fn try_call_fs(
                     }
                     match cap.resolve_confined(rel_path, true) {
                         Ok(target) => {
-                            let mut file = match OpenOptions::new()
-                                .create(true)
-                                .append(true)
-                                .open(&target)
-                            {
-                                Ok(f) => f,
-                                Err(e) => {
-                                    return Some(Err(format!(
-                                        "Error abriendo '{}' para append: {}",
-                                        rel_path, e
-                                    )))
-                                }
-                            };
+                            let mut file =
+                                match OpenOptions::new().create(true).append(true).open(&target) {
+                                    Ok(f) => f,
+                                    Err(e) => {
+                                        return Some(Err(format!(
+                                            "Error abriendo '{}' para append: {}",
+                                            rel_path, e
+                                        )));
+                                    }
+                                };
                             file.write_all(content.as_bytes())
                                 .map(|_| Value::Bool(true))
                                 .map_err(|e| format!("Error en append '{}': {}", rel_path, e))
@@ -187,15 +184,15 @@ pub fn try_call_fs(
                             return Some(Err(format!(
                                 "Error listando directorio '{}': {}",
                                 rel_dir, e
-                            )))
+                            )));
                         }
                     };
                     let mut names: Vec<String> = Vec::new();
                     for entry in entries.flatten() {
-                        if let Some(name) = entry.file_name().to_str() {
-                            if !name.starts_with(".nk_tmp_") {
-                                names.push(name.to_string());
-                            }
+                        if let Some(name) = entry.file_name().to_str()
+                            && !name.starts_with(".nk_tmp_")
+                        {
+                            names.push(name.to_string());
                         }
                     }
                     names.sort();

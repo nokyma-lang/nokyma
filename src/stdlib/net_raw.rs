@@ -38,7 +38,10 @@ pub fn try_call_tcp(func_name: &str, args: &[Value]) -> Option<Result<Value, Str
                     Some(s) => s,
                     None => return Some(Err("tcp_write: connection already closed".into())),
                 };
-                match stream.write_all(data.as_bytes()).and_then(|_| stream.flush()) {
+                match stream
+                    .write_all(data.as_bytes())
+                    .and_then(|_| stream.flush())
+                {
                     Ok(()) => Ok(Value::Int(data.len() as i64)),
                     Err(e) => Err(format!("tcp_write failed: {}", e)),
                 }

@@ -1,6 +1,6 @@
 use nokyma_http::{
-    build_http11_request, send_http_request_with_timeout, send_https_request_with_timeout,
-    HttpClientOutcome,
+    HttpClientOutcome, build_http11_request, send_http_request_with_timeout,
+    send_https_request_with_timeout,
 };
 use nokyma_sec::NetCapData;
 use std::net::TcpListener;
@@ -11,11 +11,24 @@ use std::time::{Duration, Instant};
 #[test]
 fn p14_02_crlf_injection_rejected_on_all_fields() {
     assert!(build_http11_request("GET\r\nEvil: 1", "/", "localhost:80", None, None).is_err());
-    assert!(build_http11_request("GET", "/ok\r\nX-Injected: 1", "localhost:80", None, None).is_err());
+    assert!(
+        build_http11_request("GET", "/ok\r\nX-Injected: 1", "localhost:80", None, None).is_err()
+    );
     assert!(build_http11_request("GET", "/ok", "localhost\r\nX-Host: bad", None, None).is_err());
-    assert!(build_http11_request("GET", "/ok", "localhost:80", None, Some("tok\r\nAdmin: 1")).is_err());
+    assert!(
+        build_http11_request("GET", "/ok", "localhost:80", None, Some("tok\r\nAdmin: 1")).is_err()
+    );
     assert!(build_http11_request("GET", "/ok\0bad", "localhost:80", None, None).is_err());
-    assert!(build_http11_request("GET", "/ok", "localhost:80", Some("{}"), Some("clean-token")).is_ok());
+    assert!(
+        build_http11_request(
+            "GET",
+            "/ok",
+            "localhost:80",
+            Some("{}"),
+            Some("clean-token")
+        )
+        .is_ok()
+    );
 }
 
 #[test]
@@ -135,7 +148,10 @@ fn p14_02_rustls_rejects_hostname_mismatch_and_accepts_valid_san() {
     match res {
         HttpClientOutcome::Err(msg) => {
             assert!(
-                msg.contains("TLS") || msg.contains("handshake") || msg.contains("certificate") || msg.contains("NotValidForName"),
+                msg.contains("TLS")
+                    || msg.contains("handshake")
+                    || msg.contains("certificate")
+                    || msg.contains("NotValidForName"),
                 "unexpected TLS error: {}",
                 msg
             );

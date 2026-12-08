@@ -105,7 +105,11 @@ fn main() -> String {
     return ok_email
 }
 "#;
-    transpile_compile_clippy_and_run("golden_validation", src, "RUST_GOLDEN_VALIDATION_OK ada@nokyma.dev");
+    transpile_compile_clippy_and_run(
+        "golden_validation",
+        src,
+        "RUST_GOLDEN_VALIDATION_OK ada@nokyma.dev",
+    );
 }
 
 #[test]
@@ -193,5 +197,9 @@ fn main() -> String {
     return out
 }
 "#;
-    transpile_compile_clippy_and_run("escape_hatch_order", src, "RUST_ESCAPE_HATCH_OK ord-1:€4.50");
+    transpile_compile_clippy_and_run(
+        "escape_hatch_order",
+        src,
+        "RUST_ESCAPE_HATCH_OK ord-1:€4.50",
+    );
 }

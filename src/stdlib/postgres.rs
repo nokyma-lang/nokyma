@@ -1,4 +1,4 @@
-pub use nokyma_postgres::{scram, wire, PgCapData, PgTxHandle, PgTxInner};
+pub use nokyma_postgres::{PgCapData, PgTxHandle, PgTxInner, scram, wire};
 
 use super::caps::{NativeHandle, NetCapData};
 use super::json::JsonVal;
@@ -37,13 +37,16 @@ fn extract_string_list(val: Option<&Value>, fn_name: &str) -> Result<Vec<String>
                         return Err(format!(
                             "{}: todos los parámetros SQL deben ser String, encontrado {:?}",
                             fn_name, other
-                        ))
+                        ));
                     }
                 }
             }
             Ok(out)
         }
-        _ => Err(format!("{}: se esperaba List[String] para parámetros SQL", fn_name)),
+        _ => Err(format!(
+            "{}: se esperaba List[String] para parámetros SQL",
+            fn_name
+        )),
     }
 }
 
@@ -151,7 +154,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
         "pg_tx_exec" => Some({
             if args.len() != 3 {
                 return Some(Err(
-                    "pg_tx_exec espera (unique PgTx, String, List[String])".into(),
+                    "pg_tx_exec espera (unique PgTx, String, List[String])".into()
                 ));
             }
             let params = match extract_string_list(args.get(2), "pg_tx_exec") {
@@ -194,7 +197,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                     return Some(Err(format!(
                         "{} espera (borrow PgTx, String, List[String])",
                         func_name
-                    )))
+                    )));
                 }
             };
             let sql = match args.get(1) {
@@ -265,10 +268,10 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
             let mut guard = tx.0.lock().unwrap();
             if !guard.finalized {
                 guard.finalized = true;
-                if let Some(mut conn) = guard.conn.take() {
-                    if conn.simple_exec("ROLLBACK").is_ok() {
-                        guard.return_to_pool(conn);
-                    }
+                if let Some(mut conn) = guard.conn.take()
+                    && conn.simple_exec("ROLLBACK").is_ok()
+                {
+                    guard.return_to_pool(conn);
                 }
             }
             Ok(Value::Bool(true))

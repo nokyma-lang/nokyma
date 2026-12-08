@@ -113,6 +113,12 @@ impl ChannelHandle {
     }
 }
 
+impl Default for ChannelHandle {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl fmt::Debug for ChannelHandle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Channel(<open>)")
@@ -138,10 +144,9 @@ pub(super) fn capture_spawn_env(
             stats.moves += 1;
             child_env.insert(name, val);
         } else {
-            let val = parent_env
-                .get(&name)
-                .cloned()
-                .ok_or_else(|| format!("Variable no encontrada al capturar para spawn: {}", name))?;
+            let val = parent_env.get(&name).cloned().ok_or_else(|| {
+                format!("Variable no encontrada al capturar para spawn: {}", name)
+            })?;
             child_env.insert(name, val);
         }
     }

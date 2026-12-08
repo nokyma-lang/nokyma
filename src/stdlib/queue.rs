@@ -32,14 +32,16 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
             ))),
             _ => Err("queue_open espera (Int > 0) como max_attempts".into()),
         }),
-        "queue_push" => Some(match (borrow_queue(args.first(), "queue_push"), args.get(1)) {
-            (Ok(q), Some(Value::String(payload))) => {
-                q.push(payload.clone());
-                Ok(Value::Bool(true))
-            }
-            (Err(e), _) => Err(e),
-            _ => Err("queue_push espera (QueueCap, String)".into()),
-        }),
+        "queue_push" => Some(
+            match (borrow_queue(args.first(), "queue_push"), args.get(1)) {
+                (Ok(q), Some(Value::String(payload))) => {
+                    q.push(payload.clone());
+                    Ok(Value::Bool(true))
+                }
+                (Err(e), _) => Err(e),
+                _ => Err("queue_push espera (QueueCap, String)".into()),
+            },
+        ),
         "queue_lease" => Some(match borrow_queue(args.first(), "queue_lease") {
             Ok(q) => match q.lease() {
                 Some(msg) => Ok(Value::Enum {
@@ -63,16 +65,16 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
                 .map(|it| Value::String(it.body.clone()))
                 .ok_or_else(|| "QueueMsg ya consumido".into())
         })),
-        "queue_msg_attempts" => Some(
-            borrow_msg(args.first(), "queue_msg_attempts").and_then(|m| {
+        "queue_msg_attempts" => Some(borrow_msg(args.first(), "queue_msg_attempts").and_then(
+            |m| {
                 let guard = m.0.lock().unwrap();
                 guard
                     .item
                     .as_ref()
                     .map(|it| Value::Int(it.attempts as i64))
                     .ok_or_else(|| "QueueMsg ya consumido".into())
-            }),
-        ),
+            },
+        )),
         "queue_ack" => Some({
             if args.len() != 1 {
                 return Some(Err("queue_ack espera (unique QueueMsg)".into()));
@@ -108,10 +110,12 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
             let guard = q.0.lock().unwrap();
             Value::Int(guard.acked as i64)
         })),
-        "queue_requeued_count" => Some(borrow_queue(args.first(), "queue_requeued_count").map(|q| {
-            let guard = q.0.lock().unwrap();
-            Value::Int(guard.requeued as i64)
-        })),
+        "queue_requeued_count" => {
+            Some(borrow_queue(args.first(), "queue_requeued_count").map(|q| {
+                let guard = q.0.lock().unwrap();
+                Value::Int(guard.requeued as i64)
+            }))
+        }
         _ => None,
     }
 }

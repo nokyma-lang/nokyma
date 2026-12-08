@@ -1,6 +1,6 @@
 pub use nokyma_http::{
-    accept_http_once, bind_http_listener, parse_http_url, send_http_request, write_http_reply,
-    HttpClientOutcome, HttpListenerHandle, HttpReplyHandle, HttpReplyInner,
+    HttpClientOutcome, HttpListenerHandle, HttpReplyHandle, HttpReplyInner, accept_http_once,
+    bind_http_listener, parse_http_url, send_http_request, write_http_reply,
 };
 
 use super::caps::{NativeHandle, NetCapData};
@@ -91,7 +91,9 @@ pub fn try_call_http(
         }),
         "http_respond" => Some({
             if args.len() != 3 {
-                return Some(Err("http_respond espera (unique HttpReply, Int, String)".into()));
+                return Some(Err(
+                    "http_respond espera (unique HttpReply, Int, String)".into()
+                ));
             }
             let body = match args.pop() {
                 Some(Value::String(s)) => s,
@@ -131,9 +133,9 @@ pub fn try_call_http(
                 Err(e) => return Some(Err(e)),
             };
             match args.get(1) {
-                Some(Value::String(url)) => {
-                    Ok(outcome_to_val(send_http_request(cap, "GET", url, None, None, max_bytes)))
-                }
+                Some(Value::String(url)) => Ok(outcome_to_val(send_http_request(
+                    cap, "GET", url, None, None, max_bytes,
+                ))),
                 _ => Err("http_get espera (NetCap, String)".into()),
             }
         }),
@@ -142,7 +144,11 @@ pub fn try_call_http(
                 Ok(c) => c,
                 Err(e) => return Some(Err(e)),
             };
-            let method = if func_name == "http_post_json" { "POST" } else { "PUT" };
+            let method = if func_name == "http_post_json" {
+                "POST"
+            } else {
+                "PUT"
+            };
             match (args.get(1), args.get(2), args.get(3)) {
                 (
                     Some(Value::String(url)),
@@ -156,7 +162,10 @@ pub fn try_call_http(
                     Some(token),
                     max_bytes,
                 ))),
-                _ => Err(format!("{} espera (NetCap, String, String, String)", func_name)),
+                _ => Err(format!(
+                    "{} espera (NetCap, String, String, String)",
+                    func_name
+                )),
             }
         }),
         "http_delete" => Some({
@@ -183,7 +192,11 @@ pub fn try_call_http(
                     Some(Value::String(body)),
                     Some(Value::String(token)),
                 ) => {
-                    let body_opt = if body.is_empty() { None } else { Some(body.as_str()) };
+                    let body_opt = if body.is_empty() {
+                        None
+                    } else {
+                        Some(body.as_str())
+                    };
                     if url.starts_with("https://") {
                         Ok(outcome_to_val(nokyma_http::send_https_request(
                             cap,

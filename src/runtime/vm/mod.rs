@@ -54,25 +54,25 @@ pub struct VmLimits {
 
 impl VmLimits {
     pub fn check_steps(&self, steps: u64) -> Result<(), String> {
-        if let Some(max) = self.max_steps {
-            if steps > max {
-                return Err(format!(
-                    "PRESUPUESTO VM EXCEDIDO: se superó el límite de {} pasos de ejecución",
-                    max
-                ));
-            }
+        if let Some(max) = self.max_steps
+            && steps > max
+        {
+            return Err(format!(
+                "PRESUPUESTO VM EXCEDIDO: se superó el límite de {} pasos de ejecución",
+                max
+            ));
         }
         Ok(())
     }
 
     pub fn check_alloc(&self, items: usize, kind: &str) -> Result<(), String> {
-        if let Some(max) = self.max_collection_items {
-            if items > max {
-                return Err(format!(
-                    "CUOTA DE MEMORIA VM EXCEDIDA: {} solicitó {} elementos (máximo permitido: {})",
-                    kind, items, max
-                ));
-            }
+        if let Some(max) = self.max_collection_items
+            && items > max
+        {
+            return Err(format!(
+                "CUOTA DE MEMORIA VM EXCEDIDA: {} solicitó {} elementos (máximo permitido: {})",
+                kind, items, max
+            ));
         }
         Ok(())
     }
@@ -154,7 +154,11 @@ impl VirtualMachine {
         &self.stats
     }
 
-    pub fn execute_function(&mut self, func: &IrFunction, args: Vec<Value>) -> Result<Value, String> {
+    pub fn execute_function(
+        &mut self,
+        func: &IrFunction,
+        args: Vec<Value>,
+    ) -> Result<Value, String> {
         self.env.clear();
         self.sync_stack.clear();
         self.sync_stack.push(Vec::new());
@@ -169,10 +173,10 @@ impl VirtualMachine {
         let exec_res = self.execute_block(&func.body);
         let mut join_res = Ok(());
         while let Some(root_handles) = self.sync_stack.pop() {
-            if let Err(e) = concurrency::join_all(root_handles) {
-                if join_res.is_ok() {
-                    join_res = Err(e);
-                }
+            if let Err(e) = concurrency::join_all(root_handles)
+                && join_res.is_ok()
+            {
+                join_res = Err(e);
             }
         }
 
@@ -182,7 +186,9 @@ impl VirtualMachine {
         match flow {
             BlockFlow::Next(v) | BlockFlow::Return(v) => Ok(v),
             BlockFlow::Break => Err("'break' fuera de un bucle en tiempo de ejecución".into()),
-            BlockFlow::Continue => Err("'continue' fuera de un bucle en tiempo de ejecución".into()),
+            BlockFlow::Continue => {
+                Err("'continue' fuera de un bucle en tiempo de ejecución".into())
+            }
         }
     }
 
@@ -210,7 +216,10 @@ impl VirtualMachine {
                             items.push(val);
                         }
                         Some(_) => {
-                            return Err(format!("La variable '{}' no es una List para '.push()'", target))
+                            return Err(format!(
+                                "La variable '{}' no es una List para '.push()'",
+                                target
+                            ));
                         }
                         None => return Err(format!("Variable no encontrada en VM: {}", target)),
                     }
@@ -275,10 +284,10 @@ impl VirtualMachine {
                             let res = child_vm.eval_expr(&expr_clone).map(|_| ());
                             let mut join_res = Ok(());
                             while let Some(nested_handles) = child_vm.sync_stack.pop() {
-                                if let Err(e) = concurrency::join_all(nested_handles) {
-                                    if join_res.is_ok() {
-                                        join_res = Err(e);
-                                    }
+                                if let Err(e) = concurrency::join_all(nested_handles)
+                                    && join_res.is_ok()
+                                {
+                                    join_res = Err(e);
                                 }
                             }
                             res.and(join_res)
@@ -352,7 +361,10 @@ impl VirtualMachine {
                 Ok(BlockFlow::Next(val))
             }
             IrExpr::Move(name) => {
-                println!("  [VM-MEM] Movimiento destructivo (Move in-place): {}", name);
+                println!(
+                    "  [VM-MEM] Movimiento destructivo (Move in-place): {}",
+                    name
+                );
                 self.stats.moves += 1;
                 let val = self
                     .env
@@ -422,7 +434,8 @@ impl VirtualMachine {
                 for arm in arms {
                     if let Some(bindings) = match_eval::match_pattern(&arm.pattern, &target_val) {
                         drop(target_val);
-                        let mut saved: Vec<(String, Option<Value>)> = Vec::with_capacity(bindings.len());
+                        let mut saved: Vec<(String, Option<Value>)> =
+                            Vec::with_capacity(bindings.len());
                         for (k, v) in bindings {
                             let prev = self.env.insert(k.clone(), v);
                             saved.push((k, prev));
@@ -485,7 +498,7 @@ impl VirtualMachine {
                         .ok_or_else(|| format!("Closure target '{}' not found", lambda_fn))?;
                     let mut full_args = captures;
                     full_args.extend(eval_args);
-                    let parent_env = std::mem::replace(&mut self.env, HashMap::new());
+                    let parent_env = std::mem::take(&mut self.env);
                     for (i, param) in user_func.params.iter().enumerate() {
                         if let Some(val) = full_args.get(i) {
                             self.env.insert(param.name.clone(), val.clone());
@@ -503,7 +516,7 @@ impl VirtualMachine {
 
                 // Stack Frames aislados para funciones de usuario
                 if let Some(user_func) = self.functions.get(&func_name).cloned() {
-                    let parent_env = std::mem::replace(&mut self.env, HashMap::new());
+                    let parent_env = std::mem::take(&mut self.env);
                     for (i, param) in user_func.params.iter().enumerate() {
                         if let Some(val) = eval_args.get(i) {
                             self.env.insert(param.name.clone(), val.clone());

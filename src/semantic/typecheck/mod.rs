@@ -115,24 +115,22 @@ impl TypeChecker {
             if let TypeExpr::Simple {
                 qualifier, name, ..
             } = &current
+                && let Some(info) = self.refined_types.get(name)
             {
-                if let Some(info) = self.refined_types.get(name) {
-                    let mut next = info.base_type.clone();
-                    if let (
-                        Some(q),
-                        TypeExpr::Simple {
-                            qualifier: next_q, ..
-                        },
-                    ) = (qualifier, &mut next)
-                    {
-                        if next_q.is_none() {
-                            *next_q = Some(q.clone());
-                        }
-                    }
-                    current = next;
-                    depth += 1;
-                    continue;
+                let mut next = info.base_type.clone();
+                if let (
+                    Some(q),
+                    TypeExpr::Simple {
+                        qualifier: next_q, ..
+                    },
+                ) = (qualifier, &mut next)
+                    && next_q.is_none()
+                {
+                    *next_q = Some(q.clone());
                 }
+                current = next;
+                depth += 1;
+                continue;
             }
             break;
         }
@@ -347,13 +345,12 @@ impl TypeChecker {
             .iter()
             .map(|p| {
                 let mut ty = p.type_expr.clone();
-                if let Some(qual) = &p.qualifier {
-                    if let TypeExpr::Simple {
+                if let Some(qual) = &p.qualifier
+                    && let TypeExpr::Simple {
                         ref mut qualifier, ..
                     } = ty
-                    {
-                        *qualifier = Some(qual.clone());
-                    }
+                {
+                    *qualifier = Some(qual.clone());
                 }
                 ty
             })
@@ -366,13 +363,12 @@ impl TypeChecker {
         for param in params {
             let mut ty = param.type_expr.clone();
 
-            if let Some(qual) = &param.qualifier {
-                if let TypeExpr::Simple {
+            if let Some(qual) = &param.qualifier
+                && let TypeExpr::Simple {
                     ref mut qualifier, ..
                 } = ty
-                {
-                    *qualifier = Some(qual.clone());
-                }
+            {
+                *qualifier = Some(qual.clone());
             }
 
             local_env.insert(
@@ -434,8 +430,7 @@ impl TypeChecker {
             match contract {
                 ContractClause::Requires(expr) => {
                     let mut req_env = param_env.clone();
-                    let cond_ty =
-                        self.infer_expr(expr, &mut req_env, expected_ret, 0, fn_span)?;
+                    let cond_ty = self.infer_expr(expr, &mut req_env, expected_ret, 0, fn_span)?;
                     self.expect_type(&bool_type, &cond_ty, fn_span)?;
                 }
                 ContractClause::Ensures(expr) => {
@@ -527,7 +522,8 @@ impl TypeChecker {
             if act_name == "Unknown" || exp_name == "Unknown" {
                 return Ok(());
             }
-            if exp_name == "Map" && act_name == "Map" && (exp_gen.is_empty() || act_gen.is_empty()) {
+            if exp_name == "Map" && act_name == "Map" && (exp_gen.is_empty() || act_gen.is_empty())
+            {
                 return Ok(());
             }
             if exp_name == act_name && exp_gen.len() == act_gen.len() {
@@ -561,23 +557,16 @@ impl TypeChecker {
                 name,
                 generics,
             } => {
-                if generics.is_empty() {
-                    if let Some(bound) = subst.get(name) {
-                        let mut out = bound.clone();
-                        if let (
-                            Some(q),
-                            TypeExpr::Simple {
-                                qualifier: oq,
-                                ..
-                            },
-                        ) = (qualifier, &mut out)
-                        {
-                            if oq.is_none() {
-                                *oq = Some(q.clone());
-                            }
-                        }
-                        return out;
+                if generics.is_empty()
+                    && let Some(bound) = subst.get(name)
+                {
+                    let mut out = bound.clone();
+                    if let (Some(q), TypeExpr::Simple { qualifier: oq, .. }) = (qualifier, &mut out)
+                        && oq.is_none()
+                    {
+                        *oq = Some(q.clone());
                     }
+                    return out;
                 }
                 TypeExpr::Simple {
                     qualifier: qualifier.clone(),
@@ -660,5 +649,11 @@ impl TypeChecker {
             }
             _ => {}
         }
+    }
+}
+
+impl Default for TypeChecker {
+    fn default() -> Self {
+        Self::new()
     }
 }

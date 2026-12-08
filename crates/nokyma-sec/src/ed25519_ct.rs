@@ -1,3 +1,6 @@
+//! **EXPERIMENTAL / UNAUDITED (opt-in `--features zero-dep-crypto` only).**
+//! Production builds use `ed25519-dalek` by default. Do not enable in production without an independent cryptographic audit.
+//!
 //! Branchless, Constant-Time, Zero-Dependency Ed25519 (RFC 8032) — Phase 17.1.
 //!
 //! Design guarantees:
@@ -9,7 +12,7 @@
 
 use super::ed25519::sha512_bytes;
 use std::ptr;
-use std::sync::atomic::{compiler_fence, Ordering};
+use std::sync::atomic::{Ordering, compiler_fence};
 
 const MASK51: u64 = (1u64 << 51) - 1;
 
@@ -322,9 +325,7 @@ impl Fe {
             return None; // equal to p -> non-canonical
         }
 
-        let load8 = |off: usize| -> u64 {
-            u64::from_le_bytes(b[off..off + 8].try_into().unwrap())
-        };
+        let load8 = |off: usize| -> u64 { u64::from_le_bytes(b[off..off + 8].try_into().unwrap()) };
         let l0 = load8(0) & MASK51;
         let l1 = (load8(6) >> 3) & MASK51;
         let l2 = (load8(12) >> 6) & MASK51;

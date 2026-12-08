@@ -63,10 +63,19 @@ test "consumer_only_test" {
         .expect("typecheck aliased modules");
     let mut ir = LoweringContext::new().lower_program(&prog);
     PerceusPass::transform_module(&mut ir);
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").unwrap().clone();
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .unwrap()
+        .clone();
     let mut vm = VirtualMachine::new(&ir);
     let val = vm.execute_function(&main_fn, vec![]).expect("vm run");
-    assert!(matches!(val, Value::Int(36)), "expected Int(36), got {:?}", val);
+    assert!(
+        matches!(val, Value::Int(36)),
+        "expected Int(36), got {:?}",
+        val
+    );
 
     // 2. `nokymac test app_ok.nk` runs ONLY consumer_only_test (NOT mod_a's failing test!)
     let test_out = Command::new(env!("CARGO_BIN_EXE_nokymac"))

@@ -73,20 +73,24 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
         "map_new" => Some(Ok(Value::Map(std::sync::Arc::new(
             std::collections::BTreeMap::new(),
         )))),
-        "map_set" => Some(match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
-            (Some(Value::Map(m)), Some(Value::String(k)), Some(v)) => {
-                let mut next = (**m).clone();
-                next.insert(k.clone(), v.clone());
-                Ok(Value::Map(std::sync::Arc::new(next)))
-            }
-            _ => Err("map_set(map, key, value) requires (Map, String, T)".into()),
-        }),
-        "map_get" | "map_get_or" => Some(match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
-            (Some(Value::Map(m)), Some(Value::String(k)), Some(default)) => {
-                Ok(m.get(k).cloned().unwrap_or_else(|| default.clone()))
-            }
-            _ => Err("map_get(map, key, default) requires (Map, String, T)".into()),
-        }),
+        "map_set" => Some(
+            match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+                (Some(Value::Map(m)), Some(Value::String(k)), Some(v)) => {
+                    let mut next = (**m).clone();
+                    next.insert(k.clone(), v.clone());
+                    Ok(Value::Map(std::sync::Arc::new(next)))
+                }
+                _ => Err("map_set(map, key, value) requires (Map, String, T)".into()),
+            },
+        ),
+        "map_get" | "map_get_or" => Some(
+            match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+                (Some(Value::Map(m)), Some(Value::String(k)), Some(default)) => {
+                    Ok(m.get(k).cloned().unwrap_or_else(|| default.clone()))
+                }
+                _ => Err("map_get(map, key, default) requires (Map, String, T)".into()),
+            },
+        ),
         "map_has" => Some(match (eval_args.first(), eval_args.get(1)) {
             (Some(Value::Map(m)), Some(Value::String(k))) => Ok(Value::Bool(m.contains_key(k))),
             _ => Err("map_has(map, key) requires (Map, String)".into()),
@@ -100,9 +104,7 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             _ => Err("map_remove(map, key) requires (Map, String)".into()),
         }),
         "map_keys" => Some(match eval_args.first() {
-            Some(Value::Map(m)) => Ok(Value::List(
-                m.keys().cloned().map(Value::String).collect(),
-            )),
+            Some(Value::Map(m)) => Ok(Value::List(m.keys().cloned().map(Value::String).collect())),
             _ => Err("map_keys(map) requires (Map)".into()),
         }),
         "map_len" => Some(match eval_args.first() {
@@ -251,7 +253,7 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
                 Ok(Value::Tensor(t * i))
             } else {
                 Err("compute espera (Tensor, Int)".into())
-            }
+            },
         ),
         "str_starts_with" => Some(match (eval_args.first(), eval_args.get(1)) {
             (Some(Value::String(s)), Some(Value::String(prefix))) => {
@@ -259,18 +261,20 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             }
             _ => Err("str_starts_with espera (String, String)".into()),
         }),
-        "str_slice" => Some(match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
-            (Some(Value::String(s)), Some(Value::Int(start)), Some(Value::Int(end))) => {
-                let chars: Vec<char> = s.chars().collect();
-                let st = (*start).max(0) as usize;
-                let en = (*end).max(0) as usize;
-                let st_clamped = st.min(chars.len());
-                let en_clamped = en.min(chars.len()).max(st_clamped);
-                let sub: String = chars[st_clamped..en_clamped].iter().collect();
-                Ok(Value::String(sub))
-            }
-            _ => Err("str_slice espera (String, Int, Int)".into()),
-        }),
+        "str_slice" => Some(
+            match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+                (Some(Value::String(s)), Some(Value::Int(start)), Some(Value::Int(end))) => {
+                    let chars: Vec<char> = s.chars().collect();
+                    let st = (*start).max(0) as usize;
+                    let en = (*end).max(0) as usize;
+                    let st_clamped = st.min(chars.len());
+                    let en_clamped = en.min(chars.len()).max(st_clamped);
+                    let sub: String = chars[st_clamped..en_clamped].iter().collect();
+                    Ok(Value::String(sub))
+                }
+                _ => Err("str_slice espera (String, Int, Int)".into()),
+            },
+        ),
         "str_contains" => Some(match (eval_args.first(), eval_args.get(1)) {
             (Some(Value::String(s)), Some(Value::String(sub))) => {
                 Ok(Value::Bool(s.contains(sub.as_str())))

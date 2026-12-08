@@ -18,12 +18,14 @@ pub struct FmtReport {
 
 /// Formats a Nokyma source string canonically.
 pub fn format_source(source: &str) -> Result<String, String> {
-    let tokens = lexer::tokenize(source).map_err(|(m, span)| {
-        format!("Lex error at {}..{}: {}", span.start, span.end, m)
+    let tokens = lexer::tokenize(source)
+        .map_err(|(m, span)| format!("Lex error at {}..{}: {}", span.start, span.end, m))?;
+    let program = parser::Parser::new(tokens).parse_program().map_err(|e| {
+        format!(
+            "Parse error at {}..{}: {}",
+            e.span.start, e.span.end, e.message
+        )
     })?;
-    let program = parser::Parser::new(tokens)
-        .parse_program()
-        .map_err(|e| format!("Parse error at {}..{}: {}", e.span.start, e.span.end, e.message))?;
     Ok(format_program(&program))
 }
 
@@ -48,8 +50,8 @@ pub fn format_path(path: &Path, check_only: bool) -> Result<FmtReport, String> {
     for file in files {
         let original = fs::read_to_string(&file)
             .map_err(|e| format!("Could not read '{}': {}", file.display(), e))?;
-        let formatted = format_source(&original)
-            .map_err(|e| format!("{}: {}", file.display(), e))?;
+        let formatted =
+            format_source(&original).map_err(|e| format!("{}: {}", file.display(), e))?;
         if formatted != original {
             report.files_changed.push(file.clone());
             if !check_only {
@@ -118,10 +120,8 @@ impl Formatter {
         let mut prev_was_import = false;
         for (i, decl) in prog.declarations.iter().enumerate() {
             let is_import = matches!(&decl.node, TopLevelDecl::Import(_));
-            if i > 0 {
-                if !(prev_was_import && is_import) {
-                    self.out.push('\n');
-                }
+            if i > 0 && !(prev_was_import && is_import) {
+                self.out.push('\n');
             }
             self.fmt_top_level(&decl.node);
             prev_was_import = is_import;

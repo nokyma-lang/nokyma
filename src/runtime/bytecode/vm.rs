@@ -1,6 +1,6 @@
 use super::opcodes::{CompiledModule, OpCode};
 use crate::frontend::ast::Literal;
-use crate::runtime::vm::{builtins, concurrency, match_eval, ops, MemoryStats, Value, VmLimits};
+use crate::runtime::vm::{MemoryStats, Value, VmLimits, builtins, concurrency, match_eval, ops};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -140,10 +140,10 @@ impl BytecodeVm {
         }
         let mut join_res = Ok(());
         while let Some(handles) = self.sync_stack.pop() {
-            if let Err(e) = concurrency::join_all(handles) {
-                if join_res.is_ok() {
-                    join_res = Err(e);
-                }
+            if let Err(e) = concurrency::join_all(handles)
+                && join_res.is_ok()
+            {
+                join_res = Err(e);
             }
         }
 
@@ -228,11 +228,10 @@ impl BytecodeVm {
                     ip += 1;
                 }
                 OpCode::LoadVar(name) => {
-                    let val = self
-                        .env
-                        .get(name)
-                        .cloned()
-                        .ok_or_else(|| format!("Variable no encontrada en BytecodeVM: {}", name))?;
+                    let val =
+                        self.env.get(name).cloned().ok_or_else(|| {
+                            format!("Variable no encontrada en BytecodeVM: {}", name)
+                        })?;
                     stack.push(val);
                     ip += 1;
                 }
@@ -289,9 +288,15 @@ impl BytecodeVm {
                         (Value::Int(a), Value::Int(b)) => {
                             use crate::frontend::ast::BinaryOp::*;
                             match op {
-                                Add => Value::Int(a.checked_add(*b).ok_or("Overflow entero en '+'")?),
-                                Sub => Value::Int(a.checked_sub(*b).ok_or("Overflow entero en '-'")?),
-                                Mul => Value::Int(a.checked_mul(*b).ok_or("Overflow entero en '*'")?),
+                                Add => {
+                                    Value::Int(a.checked_add(*b).ok_or("Overflow entero en '+'")?)
+                                }
+                                Sub => {
+                                    Value::Int(a.checked_sub(*b).ok_or("Overflow entero en '-'")?)
+                                }
+                                Mul => {
+                                    Value::Int(a.checked_mul(*b).ok_or("Overflow entero en '*'")?)
+                                }
                                 Div => {
                                     if *b == 0 {
                                         return Err("División por cero".into());
@@ -331,7 +336,7 @@ impl BytecodeVm {
                     }
                     let vals = stack.split_off(stack.len() - n);
                     let mut map = HashMap::with_capacity(n);
-                    for (field_name, val) in fields.iter().zip(vals.into_iter()) {
+                    for (field_name, val) in fields.iter().zip(vals) {
                         map.insert(field_name.clone(), val);
                     }
                     stack.push(Value::Struct {
@@ -346,10 +351,9 @@ impl BytecodeVm {
                         .ok_or_else(|| "Underflow de pila en GET_FIELD".to_string())?;
                     let val = match (base_val, field.as_str()) {
                         (Value::Tensor(v), "length") => Ok(Value::Int(v)),
-                        (
-                            Value::Handle(crate::stdlib::caps::NativeHandle::Matrix(m)),
-                            "length",
-                        ) => Ok(Value::Int((m.rows * m.cols) as i64)),
+                        (Value::Handle(crate::stdlib::caps::NativeHandle::Matrix(m)), "length") => {
+                            Ok(Value::Int((m.rows * m.cols) as i64))
+                        }
                         (Value::String(s), "length") => Ok(Value::Int(s.chars().count() as i64)),
                         (Value::List(items), "length") => Ok(Value::Int(items.len() as i64)),
                         (Value::Map(m), "length") => Ok(Value::Int(m.len() as i64)),
@@ -388,7 +392,7 @@ impl BytecodeVm {
                             return Err(format!(
                                 "La variable '{}' no es una List para '.push()'",
                                 target
-                            ))
+                            ));
                         }
                         None => return Err(format!("Variable no encontrada en VM: {}", target)),
                     }
@@ -419,7 +423,11 @@ impl BytecodeVm {
                                 .ok_or_else(|| format!("Map key '{}' not found", key))?;
                             stack.push(v);
                         }
-                        _ => return Err("Indexing is only supported for List[Int] or Map[String]".into()),
+                        _ => {
+                            return Err(
+                                "Indexing is only supported for List[Int] or Map[String]".into()
+                            );
+                        }
                     }
                     ip += 1;
                 }
@@ -617,9 +625,7 @@ impl BytecodeVm {
                                 let parent_env = std::mem::replace(&mut self.env, fresh_env);
                                 let parent_saved = std::mem::take(&mut self.match_saved_stack);
 
-                                for (param, val) in
-                                    user_func.params.iter().zip(eval_args.into_iter())
-                                {
+                                for (param, val) in user_func.params.iter().zip(eval_args) {
                                     self.env.insert(param.clone(), val);
                                 }
 
@@ -657,10 +663,10 @@ impl BytecodeVm {
                                     // Perceus COW in-place reuse: if the very next op overwrites the same local slot/var holding this Arc, release it first so strong_count == 1!
                                     match code.get(ip + 1) {
                                         Some(OpCode::StoreLocal(slot)) => {
-                                            if let Value::Map(existing) = &locals[*slot] {
-                                                if Arc::ptr_eq(existing, &arc_m) {
-                                                    locals[*slot] = Value::Unit;
-                                                }
+                                            if let Value::Map(existing) = &locals[*slot]
+                                                && Arc::ptr_eq(existing, &arc_m)
+                                            {
+                                                locals[*slot] = Value::Unit;
                                             }
                                         }
                                         Some(OpCode::StoreAssign(var_name))
@@ -693,12 +699,11 @@ impl BytecodeVm {
                             let key_v = it.next().unwrap();
                             match (map_v, key_v) {
                                 (Value::Map(mut arc_m), Value::String(k)) => {
-                                    if let Some(OpCode::StoreLocal(slot)) = code.get(ip + 1) {
-                                        if let Value::Map(existing) = &locals[*slot] {
-                                            if Arc::ptr_eq(existing, &arc_m) {
-                                                locals[*slot] = Value::Unit;
-                                            }
-                                        }
+                                    if let Some(OpCode::StoreLocal(slot)) = code.get(ip + 1)
+                                        && let Value::Map(existing) = &locals[*slot]
+                                        && Arc::ptr_eq(existing, &arc_m)
+                                    {
+                                        locals[*slot] = Value::Unit;
                                     }
                                     if Arc::strong_count(&arc_m) == 1 {
                                         self.stats.in_place_reuses += 1;
@@ -707,7 +712,9 @@ impl BytecodeVm {
                                     stack.push(Value::Map(arc_m));
                                 }
                                 _ => {
-                                    return Err("map_remove(map, key) requires (Map, String)".into());
+                                    return Err(
+                                        "map_remove(map, key) requires (Map, String)".into()
+                                    );
                                 }
                             }
                         } else {
@@ -732,9 +739,7 @@ impl BytecodeVm {
                             return Err(format!("VIOLACIÓN DE CONTRATO: {}", message));
                         }
                         _ => {
-                            return Err(
-                                "La condición del contrato no evaluó a un booleano".into(),
-                            );
+                            return Err("La condición del contrato no evaluó a un booleano".into());
                         }
                     }
                     ip += 1;
@@ -772,10 +777,10 @@ impl BytecodeVm {
                             let res = child_vm.run_code(&chunk_clone, &mut []).map(|_| ());
                             let mut join_res = Ok(());
                             while let Some(nested_handles) = child_vm.sync_stack.pop() {
-                                if let Err(e) = concurrency::join_all(nested_handles) {
-                                    if join_res.is_ok() {
-                                        join_res = Err(e);
-                                    }
+                                if let Err(e) = concurrency::join_all(nested_handles)
+                                    && join_res.is_ok()
+                                {
+                                    join_res = Err(e);
                                 }
                             }
                             res.and(join_res)

@@ -164,7 +164,9 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
                 Err(e) => return Some(Err(e)),
             };
             match args.get(2) {
-                Some(Value::String(rel_path)) => store.save_snapshot(cap, rel_path).map(Value::Bool),
+                Some(Value::String(rel_path)) => {
+                    store.save_snapshot(cap, rel_path).map(Value::Bool)
+                }
                 _ => Err("kv_save_snapshot espera (KvStore, FsCap, String)".into()),
             }
         }),

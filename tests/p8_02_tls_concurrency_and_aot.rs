@@ -2,8 +2,8 @@ mod common;
 
 use common::make_temp_dir;
 use nokyma_http::{
-    bind_http_listener, parse_https_url, send_http_request, send_https_request, write_http_reply,
-    ConcurrentHttpAcceptor, HttpClientOutcome,
+    ConcurrentHttpAcceptor, HttpClientOutcome, bind_http_listener, parse_https_url,
+    send_http_request, send_https_request, write_http_reply,
 };
 use nokyma_sec::NetCapData;
 use std::fs;
@@ -38,15 +38,17 @@ fn test_https_tls13_netcap_ssrf_and_concurrent_http_acceptor() {
     }
 
     // 2. Concurrent HTTP/1.1 multi-client test using ConcurrentHttpAcceptor
-    let listener = bind_http_listener(&make_cap(&["127.0.0.1:0"]), "127.0.0.1:0")
-        .expect("bind loopback");
+    let listener =
+        bind_http_listener(&make_cap(&["127.0.0.1:0"]), "127.0.0.1:0").expect("bind loopback");
     let addr = listener.0.local_addr().unwrap();
     let addr_str = addr.to_string();
     let acceptor = ConcurrentHttpAcceptor::spawn(listener, 16, Some(65536));
 
     let server_thread = thread::spawn(move || {
         for _ in 0..4 {
-            let msg = acceptor.recv_timeout(Duration::from_secs(5)).expect("accept msg");
+            let msg = acceptor
+                .recv_timeout(Duration::from_secs(5))
+                .expect("accept msg");
             let body = format!("{{\"path\":\"{}\"}}", msg.path);
             write_http_reply(msg.reply, 200, &body).expect("reply 200");
         }
@@ -88,7 +90,13 @@ fn test_aot_native_compiles_and_executes_assert_builtin() {
 
     let exe = env!("CARGO_BIN_EXE_nokymac");
     let build = Command::new(exe)
-        .args(["build", "--native", "-o", bin.to_str().unwrap(), src.to_str().unwrap()])
+        .args([
+            "build",
+            "--native",
+            "-o",
+            bin.to_str().unwrap(),
+            src.to_str().unwrap(),
+        ])
         .output()
         .unwrap();
     assert!(

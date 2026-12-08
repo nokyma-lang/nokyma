@@ -101,7 +101,10 @@ pub(crate) fn round_decimal_str_half_even(
     let new_int: String = if frac_start == 0 {
         "0".to_string()
     } else {
-        digits[..frac_start].iter().map(|d| (b'0' + *d) as char).collect()
+        digits[..frac_start]
+            .iter()
+            .map(|d| (b'0' + *d) as char)
+            .collect()
     };
     let new_frac: String = digits[frac_start..]
         .iter()

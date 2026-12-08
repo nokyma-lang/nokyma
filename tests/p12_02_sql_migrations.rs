@@ -1,6 +1,6 @@
 use nokyma_postgres::PgCapData;
 use nokymac::migrate::{
-    migrate_status, migrate_up, migrate_verify, parse_postgres_url, MigrationState,
+    MigrationState, migrate_status, migrate_up, migrate_verify, parse_postgres_url,
 };
 use std::fs;
 use std::process::Command;
@@ -64,7 +64,10 @@ fn p12_02_transactional_sql_migrations_checksum_and_rollback_live_postgres() {
 
     // 3. Apply up
     let up1 = migrate_up(&pool, &dir, track_table).expect("up 1");
-    assert_eq!(up1.applied, vec!["001_create_items.sql", "002_seed_item.sql"]);
+    assert_eq!(
+        up1.applied,
+        vec!["001_create_items.sql", "002_seed_item.sql"]
+    );
     assert!(up1.skipped.is_empty());
 
     // 4. Idempotent second up skips both
@@ -127,7 +130,11 @@ fn p12_02_transactional_sql_migrations_checksum_and_rollback_live_postgres() {
         .expect("run nokymac migrate status");
     assert!(cli_out.status.success());
     let stdout = String::from_utf8_lossy(&cli_out.stdout);
-    assert!(stdout.contains("\"mismatch_count\":1"), "stdout: {}", stdout);
+    assert!(
+        stdout.contains("\"mismatch_count\":1"),
+        "stdout: {}",
+        stdout
+    );
 
     // Cleanup
     let _ = pool.exec_pooled(&format!("DROP TABLE IF EXISTS {}", track_table), &[]);

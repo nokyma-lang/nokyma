@@ -125,9 +125,8 @@ pub fn run_tests(paths: &[PathBuf], filter: Option<&str>) -> Result<TestRunRepor
 
     for file in files {
         let display = file.to_string_lossy().replace('\\', "/");
-        let (program, _src) = load_program_from_file(&file).map_err(|e| {
-            format!("Failed loading '{}': {}", display, e.message)
-        })?;
+        let (program, _src) = load_program_from_file(&file)
+            .map_err(|e| format!("Failed loading '{}': {}", display, e.message))?;
 
         let test_names: Vec<(usize, String)> = program
             .declarations
@@ -235,8 +234,8 @@ fn collect_nk_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         }
         return Ok(());
     }
-    let entries = fs::read_dir(path)
-        .map_err(|e| format!("Could not read '{}': {}", path.display(), e))?;
+    let entries =
+        fs::read_dir(path).map_err(|e| format!("Could not read '{}': {}", path.display(), e))?;
     for entry in entries.flatten() {
         let p = entry.path();
         if p.is_dir() {

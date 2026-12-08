@@ -478,8 +478,15 @@ impl RustEmitter {
         };
         self.line(&format!("pub struct {}{} {{", s.name, gens));
         self.indent += 1;
-        for FieldDecl { name, type_expr, .. } in &s.fields {
-            self.line(&format!("pub {}: {},", name, self.emit_type_expr(type_expr)));
+        for FieldDecl {
+            name, type_expr, ..
+        } in &s.fields
+        {
+            self.line(&format!(
+                "pub {}: {},",
+                name,
+                self.emit_type_expr(type_expr)
+            ));
         }
         self.indent -= 1;
         self.line("}");
@@ -496,8 +503,11 @@ impl RustEmitter {
                     if v.parameters.is_empty() {
                         self.line(&format!("{},", v.name));
                     } else {
-                        let ps: Vec<String> =
-                            v.parameters.iter().map(|p| self.emit_type_expr(p)).collect();
+                        let ps: Vec<String> = v
+                            .parameters
+                            .iter()
+                            .map(|p| self.emit_type_expr(p))
+                            .collect();
                         self.line(&format!("{}({}),", v.name, ps.join(", ")));
                     }
                 }
@@ -563,11 +573,7 @@ impl RustEmitter {
         } else {
             format!("<{}: Clone>", f.generics.join(": Clone, "))
         };
-        let params: Vec<String> = f
-            .params
-            .iter()
-            .map(|p| self.emit_param(p))
-            .collect();
+        let params: Vec<String> = f.params.iter().map(|p| self.emit_param(p)).collect();
         let ret_str = f
             .return_type
             .as_ref()
@@ -719,13 +725,28 @@ impl RustEmitter {
                         self.line(&format!(
                             "std::thread::spawn(move || {{ {}({}); }});",
                             fn_name,
-                            args.iter().map(|a| self.emit_expr(a)).collect::<Vec<_>>().join(", ")
+                            args.iter()
+                                .map(|a| self.emit_expr(a))
+                                .collect::<Vec<_>>()
+                                .join(", ")
                         ));
                     }
                 } else {
                     let e = self.emit_expr(expr);
                     self.line(&format!("std::thread::spawn(move || {{ let _ = {e}; }});"));
                 }
+            }
+            Statement::Expr(Expr::Match { target, arms }) => {
+                let t = self.emit_expr(target);
+                self.line(&format!("match {t} {{"));
+                self.indent += 1;
+                for arm in arms {
+                    let pat = self.emit_pattern(&arm.pattern);
+                    let body = self.emit_expr(&arm.body);
+                    self.line(&format!("{pat} => {{ {body}; }}"));
+                }
+                self.indent -= 1;
+                self.line("}");
             }
             Statement::Expr(e) => {
                 let s = self.emit_expr(e);
@@ -919,12 +940,10 @@ impl RustEmitter {
         let len = block.statements.len();
         for (i, stmt) in block.statements.iter().enumerate() {
             let is_last = i + 1 == len;
-            if is_last {
-                if let Statement::Expr(e) = &stmt.node {
-                    let s = self.emit_expr(e);
-                    self.line(&s);
-                    continue;
-                }
+            if is_last && let Statement::Expr(e) = &stmt.node {
+                let s = self.emit_expr(e);
+                self.line(&s);
+                continue;
             }
             self.emit_stmt(&stmt.node);
         }
@@ -1030,8 +1049,13 @@ pub fn emit_rust_cargo_project(
 ) -> Result<RustEmitReport, String> {
     let main_rs = emit_rust_source(program)?;
     let src_dir = out_dir.join("src");
-    fs::create_dir_all(&src_dir)
-        .map_err(|e| format!("Failed to create Rust output dir '{}': {}", src_dir.display(), e))?;
+    fs::create_dir_all(&src_dir).map_err(|e| {
+        format!(
+            "Failed to create Rust output dir '{}': {}",
+            src_dir.display(),
+            e
+        )
+    })?;
 
     let safe_pkg: String = project_name
         .chars()

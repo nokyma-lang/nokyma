@@ -2,10 +2,7 @@ use super::Value;
 use crate::frontend::ast::Literal;
 use crate::ir::IrPattern;
 
-pub(crate) fn match_pattern(
-    pattern: &IrPattern,
-    value: &Value,
-) -> Option<Vec<(String, Value)>> {
+pub(crate) fn match_pattern(pattern: &IrPattern, value: &Value) -> Option<Vec<(String, Value)>> {
     let mut bindings = Vec::new();
     if match_inner(pattern, value, &mut bindings) {
         Some(bindings)

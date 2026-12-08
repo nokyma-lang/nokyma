@@ -49,39 +49,52 @@ fn infer_suggested_fix(
     let src = source?;
     let sp = span?;
     // 1. Immutable variable reassignment -> suggest inserting `mut ` after `let `
-    if code == Some("NK1201")
+    if (code == Some("NK1201")
         || fallback_message.contains("inmutable")
-        || fallback_message.contains("immutable")
+        || fallback_message.contains("immutable"))
+        && let Some(first_quote) = fallback_message.find('\'')
+        && let Some(rest) = fallback_message.get(first_quote + 1..)
+        && let Some(end_quote) = rest.find('\'')
     {
-        if let Some(first_quote) = fallback_message.find('\'') {
-            if let Some(rest) = fallback_message.get(first_quote + 1..) {
-                if let Some(end_quote) = rest.find('\'') {
-                    let var_name = &rest[..end_quote];
-                    let pat = format!("let {}", var_name);
-                    if let Some(pos) = src.find(&pat) {
-                        let insert_at = pos + 4; // right after "let "
-                        return Some(SuggestedFix {
-                            span: insert_at..insert_at,
-                            replacement: "mut ".into(),
-                        });
-                    }
-                }
-            }
+        let var_name = &rest[..end_quote];
+        let pat = format!("let {}", var_name);
+        if let Some(pos) = src.find(&pat) {
+            let insert_at = pos + 4; // right after "let "
+            return Some(SuggestedFix {
+                span: insert_at..insert_at,
+                replacement: "mut ".into(),
+            });
         }
     }
     // 2. Duplicate symbol collision -> suggest adding `as mod_alias`
-    if fallback_message.contains("Colisión de símbolo duplicado") {
-        if let Some(imp_pos) = src.find("import \"") {
-            if let Some(line_end) = src[imp_pos..].find('\n') {
-                let end = imp_pos + line_end;
-                return Some(SuggestedFix {
-                    span: end..end,
-                    replacement: " as mod_alias".into(),
-                });
-            }
+    if fallback_message.contains("Colisión de símbolo duplicado")
+        && let Some(imp_pos) = src.find("import \"")
+        && let Some(line_end) = src[imp_pos..].find('\n')
+    {
+        let end = imp_pos + line_end;
+        return Some(SuggestedFix {
+            span: end..end,
+            replacement: " as mod_alias".into(),
+        });
+    }
+    // 3. Type mismatch expecting String when Int/Float/Bool was passed -> suggest `to_string(...)`
+    if (code == Some("NK1001") || fallback_message.contains("Incompatibilidad de tipos"))
+        && (fallback_message.contains("esperaba String")
+            || fallback_message.contains("esperaba 'String'")
+            || fallback_message.contains("expected String"))
+        && (fallback_message.contains("Int")
+            || fallback_message.contains("Float")
+            || fallback_message.contains("Bool"))
+        && let Some(expr_slice) = src.get(sp.start..sp.end)
+    {
+        let trimmed = expr_slice.trim();
+        if !trimmed.is_empty() && !trimmed.contains('\n') && !trimmed.starts_with("to_string(") {
+            return Some(SuggestedFix {
+                span: sp.clone(),
+                replacement: format!("to_string({})", trimmed),
+            });
         }
     }
-    let _ = sp;
     None
 }
 
@@ -114,7 +127,17 @@ impl Diagnostic {
         source: Option<&str>,
         span: Option<&Span>,
     ) -> Self {
-        Self::error_localized(phase, file, None, &[], message, None, Lang::En, source, span)
+        Self::error_localized(
+            phase,
+            file,
+            None,
+            &[],
+            message,
+            None,
+            Lang::En,
+            source,
+            span,
+        )
     }
 
     /// Builds a localized diagnostic with a stable `NKxxxx` code, English fallback, and help text.
@@ -262,7 +285,9 @@ pub fn span_to_location(source: &str, span: &Span) -> (usize, usize, String) {
         .find('\n')
         .map(|rel| line_start + rel)
         .unwrap_or(source.len());
-    let snippet = source[line_start..line_end].trim_end_matches('\r').to_string();
+    let snippet = source[line_start..line_end]
+        .trim_end_matches('\r')
+        .to_string();
 
     (line, col, snippet)
 }

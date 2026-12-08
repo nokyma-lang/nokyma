@@ -6,8 +6,8 @@ use nokymac::frontend::{lexer, parser};
 use nokymac::ir::{lower, perceus};
 use nokymac::runtime::bytecode::BytecodeCompiler;
 use nokymac::semantic::typecheck::TypeChecker;
-use nokymac::stdlib::docs_catalog::{lookup_primitive_doc, ALL_PRIMITIVE_DOCS};
-use nokymac::stdlib::json::{parse_json_str, JsonVal};
+use nokymac::stdlib::docs_catalog::{ALL_PRIMITIVE_DOCS, lookup_primitive_doc};
+use nokymac::stdlib::json::{JsonVal, parse_json_str};
 use nokymac::stdlib::{all_builtin_names, fixed_signatures};
 use std::fs;
 use std::path::Path;
@@ -109,9 +109,8 @@ fn test_generacion_corpus_llm_llms_full_txt_y_dataset_jsonl_valido() {
     assert_eq!(lines.len(), summary.llm_training_pairs);
 
     for (i, line) in lines.iter().enumerate() {
-        let parsed = parse_json_str(line).unwrap_or_else(|e| {
-            panic!("Línea JSONL #{} no es JSON RFC 8259 válido: {}", i + 1, e)
-        });
+        let parsed = parse_json_str(line)
+            .unwrap_or_else(|e| panic!("Línea JSONL #{} no es JSON RFC 8259 válido: {}", i + 1, e));
         if let JsonVal::Obj(obj) = parsed {
             assert!(obj.contains_key("instruction"));
             assert!(obj.contains_key("code"));

@@ -1,8 +1,8 @@
 use nokyma_http::tls13_zerodep::{
-    build_tls13_client_hello, chacha20_poly1305_open, chacha20_poly1305_seal,
-    decrypt_tls13_record, encrypt_tls13_record, hkdf_expand, hkdf_expand_label, hkdf_extract,
-    parse_tls_record, parse_x509_der, validate_server_hello_no_downgrade, verify_hostname_rfc6125,
-    x25519, x25519_base, CONTENT_TYPE_APPLICATION_DATA, CONTENT_TYPE_HANDSHAKE,
+    CONTENT_TYPE_APPLICATION_DATA, CONTENT_TYPE_HANDSHAKE, build_tls13_client_hello,
+    chacha20_poly1305_open, chacha20_poly1305_seal, decrypt_tls13_record, encrypt_tls13_record,
+    hkdf_expand, hkdf_expand_label, hkdf_extract, parse_tls_record, parse_x509_der,
+    validate_server_hello_no_downgrade, verify_hostname_rfc6125, x25519, x25519_base,
 };
 use nokyma_sec::{bytes_to_hex, hex_to_bytes};
 use std::fs;
@@ -11,18 +11,16 @@ use std::process::Command;
 #[test]
 fn p17_02_rfc7748_x25519_and_rfc5869_hkdf_and_rfc8439_aead_vectors() {
     // 1. RFC 7748 §6.1 X25519 Diffie-Hellman test vector
-    let alice_priv: [u8; 32] = hex_to_bytes(
-        "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
-    )
-    .unwrap()
-    .try_into()
-    .unwrap();
-    let bob_priv: [u8; 32] = hex_to_bytes(
-        "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb",
-    )
-    .unwrap()
-    .try_into()
-    .unwrap();
+    let alice_priv: [u8; 32] =
+        hex_to_bytes("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+            .unwrap()
+            .try_into()
+            .unwrap();
+    let bob_priv: [u8; 32] =
+        hex_to_bytes("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
+            .unwrap()
+            .try_into()
+            .unwrap();
     let alice_pub = x25519_base(&alice_priv);
     let bob_pub = x25519_base(&bob_priv);
     assert_eq!(
@@ -57,12 +55,11 @@ fn p17_02_rfc7748_x25519_and_rfc5869_hkdf_and_rfc8439_aead_vectors() {
     );
 
     // 3. RFC 8439 §2.8.2 ChaCha20-Poly1305 AEAD vector
-    let key: [u8; 32] = hex_to_bytes(
-        "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
-    )
-    .unwrap()
-    .try_into()
-    .unwrap();
+    let key: [u8; 32] =
+        hex_to_bytes("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f")
+            .unwrap()
+            .try_into()
+            .unwrap();
     let nonce: [u8; 12] = hex_to_bytes("070000004041424344454647")
         .unwrap()
         .try_into()
@@ -100,7 +97,13 @@ fn p17_02_tls13_record_roundtrip_and_downgrade_rejection() {
     assert_eq!(rec.content_type, CONTENT_TYPE_HANDSHAKE);
 
     // Encrypted TLS 1.3 record roundtrip
-    let enc = encrypt_tls13_record(&key, &iv, 0, CONTENT_TYPE_APPLICATION_DATA, b"GET / HTTP/1.1\r\n\r\n");
+    let enc = encrypt_tls13_record(
+        &key,
+        &iv,
+        0,
+        CONTENT_TYPE_APPLICATION_DATA,
+        b"GET / HTTP/1.1\r\n\r\n",
+    );
     let (inner_ct, pt) = decrypt_tls13_record(&key, &iv, 0, &enc).expect("decrypt record");
     assert_eq!(inner_ct, CONTENT_TYPE_APPLICATION_DATA);
     assert_eq!(pt, b"GET / HTTP/1.1\r\n\r\n");
@@ -150,7 +153,11 @@ fn p17_02_x509_der_rfc6125_hostname_verification_and_fuzz_zero_panics() {
         ])
         .output()
         .expect("openssl req");
-    assert!(st.status.success(), "openssl failed: {}", String::from_utf8_lossy(&st.stderr));
+    assert!(
+        st.status.success(),
+        "openssl failed: {}",
+        String::from_utf8_lossy(&st.stderr)
+    );
 
     let der_bytes = fs::read(&cert_der).unwrap();
     let _ = fs::remove_dir_all(&tmp);

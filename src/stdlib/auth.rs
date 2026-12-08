@@ -132,7 +132,9 @@ pub fn try_call_auth(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                     };
                     Ok(Value::String(jwt_sign_hs256(secret, &claims)))
                 }
-                _ => Err("jwt_sign_hs256 expects (String, String, String, String, Int, ClockCap)".into()),
+                _ => Err(
+                    "jwt_sign_hs256 expects (String, String, String, String, Int, ClockCap)".into(),
+                ),
             },
         ),
         "jwt_verify_hs256" => Some(match (args.first(), args.get(1), args.get(2)) {
@@ -175,7 +177,9 @@ pub fn try_call_auth(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                     };
                     jwt_sign_eddsa(seed_hex, &claims).map(Value::String)
                 }
-                _ => Err("jwt_sign_eddsa expects (String, String, String, String, Int, ClockCap)".into()),
+                _ => Err(
+                    "jwt_sign_eddsa expects (String, String, String, String, Int, ClockCap)".into(),
+                ),
             },
         ),
         "jwt_verify_eddsa" => Some(match (args.first(), args.get(1), args.get(2)) {
@@ -189,13 +193,9 @@ pub fn try_call_auth(func_name: &str, args: &[Value]) -> Option<Result<Value, St
             _ => Err("jwt_verify_eddsa expects (String, String, ClockCap)".into()),
         }),
         "password_hash" => Some(match (args.first(), args.get(1), args.get(2)) {
-            (Some(Value::String(plain)), Some(Value::String(salt)), Some(Value::Int(iters))) => {
-                Ok(Value::String(pbkdf2_sha256_hash(
-                    plain,
-                    salt,
-                    (*iters).max(1_000) as u32,
-                )))
-            }
+            (Some(Value::String(plain)), Some(Value::String(salt)), Some(Value::Int(iters))) => Ok(
+                Value::String(pbkdf2_sha256_hash(plain, salt, (*iters).max(1_000) as u32)),
+            ),
             _ => Err("password_hash expects (String, String, Int)".into()),
         }),
         "password_verify" => Some(match (args.first(), args.get(1)) {
@@ -205,7 +205,11 @@ pub fn try_call_auth(func_name: &str, args: &[Value]) -> Option<Result<Value, St
             _ => Err("password_verify expects (String, String)".into()),
         }),
         "auth_error_json_i18n" => Some(match (args.first(), args.get(1), args.get(2)) {
-            (Some(Value::Int(status)), Some(Value::String(code)), Some(Value::String(lang_tag))) => {
+            (
+                Some(Value::Int(status)),
+                Some(Value::String(code)),
+                Some(Value::String(lang_tag)),
+            ) => {
                 let lang = Lang::from_tag(lang_tag).unwrap_or(Lang::En);
                 let msg = localized_auth_message(lang, code);
                 let json = format!(

@@ -835,11 +835,7 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
         // Configuración Empresarial Multi-Stage CI/CD con ConfigCap (Hito 3.2)
         StdlibSignature {
             name: "config_load",
-            params: vec![
-                t_borrow("FsCap"),
-                t_borrow("EnvCap"),
-                t_simple("String"),
-            ],
+            params: vec![t_borrow("FsCap"), t_borrow("EnvCap"), t_simple("String")],
             return_type: t_simple("ConfigCap"),
         },
         StdlibSignature {
@@ -1054,7 +1050,12 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
         },
         StdlibSignature {
             name: "i18n_format_decimal",
-            params: vec![t_simple("String"), t_simple("Float"), t_simple("Int"), t_simple("Int")],
+            params: vec![
+                t_simple("String"),
+                t_simple("Float"),
+                t_simple("Int"),
+                t_simple("Int"),
+            ],
             return_type: t_simple("String"),
         },
         StdlibSignature {
@@ -1074,12 +1075,22 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
         },
         StdlibSignature {
             name: "i18n_format_date",
-            params: vec![t_simple("String"), t_simple("Int"), t_simple("String"), t_simple("String")],
+            params: vec![
+                t_simple("String"),
+                t_simple("Int"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
             return_type: t_simple("String"),
         },
         StdlibSignature {
             name: "i18n_format_datetime",
-            params: vec![t_simple("String"), t_simple("Int"), t_simple("String"), t_simple("String")],
+            params: vec![
+                t_simple("String"),
+                t_simple("Int"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
             return_type: t_simple("String"),
         },
         StdlibSignature {
@@ -1104,7 +1115,11 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
         },
         StdlibSignature {
             name: "i18n_negotiate_lang",
-            params: vec![t_simple("String"), t_list(t_simple("String")), t_simple("String")],
+            params: vec![
+                t_simple("String"),
+                t_list(t_simple("String")),
+                t_simple("String"),
+            ],
             return_type: t_simple("String"),
         },
         StdlibSignature {

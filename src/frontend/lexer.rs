@@ -5,7 +5,6 @@ use logos::{Logos, Span};
 #[logos(skip r"////+[^\n]*")]
 #[logos(skip r"//([^/\n][^\n]*)?")]
 #[logos(skip r"/\*([^*]|\*[^/])*\*/")]
-
 pub enum Token {
     /// Comentario de documentación estructurado (`/// ...`) asociado a declaraciones del AST.
     #[regex(r"///([^/\n][^\n]*)?", |lex| {
@@ -16,71 +15,130 @@ pub enum Token {
     DocComment(String),
 
     // Palabras clave
-    #[token("pub")] KwPub,
-    #[token("import")] KwImport,
-    #[token("interface")] KwInterface,
-    #[token("impl")] KwImpl,
-    #[token("for")] KwFor,
-    #[token("type")] KwType,
-    #[token("where")] KwWhere,
-    #[token("struct")] KwStruct,
-    #[token("Channel")] KwChannel,
-    #[token("fn")] KwFn,
-    #[token("task")] KwTask,
-    #[token("test")] KwTest,
-    #[token("let")] KwLet,
-    #[token("mut")] KwMut,
-    #[token("if")] KwIf,
-    #[token("else")] KwElse,
-    #[token("while")] KwWhile,
-    #[token("break")] KwBreak,
-    #[token("continue")] KwContinue,
-    #[token("sync")] KwSync,
-    #[token("spawn")] KwSpawn,
-    #[token("return")] KwReturn,
-    #[token("match")] KwMatch,
-    #[token("arena")] KwArena,
-    #[token("requires")] KwRequires,
-    #[token("ensures")] KwEnsures,
-    #[token("unique")] KwUnique,
-    #[token("borrow")] KwBorrow,
+    #[token("pub")]
+    KwPub,
+    #[token("import")]
+    KwImport,
+    #[token("interface")]
+    KwInterface,
+    #[token("impl")]
+    KwImpl,
+    #[token("for")]
+    KwFor,
+    #[token("type")]
+    KwType,
+    #[token("where")]
+    KwWhere,
+    #[token("struct")]
+    KwStruct,
+    #[token("Channel")]
+    KwChannel,
+    #[token("fn")]
+    KwFn,
+    #[token("task")]
+    KwTask,
+    #[token("test")]
+    KwTest,
+    #[token("let")]
+    KwLet,
+    #[token("mut")]
+    KwMut,
+    #[token("if")]
+    KwIf,
+    #[token("else")]
+    KwElse,
+    #[token("while")]
+    KwWhile,
+    #[token("break")]
+    KwBreak,
+    #[token("continue")]
+    KwContinue,
+    #[token("sync")]
+    KwSync,
+    #[token("spawn")]
+    KwSpawn,
+    #[token("return")]
+    KwReturn,
+    #[token("match")]
+    KwMatch,
+    #[token("arena")]
+    KwArena,
+    #[token("requires")]
+    KwRequires,
+    #[token("ensures")]
+    KwEnsures,
+    #[token("unique")]
+    KwUnique,
+    #[token("borrow")]
+    KwBorrow,
 
     // Operadores
-    #[token("|>")] Pipe,
-    #[token("|")] Bar,
-    #[token("->")] Arrow,
-    #[token("=>")] FatArrow,
-    #[token("::")] DoubleColon,
-    #[token("=")] Assign,
-    #[token(":")] Colon,
-    #[token(",")] Comma,
-    #[token(".")] Dot,
-    #[token("?")] Question,
-    #[token("_", priority = 10)] Underscore,
+    #[token("|>")]
+    Pipe,
+    #[token("|")]
+    Bar,
+    #[token("->")]
+    Arrow,
+    #[token("=>")]
+    FatArrow,
+    #[token("::")]
+    DoubleColon,
+    #[token("=")]
+    Assign,
+    #[token(":")]
+    Colon,
+    #[token(",")]
+    Comma,
+    #[token(".")]
+    Dot,
+    #[token("?")]
+    Question,
+    #[token("_", priority = 10)]
+    Underscore,
 
     // Agrupación
-    #[token("(")] LParen,
-    #[token(")")] RParen,
-    #[token("{")] LBrace,
-    #[token("}")] RBrace,
-    #[token("[")] LBracket,
-    #[token("]")] RBracket,
+    #[token("(")]
+    LParen,
+    #[token(")")]
+    RParen,
+    #[token("{")]
+    LBrace,
+    #[token("}")]
+    RBrace,
+    #[token("[")]
+    LBracket,
+    #[token("]")]
+    RBracket,
 
     // Matemáticas y Lógica
-    #[token("+")] Plus,
-    #[token("-")] Minus,
-    #[token("*")] Star,
-    #[token("/")] Slash,
-    #[token("%")] Percent,
-    #[token("==")] Eq,
-    #[token("!=")] Neq,
-    #[token("<=")] Lte,
-    #[token(">=")] Gte,
-    #[token("<")] Lt,
-    #[token(">")] Gt,
-    #[token("and")] KwAnd,
-    #[token("or")] KwOr,
-    #[token("not")] KwNot,
+    #[token("+")]
+    Plus,
+    #[token("-")]
+    Minus,
+    #[token("*")]
+    Star,
+    #[token("/")]
+    Slash,
+    #[token("%")]
+    Percent,
+    #[token("==")]
+    Eq,
+    #[token("!=")]
+    Neq,
+    #[token("<=")]
+    Lte,
+    #[token(">=")]
+    Gte,
+    #[token("<")]
+    Lt,
+    #[token(">")]
+    Gt,
+    #[token("and")]
+    KwAnd,
+    #[token("or")]
+    KwOr,
+    #[token("not")]
+    KwNot,
 
     // Identificadores y Literales
     #[regex(r"[a-zA-Z_][a-zA-Z0-9_]*", |lex| lex.slice().to_string())]
@@ -94,8 +152,10 @@ pub enum Token {
         unescape_string_literal(&s[1..s.len() - 1])
     })]
     StringLit(String),
-    #[token("true")] BoolTrue,
-    #[token("false")] BoolFalse,
+    #[token("true")]
+    BoolTrue,
+    #[token("false")]
+    BoolFalse,
 }
 
 fn unescape_string_literal(raw: &str) -> String {

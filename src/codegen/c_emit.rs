@@ -223,11 +223,7 @@ fn infer_scalar_expr(
             let mut ev = vars.clone();
             let t_ty = check_scalar_block_expr(then_branch, &mut tv, fn_sigs)?;
             let e_ty = check_scalar_block_expr(else_b, &mut ev, fn_sigs)?;
-            if t_ty == e_ty {
-                Some(t_ty)
-            } else {
-                None
-            }
+            if t_ty == e_ty { Some(t_ty) } else { None }
         }
         _ => None,
     }
@@ -293,10 +289,10 @@ fn check_scalar_block_stmts(
                 if !check_scalar_block_stmts(then_branch, vars, fn_sigs, ret_ty, false) {
                     return false;
                 }
-                if let Some(eb) = else_branch {
-                    if !check_scalar_block_stmts(eb, vars, fn_sigs, ret_ty, false) {
-                        return false;
-                    }
+                if let Some(eb) = else_branch
+                    && !check_scalar_block_stmts(eb, vars, fn_sigs, ret_ty, false)
+                {
+                    return false;
                 }
             }
             IrStmt::Expr(e) => {
@@ -354,9 +350,9 @@ fn check_scalar_block_expr(
     }
 }
 
-fn discover_scalar_functions(
-    module: &IrModule,
-) -> HashMap<String, (Vec<RawScalar>, RawScalar, BTreeMap<String, RawScalar>)> {
+type ScalarFnMap = HashMap<String, (Vec<RawScalar>, RawScalar, BTreeMap<String, RawScalar>)>;
+
+fn discover_scalar_functions(module: &IrModule) -> ScalarFnMap {
     let mut aliases = HashMap::new();
     for td in &module.types {
         aliases.insert(td.name.clone(), td.base_type.clone());
@@ -466,10 +462,10 @@ fn stmts_preserve_non_neg(stmts: &[IrStmt], var: &str) -> bool {
                 if !stmts_preserve_non_neg(then_branch, var) {
                     return false;
                 }
-                if let Some(eb) = else_branch {
-                    if !stmts_preserve_non_neg(eb, var) {
-                        return false;
-                    }
+                if let Some(eb) = else_branch
+                    && !stmts_preserve_non_neg(eb, var)
+                {
+                    return false;
                 }
             }
             _ => {}
@@ -488,13 +484,11 @@ fn count_unit_increments(stmts: &[IrStmt], var: &str) -> Option<usize> {
                     left,
                     right,
                 } = value
+                    && matches!(&**left, IrExpr::Var(v) | IrExpr::Move(v) if v == var)
+                    && matches!(&**right, IrExpr::Literal(Literal::Int(1)))
                 {
-                    if matches!(&**left, IrExpr::Var(v) | IrExpr::Move(v) if v == var)
-                        && matches!(&**right, IrExpr::Literal(Literal::Int(1)))
-                    {
-                        count += 1;
-                        continue;
-                    }
+                    count += 1;
+                    continue;
                 }
                 return None;
             }
@@ -577,47 +571,62 @@ impl<'a> ScalarEmitter<'a> {
                     BinaryOp::Add => {
                         if let (IrExpr::Var(v) | IrExpr::Move(v), IrExpr::Literal(Literal::Int(1))) =
                             (&**left, &**right)
+                            && self.bounded_inc_vars.contains(v)
                         {
-                            if self.bounded_inc_vars.contains(v) {
-                                return format!("(({}) + 1LL)", l);
-                            }
+                            return format!("(({}) + 1LL)", l);
                         }
-                        if self.is_known_int_expr(left, vars) || self.is_known_int_expr(right, vars) {
+                        if self.is_known_int_expr(left, vars) || self.is_known_int_expr(right, vars)
+                        {
                             return format!("nk_i64_add(({}), ({}))", l, r);
                         }
-                        return format!("_Generic(({}), double: nk_f64_add, default: nk_i64_add)(({}), ({}))", l, l, r);
+                        return format!(
+                            "_Generic(({}), double: nk_f64_add, default: nk_i64_add)(({}), ({}))",
+                            l, l, r
+                        );
                     }
                     BinaryOp::Sub => {
-                        if self.is_known_int_expr(left, vars) || self.is_known_int_expr(right, vars) {
+                        if self.is_known_int_expr(left, vars) || self.is_known_int_expr(right, vars)
+                        {
                             return format!("nk_i64_sub(({}), ({}))", l, r);
                         }
-                        return format!("_Generic(({}), double: nk_f64_sub, default: nk_i64_sub)(({}), ({}))", l, l, r);
+                        return format!(
+                            "_Generic(({}), double: nk_f64_sub, default: nk_i64_sub)(({}), ({}))",
+                            l, l, r
+                        );
                     }
                     BinaryOp::Mul => {
-                        if self.is_known_int_expr(left, vars) || self.is_known_int_expr(right, vars) {
+                        if self.is_known_int_expr(left, vars) || self.is_known_int_expr(right, vars)
+                        {
                             return format!("nk_i64_mul(({}), ({}))", l, r);
                         }
-                        return format!("_Generic(({}), double: nk_f64_mul, default: nk_i64_mul)(({}), ({}))", l, l, r);
+                        return format!(
+                            "_Generic(({}), double: nk_f64_mul, default: nk_i64_mul)(({}), ({}))",
+                            l, l, r
+                        );
                     }
                     BinaryOp::Div => {
-                        if let IrExpr::Literal(Literal::Int(k)) = &**right {
-                            if *k > 0 && self.is_known_int_expr(left, vars) {
-                                if *k == 2 && self.is_non_neg_expr(left) {
-                                    return format!("(({}) >> 1)", l);
-                                }
-                                return format!("(({}) / {}LL)", l, k);
+                        if let IrExpr::Literal(Literal::Int(k)) = &**right
+                            && *k > 0
+                            && self.is_known_int_expr(left, vars)
+                        {
+                            if *k == 2 && self.is_non_neg_expr(left) {
+                                return format!("(({}) >> 1)", l);
                             }
+                            return format!("(({}) / {}LL)", l, k);
                         }
-                        return format!("_Generic(({}), double: nk_f64_div, default: nk_i64_div)(({}), ({}))", l, l, r);
+                        return format!(
+                            "_Generic(({}), double: nk_f64_div, default: nk_i64_div)(({}), ({}))",
+                            l, l, r
+                        );
                     }
                     BinaryOp::Mod => {
-                        if let IrExpr::Literal(Literal::Int(k)) = &**right {
-                            if *k > 0 {
-                                if *k == 2 && self.is_non_neg_expr(left) {
-                                    return format!("(({}) & 1LL)", l);
-                                }
-                                return format!("(({}) % {}LL)", l, k);
+                        if let IrExpr::Literal(Literal::Int(k)) = &**right
+                            && *k > 0
+                        {
+                            if *k == 2 && self.is_non_neg_expr(left) {
+                                return format!("(({}) & 1LL)", l);
                             }
+                            return format!("(({}) % {}LL)", l, k);
                         }
                         return format!("nk_i64_mod(({}), ({}))", l, r);
                     }
@@ -722,24 +731,23 @@ impl<'a> ScalarEmitter<'a> {
             IrStmt::While { condition, body } => {
                 let mut added_non_neg = None;
                 let mut added_bounded = None;
-                if let IrExpr::Binary { op, left, right } = condition {
-                    if let (IrExpr::Var(v) | IrExpr::Move(v), IrExpr::Literal(Literal::Int(k))) =
+                if let IrExpr::Binary { op, left, right } = condition
+                    && let (IrExpr::Var(v) | IrExpr::Move(v), IrExpr::Literal(Literal::Int(k))) =
                         (&**left, &**right)
+                {
+                    if matches!(op, BinaryOp::Gt | BinaryOp::Gte)
+                        && *k >= 0
+                        && stmts_preserve_non_neg(body, v)
+                        && self.non_neg_vars.insert(v.clone())
                     {
-                        if matches!(op, BinaryOp::Gt | BinaryOp::Gte)
-                            && *k >= 0
-                            && stmts_preserve_non_neg(body, v)
-                            && self.non_neg_vars.insert(v.clone())
-                        {
-                            added_non_neg = Some(v.clone());
-                        }
-                        if matches!(op, BinaryOp::Lt | BinaryOp::Lte)
-                            && *k < i64::MAX
-                            && count_unit_increments(body, v) == Some(1)
-                            && self.bounded_inc_vars.insert(v.clone())
-                        {
-                            added_bounded = Some(v.clone());
-                        }
+                        added_non_neg = Some(v.clone());
+                    }
+                    if matches!(op, BinaryOp::Lt | BinaryOp::Lte)
+                        && *k < i64::MAX
+                        && count_unit_increments(body, v) == Some(1)
+                        && self.bounded_inc_vars.insert(v.clone())
+                    {
+                        added_bounded = Some(v.clone());
                     }
                 }
                 let _ = writeln!(self.out, "    while (1) {{");
@@ -845,7 +853,11 @@ fn collect_expr_locals(expr: &IrExpr, out: &mut BTreeSet<String>) {
         IrExpr::FieldAccess { base, .. } | IrExpr::Unary { operand: base, .. } => {
             collect_expr_locals(base, out);
         }
-        IrExpr::Binary { left, right, .. } | IrExpr::Index { base: left, index: right } => {
+        IrExpr::Binary { left, right, .. }
+        | IrExpr::Index {
+            base: left,
+            index: right,
+        } => {
             collect_expr_locals(left, out);
             collect_expr_locals(right, out);
         }
@@ -1034,7 +1046,11 @@ impl<'a> GeneralEmitter<'a> {
             IrStmt::Sync(body) => {
                 let scope_var = format!("_sync_{}", self.tmp_seq);
                 self.tmp_seq += 1;
-                let _ = writeln!(self.out, "    NkSyncScope {} = {{ NULL, 0, 0 }};", scope_var);
+                let _ = writeln!(
+                    self.out,
+                    "    NkSyncScope {} = {{ NULL, 0, 0 }};",
+                    scope_var
+                );
                 self.sync_stack.push(scope_var.clone());
                 self.emit_block(body, dst)?;
                 self.sync_stack.pop();
@@ -1042,7 +1058,9 @@ impl<'a> GeneralEmitter<'a> {
             }
             IrStmt::Spawn(expr) => {
                 let IrExpr::Call { callee, args } = expr else {
-                    return Err("Backend AOT: 'spawn' requiere una llamada a 'task' o función".into());
+                    return Err(
+                        "Backend AOT: 'spawn' requiere una llamada a 'task' o función".into(),
+                    );
                 };
                 let IrExpr::Var(fname) = &**callee else {
                     return Err("Backend AOT: 'spawn' requiere una función directa".into());
@@ -1050,7 +1068,10 @@ impl<'a> GeneralEmitter<'a> {
                 let target_c = if self.user_fns.contains(fname) {
                     mangle_ident("nk_fn", fname)
                 } else {
-                    return Err(format!("Backend AOT: task/función '{}' no encontrada en spawn", fname));
+                    return Err(format!(
+                        "Backend AOT: task/función '{}' no encontrada en spawn",
+                        fname
+                    ));
                 };
 
                 let mut evaled = Vec::with_capacity(args.len());
@@ -1076,17 +1097,28 @@ impl<'a> GeneralEmitter<'a> {
                 }
                 let _ = writeln!(self.trampolines, "}} {};", struct_ty);
                 let _ = writeln!(self.trampolines, "static void* {}(void* raw) {{", tramp_fn);
-                let _ = writeln!(self.trampolines, "    {}* p = ({}*)raw;", struct_ty, struct_ty);
-                let call_args: Vec<String> = (0..evaled.len()).map(|i| format!("p->a{}", i)).collect();
                 let _ = writeln!(
                     self.trampolines,
-                    "    NkVal r = {}({});",
+                    "    {}* p = ({}*)raw;",
+                    struct_ty, struct_ty
+                );
+                let call_args: Vec<String> =
+                    (0..evaled.len()).map(|i| format!("p->a{}", i)).collect();
+                let _ = writeln!(self.trampolines, "    nk_task_jmp_active = true;");
+                let _ = writeln!(self.trampolines, "    nk_task_err = NULL;");
+                let _ = writeln!(self.trampolines, "    if (setjmp(nk_task_jmp) == 0) {{");
+                let _ = writeln!(
+                    self.trampolines,
+                    "        NkVal r = {}({});",
                     target_c,
                     call_args.join(", ")
                 );
-                let _ = writeln!(self.trampolines, "    nk_release(r);");
+                let _ = writeln!(self.trampolines, "        nk_release(r);");
+                let _ = writeln!(self.trampolines, "    }}");
+                let _ = writeln!(self.trampolines, "    nk_task_jmp_active = false;");
+                let _ = writeln!(self.trampolines, "    const char* err = nk_task_err;");
                 let _ = writeln!(self.trampolines, "    free(p);");
-                let _ = writeln!(self.trampolines, "    return NULL;\n}}\n");
+                let _ = writeln!(self.trampolines, "    return (void*)err;\n}}\n");
 
                 let sp_var = format!("_sp_{}", self.tmp_seq);
                 let pt_var = format!("_pt_{}", self.tmp_seq);
@@ -1381,7 +1413,13 @@ impl<'a> GeneralEmitter<'a> {
                     ));
                 };
                 let res = self.fresh_tmp();
-                let _ = writeln!(self.out, "    {} = {}({});", res, target_c, evaled.join(", "));
+                let _ = writeln!(
+                    self.out,
+                    "    {} = {}({});",
+                    res,
+                    target_c,
+                    evaled.join(", ")
+                );
                 Ok(res)
             }
             IrExpr::Block(stmts) => {
@@ -1520,7 +1558,12 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
         } else {
             gen_params.join(", ")
         };
-        let _ = writeln!(code, "static NkVal {}({});", mangle_ident("nk_fn", &f.name), gen_sig);
+        let _ = writeln!(
+            code,
+            "static NkVal {}({});",
+            mangle_ident("nk_fn", &f.name),
+            gen_sig
+        );
     }
     code.push('\n');
 
@@ -1631,12 +1674,7 @@ fn emit_scalar_fn(
     let _ = writeln!(code, "    return {};\n}}\n", ret_ty.zero_lit());
 }
 
-fn emit_scalar_wrapper(
-    code: &mut String,
-    f: &IrFunction,
-    p_tys: &[RawScalar],
-    ret_ty: RawScalar,
-) {
+fn emit_scalar_wrapper(code: &mut String, f: &IrFunction, p_tys: &[RawScalar], ret_ty: RawScalar) {
     let gen_params: Vec<String> = f
         .params
         .iter()
@@ -1685,7 +1723,12 @@ fn emit_general_fn(
     } else {
         gen_params.join(", ")
     };
-    let _ = writeln!(code, "static NkVal {}({}) {{", mangle_ident("nk_fn", &f.name), gen_sig);
+    let _ = writeln!(
+        code,
+        "static NkVal {}({}) {{",
+        mangle_ident("nk_fn", &f.name),
+        gen_sig
+    );
     let _ = writeln!(code, "    nk_trace_push({});", escape_c_str(&f.name));
 
     let mut all_locals = BTreeSet::new();

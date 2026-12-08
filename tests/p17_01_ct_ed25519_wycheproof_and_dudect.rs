@@ -49,7 +49,11 @@ fn p17_01_rfc8032_official_test_vectors_match_byte_for_byte() {
     );
     assert_eq!(public_from_seed_ct(&seed3), expected_pk3);
     assert_eq!(sign_ct(&seed3, &[0xaf, 0x82]), expected_sig3);
-    assert!(verify_strict_ct(&expected_pk3, &[0xaf, 0x82], &expected_sig3));
+    assert!(verify_strict_ct(
+        &expected_pk3,
+        &[0xaf, 0x82],
+        &expected_sig3
+    ));
 }
 
 #[test]
@@ -109,7 +113,11 @@ fn p17_01_wycheproof_adversarial_vectors_rejected() {
     flipped_s[32] ^= 0x01;
     assert!(!verify_strict_ct(&pk, msg, &flipped_s));
 
-    assert!(!verify_strict_ct(&pk, b"nokyma-wycheproof-payloaD", &valid_sig));
+    assert!(!verify_strict_ct(
+        &pk,
+        b"nokyma-wycheproof-payloaD",
+        &valid_sig
+    ));
 }
 
 #[test]
@@ -125,7 +133,7 @@ fn p17_01_differential_parity_against_ed25519_dalek_and_zeroize() {
 
     for i in 0..200 {
         let mut seed = [0u8; 32];
-        for chunk in seed.chunks_exact_mut(8) {
+        for chunk in seed.as_chunks_mut::<8>().0 {
             chunk.copy_from_slice(&next_u64(&mut state).to_le_bytes());
         }
         let msg_len = (next_u64(&mut state) % 128) as usize;
@@ -207,7 +215,9 @@ fn p17_01_dudect_welch_t_test_constant_time_gate() {
     let mb = mean(b);
     let va = var(a, ma);
     let vb = var(b, mb);
-    let se = ((va / (a.len() as f64)) + (vb / (b.len() as f64))).sqrt().max(1.0);
+    let se = ((va / (a.len() as f64)) + (vb / (b.len() as f64)))
+        .sqrt()
+        .max(1.0);
     let t_stat = (ma - mb).abs() / se;
 
     // On a shared VM, allow conservative threshold |t| < 10.0 and mean ratio within 15%

@@ -7,13 +7,19 @@ use nokymac::semantic::typecheck::TypeChecker;
 
 fn run_both_vms(src: &str) -> Value {
     let tokens = lexer::tokenize(src).expect("lex ok");
-    let prog = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let prog = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
     let mut tc = TypeChecker::new();
     tc.check_program(&prog).expect("typecheck ok");
     let mut ir = lower::LoweringContext::new().lower_program(&prog);
     perceus::PerceusPass::transform_module(&mut ir);
 
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main fn");
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main fn");
     let mut ref_vm = VirtualMachine::new(&ir);
     let v_ref = ref_vm.execute_function(main_fn, vec![]).expect("ref vm ok");
 
@@ -117,6 +123,8 @@ fn bad(raw: String) -> Int {
     let tokens = lexer::tokenize(src).unwrap();
     let prog = parser::Parser::new(tokens).parse_program().unwrap();
     let mut tc = TypeChecker::new();
-    let err = tc.check_program(&prog).expect_err("must reject ? in fn -> Int");
+    let err = tc
+        .check_program(&prog)
+        .expect_err("must reject ? in fn -> Int");
     assert!(err.message.contains("?"));
 }

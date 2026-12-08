@@ -1,7 +1,7 @@
-use nokymac::diagnostics::{span_to_location, Diagnostic};
+use nokymac::diagnostics::{Diagnostic, span_to_location};
 use nokymac::frontend::{lexer, loader, parser};
 use nokymac::ir::{lower, perceus};
-use nokymac::runtime::bytecode::{disassemble, BytecodeCompiler, BytecodeVm};
+use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm, disassemble};
 use nokymac::runtime::vm::{Value, VirtualMachine};
 use nokymac::semantic::typecheck::TypeChecker;
 use std::fs;
@@ -428,7 +428,11 @@ fn test_cli_check_json_run_y_disasm() {
     assert!(!check_err.status.success());
     let err_out = String::from_utf8_lossy(&check_err.stdout);
     assert!(err_out.contains("\"ok\":false"), "out: {}", err_out);
-    assert!(err_out.contains("\"phase\":\"typecheck\""), "out: {}", err_out);
+    assert!(
+        err_out.contains("\"phase\":\"typecheck\""),
+        "out: {}",
+        err_out
+    );
     assert!(err_out.contains("\"line\":2"), "out: {}", err_out);
 
     let _ = fs::remove_dir_all(&dir);
@@ -440,7 +444,11 @@ fn test_cli_check_json_run_y_disasm() {
         .expect("Fallo ejecutando CLI run");
     assert!(run_bc.status.success());
     let bc_out = String::from_utf8_lossy(&run_bc.stdout);
-    assert!(bc_out.contains("Exitos=2, Vacios=1, Media=70"), "bc_out: {}", bc_out);
+    assert!(
+        bc_out.contains("Exitos=2, Vacios=1, Media=70"),
+        "bc_out: {}",
+        bc_out
+    );
 
     let run_ir = std::process::Command::new(bin)
         .args(["run", "--ir", "demo/modular_app/main.nk"])
@@ -448,7 +456,11 @@ fn test_cli_check_json_run_y_disasm() {
         .expect("Fallo ejecutando CLI run --ir");
     assert!(run_ir.status.success());
     let ir_out = String::from_utf8_lossy(&run_ir.stdout);
-    assert!(ir_out.contains("Exitos=2, Vacios=1, Media=70"), "ir_out: {}", ir_out);
+    assert!(
+        ir_out.contains("Exitos=2, Vacios=1, Media=70"),
+        "ir_out: {}",
+        ir_out
+    );
 
     // 4. disasm
     let dis = std::process::Command::new(bin)
@@ -461,4 +473,3 @@ fn test_cli_check_json_run_y_disasm() {
     assert!(dis_out.contains("task procesar_lote("));
     assert!(dis_out.contains("ENTER_SYNC"));
 }
-

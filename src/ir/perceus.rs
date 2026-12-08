@@ -22,8 +22,7 @@ impl PerceusPass {
             .map(|p| p.name.clone())
             .collect();
 
-        func.body =
-            Self::transform_block(&func.body, &mut live_variables, &borrowed_params, None);
+        func.body = Self::transform_block(&func.body, &mut live_variables, &borrowed_params, None);
 
         // Si un parámetro propio (no borrow) jamás se usa en la función, liberarlo al entrar.
         let mut unused_param_drops = Vec::new();
@@ -33,7 +32,7 @@ impl PerceusPass {
             }
         }
         if !unused_param_drops.is_empty() {
-            unused_param_drops.extend(func.body.drain(..));
+            unused_param_drops.append(&mut func.body);
             func.body = unused_param_drops;
         }
     }
@@ -284,7 +283,8 @@ impl PerceusPass {
             },
             IrExpr::Binary { op, left, right } => {
                 // Orden inverso al de ejecución: right se evalúa después que left
-                let new_right = Self::process_expr(right, live_vars, borrowed, loop_ctx, dups_before);
+                let new_right =
+                    Self::process_expr(right, live_vars, borrowed, loop_ctx, dups_before);
                 let new_left = Self::process_expr(left, live_vars, borrowed, loop_ctx, dups_before);
                 IrExpr::Binary {
                     op: op.clone(),
@@ -396,7 +396,8 @@ impl PerceusPass {
                 IrExpr::ListLiteral(new_elems)
             }
             IrExpr::Index { base, index } => {
-                let new_index = Self::process_expr(index, live_vars, borrowed, loop_ctx, dups_before);
+                let new_index =
+                    Self::process_expr(index, live_vars, borrowed, loop_ctx, dups_before);
                 let new_base = Self::process_expr(base, live_vars, borrowed, loop_ctx, dups_before);
                 IrExpr::Index {
                     base: Box::new(new_base),
@@ -448,13 +449,8 @@ impl PerceusPass {
                     });
                 }
 
-                let new_target = Self::process_expr(
-                    target,
-                    &mut merged_live,
-                    borrowed,
-                    loop_ctx,
-                    dups_before,
-                );
+                let new_target =
+                    Self::process_expr(target, &mut merged_live, borrowed, loop_ctx, dups_before);
                 *live_vars = merged_live;
 
                 IrExpr::Match {

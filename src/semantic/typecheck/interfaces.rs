@@ -130,7 +130,7 @@ fn substitute_vars_in_expr(expr: &Expr, map: &HashMap<String, String>) -> Expr {
         } => Expr::Path {
             type_name: type_name.clone(),
             member: member.clone(),
-            args: args.as_ref().map(| list| {
+            args: args.as_ref().map(|list| {
                 list.iter()
                     .map(|a| substitute_vars_in_expr(a, map))
                     .collect()
@@ -319,12 +319,14 @@ impl TypeChecker {
                     span: span.clone(),
                 });
             }
-            let found = self.interfaces.get(iface_name).cloned().ok_or_else(|| {
-                TypeError {
+            let found = self
+                .interfaces
+                .get(iface_name)
+                .cloned()
+                .ok_or_else(|| TypeError {
                     message: format!("Interfaz no declarada: '{}'.", iface_name),
                     span: span.clone(),
-                }
-            })?;
+                })?;
             Some(found)
         } else {
             None
@@ -345,13 +347,7 @@ impl TypeChecker {
                         span: span.clone(),
                     })?;
 
-                self.verify_method_matches_interface(
-                    iface,
-                    req_m,
-                    impl_m,
-                    &imp.target_type,
-                    span,
-                )?;
+                self.verify_method_matches_interface(iface, req_m, impl_m, &imp.target_type, span)?;
             }
 
             for impl_m in &imp.methods {

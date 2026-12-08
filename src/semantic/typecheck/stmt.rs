@@ -105,7 +105,8 @@ impl TypeChecker {
                 Statement::Return(opt_expr) => {
                     let actual_ret = match opt_expr {
                         Some(expr) => {
-                            let ty = self.infer_expr(expr, env, fn_return_type, loop_depth, &stmt.span)?;
+                            let ty =
+                                self.infer_expr(expr, env, fn_return_type, loop_depth, &stmt.span)?;
                             if Self::is_unique_type(fn_return_type) {
                                 self.consume_expr_if_unique(expr, env, &stmt.span)?;
                             }
@@ -125,7 +126,10 @@ impl TypeChecker {
                     let mut sync_env = env.clone();
                     last_type =
                         self.check_block(inner_block, &mut sync_env, fn_return_type, loop_depth)?;
-                    Self::merge_branch_moves(env, &[(&sync_env, Self::block_diverges(inner_block))]);
+                    Self::merge_branch_moves(
+                        env,
+                        &[(&sync_env, Self::block_diverges(inner_block))],
+                    );
                 }
                 Statement::Expr(expr) => {
                     last_type =

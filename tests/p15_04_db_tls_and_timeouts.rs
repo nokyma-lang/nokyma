@@ -32,15 +32,9 @@ fn p15_04_pg_ssl_request_wire_and_fail_closed_on_rejection() {
         ca_file: None,
     };
 
-    let err = PgConn::connect_with_config(
-        &addr.to_string(),
-        "nokyma",
-        "secret",
-        "petshop",
-        &cfg,
-    )
-    .err()
-    .expect("PgSslMode::VerifyFull must fail closed when server replies 'N'");
+    let err = PgConn::connect_with_config(&addr.to_string(), "nokyma", "secret", "petshop", &cfg)
+        .err()
+        .expect("PgSslMode::VerifyFull must fail closed when server replies 'N'");
 
     assert!(
         err.contains("rechazó la negociación SSLRequest"),
@@ -70,13 +64,7 @@ fn p15_04_pg_read_timeout_enforced_on_stalled_socket() {
     };
 
     let t0 = Instant::now();
-    let res = PgConn::connect_with_config(
-        &addr.to_string(),
-        "nokyma",
-        "secret",
-        "petshop",
-        &cfg,
-    );
+    let res = PgConn::connect_with_config(&addr.to_string(), "nokyma", "secret", "petshop", &cfg);
     let elapsed = t0.elapsed();
 
     assert!(res.is_err(), "stalled PG socket must fail with timeout");
@@ -110,6 +98,7 @@ fn p15_04_mongo_read_timeout_enforced_on_stalled_socket() {
         write_timeout_ms: 500,
         tls: false,
         ca_file: None,
+        ..MongoConfig::default()
     };
 
     let t0 = Instant::now();
@@ -208,12 +197,10 @@ fn p15_04_live_pg_and_mongo_with_explicit_timeouts() {
         write_timeout_ms: 3_000,
         tls: false,
         ca_file: None,
+        ..MongoConfig::default()
     };
-    let mongo = MongoCapData::connect_with_config(
-        "127.0.0.1:27017".into(),
-        "petshop".into(),
-        mongo_cfg,
-    )
-    .expect("live Mongo connect_with_config should succeed");
+    let mongo =
+        MongoCapData::connect_with_config("127.0.0.1:27017".into(), "petshop".into(), mongo_cfg)
+            .expect("live Mongo connect_with_config should succeed");
     assert!(mongo.idle_pool_len() >= 1);
 }

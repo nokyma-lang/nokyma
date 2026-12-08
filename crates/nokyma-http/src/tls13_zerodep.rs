@@ -1,3 +1,6 @@
+//! **EXPERIMENTAL / UNAUDITED (opt-in `--features zero-dep-tls` only).**
+//! Production builds use `rustls` + `ring` + `webpki-roots` by default. Do not enable in production without an independent cryptographic audit.
+//!
 //! Self-contained, zero-dependency TLS 1.3 primitives, record layer, and RFC 6125 X.509 verifier
 //! (Phase 17.2 — Stage 2 Sovereignty, opt-in via `--features zero-dep-tls`).
 //!
@@ -86,8 +89,20 @@ impl Fe {
     fn mul(self, rhs: Fe) -> Fe {
         let a = self.0;
         let b = rhs.0;
-        let (a0, a1, a2, a3, a4) = (a[0] as u128, a[1] as u128, a[2] as u128, a[3] as u128, a[4] as u128);
-        let (b0, b1, b2, b3, b4) = (b[0] as u128, b[1] as u128, b[2] as u128, b[3] as u128, b[4] as u128);
+        let (a0, a1, a2, a3, a4) = (
+            a[0] as u128,
+            a[1] as u128,
+            a[2] as u128,
+            a[3] as u128,
+            a[4] as u128,
+        );
+        let (b0, b1, b2, b3, b4) = (
+            b[0] as u128,
+            b[1] as u128,
+            b[2] as u128,
+            b[3] as u128,
+            b[4] as u128,
+        );
         let (b1_19, b2_19, b3_19, b4_19) = (b1 * 19, b2 * 19, b3 * 19, b4 * 19);
 
         let mut t0 = a0 * b0 + a1 * b4_19 + a2 * b3_19 + a3 * b2_19 + a4 * b1_19;
@@ -257,7 +272,11 @@ pub fn x25519_base(scalar: &[u8; 32]) -> [u8; 32] {
 // ============================================================================
 
 pub fn hkdf_extract(salt: &[u8], ikm: &[u8]) -> [u8; 32] {
-    let s = if salt.is_empty() { &[0u8; 32][..] } else { salt };
+    let s = if salt.is_empty() {
+        &[0u8; 32][..]
+    } else {
+        salt
+    };
     hmac_sha256_bytes(s, ikm)
 }
 
@@ -396,9 +415,12 @@ fn poly1305_mac(otk: &[u8; 32], msg: &[u8]) -> [u8; 16] {
         h1 += ((lo >> 44) | (hi << 20)) & 0xfff_ffff_ffff;
         h2 += (hi >> 24) | (top << 40);
 
-        let d0 = (h0 as u128) * (r0 as u128) + (h1 as u128) * (s2 as u128) + (h2 as u128) * (s1 as u128);
-        let d1 = (h0 as u128) * (r1 as u128) + (h1 as u128) * (r0 as u128) + (h2 as u128) * (s2 as u128);
-        let d2 = (h0 as u128) * (r2 as u128) + (h1 as u128) * (r1 as u128) + (h2 as u128) * (r0 as u128);
+        let d0 =
+            (h0 as u128) * (r0 as u128) + (h1 as u128) * (s2 as u128) + (h2 as u128) * (s1 as u128);
+        let d1 =
+            (h0 as u128) * (r1 as u128) + (h1 as u128) * (r0 as u128) + (h2 as u128) * (s2 as u128);
+        let d2 =
+            (h0 as u128) * (r2 as u128) + (h1 as u128) * (r1 as u128) + (h2 as u128) * (r0 as u128);
 
         let c0 = d0 >> 44;
         h0 = (d0 as u64) & 0xfff_ffff_ffff;
@@ -521,10 +543,16 @@ pub fn parse_tls_record(raw: &[u8]) -> Result<(TlsRecord, usize), String> {
     let legacy_version = u16::from_be_bytes([raw[1], raw[2]]);
     let length = u16::from_be_bytes([raw[3], raw[4]]) as usize;
     if legacy_version != 0x0303 && legacy_version != 0x0301 {
-        return Err(format!("TLS record invalid legacy version 0x{:04x}", legacy_version));
+        return Err(format!(
+            "TLS record invalid legacy version 0x{:04x}",
+            legacy_version
+        ));
     }
     if length > MAX_TLS_RECORD_CIPHERTEXT {
-        return Err(format!("TLS record exceeds RFC 8446 max length: {}", length));
+        return Err(format!(
+            "TLS record exceeds RFC 8446 max length: {}",
+            length
+        ));
     }
     if raw.len() < 5 + length {
         return Err("TLS record truncated: payload shorter than declared length".into());
@@ -559,7 +587,13 @@ pub fn encrypt_tls13_record(
     inner.extend_from_slice(plaintext);
     inner.push(inner_type);
     let ct_len = (inner.len() + 16) as u16;
-    let aad = [CONTENT_TYPE_APPLICATION_DATA, 0x03, 0x03, (ct_len >> 8) as u8, (ct_len & 0xff) as u8];
+    let aad = [
+        CONTENT_TYPE_APPLICATION_DATA,
+        0x03,
+        0x03,
+        (ct_len >> 8) as u8,
+        (ct_len & 0xff) as u8,
+    ];
     let nonce = record_nonce(iv, seq);
     let (ct, tag) = chacha20_poly1305_seal(key, &nonce, &aad, &inner);
     let mut record = Vec::with_capacity(5 + ct.len() + 16);
@@ -577,7 +611,10 @@ pub fn decrypt_tls13_record(
 ) -> Result<(u8, Vec<u8>), String> {
     let (rec, _) = parse_tls_record(raw_record)?;
     if rec.content_type != CONTENT_TYPE_APPLICATION_DATA {
-        return Err(format!("Expected encrypted ApplicationData record, got {}", rec.content_type));
+        return Err(format!(
+            "Expected encrypted ApplicationData record, got {}",
+            rec.content_type
+        ));
     }
     if rec.payload.len() < 17 {
         return Err("Encrypted TLS 1.3 record too short".into());
@@ -597,7 +634,11 @@ pub fn decrypt_tls13_record(
 }
 
 /// Builds a compliant TLS 1.3 ClientHello (SNI + supported_versions=0x0304 + x25519 key_share).
-pub fn build_tls13_client_hello(server_name: &str, client_random: &[u8; 32], x25519_pub: &[u8; 32]) -> Vec<u8> {
+pub fn build_tls13_client_hello(
+    server_name: &str,
+    client_random: &[u8; 32],
+    x25519_pub: &[u8; 32],
+) -> Vec<u8> {
     let mut exts = Vec::new();
     // 1. SNI (0x0000)
     let name_bytes = server_name.as_bytes();
@@ -655,11 +696,17 @@ pub fn build_tls13_client_hello(server_name: &str, client_random: &[u8; 32], x25
 
 /// Validates that a ServerHello negotiates strictly TLS 1.3 (`supported_versions == 0x0304`)
 /// and rejects RFC 8446 §4.1.3 downgrade sentinels.
-pub fn validate_server_hello_no_downgrade(server_random: &[u8; 32], negotiated_version: u16) -> Result<(), String> {
+pub fn validate_server_hello_no_downgrade(
+    server_random: &[u8; 32],
+    negotiated_version: u16,
+) -> Result<(), String> {
     const DOWNGRADE_TLS12: [u8; 8] = [0x44, 0x4f, 0x57, 0x4e, 0x47, 0x52, 0x44, 0x01];
     const DOWNGRADE_TLS11: [u8; 8] = [0x44, 0x4f, 0x57, 0x4e, 0x47, 0x52, 0x44, 0x00];
     if negotiated_version != 0x0304 {
-        return Err(format!("TLS downgrade rejected: server negotiated 0x{:04x}", negotiated_version));
+        return Err(format!(
+            "TLS downgrade rejected: server negotiated 0x{:04x}",
+            negotiated_version
+        ));
     }
     if server_random[24..32] == DOWNGRADE_TLS12 || server_random[24..32] == DOWNGRADE_TLS11 {
         return Err("TLS 1.3 RFC 8446 §4.1.3 downgrade sentinel detected".into());
@@ -678,7 +725,7 @@ pub struct X509CertInfo {
     pub sha256_fingerprint: [u8; 32],
 }
 
-fn read_der_tlv<'a>(data: &'a [u8]) -> Result<(u8, &'a [u8], &'a [u8]), String> {
+fn read_der_tlv(data: &[u8]) -> Result<(u8, &[u8], &[u8]), String> {
     if data.len() < 2 {
         return Err("DER truncated: < 2 bytes".into());
     }
@@ -736,10 +783,10 @@ fn scan_der_for_san_and_cn(data: &[u8], depth: usize, out: &mut X509CertInfo) {
                             };
                             gn = grest;
                             // Context-specific tag 2 (0x82) = dNSName
-                            if gtag == 0x82 {
-                                if let Ok(name) = std::str::from_utf8(gval) {
-                                    out.san_dns_names.push(name.to_ascii_lowercase());
-                                }
+                            if gtag == 0x82
+                                && let Ok(name) = std::str::from_utf8(gval)
+                            {
+                                out.san_dns_names.push(name.to_ascii_lowercase());
                             }
                         }
                     }
@@ -747,10 +794,10 @@ fn scan_der_for_san_and_cn(data: &[u8], depth: usize, out: &mut X509CertInfo) {
                 }
             }
         } else if tag == 0x06 && val == OID_CN {
-            if let Ok((_t, cn_val, _)) = read_der_tlv(cur) {
-                if let Ok(cn) = std::str::from_utf8(cn_val) {
-                    out.subject_cn = Some(cn.to_ascii_lowercase());
-                }
+            if let Ok((_t, cn_val, _)) = read_der_tlv(cur)
+                && let Ok(cn) = std::str::from_utf8(cn_val)
+            {
+                out.subject_cn = Some(cn.to_ascii_lowercase());
             }
         } else if (tag & 0x20) != 0 {
             // Constructed tag (SEQUENCE, SET, context-specific)

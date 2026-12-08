@@ -1,6 +1,8 @@
 mod common;
 
-use common::{assert_compile_err, assert_parity_int, assert_parity_str, assert_runtime_err, make_temp_dir};
+use common::{
+    assert_compile_err, assert_parity_int, assert_parity_str, assert_runtime_err, make_temp_dir,
+};
 use std::fs;
 
 #[test]

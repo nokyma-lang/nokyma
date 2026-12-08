@@ -1,6 +1,6 @@
 //! # `nokyma-sftp` — Transferencia Segura Confinada con Verificación `.sha256`
 
-use nokyma_sec::{bytes_to_hex, constant_time_eq_bytes, sha256_bytes, FsCapData, NetCapData};
+use nokyma_sec::{FsCapData, NetCapData, bytes_to_hex, constant_time_eq_bytes, sha256_bytes};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -48,14 +48,14 @@ impl SftpCapData {
         let target = self.storage.resolve_confined(remote_path, false)?;
         let content = fs::read_to_string(&target)
             .map_err(|e| format!("Error sftp_get leyendo '{}': {}", remote_path, e))?;
-        if let Some(limit) = max_bytes {
-            if content.len() > limit {
-                return Err(format!(
-                    "Cuota de memoria excedida en SftpDownload: solicitó {} elementos (máximo permitido: {})",
-                    content.len(),
-                    limit
-                ));
-            }
+        if let Some(limit) = max_bytes
+            && content.len() > limit
+        {
+            return Err(format!(
+                "Cuota de memoria excedida en SftpDownload: solicitó {} elementos (máximo permitido: {})",
+                content.len(),
+                limit
+            ));
         }
         let sum_path = sha256_sidecar(&target);
         let expected_hex = fs::read_to_string(&sum_path).map_err(|_| {

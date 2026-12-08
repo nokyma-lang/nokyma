@@ -17,7 +17,11 @@ fn test_version_json_and_explain_all_8_languages() {
     let parsed = nokyma_json::parse_json_str(s.trim()).expect("valid JSON");
     assert!(s.contains("\"version\""));
     for l in Lang::ALL {
-        assert!(s.contains(&format!("\"{}\"", l.tag())), "missing lang {}", l.tag());
+        assert!(
+            s.contains(&format!("\"{}\"", l.tag())),
+            "missing lang {}",
+            l.tag()
+        );
         let exp = i18n::explain_json("NK1201", l).expect("explain NK1201");
         let v = nokyma_json::parse_json_str(&exp).expect("valid explain json");
         assert_eq!(v.kind_name(), "Object");
@@ -58,7 +62,11 @@ fn test_run_json_captures_stdout_and_reports_elapsed_and_localized_errors() {
         .args(["run", "--json", ok_file.to_str().unwrap()])
         .output()
         .expect("run --json");
-    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stdout = String::from_utf8(out.stdout).unwrap();
     let parsed = nokyma_json::parse_json_str(stdout.trim()).expect("single pure JSON line");
     assert_eq!(parsed.kind_name(), "Object");
@@ -77,7 +85,13 @@ fn test_run_json_captures_stdout_and_reports_elapsed_and_localized_errors() {
     .unwrap();
 
     let out_ja = Command::new(nokymac_bin())
-        .args(["--lang", "ja", "run", "--json", bad_contract.to_str().unwrap()])
+        .args([
+            "--lang",
+            "ja",
+            "run",
+            "--json",
+            bad_contract.to_str().unwrap(),
+        ])
         .output()
         .expect("run --json --lang ja");
     assert!(!out_ja.status.success());
@@ -94,7 +108,13 @@ fn test_run_json_captures_stdout_and_reports_elapsed_and_localized_errors() {
     )
     .unwrap();
     let out_fr = Command::new(nokymac_bin())
-        .args(["check", "--json", "--lang", "fr", bad_type.to_str().unwrap()])
+        .args([
+            "check",
+            "--json",
+            "--lang",
+            "fr",
+            bad_type.to_str().unwrap(),
+        ])
         .output()
         .expect("check --json --lang fr");
     assert!(!out_fr.status.success());
@@ -102,7 +122,11 @@ fn test_run_json_captures_stdout_and_reports_elapsed_and_localized_errors() {
     assert!(s_fr.contains("\"code\":\"NK1001\""), "got: {}", s_fr);
     assert!(s_fr.contains("\"lang\":\"fr\""), "got: {}", s_fr);
     assert!(s_fr.contains("attendu Int, trouvé String"), "got: {}", s_fr);
-    assert!(!s_fr.contains("Simple {"), "must pretty-print types, got: {}", s_fr);
+    assert!(
+        !s_fr.contains("Simple {"),
+        "must pretty-print types, got: {}",
+        s_fr
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }

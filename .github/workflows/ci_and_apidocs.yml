@@ -55,9 +55,16 @@ jobs:
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
+
+      - name: Enforce rustfmt & clippy (-D warnings) across workspace
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Run full test suite (Unit + Live PostgreSQL 16 + MongoDB 7 + Outbox CQRS)
         env:

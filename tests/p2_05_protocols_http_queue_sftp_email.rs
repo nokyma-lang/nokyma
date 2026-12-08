@@ -108,7 +108,10 @@ fn test_cola_multi_agente_reencolado_automatico_en_drop_y_dlq() {
         }
     "#;
 
-    assert_parity_str(source, "FALLO|OK:TAREA_LIMPIA|FALLO|VACIA|ack=1,req=1,dlq=1");
+    assert_parity_str(
+        source,
+        "FALLO|OK:TAREA_LIMPIA|FALLO|VACIA|ack=1,req=1,dlq=1",
+    );
 }
 
 #[test]
@@ -156,7 +159,11 @@ fn test_sftp_integridad_sha256_y_email_anti_exfiltracion_con_interface() {
     assert_parity_str(&ok_source, "lote_01.json|500|mails=1");
 
     // Si un intruso modifica el archivo en disco sin actualizar la firma SHA-256, sftp_get lo bloquea
-    fs::write(dir.join("sftp_vault").join("lote_01.json"), "{\"total\":999999}").unwrap();
+    fs::write(
+        dir.join("sftp_vault").join("lote_01.json"),
+        "{\"total\":999999}",
+    )
+    .unwrap();
     let tampered_sftp = format!(
         r#"
         fn main() -> String {{

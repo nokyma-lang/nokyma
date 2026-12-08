@@ -7,9 +7,11 @@ use nokymac::mcp::introspect::inspect_program;
 use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
 use nokymac::runtime::vm::Value;
 use nokymac::semantic::typecheck::TypeChecker;
-use nokymac::stdlib::json::{parse_json_str, JsonVal};
-use nokymac::stdlib::mongodb::bson::{decode_bson_doc, encode_bson_doc, json_to_bson, BsonVal};
-use nokymac::stdlib::postgres::scram::{base64_decode, base64_encode, pbkdf2_hmac_sha256, ScramClient};
+use nokymac::stdlib::json::{JsonVal, parse_json_str};
+use nokymac::stdlib::mongodb::bson::{BsonVal, decode_bson_doc, encode_bson_doc, json_to_bson};
+use nokymac::stdlib::postgres::scram::{
+    ScramClient, base64_decode, base64_encode, pbkdf2_hmac_sha256,
+};
 use std::net::TcpStream;
 use std::path::Path;
 use std::time::Duration;
@@ -20,7 +22,10 @@ fn test_bson_binario_roundtrip_y_orden_comandos_op_msg() {
     let parsed = parse_json_str(payload_json).expect("JSON válido");
     let cmd = vec![
         ("insert".to_string(), BsonVal::Str("pets_view".into())),
-        ("documents".to_string(), BsonVal::Arr(vec![json_to_bson(&parsed)])),
+        (
+            "documents".to_string(),
+            BsonVal::Arr(vec![json_to_bson(&parsed)]),
+        ),
         ("ordered".to_string(), BsonVal::Bool(true)),
         ("$db".to_string(), BsonVal::Str("petshop_cqrs".into())),
     ];
@@ -32,7 +37,10 @@ fn test_bson_binario_roundtrip_y_orden_comandos_op_msg() {
 
     let (decoded, used) = decode_bson_doc(&bytes).expect("Decodificación BSON válida");
     assert_eq!(used, bytes.len());
-    assert_eq!(decoded.get("insert"), Some(&JsonVal::Str("pets_view".into())));
+    assert_eq!(
+        decoded.get("insert"),
+        Some(&JsonVal::Str("pets_view".into()))
+    );
     assert_eq!(decoded.get("ordered"), Some(&JsonVal::Bool(true)));
 
     if let Some(JsonVal::Arr(docs)) = decoded.get("documents") {
@@ -67,11 +75,14 @@ fn test_scram_sha256_rfc5802_pbkdf2_y_base64() {
 
     // Rechazar servidor malicioso que altere el nonce del cliente
     let bad_srv = "r=NONCE_FALSO_123,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096";
-    assert!(client
-        .process_server_first("secret", "rOprNGfwEbeRWgbNEkqO", bad_srv)
-        .is_err());
+    assert!(
+        client
+            .process_server_first("secret", "rOprNGfwEbeRWgbNEkqO", bad_srv)
+            .is_err()
+    );
 
-    let ok_srv = "r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096";
+    let ok_srv =
+        "r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096";
     let (client_final, srv_sig) = client
         .process_server_first("pencil", "rOprNGfwEbeRWgbNEkqO", ok_srv)
         .expect("SCRAM válido");
@@ -156,23 +167,47 @@ fn test_petshop_modulos_compilan_e_introspect_detecta_perfil_capacidades() {
 
     let srv_manifest = inspect_program("demo/pet_shop/server.nk", &srv_ast);
     assert!(!srv_manifest.pure_computation);
-    assert!(srv_manifest.capabilities_minted.contains(&"EnvCap".to_string()));
-    assert!(srv_manifest.capabilities_minted.contains(&"NetCap".to_string()));
-    assert!(srv_manifest.capabilities_minted.contains(&"PgCap".to_string()));
-    assert!(srv_manifest.capabilities_minted.contains(&"MongoCap".to_string()));
-    assert!(srv_manifest.capabilities_required.contains(&"HttpReply".to_string()));
+    assert!(
+        srv_manifest
+            .capabilities_minted
+            .contains(&"EnvCap".to_string())
+    );
+    assert!(
+        srv_manifest
+            .capabilities_minted
+            .contains(&"NetCap".to_string())
+    );
+    assert!(
+        srv_manifest
+            .capabilities_minted
+            .contains(&"PgCap".to_string())
+    );
+    assert!(
+        srv_manifest
+            .capabilities_minted
+            .contains(&"MongoCap".to_string())
+    );
+    assert!(
+        srv_manifest
+            .capabilities_required
+            .contains(&"HttpReply".to_string())
+    );
 }
 
 fn db_services_available() -> bool {
     let pg_ep = std::env::var("PG_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:5432".into());
     let mongo_ep = std::env::var("MONGO_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:27017".into());
     let pg_ok = TcpStream::connect_timeout(
-        &pg_ep.parse().unwrap_or_else(|_| "127.0.0.1:5432".parse().unwrap()),
+        &pg_ep
+            .parse()
+            .unwrap_or_else(|_| "127.0.0.1:5432".parse().unwrap()),
         Duration::from_millis(500),
     )
     .is_ok();
     let mongo_ok = TcpStream::connect_timeout(
-        &mongo_ep.parse().unwrap_or_else(|_| "127.0.0.1:27017".parse().unwrap()),
+        &mongo_ep
+            .parse()
+            .unwrap_or_else(|_| "127.0.0.1:27017".parse().unwrap()),
         Duration::from_millis(500),
     )
     .is_ok();
@@ -214,9 +249,17 @@ fn test_live_postgres_perceus_drop_rollback_y_petshop_cqrs_outbox_e2e() {
     };
 
     // 1. Perceus Drop ejecutó ROLLBACK real en PostgreSQL tras precio inválido (-50.0)
-    assert!(out.contains("GHOST_PG_LEN=0"), "Fallo rollback Perceus PgTx: {}", out);
+    assert!(
+        out.contains("GHOST_PG_LEN=0"),
+        "Fallo rollback Perceus PgTx: {}",
+        out
+    );
     // 2. Todos los eventos del Transactional Outbox fueron proyectados y marcados published=true
-    assert!(out.contains("PENDING_OUTBOX=0"), "Eventos pendientes en Outbox: {}", out);
+    assert!(
+        out.contains("PENDING_OUTBOX=0"),
+        "Eventos pendientes en Outbox: {}",
+        out
+    );
     // 3. Autenticación, consistencia eventual CQRS y ciclo CRUD completo
     assert!(out.contains("401:{\"error\":\"unauthorized_token\","));
     assert!(out.contains("400:{\"error\":\"invalid_domain_price_or_name_rolled_back\","));

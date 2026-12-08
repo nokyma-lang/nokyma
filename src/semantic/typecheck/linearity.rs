@@ -21,21 +21,20 @@ impl TypeChecker {
         env: &mut HashMap<String, VarBinding>,
         span: &Span,
     ) -> Result<(), TypeError> {
-        if let Expr::Variable(name) = expr {
-            if let Some(binding) = env.get_mut(name) {
-                if Self::is_unique_type(&binding.ty) {
-                    if binding.moved {
-                        return Err(TypeError {
-                            message: format!(
-                                "Error de linealidad (use-after-move): la variable '{}' ya fue consumida y no puede volver a moverse.",
-                                name
-                            ),
-                            span: span.clone(),
-                        });
-                    }
-                    binding.moved = true;
-                }
+        if let Expr::Variable(name) = expr
+            && let Some(binding) = env.get_mut(name)
+            && Self::is_unique_type(&binding.ty)
+        {
+            if binding.moved {
+                return Err(TypeError {
+                    message: format!(
+                        "Error de linealidad (use-after-move): la variable '{}' ya fue consumida y no puede volver a moverse.",
+                        name
+                    ),
+                    span: span.clone(),
+                });
             }
+            binding.moved = true;
         }
         Ok(())
     }
@@ -79,7 +78,9 @@ impl TypeChecker {
                 self.consume_spawn_captures(base, env, span)?;
                 self.consume_spawn_captures(index, env, span)?;
             }
-            Expr::Path { args: Some(args), .. } => {
+            Expr::Path {
+                args: Some(args), ..
+            } => {
                 for a in args {
                     self.consume_spawn_captures(a, env, span)?;
                 }
@@ -171,18 +172,17 @@ impl TypeChecker {
     ) -> Result<(), TypeError> {
         match expr {
             Expr::Variable(name) => {
-                if !bound.contains(&name.as_str()) {
-                    if let Some(binding) = outer_env.get(name) {
-                        if Self::is_unique_type(&binding.ty) {
-                            return Err(TypeError {
-                                message: format!(
-                                    "Error de linealidad: el closure no puede capturar la variable 'unique' '{}' porque un closure puede invocarse múltiples veces.",
-                                    name
-                                ),
-                                span: span.clone(),
-                            });
-                        }
-                    }
+                if !bound.contains(&name.as_str())
+                    && let Some(binding) = outer_env.get(name)
+                    && Self::is_unique_type(&binding.ty)
+                {
+                    return Err(TypeError {
+                        message: format!(
+                            "Error de linealidad: el closure no puede capturar la variable 'unique' '{}' porque un closure puede invocarse múltiples veces.",
+                            name
+                        ),
+                        span: span.clone(),
+                    });
                 }
             }
             Expr::Pipeline { left, right } | Expr::Binary { left, right, .. } => {
@@ -262,7 +262,12 @@ impl TypeChecker {
         for stmt in &block.statements {
             match &stmt.node {
                 Statement::Let { name, value, .. } => {
-                    self.forbid_unique_captures_in_lambda(value, outer_env, &local_bound, &stmt.span)?;
+                    self.forbid_unique_captures_in_lambda(
+                        value,
+                        outer_env,
+                        &local_bound,
+                        &stmt.span,
+                    )?;
                     local_bound.push(name.as_str());
                 }
                 Statement::Expr(e)
@@ -275,7 +280,12 @@ impl TypeChecker {
                     self.forbid_unique_captures_in_block(b, outer_env, &local_bound)?;
                 }
                 Statement::While { condition, body } => {
-                    self.forbid_unique_captures_in_lambda(condition, outer_env, &local_bound, &stmt.span)?;
+                    self.forbid_unique_captures_in_lambda(
+                        condition,
+                        outer_env,
+                        &local_bound,
+                        &stmt.span,
+                    )?;
                     self.forbid_unique_captures_in_block(body, outer_env, &local_bound)?;
                 }
                 Statement::Return(None) | Statement::Break | Statement::Continue => {}
@@ -291,18 +301,17 @@ impl TypeChecker {
         span: &Span,
     ) -> Result<(), TypeError> {
         for (name, before_binding) in before {
-            if !before_binding.moved {
-                if let Some(after_binding) = after.get(name) {
-                    if after_binding.moved {
-                        return Err(TypeError {
-                            message: format!(
-                                "Error de linealidad: la variable '{}' (unique) se consume dentro de un bucle 'while' y no estaría disponible en la siguiente iteración.",
-                                name
-                            ),
-                            span: span.clone(),
-                        });
-                    }
-                }
+            if !before_binding.moved
+                && let Some(after_binding) = after.get(name)
+                && after_binding.moved
+            {
+                return Err(TypeError {
+                    message: format!(
+                        "Error de linealidad: la variable '{}' (unique) se consume dentro de un bucle 'while' y no estaría disponible en la siguiente iteración.",
+                        name
+                    ),
+                    span: span.clone(),
+                });
             }
         }
         Ok(())
@@ -318,13 +327,12 @@ impl TypeChecker {
                 continue;
             }
             for (branch_env, diverges) in branches {
-                if !diverges {
-                    if let Some(b) = branch_env.get(name) {
-                        if b.moved {
-                            binding.moved = true;
-                            break;
-                        }
-                    }
+                if !diverges
+                    && let Some(b) = branch_env.get(name)
+                    && b.moved
+                {
+                    binding.moved = true;
+                    break;
                 }
             }
         }

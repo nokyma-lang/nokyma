@@ -95,19 +95,28 @@ fn main(entrante: String) -> Int {
     let payload_grande = Value::String(
         "{\"payload\":\"01234567890123456789012345678901234567890123456789\"}".into(),
     );
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").unwrap().clone();
-    let mut ir_vm = VirtualMachine::new(&ir).with_limits(tight_limits.clone());
-    assert!(ir_vm
-        .execute_function(&main_fn, vec![payload_grande.clone()])
-        .unwrap_err()
-        .contains("JsonParse"));
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .unwrap()
+        .clone();
+    let mut ir_vm = VirtualMachine::new(&ir).with_limits(tight_limits);
+    assert!(
+        ir_vm
+            .execute_function(&main_fn, vec![payload_grande.clone()])
+            .unwrap_err()
+            .contains("JsonParse")
+    );
 
     let compiled = BytecodeCompiler::compile_module(&ir).unwrap();
     let mut bc_vm = BytecodeVm::new(compiled).with_limits(tight_limits);
-    assert!(bc_vm
-        .execute_function("main", vec![payload_grande])
-        .unwrap_err()
-        .contains("JsonParse"));
+    assert!(
+        bc_vm
+            .execute_function("main", vec![payload_grande])
+            .unwrap_err()
+            .contains("JsonParse")
+    );
 
     // 4. Un módulo que opera con `borrow JsonDoc` sigue siendo 100% PURE_COMPUTATION
     let tokens = lexer::tokenize(src_dos).unwrap();
@@ -123,7 +132,9 @@ fn main(entrante: String) -> Int {
 fn test_live_pg_query_doc_y_pg_tx_query_doc_cero_reparseo() {
     let pg_ep = std::env::var("PG_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:5432".into());
     let pg_ok = TcpStream::connect_timeout(
-        &pg_ep.parse().unwrap_or_else(|_| "127.0.0.1:5432".parse().unwrap()),
+        &pg_ep
+            .parse()
+            .unwrap_or_else(|_| "127.0.0.1:5432".parse().unwrap()),
         Duration::from_millis(500),
     )
     .is_ok();

@@ -43,10 +43,17 @@ def measure_cmd(cmd: list[str], runs: int = 3, timeout_s: float = 60.0) -> dict:
     times_ms = []
     rss_kb_vals = []
     last_out = ""
+    has_gnu_time = os.path.isfile("/usr/bin/time")
     for _ in range(runs):
+        rss_file = None
+        run_cmd = cmd
+        if has_gnu_time:
+            fd, rss_file = tempfile.mkstemp(prefix="nk_rss_")
+            os.close(fd)
+            run_cmd = ["/usr/bin/time", "-f", "%M", "-o", rss_file, *cmd]
         t0 = time.perf_counter()
         proc = subprocess.Popen(
-            cmd,
+            run_cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -73,6 +80,18 @@ def measure_cmd(cmd: list[str], runs: int = 3, timeout_s: float = 60.0) -> dict:
         elapsed = (time.perf_counter() - t0) * 1000.0
         out_str = proc.stdout.read() if proc.stdout else ""
         err_str = proc.stderr.read() if proc.stderr else ""
+        if rss_file:
+            try:
+                raw_rss = Path(rss_file).read_text(encoding="utf-8").strip().splitlines()
+                if raw_rss and raw_rss[-1].isdigit():
+                    rss_kb = int(raw_rss[-1])
+            except Exception:
+                pass
+            finally:
+                try:
+                    os.unlink(rss_file)
+                except OSError:
+                    pass
         if timed_out:
             return {
                 "median_ms": None,

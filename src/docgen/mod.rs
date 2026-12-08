@@ -13,12 +13,12 @@ pub mod openapi;
 pub mod stdlib_doc;
 
 use crate::frontend::{lexer, parser};
-use crate::mcp::introspect::{inspect_program, ModuleManifest};
+use crate::mcp::introspect::{ModuleManifest, inspect_program};
 use doctest::verify_file_doctests;
 use llm_corpus::{render_llms_full_txt, render_llms_txt, render_training_jsonl};
 use openapi::{
-    collect_structs_from_program, extract_endpoints_from_program, render_openapi_json,
-    RestEndpointDoc,
+    RestEndpointDoc, collect_structs_from_program, extract_endpoints_from_program,
+    render_openapi_json,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -156,11 +156,15 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
         let display_name = file.to_string_lossy().replace('\\', "/");
         let source = fs::read_to_string(file)
             .map_err(|e| format!("nokymac doc: error leyendo '{}': {}", display_name, e))?;
-        let tokens = lexer::tokenize(&source)
-            .map_err(|(msg, _)| format!("nokymac doc: error léxico en '{}': {}", display_name, msg))?;
-        let prog = parser::Parser::new(tokens)
-            .parse_program()
-            .map_err(|e| format!("nokymac doc: error sintáctico en '{}': {}", display_name, e.message))?;
+        let tokens = lexer::tokenize(&source).map_err(|(msg, _)| {
+            format!("nokymac doc: error léxico en '{}': {}", display_name, msg)
+        })?;
+        let prog = parser::Parser::new(tokens).parse_program().map_err(|e| {
+            format!(
+                "nokymac doc: error sintáctico en '{}': {}",
+                display_name, e.message
+            )
+        })?;
 
         doctests_verified += verify_file_doctests(file, &prog)?;
         collect_structs_from_program(&prog, &mut known_structs);
@@ -173,8 +177,13 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
     let categories = collect_stdlib_categories();
     let stdlib_primitives: usize = categories.iter().map(|c| c.functions.len()).sum();
 
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("nokymac doc: no se pudo crear '{}': {}", out_dir.display(), e))?;
+    fs::create_dir_all(out_dir).map_err(|e| {
+        format!(
+            "nokymac doc: no se pudo crear '{}': {}",
+            out_dir.display(),
+            e
+        )
+    })?;
 
     let stdlib_md = render_stdlib_markdown();
     let modules_md = render_modules_markdown(&manifests, &endpoints);
@@ -207,8 +216,11 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
         .map_err(|e| format!("Error escribiendo openapi.json: {}", e))?;
     fs::write(out_dir.join("index.html"), portal_html)
         .map_err(|e| format!("Error escribiendo index.html: {}", e))?;
-    fs::write(out_dir.join("logo.jpeg"), include_bytes!("../../assets/logo.jpeg"))
-        .map_err(|e| format!("Error escribiendo logo.jpeg: {}", e))?;
+    fs::write(
+        out_dir.join("logo.jpeg"),
+        include_bytes!("../../assets/logo.jpeg"),
+    )
+    .map_err(|e| format!("Error escribiendo logo.jpeg: {}", e))?;
     fs::write(out_dir.join("llms.txt"), llms_txt)
         .map_err(|e| format!("Error escribiendo llms.txt: {}", e))?;
     fs::write(out_dir.join("llms-full.txt"), llms_full_txt)

@@ -21,7 +21,11 @@ fn p12_01_multithreaded_worker_pool_runs_identically_in_vm_and_native_aot_pthrea
     let compiled = BytecodeCompiler::compile_module(&ir).expect("compile bytecode");
     let mut vm = BytecodeVm::new(compiled);
     let vm_res = vm.execute_function("main", vec![]).expect("vm run");
-    assert!(matches!(vm_res, Value::Int(220)), "expected 220 in VM, got {:?}", vm_res);
+    assert!(
+        matches!(vm_res, Value::Int(220)),
+        "expected 220 in VM, got {:?}",
+        vm_res
+    );
 
     // 2. Compile to Native AOT C11 pthreads ELF and execute!
     let tmp_bin = std::env::temp_dir().join("nokyma_p12_01_worker_pool_aot");
@@ -71,11 +75,17 @@ fn main() -> Int {
     let compiled = BytecodeCompiler::compile_module(&ir).expect("compile");
     let mut vm = BytecodeVm::new(compiled);
     let vm_res = vm.execute_function("main", vec![]).expect("vm run");
-    assert!(matches!(vm_res, Value::Int(76)), "expected 76 in VM, got {:?}", vm_res);
+    assert!(
+        matches!(vm_res, Value::Int(76)),
+        "expected 76 in VM, got {:?}",
+        vm_res
+    );
 
     let tmp_bin = std::env::temp_dir().join("nokyma_p12_01_timeout_aot");
     codegen::compile_native_binary(&ir, &tmp_bin, None).expect("AOT timeout compile");
-    let out = Command::new(&tmp_bin).output().expect("execute AOT timeout");
+    let out = Command::new(&tmp_bin)
+        .output()
+        .expect("execute AOT timeout");
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "76");
     let _ = std::fs::remove_file(&tmp_bin);

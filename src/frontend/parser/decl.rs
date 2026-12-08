@@ -7,12 +7,12 @@ impl Parser {
         self.expect(Token::KwImport)?;
         if let Some(Token::StringLit(path)) = self.peek_token() {
             self.advance();
-            if let Some(Token::Ident(kw)) = self.peek_token() {
-                if kw == "as" {
-                    self.advance();
-                    let alias = self.expect_identifier()?;
-                    return Ok(format!("{} as {}", path, alias));
-                }
+            if let Some(Token::Ident(kw)) = self.peek_token()
+                && kw == "as"
+            {
+                self.advance();
+                let alias = self.expect_identifier()?;
+                return Ok(format!("{} as {}", path, alias));
             }
             Ok(path)
         } else {
@@ -37,7 +37,10 @@ impl Parser {
         Ok(generics)
     }
 
-    pub(super) fn parse_struct_decl(&mut self, docs: Vec<String>) -> Result<StructDecl, ParseError> {
+    pub(super) fn parse_struct_decl(
+        &mut self,
+        docs: Vec<String>,
+    ) -> Result<StructDecl, ParseError> {
         self.expect(Token::KwStruct)?;
         let name = self.expect_identifier()?;
         let generics = self.parse_optional_generic_params()?;
@@ -205,7 +208,10 @@ impl Parser {
         Ok(Variant { name, parameters })
     }
 
-    pub(super) fn parse_interface_decl(&mut self, docs: Vec<String>) -> Result<InterfaceDecl, ParseError> {
+    pub(super) fn parse_interface_decl(
+        &mut self,
+        docs: Vec<String>,
+    ) -> Result<InterfaceDecl, ParseError> {
         self.expect(Token::KwInterface)?;
         let name = self.expect_identifier()?;
         self.expect(Token::LBrace)?;

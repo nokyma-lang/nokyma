@@ -3,11 +3,11 @@ use crate::diagnostics::Diagnostic;
 use crate::frontend::ast::Program;
 use crate::frontend::{lexer, loader, parser};
 use crate::ir::{lower, perceus};
-use crate::runtime::bytecode::{disassemble, BytecodeCompiler, BytecodeVm};
+use crate::runtime::bytecode::{BytecodeCompiler, BytecodeVm, disassemble};
 use crate::runtime::vm::{Value, VmLimits};
 use crate::semantic::typecheck::TypeChecker;
 use crate::stdlib::core::format_value;
-use crate::stdlib::json::{escape_json_str, parse_json_str, JsonVal};
+use crate::stdlib::json::{JsonVal, escape_json_str, parse_json_str};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -43,7 +43,7 @@ pub fn handle_mcp_request_line(line: &str) -> Option<String> {
                 "null",
                 -32700,
                 "Parse error: se esperaba objeto JSON-RPC 2.0",
-            ))
+            ));
         }
     };
 
@@ -57,7 +57,11 @@ pub fn handle_mcp_request_line(line: &str) -> Option<String> {
         Some(JsonVal::Str(m)) => m.as_str(),
         _ => {
             return if has_id {
-                Some(jsonrpc_error(&id_json, -32600, "Invalid Request: falta 'method'"))
+                Some(jsonrpc_error(
+                    &id_json,
+                    -32600,
+                    "Invalid Request: falta 'method'",
+                ))
             } else {
                 None
             };
@@ -113,14 +117,30 @@ fn localized_diag_json(
         Some((c, a)) => (Some(c), a),
         None => (None, vec![]),
     };
-    Diagnostic::error_localized(phase, file, code, &cargs, raw_message, None, lang, source, span)
-        .to_json()
+    Diagnostic::error_localized(
+        phase,
+        file,
+        code,
+        &cargs,
+        raw_message,
+        None,
+        lang,
+        source,
+        span,
+    )
+    .to_json()
 }
 
 fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> String {
     let tool_name = match params.get("name") {
         Some(JsonVal::Str(n)) => n.as_str(),
-        _ => return jsonrpc_error(id_json, -32602, "Invalid params: falta 'name' en tools/call"),
+        _ => {
+            return jsonrpc_error(
+                id_json,
+                -32602,
+                "Invalid params: falta 'name' en tools/call",
+            );
+        }
     };
     let args = match params.get("arguments") {
         Some(JsonVal::Obj(a)) => a.clone(),
@@ -132,7 +152,8 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
         "nokyma_check" => match load_and_check(&args, lang) {
             Ok((label, _prog)) => (
                 false,
-                Diagnostic::ok_with_lang(&label, crate::i18n::check_ok_message(lang), lang).to_json(),
+                Diagnostic::ok_with_lang(&label, crate::i18n::check_ok_message(lang), lang)
+                    .to_json(),
             ),
             Err(diag_json) => (true, diag_json),
         },
@@ -150,13 +171,17 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
                 perceus::PerceusPass::transform_module(&mut ir);
                 match BytecodeCompiler::compile_module(&ir) {
                     Ok(compiled) => (false, disassemble(&compiled)),
-                    Err(e) => (true, format!("{{\"ok\":false,\"error\":{}}}", escape_json_str(&e))),
+                    Err(e) => (
+                        true,
+                        format!("{{\"ok\":false,\"error\":{}}}", escape_json_str(&e)),
+                    ),
                 }
             }
             Err(diag_json) => (true, diag_json),
         },
         "nokyma_explain" => match args.get("code") {
-            Some(JsonVal::Str(c)) => match crate::i18n::explain_json(&c.to_ascii_uppercase(), lang) {
+            Some(JsonVal::Str(c)) => match crate::i18n::explain_json(&c.to_ascii_uppercase(), lang)
+            {
                 Some(j) => (false, j),
                 None => (
                     true,
@@ -171,7 +196,14 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
                     .iter()
                     .map(|c| format!("\"{}\"", c))
                     .collect();
-                (false, format!("{{\"lang\":\"{}\",\"codes\":[{}]}}", lang.tag(), items.join(",")))
+                (
+                    false,
+                    format!(
+                        "{{\"lang\":\"{}\",\"codes\":[{}]}}",
+                        lang.tag(),
+                        items.join(",")
+                    ),
+                )
             }
         },
         "nokyma_run" => execute_sandboxed(&args, lang),
@@ -180,7 +212,7 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
                 id_json,
                 -32602,
                 &format!("Herramienta MCP desconocida: {}", unknown),
-            )
+            );
         }
     };
 
@@ -209,21 +241,43 @@ fn load_and_check(
         })?;
         let mut checker = TypeChecker::new();
         checker.check_program(&prog).map_err(|e| {
-            localized_diag_json("typecheck", path, e.message, lang, Some(&entry_src), Some(&e.span))
+            localized_diag_json(
+                "typecheck",
+                path,
+                e.message,
+                lang,
+                Some(&entry_src),
+                Some(&e.span),
+            )
         })?;
         return Ok((path.clone(), prog));
     }
 
     if let Some(JsonVal::Str(source)) = args.get("source") {
         let label = "<inline.nk>".to_string();
-        let tokens = lexer::tokenize(source)
-            .map_err(|(msg, sp)| localized_diag_json("lex", &label, msg, lang, Some(source), Some(&sp)))?;
+        let tokens = lexer::tokenize(source).map_err(|(msg, sp)| {
+            localized_diag_json("lex", &label, msg, lang, Some(source), Some(&sp))
+        })?;
         let prog = parser::Parser::new(tokens).parse_program().map_err(|err| {
-            localized_diag_json("parse", &label, err.message, lang, Some(source), Some(&err.span))
+            localized_diag_json(
+                "parse",
+                &label,
+                err.message,
+                lang,
+                Some(source),
+                Some(&err.span),
+            )
         })?;
         let mut checker = TypeChecker::new();
         checker.check_program(&prog).map_err(|e| {
-            localized_diag_json("typecheck", &label, e.message, lang, Some(source), Some(&e.span))
+            localized_diag_json(
+                "typecheck",
+                &label,
+                e.message,
+                lang,
+                Some(source),
+                Some(&e.span),
+            )
         })?;
         return Ok((label, prog));
     }
@@ -263,7 +317,7 @@ fn execute_sandboxed(args: &BTreeMap<String, JsonVal>, lang: crate::i18n::Lang) 
             return (
                 true,
                 "{\"ok\":false,\"phase\":\"link\",\"message\":\"No se encontró 'main'\"}".into(),
-            )
+            );
         }
     };
     let input_args = if main_fn.params.is_empty() {
@@ -277,8 +331,11 @@ fn execute_sandboxed(args: &BTreeMap<String, JsonVal>, lang: crate::i18n::Lang) 
         Err(e) => {
             return (
                 true,
-                format!("{{\"ok\":false,\"phase\":\"bytecode\",\"message\":{}}}", escape_json_str(&e)),
-            )
+                format!(
+                    "{{\"ok\":false,\"phase\":\"bytecode\",\"message\":{}}}",
+                    escape_json_str(&e)
+                ),
+            );
         }
     };
 

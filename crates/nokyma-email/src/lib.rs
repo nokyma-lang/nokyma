@@ -1,10 +1,10 @@
 //! # `nokyma-email` — Pasarela SMTP/Spool Anti-Exfiltración y Anti-CRLF
 
-use nokyma_sec::{bytes_to_hex, sha256_bytes, FsCapData, NetCapData};
+use nokyma_sec::{FsCapData, NetCapData, bytes_to_hex, sha256_bytes};
 use std::collections::HashSet;
 use std::fs;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub struct EmailCapData {
     pub smtp_endpoint: String,
@@ -48,7 +48,11 @@ impl EmailCapHandle {
             Some((local, dom)) if !local.is_empty() && !dom.is_empty() => (local, dom),
             _ => return Err(format!("Dirección de correo inválida: '{}'", to_addr)),
         };
-        if !self.0.allowed_domains.contains(&domain.to_ascii_lowercase()) {
+        if !self
+            .0
+            .allowed_domains
+            .contains(&domain.to_ascii_lowercase())
+        {
             return Err(format!(
                 "Violación EmailCap (anti-exfiltración): dominio destinatario '{}' no autorizado",
                 domain

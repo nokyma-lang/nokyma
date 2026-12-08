@@ -3,7 +3,6 @@ use nokymac::ir::{lower, perceus};
 use nokymac::runtime::vm;
 use nokymac::semantic::typecheck;
 
-
 /// Helper que lanza el pipeline completo de Nokyma para los tests
 fn run_nokyma(source: &str, input_tensor: i64) -> Result<vm::Value, String> {
     // 1. Lexer & Parser
@@ -46,7 +45,7 @@ fn test_camino_feliz_ejecucion_matematica() {
 
     // Ejecutamos con un Tensor válido (100)
     let result = run_nokyma(code, 100).expect("El pipeline falló en un caso válido");
-    
+
     // Verificamos que la VM calculó matemáticamente (100 + 10) * 42 = 4620
     if let vm::Value::Tensor(val) = result {
         assert_eq!(val, 4620, "El cálculo del pipeline en la VM es incorrecto");
@@ -106,11 +105,14 @@ fn test_memoria_perceus_reutilizacion_y_move() {
 
     // Ejecutamos con un Tensor válido (100)
     let result = run_nokyma(code, 100).expect("El pipeline falló en la ejecución del test Dup");
-    
-    // El cálculo del pipeline b = normalize(data) |> compute(42) 
+
+    // El cálculo del pipeline b = normalize(data) |> compute(42)
     // => (100 + 10) * 42 = 4620
     if let vm::Value::Tensor(val) = result {
-        assert_eq!(val, 4620, "El valor final tras reutilizar memoria no es correcto");
+        assert_eq!(
+            val, 4620,
+            "El valor final tras reutilizar memoria no es correcto"
+        );
     } else {
         panic!("El tipo de retorno no es un Tensor");
     }
@@ -141,7 +143,11 @@ fn test_struct_init_and_field_access_in_vm() {
     let mut ir = lowerer.lower_program(&program);
     perceus::PerceusPass::transform_module(&mut ir);
 
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main exists");
     let mut vm = vm::VirtualMachine::new(&ir);
     let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
 
@@ -162,8 +168,12 @@ fn test_if_else_branches_and_condition_typecheck() {
     "#;
 
     let tokens = lexer::tokenize(valid_source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
-    typecheck::TypeChecker::new().check_program(&program).expect("typecheck ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
+    typecheck::TypeChecker::new()
+        .check_program(&program)
+        .expect("typecheck ok");
 
     let invalid_cond = r#"
         fn bad() -> Int {
@@ -175,7 +185,9 @@ fn test_if_else_branches_and_condition_typecheck() {
     "#;
 
     let bad_tokens = lexer::tokenize(invalid_cond).expect("lex ok");
-    let bad_prog = parser::Parser::new(bad_tokens).parse_program().expect("parse ok");
+    let bad_prog = parser::Parser::new(bad_tokens)
+        .parse_program()
+        .expect("parse ok");
     let err = typecheck::TypeChecker::new().check_program(&bad_prog);
     assert!(err.is_err(), "condición no Bool debe fallar en TypeChecker");
 }
@@ -194,9 +206,14 @@ fn test_struct_init_missing_field_fails_typecheck() {
     "#;
 
     let tokens = lexer::tokenize(source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
     let err = typecheck::TypeChecker::new().check_program(&program);
-    assert!(err.is_err(), "faltar un campo obligatorio en StructInit debe fallar");
+    assert!(
+        err.is_err(),
+        "faltar un campo obligatorio en StructInit debe fallar"
+    );
 }
 
 #[test]
@@ -212,9 +229,14 @@ fn test_spawn_rejects_borrow_inside_struct_init() {
     "#;
 
     let tokens = lexer::tokenize(source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
     let err = typecheck::TypeChecker::new().check_program(&program);
-    assert!(err.is_err(), "spawn no puede capturar una variable borrow dentro de StructInit");
+    assert!(
+        err.is_err(),
+        "spawn no puede capturar una variable borrow dentro de StructInit"
+    );
 }
 
 #[test]
@@ -262,7 +284,10 @@ fn test_if_else_como_expresion_sin_return() {
 
     let res = run_nokyma(code, 100).expect("El if como expresión falló");
     if let vm::Value::Tensor(val) = res {
-        assert_eq!(val, 1100, "El cálculo final con el valor del if es incorrecto");
+        assert_eq!(
+            val, 1100,
+            "El cálculo final con el valor del if es incorrecto"
+        );
     } else {
         panic!("El tipo de retorno no es un Tensor");
     }
@@ -294,7 +319,11 @@ fn test_operadores_aritmeticos_y_logicos() {
     let mut ir = lowerer.lower_program(&program);
     perceus::PerceusPass::transform_module(&mut ir);
 
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main exists");
     let mut vm = vm::VirtualMachine::new(&ir);
     let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
 
@@ -326,14 +355,22 @@ fn test_llamadas_a_funciones_y_stack_frames() {
     "#;
 
     let tokens = lexer::tokenize(source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
-    typecheck::TypeChecker::new().check_program(&program).expect("typecheck ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
+    typecheck::TypeChecker::new()
+        .check_program(&program)
+        .expect("typecheck ok");
 
     let mut ir = lower::LoweringContext::new().lower_program(&program);
     perceus::PerceusPass::transform_module(&mut ir);
 
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
-    
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main exists");
+
     let mut vm = vm::VirtualMachine::new(&ir);
     let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
 
@@ -360,13 +397,21 @@ fn test_bucle_while_acumulador_y_perceus() {
     "#;
 
     let tokens = lexer::tokenize(source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
-    typecheck::TypeChecker::new().check_program(&program).expect("typecheck ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
+    typecheck::TypeChecker::new()
+        .check_program(&program)
+        .expect("typecheck ok");
 
     let mut ir = lower::LoweringContext::new().lower_program(&program);
     perceus::PerceusPass::transform_module(&mut ir);
 
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main exists");
     let mut vm = vm::VirtualMachine::new(&ir);
     let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
 
@@ -387,13 +432,21 @@ fn test_bucle_while_cero_iteraciones() {
     "#;
 
     let tokens = lexer::tokenize(source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
-    typecheck::TypeChecker::new().check_program(&program).expect("typecheck ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
+    typecheck::TypeChecker::new()
+        .check_program(&program)
+        .expect("typecheck ok");
 
     let mut ir = lower::LoweringContext::new().lower_program(&program);
     perceus::PerceusPass::transform_module(&mut ir);
 
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main exists");
     let mut vm = vm::VirtualMachine::new(&ir);
     let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
 
@@ -424,13 +477,21 @@ fn test_bucle_while_con_return_temprano_y_not() {
     "#;
 
     let tokens = lexer::tokenize(source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
-    typecheck::TypeChecker::new().check_program(&program).expect("typecheck ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
+    typecheck::TypeChecker::new()
+        .check_program(&program)
+        .expect("typecheck ok");
 
     let mut ir = lower::LoweringContext::new().lower_program(&program);
     perceus::PerceusPass::transform_module(&mut ir);
 
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main exists");
     let mut vm = vm::VirtualMachine::new(&ir);
     let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
 
@@ -449,9 +510,14 @@ fn test_bucle_while_condicion_no_bool_falla_typecheck() {
     "#;
 
     let tokens = lexer::tokenize(source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
     let err = typecheck::TypeChecker::new().check_program(&program);
-    assert!(err.is_err(), "La condición de 'while' no Bool debe fallar en TypeChecker");
+    assert!(
+        err.is_err(),
+        "La condición de 'while' no Bool debe fallar en TypeChecker"
+    );
 }
 
 #[test]
@@ -465,7 +531,9 @@ fn test_inmutabilidad_estricta_rechaza_reasignacion() {
     "#;
 
     let tokens = lexer::tokenize(source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
     let err = typecheck::TypeChecker::new()
         .check_program(&program)
         .expect_err("Reasignar una variable inmutable debe abortar la compilación");
@@ -486,7 +554,9 @@ fn test_inmutabilidad_parametro_rechaza_reasignacion() {
     "#;
 
     let tokens = lexer::tokenize(source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
     let err = typecheck::TypeChecker::new()
         .check_program(&program)
         .expect_err("Reasignar un parámetro sin mut debe abortar la compilación");
@@ -508,9 +578,14 @@ fn test_mutabilidad_valida_tipo_en_reasignacion() {
     "#;
 
     let tokens = lexer::tokenize(source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
     let err = typecheck::TypeChecker::new().check_program(&program);
-    assert!(err.is_err(), "Asignar Bool a una variable Int mutable debe fallar");
+    assert!(
+        err.is_err(),
+        "Asignar Bool a una variable Int mutable debe fallar"
+    );
 }
 
 #[test]
@@ -526,13 +601,21 @@ fn test_shadowing_y_mutabilidad_en_expresion_duplicada() {
     "#;
 
     let tokens = lexer::tokenize(source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
-    typecheck::TypeChecker::new().check_program(&program).expect("typecheck ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
+    typecheck::TypeChecker::new()
+        .check_program(&program)
+        .expect("typecheck ok");
 
     let mut ir = lower::LoweringContext::new().lower_program(&program);
     perceus::PerceusPass::transform_module(&mut ir);
 
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main exists");
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main exists");
     let mut vm = vm::VirtualMachine::new(&ir);
     let result = vm.execute_function(main_fn, vec![]).expect("vm ok");
 
@@ -553,7 +636,9 @@ fn test_spawn_dentro_de_while_rechaza_borrow() {
     "#;
 
     let tokens = lexer::tokenize(source).expect("lex ok");
-    let program = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let program = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
     let err = typecheck::TypeChecker::new()
         .check_program(&program)
         .expect_err("spawn con borrow dentro de while debe fallar");

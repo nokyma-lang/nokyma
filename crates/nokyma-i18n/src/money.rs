@@ -2,7 +2,7 @@
 
 use crate::locale::{CurrencyPosition, Locale};
 use crate::number::group_int_digits;
-use crate::plural::{plural_category, PluralCategory};
+use crate::plural::{PluralCategory, plural_category};
 use std::cmp::Ordering;
 
 /// Static ISO 4217 currency descriptor.
@@ -15,44 +15,234 @@ pub struct Currency {
 }
 
 pub static CURRENCIES: &[Currency] = &[
-    Currency { code: "USD", minor_digits: 2, default_symbol: "US$", narrow_symbol: "$" },
-    Currency { code: "EUR", minor_digits: 2, default_symbol: "€", narrow_symbol: "€" },
-    Currency { code: "GBP", minor_digits: 2, default_symbol: "£", narrow_symbol: "£" },
-    Currency { code: "JPY", minor_digits: 0, default_symbol: "¥", narrow_symbol: "¥" },
-    Currency { code: "CNY", minor_digits: 2, default_symbol: "CN¥", narrow_symbol: "¥" },
-    Currency { code: "MXN", minor_digits: 2, default_symbol: "MX$", narrow_symbol: "$" },
-    Currency { code: "BRL", minor_digits: 2, default_symbol: "R$", narrow_symbol: "R$" },
-    Currency { code: "CHF", minor_digits: 2, default_symbol: "CHF", narrow_symbol: "CHF" },
-    Currency { code: "INR", minor_digits: 2, default_symbol: "₹", narrow_symbol: "₹" },
-    Currency { code: "CAD", minor_digits: 2, default_symbol: "CA$", narrow_symbol: "$" },
-    Currency { code: "AUD", minor_digits: 2, default_symbol: "A$", narrow_symbol: "$" },
-    Currency { code: "SEK", minor_digits: 2, default_symbol: "kr", narrow_symbol: "kr" },
-    Currency { code: "NOK", minor_digits: 2, default_symbol: "kr", narrow_symbol: "kr" },
-    Currency { code: "DKK", minor_digits: 2, default_symbol: "kr", narrow_symbol: "kr" },
-    Currency { code: "PLN", minor_digits: 2, default_symbol: "zł", narrow_symbol: "zł" },
-    Currency { code: "CZK", minor_digits: 2, default_symbol: "Kč", narrow_symbol: "Kč" },
-    Currency { code: "HUF", minor_digits: 2, default_symbol: "Ft", narrow_symbol: "Ft" },
-    Currency { code: "KRW", minor_digits: 0, default_symbol: "₩", narrow_symbol: "₩" },
-    Currency { code: "CLP", minor_digits: 0, default_symbol: "CLP$", narrow_symbol: "$" },
-    Currency { code: "COP", minor_digits: 2, default_symbol: "COL$", narrow_symbol: "$" },
-    Currency { code: "ARS", minor_digits: 2, default_symbol: "ARS$", narrow_symbol: "$" },
-    Currency { code: "PEN", minor_digits: 2, default_symbol: "S/", narrow_symbol: "S/" },
-    Currency { code: "TRY", minor_digits: 2, default_symbol: "₺", narrow_symbol: "₺" },
-    Currency { code: "ZAR", minor_digits: 2, default_symbol: "R", narrow_symbol: "R" },
-    Currency { code: "HKD", minor_digits: 2, default_symbol: "HK$", narrow_symbol: "$" },
-    Currency { code: "SGD", minor_digits: 2, default_symbol: "S$", narrow_symbol: "$" },
-    Currency { code: "NZD", minor_digits: 2, default_symbol: "NZ$", narrow_symbol: "$" },
-    Currency { code: "RUB", minor_digits: 2, default_symbol: "₽", narrow_symbol: "₽" },
-    Currency { code: "KWD", minor_digits: 3, default_symbol: "KWD", narrow_symbol: "KWD" },
-    Currency { code: "BHD", minor_digits: 3, default_symbol: "BHD", narrow_symbol: "BHD" },
-    Currency { code: "JOD", minor_digits: 3, default_symbol: "JOD", narrow_symbol: "JOD" },
-    Currency { code: "TND", minor_digits: 3, default_symbol: "TND", narrow_symbol: "TND" },
-    Currency { code: "ILS", minor_digits: 2, default_symbol: "₪", narrow_symbol: "₪" },
-    Currency { code: "AED", minor_digits: 2, default_symbol: "AED", narrow_symbol: "AED" },
-    Currency { code: "SAR", minor_digits: 2, default_symbol: "SAR", narrow_symbol: "SAR" },
-    Currency { code: "THB", minor_digits: 2, default_symbol: "฿", narrow_symbol: "฿" },
-    Currency { code: "IDR", minor_digits: 2, default_symbol: "Rp", narrow_symbol: "Rp" },
-    Currency { code: "VND", minor_digits: 0, default_symbol: "₫", narrow_symbol: "₫" },
+    Currency {
+        code: "USD",
+        minor_digits: 2,
+        default_symbol: "US$",
+        narrow_symbol: "$",
+    },
+    Currency {
+        code: "EUR",
+        minor_digits: 2,
+        default_symbol: "€",
+        narrow_symbol: "€",
+    },
+    Currency {
+        code: "GBP",
+        minor_digits: 2,
+        default_symbol: "£",
+        narrow_symbol: "£",
+    },
+    Currency {
+        code: "JPY",
+        minor_digits: 0,
+        default_symbol: "¥",
+        narrow_symbol: "¥",
+    },
+    Currency {
+        code: "CNY",
+        minor_digits: 2,
+        default_symbol: "CN¥",
+        narrow_symbol: "¥",
+    },
+    Currency {
+        code: "MXN",
+        minor_digits: 2,
+        default_symbol: "MX$",
+        narrow_symbol: "$",
+    },
+    Currency {
+        code: "BRL",
+        minor_digits: 2,
+        default_symbol: "R$",
+        narrow_symbol: "R$",
+    },
+    Currency {
+        code: "CHF",
+        minor_digits: 2,
+        default_symbol: "CHF",
+        narrow_symbol: "CHF",
+    },
+    Currency {
+        code: "INR",
+        minor_digits: 2,
+        default_symbol: "₹",
+        narrow_symbol: "₹",
+    },
+    Currency {
+        code: "CAD",
+        minor_digits: 2,
+        default_symbol: "CA$",
+        narrow_symbol: "$",
+    },
+    Currency {
+        code: "AUD",
+        minor_digits: 2,
+        default_symbol: "A$",
+        narrow_symbol: "$",
+    },
+    Currency {
+        code: "SEK",
+        minor_digits: 2,
+        default_symbol: "kr",
+        narrow_symbol: "kr",
+    },
+    Currency {
+        code: "NOK",
+        minor_digits: 2,
+        default_symbol: "kr",
+        narrow_symbol: "kr",
+    },
+    Currency {
+        code: "DKK",
+        minor_digits: 2,
+        default_symbol: "kr",
+        narrow_symbol: "kr",
+    },
+    Currency {
+        code: "PLN",
+        minor_digits: 2,
+        default_symbol: "zł",
+        narrow_symbol: "zł",
+    },
+    Currency {
+        code: "CZK",
+        minor_digits: 2,
+        default_symbol: "Kč",
+        narrow_symbol: "Kč",
+    },
+    Currency {
+        code: "HUF",
+        minor_digits: 2,
+        default_symbol: "Ft",
+        narrow_symbol: "Ft",
+    },
+    Currency {
+        code: "KRW",
+        minor_digits: 0,
+        default_symbol: "₩",
+        narrow_symbol: "₩",
+    },
+    Currency {
+        code: "CLP",
+        minor_digits: 0,
+        default_symbol: "CLP$",
+        narrow_symbol: "$",
+    },
+    Currency {
+        code: "COP",
+        minor_digits: 2,
+        default_symbol: "COL$",
+        narrow_symbol: "$",
+    },
+    Currency {
+        code: "ARS",
+        minor_digits: 2,
+        default_symbol: "ARS$",
+        narrow_symbol: "$",
+    },
+    Currency {
+        code: "PEN",
+        minor_digits: 2,
+        default_symbol: "S/",
+        narrow_symbol: "S/",
+    },
+    Currency {
+        code: "TRY",
+        minor_digits: 2,
+        default_symbol: "₺",
+        narrow_symbol: "₺",
+    },
+    Currency {
+        code: "ZAR",
+        minor_digits: 2,
+        default_symbol: "R",
+        narrow_symbol: "R",
+    },
+    Currency {
+        code: "HKD",
+        minor_digits: 2,
+        default_symbol: "HK$",
+        narrow_symbol: "$",
+    },
+    Currency {
+        code: "SGD",
+        minor_digits: 2,
+        default_symbol: "S$",
+        narrow_symbol: "$",
+    },
+    Currency {
+        code: "NZD",
+        minor_digits: 2,
+        default_symbol: "NZ$",
+        narrow_symbol: "$",
+    },
+    Currency {
+        code: "RUB",
+        minor_digits: 2,
+        default_symbol: "₽",
+        narrow_symbol: "₽",
+    },
+    Currency {
+        code: "KWD",
+        minor_digits: 3,
+        default_symbol: "KWD",
+        narrow_symbol: "KWD",
+    },
+    Currency {
+        code: "BHD",
+        minor_digits: 3,
+        default_symbol: "BHD",
+        narrow_symbol: "BHD",
+    },
+    Currency {
+        code: "JOD",
+        minor_digits: 3,
+        default_symbol: "JOD",
+        narrow_symbol: "JOD",
+    },
+    Currency {
+        code: "TND",
+        minor_digits: 3,
+        default_symbol: "TND",
+        narrow_symbol: "TND",
+    },
+    Currency {
+        code: "ILS",
+        minor_digits: 2,
+        default_symbol: "₪",
+        narrow_symbol: "₪",
+    },
+    Currency {
+        code: "AED",
+        minor_digits: 2,
+        default_symbol: "AED",
+        narrow_symbol: "AED",
+    },
+    Currency {
+        code: "SAR",
+        minor_digits: 2,
+        default_symbol: "SAR",
+        narrow_symbol: "SAR",
+    },
+    Currency {
+        code: "THB",
+        minor_digits: 2,
+        default_symbol: "฿",
+        narrow_symbol: "฿",
+    },
+    Currency {
+        code: "IDR",
+        minor_digits: 2,
+        default_symbol: "Rp",
+        narrow_symbol: "Rp",
+    },
+    Currency {
+        code: "VND",
+        minor_digits: 0,
+        default_symbol: "₫",
+        narrow_symbol: "₫",
+    },
 ];
 
 /// Looks up an ISO 4217 currency by 3-letter code (case-insensitive).
@@ -165,14 +355,21 @@ pub fn money_parse(amount: &str, currency: &str) -> Result<Money, String> {
         .and_then(|v| v.checked_add(frac_val))
         .ok_or_else(|| format!("money amount overflow '{}'", amount))?;
     let signed = if neg { -total } else { total };
-    let minor = i64::try_from(signed).map_err(|_| format!("money amount out of i64 range '{}'", amount))?;
-    Ok(Money { minor, currency: cur })
+    let minor =
+        i64::try_from(signed).map_err(|_| format!("money amount out of i64 range '{}'", amount))?;
+    Ok(Money {
+        minor,
+        currency: cur,
+    })
 }
 
 /// Constructs [`Money`] directly from minor units and an ISO 4217 code.
 pub fn money_from_minor(minor: i64, currency: &str) -> Result<Money, String> {
     let cur = lookup_currency(currency)?;
-    Ok(Money { minor, currency: cur })
+    Ok(Money {
+        minor,
+        currency: cur,
+    })
 }
 
 fn ensure_same_currency(a: &Money, b: &Money) -> Result<(), String> {
@@ -283,7 +480,8 @@ pub fn money_mul(m: &Money, factor: &str) -> Result<Money, String> {
         .ok_or_else(|| "money multiplication overflow".to_string())?;
     let den = pow10_i128(f_scale);
     let res = div_round_half_even(num, den);
-    let minor = i64::try_from(res).map_err(|_| "money multiplication result overflow".to_string())?;
+    let minor =
+        i64::try_from(res).map_err(|_| "money multiplication result overflow".to_string())?;
     Ok(Money {
         minor,
         currency: m.currency,
@@ -330,11 +528,7 @@ pub fn money_allocate(m: &Money, weights: &[u64]) -> Result<Vec<Money>, String> 
 
     let mut out = Vec::with_capacity(weights.len());
     for share in base_shares {
-        let signed = if neg {
-            -(share as i128)
-        } else {
-            share as i128
-        };
+        let signed = if neg { -(share as i128) } else { share as i128 };
         let minor = i64::try_from(signed).map_err(|_| "money allocation overflow".to_string())?;
         out.push(Money {
             minor,
@@ -388,11 +582,7 @@ pub fn money_to_decimal_string(m: &Money) -> String {
         let frac_p = abs_v % scale;
         format!("{}.{:0width$}", int_p, frac_p, width = d)
     };
-    if neg {
-        format!("-{}", body)
-    } else {
-        body
-    }
+    if neg { format!("-{}", body) } else { body }
 }
 
 fn locale_currency_symbol(loc: &Locale, cur: &Currency) -> &'static str {
@@ -424,31 +614,106 @@ fn currency_display_name(lang: &str, code: &str, cat: PluralCategory) -> String 
     match (lang, code) {
         ("en", "USD") => if one { "US dollar" } else { "US dollars" }.into(),
         ("en", "EUR") => if one { "euro" } else { "euros" }.into(),
-        ("en", "GBP") => if one { "British pound" } else { "British pounds" }.into(),
+        ("en", "GBP") => if one {
+            "British pound"
+        } else {
+            "British pounds"
+        }
+        .into(),
         ("en", "JPY") => "Japanese yen".into(),
         ("en", "MXN") => if one { "Mexican peso" } else { "Mexican pesos" }.into(),
-        ("en", "BRL") => if one { "Brazilian real" } else { "Brazilian reals" }.into(),
+        ("en", "BRL") => if one {
+            "Brazilian real"
+        } else {
+            "Brazilian reals"
+        }
+        .into(),
         ("en", "CNY") => "Chinese yuan".into(),
         ("en", "INR") => if one { "Indian rupee" } else { "Indian rupees" }.into(),
         ("en", "CHF") => if one { "Swiss franc" } else { "Swiss francs" }.into(),
-        ("es", "USD") => if one { "dólar estadounidense" } else { "dólares estadounidenses" }.into(),
+        ("es", "USD") => if one {
+            "dólar estadounidense"
+        } else {
+            "dólares estadounidenses"
+        }
+        .into(),
         ("es", "EUR") => if one { "euro" } else { "euros" }.into(),
-        ("es", "GBP") => if one { "libra esterlina" } else { "libras esterlinas" }.into(),
-        ("es", "JPY") => if one { "yen japonés" } else { "yenes japoneses" }.into(),
-        ("es", "MXN") => if one { "peso mexicano" } else { "pesos mexicanos" }.into(),
-        ("es", "BRL") => if one { "real brasileño" } else { "reales brasileños" }.into(),
+        ("es", "GBP") => if one {
+            "libra esterlina"
+        } else {
+            "libras esterlinas"
+        }
+        .into(),
+        ("es", "JPY") => if one {
+            "yen japonés"
+        } else {
+            "yenes japoneses"
+        }
+        .into(),
+        ("es", "MXN") => if one {
+            "peso mexicano"
+        } else {
+            "pesos mexicanos"
+        }
+        .into(),
+        ("es", "BRL") => if one {
+            "real brasileño"
+        } else {
+            "reales brasileños"
+        }
+        .into(),
         ("es", "CNY") => if one { "yuan chino" } else { "yuanes chinos" }.into(),
         ("es", "INR") => if one { "rupia india" } else { "rupias indias" }.into(),
-        ("es", "CHF") => if one { "franco suizo" } else { "francos suizos" }.into(),
-        ("fr", "USD") => if one { "dollar des États-Unis" } else { "dollars des États-Unis" }.into(),
+        ("es", "CHF") => if one {
+            "franco suizo"
+        } else {
+            "francos suizos"
+        }
+        .into(),
+        ("fr", "USD") => if one {
+            "dollar des États-Unis"
+        } else {
+            "dollars des États-Unis"
+        }
+        .into(),
         ("fr", "EUR") => if one { "euro" } else { "euros" }.into(),
-        ("fr", "GBP") => if one { "livre sterling" } else { "livres sterling" }.into(),
+        ("fr", "GBP") => if one {
+            "livre sterling"
+        } else {
+            "livres sterling"
+        }
+        .into(),
         ("fr", "JPY") => if one { "yen japonais" } else { "yens japonais" }.into(),
-        ("fr", "MXN") => if one { "peso mexicain" } else { "pesos mexicains" }.into(),
-        ("fr", "BRL") => if one { "réal brésilien" } else { "réals brésiliens" }.into(),
-        ("fr", "CNY") => if one { "yuan renminbi chinois" } else { "yuans renminbi chinois" }.into(),
-        ("fr", "INR") => if one { "roupie indienne" } else { "roupies indiennes" }.into(),
-        ("fr", "CHF") => if one { "franc suisse" } else { "francs suisses" }.into(),
+        ("fr", "MXN") => if one {
+            "peso mexicain"
+        } else {
+            "pesos mexicains"
+        }
+        .into(),
+        ("fr", "BRL") => if one {
+            "réal brésilien"
+        } else {
+            "réals brésiliens"
+        }
+        .into(),
+        ("fr", "CNY") => if one {
+            "yuan renminbi chinois"
+        } else {
+            "yuans renminbi chinois"
+        }
+        .into(),
+        ("fr", "INR") => if one {
+            "roupie indienne"
+        } else {
+            "roupies indiennes"
+        }
+        .into(),
+        ("fr", "CHF") => if one {
+            "franc suisse"
+        } else {
+            "francs suisses"
+        }
+        .into(),
         ("de", "USD") => "US-Dollar".into(),
         ("de", "EUR") => "Euro".into(),
         ("de", "GBP") => "Britisches Pfund".into(),
@@ -456,26 +721,101 @@ fn currency_display_name(lang: &str, code: &str, cat: PluralCategory) -> String 
         ("de", "MXN") => "Mexikanischer Peso".into(),
         ("de", "BRL") => "Brasilianischer Real".into(),
         ("de", "CNY") => "Renminbi Yuan".into(),
-        ("de", "INR") => if one { "Indische Rupie" } else { "Indische Rupien" }.into(),
+        ("de", "INR") => if one {
+            "Indische Rupie"
+        } else {
+            "Indische Rupien"
+        }
+        .into(),
         ("de", "CHF") => "Schweizer Franken".into(),
-        ("pt", "USD") => if one { "dólar americano" } else { "dólares americanos" }.into(),
+        ("pt", "USD") => if one {
+            "dólar americano"
+        } else {
+            "dólares americanos"
+        }
+        .into(),
         ("pt", "EUR") => if one { "euro" } else { "euros" }.into(),
-        ("pt", "GBP") => if one { "libra esterlina" } else { "libras esterlinas" }.into(),
-        ("pt", "JPY") => if one { "iene japonês" } else { "ienes japoneses" }.into(),
-        ("pt", "MXN") => if one { "peso mexicano" } else { "pesos mexicanos" }.into(),
-        ("pt", "BRL") => if one { "real brasileiro" } else { "reais brasileiros" }.into(),
-        ("pt", "CNY") => if one { "yuan chinês" } else { "yuans chineses" }.into(),
-        ("pt", "INR") => if one { "rúpia indiana" } else { "rúpias indianas" }.into(),
-        ("pt", "CHF") => if one { "franco suíço" } else { "francos suíços" }.into(),
-        ("it", "USD") => if one { "dollaro statunitense" } else { "dollari statunitensi" }.into(),
+        ("pt", "GBP") => if one {
+            "libra esterlina"
+        } else {
+            "libras esterlinas"
+        }
+        .into(),
+        ("pt", "JPY") => if one {
+            "iene japonês"
+        } else {
+            "ienes japoneses"
+        }
+        .into(),
+        ("pt", "MXN") => if one {
+            "peso mexicano"
+        } else {
+            "pesos mexicanos"
+        }
+        .into(),
+        ("pt", "BRL") => if one {
+            "real brasileiro"
+        } else {
+            "reais brasileiros"
+        }
+        .into(),
+        ("pt", "CNY") => if one {
+            "yuan chinês"
+        } else {
+            "yuans chineses"
+        }
+        .into(),
+        ("pt", "INR") => if one {
+            "rúpia indiana"
+        } else {
+            "rúpias indianas"
+        }
+        .into(),
+        ("pt", "CHF") => if one {
+            "franco suíço"
+        } else {
+            "francos suíços"
+        }
+        .into(),
+        ("it", "USD") => if one {
+            "dollaro statunitense"
+        } else {
+            "dollari statunitensi"
+        }
+        .into(),
         ("it", "EUR") => "euro".into(),
-        ("it", "GBP") => if one { "sterlina britannica" } else { "sterline britanniche" }.into(),
+        ("it", "GBP") => if one {
+            "sterlina britannica"
+        } else {
+            "sterline britanniche"
+        }
+        .into(),
         ("it", "JPY") => "yen giapponese".into(),
-        ("it", "MXN") => if one { "peso messicano" } else { "pesos messicani" }.into(),
-        ("it", "BRL") => if one { "real brasiliano" } else { "real brasiliani" }.into(),
+        ("it", "MXN") => if one {
+            "peso messicano"
+        } else {
+            "pesos messicani"
+        }
+        .into(),
+        ("it", "BRL") => if one {
+            "real brasiliano"
+        } else {
+            "real brasiliani"
+        }
+        .into(),
         ("it", "CNY") => "renminbi cinese".into(),
-        ("it", "INR") => if one { "rupia indiana" } else { "rupie indiane" }.into(),
-        ("it", "CHF") => if one { "franco svizzero" } else { "franchi svizzeri" }.into(),
+        ("it", "INR") => if one {
+            "rupia indiana"
+        } else {
+            "rupie indiane"
+        }
+        .into(),
+        ("it", "CHF") => if one {
+            "franco svizzero"
+        } else {
+            "franchi svizzeri"
+        }
+        .into(),
         ("ja", "USD") => "米ドル".into(),
         ("ja", "EUR") => "ユーロ".into(),
         ("ja", "GBP") => "英ポンド".into(),

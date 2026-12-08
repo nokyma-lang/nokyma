@@ -475,14 +475,31 @@ static void nk_sync_push(NkSyncScope* sc, pthread_t t) {
     sc->threads[sc->len++] = t;
 }
 
+static _Thread_local jmp_buf nk_task_jmp;
+static _Thread_local bool nk_task_jmp_active = false;
+static _Thread_local const char* nk_task_err = NULL;
+
 static void nk_sync_join_all(NkSyncScope* sc) {
+    const char* first_err = NULL;
     for (size_t i = 0; i < sc->len; i++) {
-        pthread_join(sc->threads[i], NULL);
+        void* ret = NULL;
+        pthread_join(sc->threads[i], &ret);
+        if (ret != NULL && first_err == NULL) {
+            first_err = (const char*)ret;
+        }
     }
     free(sc->threads);
     sc->threads = NULL;
     sc->len = 0;
     sc->cap = 0;
+    if (first_err != NULL) {
+        if (nk_task_jmp_active) {
+            nk_task_err = first_err;
+            longjmp(nk_task_jmp, 2);
+        }
+        fprintf(stderr, "Error propagado desde tarea AOT en sync: %s\n", first_err);
+        exit(2);
+    }
 }
 
 static inline NkVal nk_move(NkVal* slot) {
@@ -521,10 +538,6 @@ static void nk_trace_dump(void) {
     }
 }
 
-static _Thread_local jmp_buf nk_task_jmp;
-static _Thread_local bool nk_task_jmp_active = false;
-static _Thread_local const char* nk_task_err = NULL;
-
 static inline void nk_assert(bool cond, const char* msg) {
     if (!cond) {
         fprintf(stderr, "Violación de contrato AOT: %s\n", msg);
@@ -553,6 +566,10 @@ static bool nk_val_eq(NkVal a, NkVal b) {
 __attribute__((cold, noreturn))
 static void nk_trap_rt(const char* msg) {
     fprintf(stderr, "🚨 PANIC AOT C11: %s\n", msg);
+    if (nk_task_jmp_active) {
+        nk_task_err = msg;
+        longjmp(nk_task_jmp, 3);
+    }
     exit(3);
 }
 

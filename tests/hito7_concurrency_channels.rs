@@ -63,7 +63,10 @@ fn test_task_channel_spawn_sync_bidireccional() {
 
     let (val, stats) = compile_and_run(source, vec![]).expect("concurrencia bidireccional ok");
     assert!(matches!(val, vm::Value::Int(42)));
-    assert_eq!(stats.spawns, 1, "Debe haberse lanzado exactamente 1 hilo real");
+    assert_eq!(
+        stats.spawns, 1,
+        "Debe haberse lanzado exactamente 1 hilo real"
+    );
 }
 
 #[test]

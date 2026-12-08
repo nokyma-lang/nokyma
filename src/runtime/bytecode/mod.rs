@@ -25,5 +25,5 @@ pub mod opcodes;
 pub mod vm;
 
 pub use compiler::BytecodeCompiler;
-pub use opcodes::{disassemble, CompiledFunction, CompiledModule, OpCode};
+pub use opcodes::{CompiledFunction, CompiledModule, OpCode, disassemble};
 pub use vm::BytecodeVm;

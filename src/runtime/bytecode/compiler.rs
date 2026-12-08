@@ -67,10 +67,10 @@ impl BytecodeCompiler {
         }
         // If any Call targets a local variable (closure call), keep HashMap env for simplicity.
         for op in code.iter() {
-            if let OpCode::Call { name, .. } = op {
-                if var_names.contains(name.as_str()) {
-                    return 0;
-                }
+            if let OpCode::Call { name, .. } = op
+                && var_names.contains(name.as_str())
+            {
+                return 0;
             }
         }
 
@@ -225,10 +225,9 @@ impl FunctionCompiler {
             }
             IrStmt::Break => {
                 let (unwind_match, unwind_sync) = {
-                    let ctx = self
-                        .loop_stack
-                        .last()
-                        .ok_or_else(|| "'break' fuera de un bucle al compilar bytecode".to_string())?;
+                    let ctx = self.loop_stack.last().ok_or_else(|| {
+                        "'break' fuera de un bucle al compilar bytecode".to_string()
+                    })?;
                     (
                         self.match_depth.saturating_sub(ctx.match_depth),
                         self.sync_depth.saturating_sub(ctx.sync_depth),
@@ -247,10 +246,9 @@ impl FunctionCompiler {
             }
             IrStmt::Continue => {
                 let (target, unwind_match, unwind_sync) = {
-                    let ctx = self
-                        .loop_stack
-                        .last()
-                        .ok_or_else(|| "'continue' fuera de un bucle al compilar bytecode".to_string())?;
+                    let ctx = self.loop_stack.last().ok_or_else(|| {
+                        "'continue' fuera de un bucle al compilar bytecode".to_string()
+                    })?;
                     (
                         ctx.continue_target,
                         self.match_depth.saturating_sub(ctx.match_depth),
@@ -356,7 +354,7 @@ impl FunctionCompiler {
                     _ => {
                         return Err(
                             "Solo soportamos llamadas directas en el compilador de bytecode".into(),
-                        )
+                        );
                     }
                 };
                 for arg in args {

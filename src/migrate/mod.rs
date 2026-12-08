@@ -79,10 +79,7 @@ pub fn load_migrations(dir: &Path) -> Result<Vec<MigrationFile>, String> {
     let mut out = Vec::with_capacity(entries.len());
     for entry in entries {
         let path = entry.path();
-        let version = entry
-            .file_name()
-            .to_string_lossy()
-            .into_owned();
+        let version = entry.file_name().to_string_lossy().into_owned();
         let sql = fs::read_to_string(&path)
             .map_err(|e| format!("Failed reading migration '{}': {}", path.display(), e))?;
         let checksum = bytes_to_hex(&sha256_bytes(sql.as_bytes()));
@@ -110,11 +107,7 @@ pub fn ensure_migrations_table(pool: &PgCapData, table: &str) -> Result<(), Stri
 }
 
 fn validate_ident(name: &str) -> Result<(), String> {
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_')
-    {
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(format!("Invalid SQL identifier '{}'", name));
     }
     Ok(())
@@ -122,7 +115,10 @@ fn validate_ident(name: &str) -> Result<(), String> {
 
 fn fetch_applied(pool: &PgCapData, table: &str) -> Result<BTreeMap<String, String>, String> {
     ensure_migrations_table(pool, table)?;
-    let sql = format!("SELECT version, checksum FROM {} ORDER BY version ASC", table);
+    let sql = format!(
+        "SELECT version, checksum FROM {} ORDER BY version ASC",
+        table
+    );
     let rows = pool.query_rows_pooled(&sql, &[])?;
     let mut map = BTreeMap::new();
     for row in rows {
@@ -134,10 +130,10 @@ fn fetch_applied(pool: &PgCapData, table: &str) -> Result<BTreeMap<String, Strin
                     if let JsonVal::Str(s) = v {
                         ver = Some(s);
                     }
-                } else if k == "checksum" {
-                    if let JsonVal::Str(s) = v {
-                        sum = Some(s);
-                    }
+                } else if k == "checksum"
+                    && let JsonVal::Str(s) = v
+                {
+                    sum = Some(s);
                 }
             }
             if let (Some(v), Some(s)) = (ver, sum) {
@@ -211,23 +207,19 @@ pub fn migrate_verify(
 
 /// Applies all pending migrations inside individual linear PostgreSQL transactions (`PgTxHandle`).
 /// Any SQL error triggers an automatic RAII `ROLLBACK`, leaving the database completely consistent.
-pub fn migrate_up(
-    pool: &PgCapData,
-    dir: &Path,
-    table: &str,
-) -> Result<MigrateUpReport, String> {
+pub fn migrate_up(pool: &PgCapData, dir: &Path, table: &str) -> Result<MigrateUpReport, String> {
     let files = load_migrations(dir)?;
     let applied_map = fetch_applied(pool, table)?;
 
     // First verify all already-applied migrations match their recorded SHA-256 checksum
     for f in &files {
-        if let Some(db_sum) = applied_map.get(&f.version) {
-            if db_sum != &f.checksum {
-                return Err(format!(
-                    "Checksum mismatch for already-applied migration '{}': expected {}, found {}",
-                    f.version, db_sum, f.checksum
-                ));
-            }
+        if let Some(db_sum) = applied_map.get(&f.version)
+            && db_sum != &f.checksum
+        {
+            return Err(format!(
+                "Checksum mismatch for already-applied migration '{}': expected {}, found {}",
+                f.version, db_sum, f.checksum
+            ));
         }
     }
 
@@ -242,10 +234,9 @@ pub fn migrate_up(
 
         let tx = pool.begin_tx()?;
         {
-            let mut guard = tx
-                .0
-                .lock()
-                .map_err(|_| "PgTx mutex poisoned during migration".to_string())?;
+            let mut guard =
+                tx.0.lock()
+                    .map_err(|_| "PgTx mutex poisoned during migration".to_string())?;
             let conn = guard
                 .conn
                 .as_mut()
@@ -255,10 +246,7 @@ pub fn migrate_up(
             conn.simple_exec(&f.sql)
                 .map_err(|e| format!("Migration '{}' failed (rolled back): {}", f.version, e))?;
 
-            let insert_sql = format!(
-                "INSERT INTO {} (version, checksum) VALUES ($1, $2)",
-                table
-            );
+            let insert_sql = format!("INSERT INTO {} (version, checksum) VALUES ($1, $2)", table);
             conn.query_params(&insert_sql, &[f.version.clone(), f.checksum.clone()])
                 .map_err(|e| {
                     format!(

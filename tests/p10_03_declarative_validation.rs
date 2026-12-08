@@ -50,12 +50,28 @@ fn main() -> Int {
     // 2. OpenAPI 3.1 schema automatically includes format, minLength, maxLength, exclusiveMinimum, maximum
     generate_api_docs(&dir, &out_dir).expect("docgen failed");
     let openapi = fs::read_to_string(out_dir.join("openapi.json")).unwrap();
-    assert!(openapi.contains("\"format\":\"email\""), "openapi={}", openapi);
-    assert!(openapi.contains("\"format\":\"uuid\""), "openapi={}", openapi);
+    assert!(
+        openapi.contains("\"format\":\"email\""),
+        "openapi={}",
+        openapi
+    );
+    assert!(
+        openapi.contains("\"format\":\"uuid\""),
+        "openapi={}",
+        openapi
+    );
     assert!(openapi.contains("\"minLength\":2"), "openapi={}", openapi);
     assert!(openapi.contains("\"maxLength\":80"), "openapi={}", openapi);
-    assert!(openapi.contains("\"exclusiveMinimum\":0"), "openapi={}", openapi);
-    assert!(openapi.contains("\"maximum\":100000"), "openapi={}", openapi);
+    assert!(
+        openapi.contains("\"exclusiveMinimum\":0"),
+        "openapi={}",
+        openapi
+    );
+    assert!(
+        openapi.contains("\"maximum\":100000"),
+        "openapi={}",
+        openapi
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }

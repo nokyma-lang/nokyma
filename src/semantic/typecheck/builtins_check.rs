@@ -26,7 +26,9 @@ impl TypeChecker {
                         span: span.clone(),
                     }));
                 }
-                Some(Ok(TypeExpr::Channel(Box::new(Self::simple_type("Unknown")))))
+                Some(Ok(TypeExpr::Channel(Box::new(Self::simple_type(
+                    "Unknown",
+                )))))
             }
             "channel_bounded" => {
                 if args.len() != 1 {
@@ -38,14 +40,17 @@ impl TypeChecker {
                         span: span.clone(),
                     }));
                 }
-                let cap_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                let cap_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)
+                {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
                 if let Err(e) = self.expect_type(&Self::simple_type("Int"), &cap_ty, span) {
                     return Some(Err(e));
                 }
-                Some(Ok(TypeExpr::Channel(Box::new(Self::simple_type("Unknown")))))
+                Some(Ok(TypeExpr::Channel(Box::new(Self::simple_type(
+                    "Unknown",
+                )))))
             }
             "send" => Some(self.check_builtin_send(args, env, fn_return_type, loop_depth, span)),
             "recv" => Some(self.check_builtin_recv(args, env, fn_return_type, loop_depth, span)),
@@ -82,7 +87,8 @@ impl TypeChecker {
                 if let Err(e) = self.expect_type(&Self::simple_type("Int"), &ms_ty, span) {
                     return Some(Err(e));
                 }
-                let def_ty = match self.infer_expr(&args[2], env, fn_return_type, loop_depth, span) {
+                let def_ty = match self.infer_expr(&args[2], env, fn_return_type, loop_depth, span)
+                {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
@@ -107,7 +113,10 @@ impl TypeChecker {
             "map_set" => {
                 if args.len() != 3 {
                     return Some(Err(TypeError {
-                        message: format!("'map_set(map, key, value)' expects 3 arguments, got {}", args.len()),
+                        message: format!(
+                            "'map_set(map, key, value)' expects 3 arguments, got {}",
+                            args.len()
+                        ),
                         span: span.clone(),
                     }));
                 }
@@ -115,14 +124,16 @@ impl TypeChecker {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
-                let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span) {
+                let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)
+                {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
                 if let Err(e) = self.expect_type(&Self::simple_type("String"), &key_ty, span) {
                     return Some(Err(e));
                 }
-                let val_ty = match self.infer_expr(&args[2], env, fn_return_type, loop_depth, span) {
+                let val_ty = match self.infer_expr(&args[2], env, fn_return_type, loop_depth, span)
+                {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
@@ -135,7 +146,10 @@ impl TypeChecker {
             "map_get" | "map_get_or" => {
                 if args.len() != 3 {
                     return Some(Err(TypeError {
-                        message: format!("'map_get(map, key, default)' expects 3 arguments, got {}", args.len()),
+                        message: format!(
+                            "'map_get(map, key, default)' expects 3 arguments, got {}",
+                            args.len()
+                        ),
                         span: span.clone(),
                     }));
                 }
@@ -143,7 +157,8 @@ impl TypeChecker {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
-                let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span) {
+                let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)
+                {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
@@ -155,14 +170,18 @@ impl TypeChecker {
             "map_has" => {
                 if args.len() != 2 {
                     return Some(Err(TypeError {
-                        message: format!("'map_has(map, key)' expects 2 arguments, got {}", args.len()),
+                        message: format!(
+                            "'map_has(map, key)' expects 2 arguments, got {}",
+                            args.len()
+                        ),
                         span: span.clone(),
                     }));
                 }
                 if let Err(e) = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
                     return Some(Err(e));
                 }
-                let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span) {
+                let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)
+                {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
@@ -174,15 +193,20 @@ impl TypeChecker {
             "map_remove" => {
                 if args.len() != 2 {
                     return Some(Err(TypeError {
-                        message: format!("'map_remove(map, key)' expects 2 arguments, got {}", args.len()),
+                        message: format!(
+                            "'map_remove(map, key)' expects 2 arguments, got {}",
+                            args.len()
+                        ),
                         span: span.clone(),
                     }));
                 }
-                let map_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                let map_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)
+                {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
-                let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span) {
+                let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)
+                {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
@@ -254,14 +278,16 @@ impl TypeChecker {
                         span: span.clone(),
                     }));
                 }
-                let cond_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                let cond_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)
+                {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
                 if let Err(e) = self.expect_type(&cond_ty, &Self::simple_type("Bool"), span) {
                     return Some(Err(e));
                 }
-                let msg_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span) {
+                let msg_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)
+                {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
@@ -355,13 +381,9 @@ impl TypeChecker {
                     })),
                 }
             }
-            "http_json" => Some(self.check_builtin_http_json(
-                args,
-                env,
-                fn_return_type,
-                loop_depth,
-                span,
-            )),
+            "http_json" => {
+                Some(self.check_builtin_http_json(args, env, fn_return_type, loop_depth, span))
+            }
             _ => None,
         }
     }
@@ -449,7 +471,7 @@ impl TypeChecker {
                         other
                     ),
                     span: span.clone(),
-                })
+                });
             }
         };
 
@@ -481,7 +503,10 @@ impl TypeChecker {
     ) -> Result<TypeExpr, TypeError> {
         if args.len() != 1 {
             return Err(TypeError {
-                message: format!("'recv(canal)' espera 1 argumento, se pasaron {}", args.len()),
+                message: format!(
+                    "'recv(canal)' espera 1 argumento, se pasaron {}",
+                    args.len()
+                ),
                 span: span.clone(),
             });
         }

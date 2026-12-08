@@ -93,11 +93,7 @@ impl MatrixData {
                 self.rows, self.cols, rhs.rows, rhs.cols
             ));
         }
-        let backend = if self
-            .rows
-            .saturating_mul(self.cols)
-            .saturating_mul(rhs.cols)
-            >= 524_288
+        let backend = if self.rows.saturating_mul(self.cols).saturating_mul(rhs.cols) >= 524_288
             && self.rows >= 64
         {
             ComputeBackend::CpuParallelSimd
@@ -225,8 +221,7 @@ pub fn fma_row_4x(dst: &mut [f64], src: &[f64], scalar: f64) {
 #[inline]
 pub fn simd_sum_f64(slice: &[f64]) -> f64 {
     let mut acc = [0.0f64; 4];
-    let chunks = slice.chunks_exact(4);
-    let rem = chunks.remainder();
+    let (chunks, rem) = slice.as_chunks::<4>();
     for c in chunks {
         acc[0] += c[0];
         acc[1] += c[1];

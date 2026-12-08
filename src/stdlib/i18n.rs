@@ -6,7 +6,7 @@ use crate::runtime::vm::Value;
 use nokyma_i18n::{
     datetime::{self, DateStyle, TimeStyle},
     locale::resolve_locale,
-    message::{format_message, ArgValue},
+    message::{ArgValue, format_message},
     money::{self, MoneyStyle},
     negotiate::negotiate_language,
     number,
@@ -80,7 +80,9 @@ pub fn try_call_i18n(func_name: &str, args: &[Value]) -> Option<Result<Value, St
             }
             _ => Err("money_from_minor expects (Int, String)".into()),
         }),
-        "money_minor" => Some(borrow_money(args.first(), "money_minor").map(|m| Value::Int(m.minor()))),
+        "money_minor" => {
+            Some(borrow_money(args.first(), "money_minor").map(|m| Value::Int(m.minor())))
+        }
         "money_currency" => Some(
             borrow_money(args.first(), "money_currency")
                 .map(|m| Value::String(m.currency_code().into())),
@@ -107,13 +109,15 @@ pub fn try_call_i18n(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                 (Err(e), _) | (_, Err(e)) => Err(e),
             }
         }),
-        "money_mul" => Some(match (borrow_money(args.first(), "money_mul"), args.get(1)) {
-            (Ok(m), Some(Value::String(f))) => {
-                money::money_mul(&m, f).map(|res| Value::Handle(NativeHandle::Money(res)))
-            }
-            (Err(e), _) => Err(e),
-            _ => Err("money_mul expects (Money, String)".into()),
-        }),
+        "money_mul" => Some(
+            match (borrow_money(args.first(), "money_mul"), args.get(1)) {
+                (Ok(m), Some(Value::String(f))) => {
+                    money::money_mul(&m, f).map(|res| Value::Handle(NativeHandle::Money(res)))
+                }
+                (Err(e), _) => Err(e),
+                _ => Err("money_mul expects (Money, String)".into()),
+            },
+        ),
         "money_convert" => Some(
             match (
                 borrow_money(args.first(), "money_convert"),
@@ -153,20 +157,22 @@ pub fn try_call_i18n(func_name: &str, args: &[Value]) -> Option<Result<Value, St
             }
             _ => Err("i18n_format_int expects (String, Int)".into()),
         }),
-        "i18n_format_decimal" => Some(match (args.first(), args.get(1), args.get(2), args.get(3)) {
-            (
-                Some(Value::String(loc)),
-                Some(Value::Float(x)),
-                Some(Value::Int(min_f)),
-                Some(Value::Int(max_f)),
-            ) => Ok(Value::String(number::format_decimal(
-                resolve_locale(loc),
-                *x,
-                (*min_f).clamp(0, 12) as u8,
-                (*max_f).clamp(0, 12) as u8,
-            ))),
-            _ => Err("i18n_format_decimal expects (String, Float, Int, Int)".into()),
-        }),
+        "i18n_format_decimal" => Some(
+            match (args.first(), args.get(1), args.get(2), args.get(3)) {
+                (
+                    Some(Value::String(loc)),
+                    Some(Value::Float(x)),
+                    Some(Value::Int(min_f)),
+                    Some(Value::Int(max_f)),
+                ) => Ok(Value::String(number::format_decimal(
+                    resolve_locale(loc),
+                    *x,
+                    (*min_f).clamp(0, 12) as u8,
+                    (*max_f).clamp(0, 12) as u8,
+                ))),
+                _ => Err("i18n_format_decimal expects (String, Float, Int, Int)".into()),
+            },
+        ),
         "i18n_format_percent" => Some(match (args.first(), args.get(1), args.get(2)) {
             (Some(Value::String(loc)), Some(Value::Float(r)), Some(Value::Int(max_f))) => {
                 Ok(Value::String(number::format_percent(
@@ -186,36 +192,40 @@ pub fn try_call_i18n(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                 .map(|off| Value::String(datetime::format_iso8601(*ms, off))),
             _ => Err("i18n_format_iso8601 expects (Int, String)".into()),
         }),
-        "i18n_format_date" => Some(match (args.first(), args.get(1), args.get(2), args.get(3)) {
-            (
-                Some(Value::String(loc)),
-                Some(Value::Int(ms)),
-                Some(Value::String(tz)),
-                Some(Value::String(style)),
-            ) => datetime::format_date(resolve_locale(loc), *ms, tz, parse_date_style(style))
+        "i18n_format_date" => Some(
+            match (args.first(), args.get(1), args.get(2), args.get(3)) {
+                (
+                    Some(Value::String(loc)),
+                    Some(Value::Int(ms)),
+                    Some(Value::String(tz)),
+                    Some(Value::String(style)),
+                ) => datetime::format_date(resolve_locale(loc), *ms, tz, parse_date_style(style))
+                    .map(Value::String),
+                _ => Err("i18n_format_date expects (String, Int, String, String)".into()),
+            },
+        ),
+        "i18n_format_datetime" => Some(
+            match (args.first(), args.get(1), args.get(2), args.get(3)) {
+                (
+                    Some(Value::String(loc)),
+                    Some(Value::Int(ms)),
+                    Some(Value::String(tz)),
+                    Some(Value::String(style)),
+                ) => datetime::format_datetime(
+                    resolve_locale(loc),
+                    *ms,
+                    tz,
+                    parse_date_style(style),
+                    parse_time_style(style),
+                )
                 .map(Value::String),
-            _ => Err("i18n_format_date expects (String, Int, String, String)".into()),
-        }),
-        "i18n_format_datetime" => Some(match (args.first(), args.get(1), args.get(2), args.get(3)) {
-            (
-                Some(Value::String(loc)),
-                Some(Value::Int(ms)),
-                Some(Value::String(tz)),
-                Some(Value::String(style)),
-            ) => datetime::format_datetime(
-                resolve_locale(loc),
-                *ms,
-                tz,
-                parse_date_style(style),
-                parse_time_style(style),
-            )
-            .map(Value::String),
-            _ => Err("i18n_format_datetime expects (String, Int, String, String)".into()),
-        }),
+                _ => Err("i18n_format_datetime expects (String, Int, String, String)".into()),
+            },
+        ),
         "i18n_relative_time" => Some(match (args.first(), args.get(1)) {
-            (Some(Value::String(loc)), Some(Value::Int(delta))) => {
-                Ok(Value::String(datetime::relative_time(resolve_locale(loc), *delta)))
-            }
+            (Some(Value::String(loc)), Some(Value::Int(delta))) => Ok(Value::String(
+                datetime::relative_time(resolve_locale(loc), *delta),
+            )),
             _ => Err("i18n_relative_time expects (String, Int)".into()),
         }),
         "i18n_tz_offset" => Some(match (args.first(), args.get(1)) {
@@ -238,8 +248,14 @@ pub fn try_call_i18n(func_name: &str, args: &[Value]) -> Option<Result<Value, St
             ) => {
                 let parsed = match nokyma_json::parse_json_str(args_json) {
                     Ok(nokyma_json::JsonVal::Obj(map)) => map,
-                    Ok(_) => return Some(Err("i18n_format_message: args_json must be a JSON object".into())),
-                    Err(e) => return Some(Err(format!("i18n_format_message: invalid JSON: {}", e))),
+                    Ok(_) => {
+                        return Some(Err(
+                            "i18n_format_message: args_json must be a JSON object".into()
+                        ));
+                    }
+                    Err(e) => {
+                        return Some(Err(format!("i18n_format_message: invalid JSON: {}", e)));
+                    }
                 };
                 let owned: Vec<(String, ArgValue)> = parsed
                     .into_iter()
@@ -247,7 +263,8 @@ pub fn try_call_i18n(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                         let av = match v {
                             nokyma_json::JsonVal::Str(s) => ArgValue::Str(s),
                             nokyma_json::JsonVal::Num(f) => {
-                                if f.fract() == 0.0 && f >= i64::MIN as f64 && f <= i64::MAX as f64 {
+                                if f.fract() == 0.0 && f >= i64::MIN as f64 && f <= i64::MAX as f64
+                                {
                                     ArgValue::Int(f as i64)
                                 } else {
                                     ArgValue::Float(f)
@@ -277,7 +294,11 @@ pub fn try_call_i18n(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                         tags.push(s.as_str());
                     }
                 }
-                Ok(Value::String(negotiate_language(header, &tags, default_lang)))
+                Ok(Value::String(negotiate_language(
+                    header,
+                    &tags,
+                    default_lang,
+                )))
             }
             _ => Err("i18n_negotiate_lang expects (String, List[String], String)".into()),
         }),

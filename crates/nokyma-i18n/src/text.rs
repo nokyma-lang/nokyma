@@ -15,7 +15,11 @@ pub fn char_count(s: &str) -> usize {
 /// assert_eq!(upper("en", "istanbul"), "ISTANBUL");
 /// ```
 pub fn upper(lang: &str, s: &str) -> String {
-    let base = lang.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+    let base = lang
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if base == "tr" || base == "az" {
         let mut out = String::with_capacity(s.len());
         for ch in s.chars() {
@@ -35,7 +39,11 @@ pub fn upper(lang: &str, s: &str) -> String {
 
 /// Locale-aware lowercase conversion (handles Turkish/Azeri `I` -> `ı` and `İ` -> `i`).
 pub fn lower(lang: &str, s: &str) -> String {
-    let base = lang.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+    let base = lang
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if base == "tr" || base == "az" {
         let mut out = String::with_capacity(s.len());
         for ch in s.chars() {
@@ -127,7 +135,11 @@ fn spanish_primary_key(s: &str) -> Vec<u32> {
 /// Primary level is case- and accent-insensitive, except Spanish treats `ñ` as a distinct letter
 /// sorting after `n` and before `o`. Ties break deterministically by original codepoints.
 pub fn collate_cmp(lang: &str, a: &str, b: &str) -> Ordering {
-    let base = lang.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+    let base = lang
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     let ord = if base == "es" {
         spanish_primary_key(a).cmp(&spanish_primary_key(b))
     } else {

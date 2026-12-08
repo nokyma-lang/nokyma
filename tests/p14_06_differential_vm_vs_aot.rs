@@ -73,7 +73,10 @@ fn main() -> Int {
     return empty_len + ys.length * 10 + xs.length * 100 + map_get(m2, "a", 0) + map_get(m, "a", 0)
 }
 "#;
-    assert_eq!(run_triple_differential_int(collections_src, "collections"), 426);
+    assert_eq!(
+        run_triple_differential_int(collections_src, "collections"),
+        426
+    );
 
     // 3. Deterministic LCG property loop exercising 50 iterations across all 3 engines
     let prop_src = r#"

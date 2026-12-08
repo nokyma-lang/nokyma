@@ -13,10 +13,10 @@ use crate::docgen::stdlib_doc::collect_stdlib_categories;
 use crate::fmt::format_source;
 use crate::frontend::ast::TopLevelDecl;
 use crate::frontend::{lexer, parser};
-use crate::i18n::{help as explain_help, Lang};
+use crate::i18n::{Lang, help as explain_help};
 use crate::mcp::introspect::inspect_program;
 use crate::semantic::typecheck::TypeChecker;
-use nokyma_json::{escape_json_str, parse_json_str, JsonVal};
+use nokyma_json::{JsonVal, escape_json_str, parse_json_str};
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Write};
 
@@ -28,7 +28,11 @@ pub fn serve_stdio(lang: Lang) -> Result<(), String> {
 }
 
 /// Runs the LSP server over any `BufRead` / `Write` pair (used by both CLI and tests).
-pub fn serve_io<R: BufRead, W: Write>(mut reader: R, mut writer: W, lang: Lang) -> Result<(), String> {
+pub fn serve_io<R: BufRead, W: Write>(
+    mut reader: R,
+    mut writer: W,
+    lang: Lang,
+) -> Result<(), String> {
     let mut docs: HashMap<String, String> = HashMap::new();
     let mut shutdown_requested = false;
 
@@ -82,10 +86,10 @@ pub fn serve_io<R: BufRead, W: Write>(mut reader: R, mut writer: W, lang: Lang) 
                 }
             }
             "textDocument/didSave" => {
-                if let Some(uri) = extract_doc_uri(params) {
-                    if let Some(text) = docs.get(&uri).cloned() {
-                        publish_diagnostics(&mut writer, &uri, &text, &docs, lang)?;
-                    }
+                if let Some(uri) = extract_doc_uri(params)
+                    && let Some(text) = docs.get(&uri).cloned()
+                {
+                    publish_diagnostics(&mut writer, &uri, &text, &docs, lang)?;
                 }
             }
             "textDocument/didClose" => {
@@ -106,7 +110,8 @@ pub fn serve_io<R: BufRead, W: Write>(mut reader: R, mut writer: W, lang: Lang) 
             }
             "textDocument/definition" => {
                 if let Some(id) = id_raw {
-                    let def_json = handle_definition(params, &docs).unwrap_or_else(|| "null".into());
+                    let def_json =
+                        handle_definition(params, &docs).unwrap_or_else(|| "null".into());
                     write_lsp_response(&mut writer, &id, &def_json)?;
                 }
             }
@@ -181,7 +186,11 @@ fn write_lsp_message<W: Write>(writer: &mut W, payload: &str) -> Result<(), Stri
         .map_err(|e| format!("LSP write error: {}", e))
 }
 
-fn write_lsp_response<W: Write>(writer: &mut W, id_raw: &str, result_raw: &str) -> Result<(), String> {
+fn write_lsp_response<W: Write>(
+    writer: &mut W,
+    id_raw: &str,
+    result_raw: &str,
+) -> Result<(), String> {
     let payload = format!(
         r#"{{"jsonrpc":"2.0","id":{},"result":{}}}"#,
         id_raw, result_raw
@@ -205,7 +214,7 @@ fn json_val_to_raw(v: &JsonVal) -> String {
     }
 }
 
-fn get_obj<'a>(v: Option<&'a JsonVal>) -> Option<&'a std::collections::BTreeMap<String, JsonVal>> {
+fn get_obj(v: Option<&JsonVal>) -> Option<&std::collections::BTreeMap<String, JsonVal>> {
     match v {
         Some(JsonVal::Obj(m)) => Some(m),
         _ => None,
@@ -338,6 +347,7 @@ struct LoadedLspFile {
     program: crate::frontend::ast::Program,
 }
 
+#[allow(clippy::result_large_err)]
 fn load_lsp_program(
     uri: &str,
     source: &str,
@@ -348,6 +358,7 @@ fn load_lsp_program(
     let mut files = Vec::new();
     let mut visited = std::collections::HashSet::new();
 
+    #[allow(clippy::too_many_arguments, clippy::result_large_err)]
     fn walk(
         cur_uri: &str,
         cur_src: &str,
@@ -364,10 +375,30 @@ fn load_lsp_program(
             return Ok(());
         }
         let tokens = lexer::tokenize(cur_src).map_err(|(msg, span)| {
-            Diagnostic::error_localized("lex", cur_uri, None, &[], msg, None, lang, Some(cur_src), Some(&span))
+            Diagnostic::error_localized(
+                "lex",
+                cur_uri,
+                None,
+                &[],
+                msg,
+                None,
+                lang,
+                Some(cur_src),
+                Some(&span),
+            )
         })?;
         let prog = parser::Parser::new(tokens).parse_program().map_err(|e| {
-            Diagnostic::error_localized("parse", cur_uri, None, &[], e.message, None, lang, Some(cur_src), Some(&e.span))
+            Diagnostic::error_localized(
+                "parse",
+                cur_uri,
+                None,
+                &[],
+                e.message,
+                None,
+                lang,
+                Some(cur_src),
+                Some(&e.span),
+            )
         })?;
 
         files.push(LoadedLspFile {
@@ -383,8 +414,12 @@ fn load_lsp_program(
                         Some((p, a)) => (p.trim(), Some(a.trim())),
                         None => (raw.as_str(), None),
                     };
-                    if let Some((imp_uri, imp_src)) = resolve_import_source(cur_uri, rel_path, docs) {
-                        walk(&imp_uri, &imp_src, false, sub_alias, docs, lang, visited, merged, files)?;
+                    if let Some((imp_uri, imp_src)) = resolve_import_source(cur_uri, rel_path, docs)
+                    {
+                        walk(
+                            &imp_uri, &imp_src, false, sub_alias, docs, lang, visited, merged,
+                            files,
+                        )?;
                     }
                 }
                 TopLevelDecl::Test(_) if !is_root => {}
@@ -392,10 +427,14 @@ fn load_lsp_program(
                     if let Some(alias) = alias_opt {
                         match &mut decl.node {
                             TopLevelDecl::Fn(f) => {
-                                f.name = crate::semantic::typecheck::interfaces::mangle_method_name(alias, &f.name);
+                                f.name = crate::semantic::typecheck::interfaces::mangle_method_name(
+                                    alias, &f.name,
+                                );
                             }
                             TopLevelDecl::Task(t) => {
-                                t.name = crate::semantic::typecheck::interfaces::mangle_method_name(alias, &t.name);
+                                t.name = crate::semantic::typecheck::interfaces::mangle_method_name(
+                                    alias, &t.name,
+                                );
                             }
                             _ => {}
                         }
@@ -407,8 +446,23 @@ fn load_lsp_program(
         Ok(())
     }
 
-    walk(uri, source, true, None, docs, lang, &mut visited, &mut merged, &mut files)?;
-    Ok((crate::frontend::ast::Program { declarations: merged }, files))
+    walk(
+        uri,
+        source,
+        true,
+        None,
+        docs,
+        lang,
+        &mut visited,
+        &mut merged,
+        &mut files,
+    )?;
+    Ok((
+        crate::frontend::ast::Program {
+            declarations: merged,
+        },
+        files,
+    ))
 }
 
 fn check_document_diagnostics(
@@ -535,23 +589,19 @@ fn handle_hover(params: Option<&JsonVal>, docs: &HashMap<String, String>) -> Opt
                 }
             }
             for decl in &fobj.program.declarations {
-                if let TopLevelDecl::Struct(s) = &decl.node {
-                    if s.name == word {
-                        let fields: Vec<String> = s
-                            .fields
-                            .iter()
-                            .map(|f| f.name.clone())
-                            .collect();
-                        let md = format!(
-                            "```nokyma\nstruct {} {{ {} }}\n```",
-                            s.name,
-                            fields.join(", ")
-                        );
-                        return Some(format!(
-                            r#"{{"contents":{{"kind":"markdown","value":{}}}}}"#,
-                            escape_json_str(&md)
-                        ));
-                    }
+                if let TopLevelDecl::Struct(s) = &decl.node
+                    && s.name == word
+                {
+                    let fields: Vec<String> = s.fields.iter().map(|f| f.name.clone()).collect();
+                    let md = format!(
+                        "```nokyma\nstruct {} {{ {} }}\n```",
+                        s.name,
+                        fields.join(", ")
+                    );
+                    return Some(format!(
+                        r#"{{"contents":{{"kind":"markdown","value":{}}}}}"#,
+                        escape_json_str(&md)
+                    ));
                 }
             }
         }
@@ -580,11 +630,7 @@ fn byte_offset_to_line_col(source: &str, offset: usize) -> (usize, usize) {
     let clamped = offset.min(source.len());
     let prefix = &source[..clamped];
     let line = prefix.bytes().filter(|&b| b == b'\n').count();
-    let col = prefix
-        .rsplit('\n')
-        .next()
-        .map(|s| s.len())
-        .unwrap_or(0);
+    let col = prefix.rsplit('\n').next().map(|s| s.len()).unwrap_or(0);
     (line, col)
 }
 
@@ -655,14 +701,15 @@ fn handle_code_actions(
     let mut actions = Vec::new();
 
     // 1. Machine-applicable WorkspaceEdit quick-fixes from live diagnostics
-    if let Some(ref uri) = doc_uri {
-        if let Some(src) = docs.get(uri) {
-            for diag in check_document_diagnostics(uri, src, docs, lang) {
-                if let Some(fix) = diag.suggested_fix {
-                    let (sl, sc) = byte_offset_to_line_col(src, fix.span.start);
-                    let (el, ec) = byte_offset_to_line_col(src, fix.span.end);
-                    let title = format!("Quick Fix: insert `{}`", fix.replacement.trim());
-                    actions.push(format!(
+    if let Some(ref uri) = doc_uri
+        && let Some(src) = docs.get(uri)
+    {
+        for diag in check_document_diagnostics(uri, src, docs, lang) {
+            if let Some(fix) = diag.suggested_fix {
+                let (sl, sc) = byte_offset_to_line_col(src, fix.span.start);
+                let (el, ec) = byte_offset_to_line_col(src, fix.span.end);
+                let title = format!("Quick Fix: insert `{}`", fix.replacement.trim());
+                actions.push(format!(
                         r#"{{"title":{},"kind":"quickfix","edit":{{"changes":{{{}:[{{"range":{{"start":{{"line":{},"character":{}}},"end":{{"line":{},"character":{}}}}},"newText":{}}}]}}}}}}"#,
                         escape_json_str(&title),
                         escape_json_str(uri),
@@ -672,26 +719,24 @@ fn handle_code_actions(
                         ec,
                         escape_json_str(&fix.replacement),
                     ));
-                }
             }
         }
     }
 
     // 2. NKxxxx explanatory hints from client-provided context diagnostics
-    if let Some(ctx) = get_obj(p.get("context")) {
-        if let Some(JsonVal::Arr(diags)) = ctx.get("diagnostics") {
-            for d in diags {
-                if let JsonVal::Obj(m) = d {
-                    if let Some(code) = get_str(m, "code") {
-                        if let Some(h) = explain_help(code, &[], lang) {
-                            let title = format!("Explain {}: {}", code, h);
-                            actions.push(format!(
-                                r#"{{"title":{},"kind":"quickfix"}}"#,
-                                escape_json_str(&title)
-                            ));
-                        }
-                    }
-                }
+    if let Some(ctx) = get_obj(p.get("context"))
+        && let Some(JsonVal::Arr(diags)) = ctx.get("diagnostics")
+    {
+        for d in diags {
+            if let JsonVal::Obj(m) = d
+                && let Some(code) = get_str(m, "code")
+                && let Some(h) = explain_help(code, &[], lang)
+            {
+                let title = format!("Explain {}: {}", code, h);
+                actions.push(format!(
+                    r#"{{"title":{},"kind":"quickfix"}}"#,
+                    escape_json_str(&title)
+                ));
             }
         }
     }

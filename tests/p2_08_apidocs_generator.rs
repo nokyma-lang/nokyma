@@ -2,7 +2,7 @@ mod common;
 
 use common::make_temp_dir;
 use nokymac::docgen::generate_api_docs;
-use nokymac::stdlib::json::{parse_json_str, JsonVal};
+use nokymac::stdlib::json::{JsonVal, parse_json_str};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -61,12 +61,7 @@ fn test_cli_nokymac_doc_subcomando_end_to_end() {
     let exe = env!("CARGO_BIN_EXE_nokymac");
 
     let output = Command::new(exe)
-        .args([
-            "doc",
-            "--out",
-            out_dir.to_str().unwrap(),
-            "demo/pet_shop",
-        ])
+        .args(["doc", "--out", out_dir.to_str().unwrap(), "demo/pet_shop"])
         .output()
         .expect("Ejecución CLI nokymac doc");
 

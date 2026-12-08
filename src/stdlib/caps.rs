@@ -33,12 +33,9 @@ pub enum NativeHandle {
 impl fmt::Debug for NativeHandle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            NativeHandle::FsCap(c) => write!(
-                f,
-                "FsCap(root={:?}, ro={})",
-                c.root.display(),
-                c.read_only
-            ),
+            NativeHandle::FsCap(c) => {
+                write!(f, "FsCap(root={:?}, ro={})", c.root.display(), c.read_only)
+            }
             NativeHandle::NetCap(c) => write!(f, "NetCap({} endpoints)", c.allowed_endpoints.len()),
             NativeHandle::EnvCap(c) => write!(f, "EnvCap({} keys)", c.allowed_keys.len()),
             NativeHandle::ConfigCap(c) => write!(f, "ConfigCap(stage={})", c.stage),
@@ -94,28 +91,28 @@ pub fn try_call_caps(func_name: &str, args: &[Value]) -> Option<Result<Value, St
             Some(Value::Handle(NativeHandle::FsCap(cap))) => Ok(Value::Bool(cap.read_only)),
             _ => Err("fs_is_readonly espera (FsCap)".into()),
         }),
-        "net_sandbox" => Some(match args.first() {
-            Some(Value::List(items)) => {
-                let mut set = HashSet::with_capacity(items.len());
-                for item in items {
-                    match item {
-                        Value::String(ep) if !ep.trim().is_empty() => {
-                            set.insert(ep.trim().to_ascii_lowercase());
-                        }
-                        _ => {
-                            return Some(Err(
+        "net_sandbox" => {
+            Some(match args.first() {
+                Some(Value::List(items)) => {
+                    let mut set = HashSet::with_capacity(items.len());
+                    for item in items {
+                        match item {
+                            Value::String(ep) if !ep.trim().is_empty() => {
+                                set.insert(ep.trim().to_ascii_lowercase());
+                            }
+                            _ => return Some(Err(
                                 "net_sandbox: cada endpoint permitido debe ser un String no vacío"
                                     .into(),
-                            ))
+                            )),
                         }
                     }
+                    Ok(Value::Handle(NativeHandle::NetCap(Arc::new(NetCapData {
+                        allowed_endpoints: set,
+                    }))))
                 }
-                Ok(Value::Handle(NativeHandle::NetCap(Arc::new(NetCapData {
-                    allowed_endpoints: set,
-                }))))
-            }
-            _ => Err("net_sandbox espera (List[String])".into()),
-        }),
+                _ => Err("net_sandbox espera (List[String])".into()),
+            })
+        }
         "net_narrow" => Some(match (args.first(), args.get(1)) {
             (Some(Value::Handle(NativeHandle::NetCap(parent))), Some(Value::List(subset))) => {
                 let mut eps = Vec::with_capacity(subset.len());
@@ -137,28 +134,28 @@ pub fn try_call_caps(func_name: &str, args: &[Value]) -> Option<Result<Value, St
             }
             _ => Err("net_allows espera (NetCap, String)".into()),
         }),
-        "env_sandbox" => Some(match args.first() {
-            Some(Value::List(items)) => {
-                let mut keys = HashSet::with_capacity(items.len());
-                for item in items {
-                    match item {
-                        Value::String(k) if !k.trim().is_empty() => {
-                            keys.insert(k.trim().to_string());
-                        }
-                        _ => {
-                            return Some(Err(
+        "env_sandbox" => {
+            Some(match args.first() {
+                Some(Value::List(items)) => {
+                    let mut keys = HashSet::with_capacity(items.len());
+                    for item in items {
+                        match item {
+                            Value::String(k) if !k.trim().is_empty() => {
+                                keys.insert(k.trim().to_string());
+                            }
+                            _ => return Some(Err(
                                 "env_sandbox: cada nombre de variable debe ser un String no vacío"
                                     .into(),
-                            ))
+                            )),
                         }
                     }
+                    Ok(Value::Handle(NativeHandle::EnvCap(Arc::new(EnvCapData {
+                        allowed_keys: keys,
+                    }))))
                 }
-                Ok(Value::Handle(NativeHandle::EnvCap(Arc::new(EnvCapData {
-                    allowed_keys: keys,
-                }))))
-            }
-            _ => Err("env_sandbox espera (List[String])".into()),
-        }),
+                _ => Err("env_sandbox espera (List[String])".into()),
+            })
+        }
         "env_get_or" => Some(match (args.first(), args.get(1), args.get(2)) {
             (
                 Some(Value::Handle(NativeHandle::EnvCap(cap))),

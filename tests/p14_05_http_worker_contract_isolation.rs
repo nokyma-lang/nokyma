@@ -8,7 +8,10 @@ fn p14_05_http_worker_contract_violation_rolls_back_pgtx_sends_500_and_keeps_ser
     let pg_ep = std::env::var("PG_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:5432".into());
     if std::net::TcpStream::connect(&pg_ep).is_err() {
         if require_db {
-            panic!("REQUIRE_DB_TESTS=1 pero PostgreSQL no responde en {}", pg_ep);
+            panic!(
+                "REQUIRE_DB_TESTS=1 pero PostgreSQL no responde en {}",
+                pg_ep
+            );
         }
         eprintln!("Skipping p14_05: PostgreSQL unavailable at {}", pg_ep);
         return;

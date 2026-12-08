@@ -125,10 +125,7 @@ fn main() -> String {
         .output()
         .expect("Ejecución binario nativo");
     assert!(out.status.success());
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout).trim(),
-        "OK:42|MAT=126"
-    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "OK:42|MAT=126");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains("in_place_reuses=3"),

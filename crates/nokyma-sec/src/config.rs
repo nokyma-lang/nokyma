@@ -1,7 +1,7 @@
 //! Configuración empresarial Multi-Stage CI/CD (`ConfigCapData`).
 
 use crate::caps::{EnvCapData, FsCapData};
-use nokyma_json::{parse_json_str, JsonVal};
+use nokyma_json::{JsonVal, parse_json_str};
 use std::collections::BTreeMap;
 use std::fs;
 
@@ -81,10 +81,7 @@ fn apply_env_override_recursive(
         return Ok(false);
     }
     let head = segments[0];
-    let matched_key = node
-        .keys()
-        .find(|k| k.eq_ignore_ascii_case(head))
-        .cloned();
+    let matched_key = node.keys().find(|k| k.eq_ignore_ascii_case(head)).cloned();
 
     let Some(real_key) = matched_key else {
         return Ok(false);
@@ -101,7 +98,7 @@ fn apply_env_override_recursive(
                     return Err(format!(
                         "Error ConfigCap: override '{}' tiene valor '{}' pero se esperaba Bool (true/false)",
                         env_key, raw_val
-                    ))
+                    ));
                 }
             },
             JsonVal::Num(_) => {
@@ -119,7 +116,7 @@ fn apply_env_override_recursive(
                     real_key,
                     other.kind_name(),
                     env_key
-                ))
+                ));
             }
         };
         *target = coerced;
@@ -166,7 +163,7 @@ pub fn load_and_validate_stage_config(
                     return Err(format!(
                         "Error ConfigCap: '{}' debe tener un objeto JSON raíz",
                         stage_rel
-                    ))
+                    ));
                 }
             };
             merge_json_strict(&mut merged, overlay, "", stage)?;
@@ -182,14 +179,12 @@ pub fn load_and_validate_stage_config(
         let mut sorted_keys: Vec<&String> = ecap.allowed_keys.iter().collect();
         sorted_keys.sort();
         for env_key in sorted_keys {
-            if let Some(rest) = env_key.strip_prefix("NOKYMA_CFG__") {
-                if let Ok(val) = std::env::var(env_key) {
-                    if !val.is_empty() {
-                        let segments: Vec<&str> =
-                            rest.split("__").filter(|s| !s.is_empty()).collect();
-                        let _ = apply_env_override_recursive(&mut merged, &segments, &val, env_key)?;
-                    }
-                }
+            if let Some(rest) = env_key.strip_prefix("NOKYMA_CFG__")
+                && let Ok(val) = std::env::var(env_key)
+                && !val.is_empty()
+            {
+                let segments: Vec<&str> = rest.split("__").filter(|s| !s.is_empty()).collect();
+                let _ = apply_env_override_recursive(&mut merged, &segments, &val, env_key)?;
             }
         }
     }

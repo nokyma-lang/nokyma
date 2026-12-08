@@ -453,7 +453,10 @@ impl Parser {
     }
 
     fn is_lambda_ahead(&self) -> bool {
-        if !matches!(self.tokens.get(self.cursor).map(|t| &t.token), Some(Token::LParen)) {
+        if !matches!(
+            self.tokens.get(self.cursor).map(|t| &t.token),
+            Some(Token::LParen)
+        ) {
             return false;
         }
         let mut depth = 0usize;

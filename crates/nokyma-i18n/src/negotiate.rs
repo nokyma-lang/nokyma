@@ -28,12 +28,11 @@ pub fn parse_accept_language(header: &str) -> Vec<(String, f32)> {
         let mut q = 1.0f32;
         for param in segs {
             let p = param.trim();
-            if let Some(val) = p.strip_prefix("q=").or_else(|| p.strip_prefix("Q=")) {
-                if let Ok(parsed) = val.trim().parse::<f32>() {
-                    if parsed.is_finite() {
-                        q = parsed.clamp(0.0, 1.0);
-                    }
-                }
+            if let Some(val) = p.strip_prefix("q=").or_else(|| p.strip_prefix("Q="))
+                && let Ok(parsed) = val.trim().parse::<f32>()
+                && parsed.is_finite()
+            {
+                q = parsed.clamp(0.0, 1.0);
             }
         }
         if q > 0.0 {

@@ -35,14 +35,18 @@ pub fn render_llms_full_txt(
     out.push_str("## 1. Invariant Rules for Error-Free Nokyma (.nk) Code Generation\n");
     out.push_str("1. ZERO semicolons (`;`): statements are separated by newlines.\n");
     out.push_str("2. Immutable by default (`let x = 1`); use `let mut` for reassignment or `.push(...)`, and `let _ = expr` only for non-unique values (`NK1203` forbids discarding `unique` handles).\n");
-    out.push_str("3. Refined types bind `value`: `type PositivePrice = Float where value > 0.0`.\n");
+    out.push_str(
+        "3. Refined types bind `value`: `type PositivePrice = Float where value > 0.0`.\n",
+    );
     out.push_str("4. Perceus linear handles (`unique PgTx`, `unique KvTx`, `unique HttpReply`, `unique QueueMsg`, `unique Matrix`): early `return` without `commit`/`respond`/`ack` triggers `PERCEUS_DROP` for automatic SQL/KV `ROLLBACK`, HTTP 500, or requeue.\n");
     out.push_str("5. Typed HTTP/JSON replies: always use `reply |> http_json(status, MyStruct { ... })` (never hand-escaped JSON strings).\n");
     out.push_str("6. Multi-stage CI/CD config: use `ConfigCap` (`default.json` + `<stage>.json`) for stage parameters and `EnvCap` strictly for secrets.\n");
     out.push_str("7. Global i18n & exact money: never use `Float` for currency arithmetic; use `money_parse`/`money_mul`/`money_convert`/`money_format`, `ClockCap` (`clock_fixed` in tests), `i18n_format_date`, `i18n_format_message`, and `i18n_negotiate_lang`.\n");
     out.push_str("8. Localized diagnostics: run `nokymac --lang <en|es|fr|de|pt|it|ja|zh> check --json <file.nk>` or `nokymac explain <NKxxxx>`.\n\n");
 
-    out.push_str("## 2. Complete Stdlib Primitives Catalog (Named Signatures + Verified Examples)\n\n");
+    out.push_str(
+        "## 2. Complete Stdlib Primitives Catalog (Named Signatures + Verified Examples)\n\n",
+    );
     for cat in categories {
         out.push_str(&format!("### {}\n{}\n\n", cat.title, cat.description));
         for f in &cat.functions {
@@ -68,7 +72,11 @@ pub fn render_llms_full_txt(
 
     out.push_str("## 4. Manifiestos de Módulos de Referencia (.nk)\n\n");
     for m in manifests {
-        out.push_str(&format!("### {}\n```nokyma\n{}```\n\n", m.file, m.to_compact_text_with_docs()));
+        out.push_str(&format!(
+            "### {}\n```nokyma\n{}```\n\n",
+            m.file,
+            m.to_compact_text_with_docs()
+        ));
     }
 
     out

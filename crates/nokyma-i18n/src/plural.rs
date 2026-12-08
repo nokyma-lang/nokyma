@@ -75,7 +75,7 @@ pub fn plural_category(lang: &str, n_str: &str) -> PluralCategory {
         "es" => {
             if op.n == 1.0 && op.v == 0 {
                 PluralCategory::One
-            } else if op.i != 0 && op.i % 1_000_000 == 0 && op.v == 0 {
+            } else if op.i != 0 && op.i.is_multiple_of(1_000_000) && op.v == 0 {
                 PluralCategory::Many
             } else {
                 PluralCategory::Other
@@ -84,7 +84,7 @@ pub fn plural_category(lang: &str, n_str: &str) -> PluralCategory {
         "fr" => {
             if op.i == 0 || op.i == 1 {
                 PluralCategory::One
-            } else if op.i != 0 && op.i % 1_000_000 == 0 && op.v == 0 {
+            } else if op.i != 0 && op.i.is_multiple_of(1_000_000) && op.v == 0 {
                 PluralCategory::Many
             } else {
                 PluralCategory::Other
@@ -94,14 +94,14 @@ pub fn plural_category(lang: &str, n_str: &str) -> PluralCategory {
             if norm == "pt-pt" {
                 if op.i == 1 && op.v == 0 {
                     PluralCategory::One
-                } else if op.i != 0 && op.i % 1_000_000 == 0 && op.v == 0 {
+                } else if op.i != 0 && op.i.is_multiple_of(1_000_000) && op.v == 0 {
                     PluralCategory::Many
                 } else {
                     PluralCategory::Other
                 }
             } else if op.i == 0 || op.i == 1 {
                 PluralCategory::One
-            } else if op.i != 0 && op.i % 1_000_000 == 0 && op.v == 0 {
+            } else if op.i != 0 && op.i.is_multiple_of(1_000_000) && op.v == 0 {
                 PluralCategory::Many
             } else {
                 PluralCategory::Other
@@ -110,7 +110,7 @@ pub fn plural_category(lang: &str, n_str: &str) -> PluralCategory {
         "it" => {
             if op.i == 1 && op.v == 0 {
                 PluralCategory::One
-            } else if op.i != 0 && op.i % 1_000_000 == 0 && op.v == 0 {
+            } else if op.i != 0 && op.i.is_multiple_of(1_000_000) && op.v == 0 {
                 PluralCategory::Many
             } else {
                 PluralCategory::Other

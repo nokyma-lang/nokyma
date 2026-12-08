@@ -100,7 +100,7 @@ impl Parser {
                     return Err(ParseError {
                         message: "LValue inválido".into(),
                         span: start..self.previous_span().end,
-                    })
+                    });
                 }
             };
             return Ok(Spanned {

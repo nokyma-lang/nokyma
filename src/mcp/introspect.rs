@@ -204,17 +204,10 @@ fn summarize_params_and_caps(
 
     for p in params {
         let mut effective_ty = p.type_expr.clone();
-        if let (
-            Some(q),
-            TypeExpr::Simple {
-                qualifier: tq,
-                ..
-            },
-        ) = (&p.qualifier, &mut effective_ty)
+        if let (Some(q), TypeExpr::Simple { qualifier: tq, .. }) = (&p.qualifier, &mut effective_ty)
+            && tq.is_none()
         {
-            if tq.is_none() {
-                *tq = Some(q.clone());
-            }
+            *tq = Some(q.clone());
         }
         collect_caps_from_type(&effective_ty, &mut fn_caps);
         collect_caps_from_type(&effective_ty, global_caps);

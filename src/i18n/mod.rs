@@ -224,14 +224,14 @@ pub fn fill_template(template: &str, args: &[String]) -> String {
     let bytes = template.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'{' {
-            if let Some(end) = template[i + 1..].find('}') {
-                let inner = &template[i + 1..i + 1 + end];
-                if let Ok(idx) = inner.parse::<usize>() {
-                    out.push_str(args.get(idx).map(|s| s.as_str()).unwrap_or(""));
-                    i += end + 2;
-                    continue;
-                }
+        if bytes[i] == b'{'
+            && let Some(end) = template[i + 1..].find('}')
+        {
+            let inner = &template[i + 1..i + 1 + end];
+            if let Ok(idx) = inner.parse::<usize>() {
+                out.push_str(args.get(idx).map(|s| s.as_str()).unwrap_or(""));
+                i += end + 2;
+                continue;
             }
         }
         let ch = template[i..].chars().next().unwrap();
@@ -290,14 +290,14 @@ pub fn parse_rendered(code: &str, rendered: &str) -> Option<Vec<String>> {
     let mut rest = template.as_str();
     while let Some(pos) = rest.find('{') {
         let after = &rest[pos + 1..];
-        if let Some(end) = after.find('}') {
-            if let Ok(idx) = after[..end].parse::<usize>() {
-                cur.push_str(&rest[..pos]);
-                pieces.push(std::mem::take(&mut cur));
-                slots.push(idx);
-                rest = &after[end + 1..];
-                continue;
-            }
+        if let Some(end) = after.find('}')
+            && let Ok(idx) = after[..end].parse::<usize>()
+        {
+            cur.push_str(&rest[..pos]);
+            pieces.push(std::mem::take(&mut cur));
+            slots.push(idx);
+            rest = &after[end + 1..];
+            continue;
         }
         cur.push_str(&rest[..pos + 1]);
         rest = after;
@@ -311,7 +311,11 @@ pub fn parse_rendered(code: &str, rendered: &str) -> Option<Vec<String>> {
     for (k, slot) in slots.iter().enumerate() {
         let next_lit = &pieces[k + 1];
         let value_end = if next_lit.is_empty() {
-            if k + 1 == slots.len() { text.len() } else { return None }
+            if k + 1 == slots.len() {
+                text.len()
+            } else {
+                return None;
+            }
         } else if k + 1 == slots.len() {
             // Last literal must be a suffix of the remaining text.
             if !text.ends_with(next_lit.as_str()) {
@@ -378,7 +382,10 @@ pub fn classify_uncoded_runtime_with_args(raw: &str) -> (&'static str, Vec<Strin
         return ("NK2101", vec![rest.to_string()]);
     }
     let low = raw.to_lowercase();
-    if low.contains("división por cero") || low.contains("módulo por cero") || low.contains("division by zero") {
+    if low.contains("división por cero")
+        || low.contains("módulo por cero")
+        || low.contains("division by zero")
+    {
         return ("NK2401", vec![]);
     }
     if low.contains("fuera de rango") || low.contains("out of bounds") {
@@ -394,7 +401,12 @@ pub fn classify_uncoded_runtime_with_args(raw: &str) -> (&'static str, Vec<Strin
     if low.contains("cuota") || low.contains("quota") {
         return ("NK2202", vec![raw.to_string()]);
     }
-    if low.contains("cap") && (low.contains("violación") || low.contains("violation") || low.contains("no autorizado") || low.contains("not authorized")) {
+    if low.contains("cap")
+        && (low.contains("violación")
+            || low.contains("violation")
+            || low.contains("no autorizado")
+            || low.contains("not authorized"))
+    {
         return ("NK2301", vec![raw.to_string()]);
     }
     ("NK2900", vec![raw.to_string()])
@@ -425,7 +437,10 @@ fn extract_quoted(s: &str) -> Vec<String> {
 pub fn classify_static_error(phase: &str, raw: &str) -> Option<(&'static str, Vec<String>)> {
     let quoted = extract_quoted(raw);
     match phase {
-        "lex" => Some(("NK0001", vec![quoted.first().cloned().unwrap_or_else(|| raw.to_string())])),
+        "lex" => Some((
+            "NK0001",
+            vec![quoted.first().cloned().unwrap_or_else(|| raw.to_string())],
+        )),
         "parse" => {
             if raw.contains("identificador") {
                 Some(("NK0102", vec![]))
@@ -443,9 +458,27 @@ pub fn classify_static_error(phase: &str, raw: &str) -> Option<(&'static str, Ve
                 Some(("NK0103", vec![raw.to_string()]))
             }
         }
-        "io" => Some(("NK0201", vec![quoted.first().cloned().unwrap_or_default(), raw.to_string()])),
-        "module" => Some(("NK0202", vec![quoted.first().cloned().unwrap_or_else(|| raw.to_string())])),
-        "pkg_policy" => Some(("NK0203", vec![quoted.first().cloned().unwrap_or_default(), raw.to_string()])),
+        "io" => Some((
+            "NK0201",
+            vec![quoted.first().cloned().unwrap_or_default(), raw.to_string()],
+        )),
+        "module" => {
+            if raw.contains("circular") || raw.contains("Circular") {
+                Some((
+                    "NK0202",
+                    vec![quoted.first().cloned().unwrap_or_else(|| raw.to_string())],
+                ))
+            } else {
+                Some((
+                    "NK0203",
+                    vec![quoted.first().cloned().unwrap_or_default(), raw.to_string()],
+                ))
+            }
+        }
+        "pkg_policy" => Some((
+            "NK0203",
+            vec![quoted.first().cloned().unwrap_or_default(), raw.to_string()],
+        )),
         "typecheck" => {
             if raw.contains("use-after-move") {
                 Some(("NK1201", vec![quoted.first().cloned().unwrap_or_default()]))
@@ -463,13 +496,27 @@ pub fn classify_static_error(phase: &str, raw: &str) -> Option<(&'static str, Ve
                     .unwrap_or_default();
                 Some(("NK1205", vec![v]))
             } else if raw.contains("Share-Nothing") {
-                Some(("NK1301", vec![quoted.first().cloned().unwrap_or_else(|| "borrow".into())]))
+                Some((
+                    "NK1301",
+                    vec![quoted.first().cloned().unwrap_or_else(|| "borrow".into())],
+                ))
             } else if raw.contains("Match no exhaustivo") {
                 let target = quoted.first().cloned().unwrap_or_else(|| "value".into());
-                let missing = raw.split(':').nth(1).unwrap_or("wildcard '_'").trim().to_string();
+                let missing = raw
+                    .split(':')
+                    .nth(1)
+                    .unwrap_or("wildcard '_'")
+                    .trim()
+                    .to_string();
                 Some(("NK1401", vec![target, missing]))
             } else if raw.contains("no existe en el tipo suma") {
-                Some(("NK1402", vec![quoted.first().cloned().unwrap_or_default(), quoted.get(1).cloned().unwrap_or_default()]))
+                Some((
+                    "NK1402",
+                    vec![
+                        quoted.first().cloned().unwrap_or_default(),
+                        quoted.get(1).cloned().unwrap_or_default(),
+                    ],
+                ))
             } else if raw.contains("La variante") && raw.contains("espera") {
                 let full = quoted.first().cloned().unwrap_or_default();
                 let mut sp = full.split("::");
@@ -480,28 +527,65 @@ pub fn classify_static_error(phase: &str, raw: &str) -> Option<(&'static str, Ve
                     .filter(|w| w.chars().all(|c| c.is_ascii_digit()) && !w.is_empty())
                     .map(|s| s.to_string())
                     .collect();
-                Some(("NK1403", vec![en, va, nums.first().cloned().unwrap_or_default(), nums.get(1).cloned().unwrap_or_else(|| "?".into())]))
+                Some((
+                    "NK1403",
+                    vec![
+                        en,
+                        va,
+                        nums.first().cloned().unwrap_or_default(),
+                        nums.get(1).cloned().unwrap_or_else(|| "?".into()),
+                    ],
+                ))
             } else if raw.contains("control de flujo") {
-                Some(("NK1501", vec![quoted.first().cloned().unwrap_or_else(|| "break/continue".into())]))
+                Some((
+                    "NK1501",
+                    vec![
+                        quoted
+                            .first()
+                            .cloned()
+                            .unwrap_or_else(|| "break/continue".into()),
+                    ],
+                ))
             } else if raw.contains("http_json") && raw.contains("exige un") {
-                Some(("NK1009", vec![raw.split("encontrado ").nth(1).unwrap_or("unknown").to_string()]))
+                Some((
+                    "NK1009",
+                    vec![
+                        raw.split("encontrado ")
+                            .nth(1)
+                            .unwrap_or("unknown")
+                            .to_string(),
+                    ],
+                ))
             } else if raw.contains("Falta implementar el método") {
-                Some(("NK1101", vec![
-                    quoted.first().cloned().unwrap_or_default(),
-                    quoted.get(1).cloned().unwrap_or_default(),
-                    quoted.get(2).cloned().unwrap_or_default(),
-                ]))
-            } else if raw.contains("Firma incompatible") || raw.contains("Tipo de retorno incompatible") || raw.contains("Tipo o calificador lineal incompatible") {
+                Some((
+                    "NK1101",
+                    vec![
+                        quoted.first().cloned().unwrap_or_default(),
+                        quoted.get(1).cloned().unwrap_or_default(),
+                        quoted.get(2).cloned().unwrap_or_default(),
+                    ],
+                ))
+            } else if raw.contains("Firma incompatible")
+                || raw.contains("Tipo de retorno incompatible")
+                || raw.contains("Tipo o calificador lineal incompatible")
+            {
                 let full = quoted.first().cloned().unwrap_or_default();
                 let mut sp = full.split("::");
-                Some(("NK1102", vec![
-                    sp.next().unwrap_or("").to_string(),
-                    sp.next().unwrap_or("").to_string(),
-                    quoted.get(1).cloned().unwrap_or_default(),
-                    raw.to_string(),
-                ]))
+                Some((
+                    "NK1102",
+                    vec![
+                        sp.next().unwrap_or("").to_string(),
+                        sp.next().unwrap_or("").to_string(),
+                        quoted.get(1).cloned().unwrap_or_default(),
+                        raw.to_string(),
+                    ],
+                ))
             } else if raw.starts_with("Incompatibilidad de tipos.") {
-                let exp = raw.split("Esperado: ").nth(1).and_then(|s| s.split(", Encontrado: ").next()).unwrap_or("?");
+                let exp = raw
+                    .split("Esperado: ")
+                    .nth(1)
+                    .and_then(|s| s.split(", Encontrado: ").next())
+                    .unwrap_or("?");
                 let act = raw.split(", Encontrado: ").nth(1).unwrap_or("?");
                 Some(("NK1001", vec![exp.to_string(), act.to_string()]))
             } else if raw.starts_with("Variable no declarada:") {
@@ -514,19 +598,40 @@ pub fn classify_static_error(phase: &str, raw: &str) -> Option<(&'static str, Ve
                     .filter(|w| w.chars().all(|c| c.is_ascii_digit()) && !w.is_empty())
                     .map(|s| s.to_string())
                     .collect();
-                Some(("NK1004", vec![
-                    quoted.first().cloned().unwrap_or_default(),
-                    nums.first().cloned().unwrap_or_default(),
-                    nums.get(1).cloned().unwrap_or_default(),
-                ]))
+                Some((
+                    "NK1004",
+                    vec![
+                        quoted.first().cloned().unwrap_or_default(),
+                        nums.first().cloned().unwrap_or_default(),
+                        nums.get(1).cloned().unwrap_or_default(),
+                    ],
+                ))
             } else if raw.starts_with("Struct no declarado:") {
                 Some(("NK1005", vec![quoted.first().cloned().unwrap_or_default()]))
             } else if raw.starts_with("El campo") && raw.contains("no existe en el struct") {
-                Some(("NK1006", vec![quoted.first().cloned().unwrap_or_default(), quoted.get(1).cloned().unwrap_or_default()]))
+                Some((
+                    "NK1006",
+                    vec![
+                        quoted.first().cloned().unwrap_or_default(),
+                        quoted.get(1).cloned().unwrap_or_default(),
+                    ],
+                ))
             } else if raw.starts_with("Falta el campo obligatorio") {
-                Some(("NK1007", vec![quoted.first().cloned().unwrap_or_default(), quoted.get(1).cloned().unwrap_or_default()]))
+                Some((
+                    "NK1007",
+                    vec![
+                        quoted.first().cloned().unwrap_or_default(),
+                        quoted.get(1).cloned().unwrap_or_default(),
+                    ],
+                ))
             } else if raw.starts_with("El operador") {
-                Some(("NK1008", vec![quoted.first().cloned().unwrap_or_default(), quoted.get(1).cloned().unwrap_or_else(|| raw.to_string())]))
+                Some((
+                    "NK1008",
+                    vec![
+                        quoted.first().cloned().unwrap_or_default(),
+                        quoted.get(1).cloned().unwrap_or_else(|| raw.to_string()),
+                    ],
+                ))
             } else {
                 None
             }
@@ -538,13 +643,27 @@ pub fn classify_static_error(phase: &str, raw: &str) -> Option<(&'static str, Ve
 /// Localized success message for `nokymac check`.
 pub fn check_ok_message(lang: Lang) -> &'static str {
     match lang {
-        Lang::En => "Check passed. Modules, interfaces, types, linear memory, concurrency, and contracts verified.",
-        Lang::Es => "Análisis superado. Módulos, interfaces, tipos, memoria lineal, concurrencia y contratos validados.",
-        Lang::Fr => "Vérification réussie. Modules, interfaces, types, mémoire linéaire, concurrence et contrats validés.",
-        Lang::De => "Prüfung bestanden. Module, Interfaces, Typen, linearer Speicher, Nebenläufigkeit und Verträge verifiziert.",
-        Lang::Pt => "Verificação concluída. Módulos, interfaces, tipos, memória linear, concorrência e contratos validados.",
-        Lang::It => "Verifica superata. Moduli, interfacce, tipi, memoria lineare, concorrenza e contratti validati.",
-        Lang::Ja => "検査に合格しました。モジュール・インターフェース・型・線形メモリ・並行性・契約が検証されました。",
+        Lang::En => {
+            "Check passed. Modules, interfaces, types, linear memory, concurrency, and contracts verified."
+        }
+        Lang::Es => {
+            "Análisis superado. Módulos, interfaces, tipos, memoria lineal, concurrencia y contratos validados."
+        }
+        Lang::Fr => {
+            "Vérification réussie. Modules, interfaces, types, mémoire linéaire, concurrence et contrats validés."
+        }
+        Lang::De => {
+            "Prüfung bestanden. Module, Interfaces, Typen, linearer Speicher, Nebenläufigkeit und Verträge verifiziert."
+        }
+        Lang::Pt => {
+            "Verificação concluída. Módulos, interfaces, tipos, memória linear, concorrência e contratos validados."
+        }
+        Lang::It => {
+            "Verifica superata. Moduli, interfacce, tipi, memoria lineare, concorrenza e contratti validati."
+        }
+        Lang::Ja => {
+            "検査に合格しました。モジュール・インターフェース・型・線形メモリ・並行性・契約が検証されました。"
+        }
         Lang::Zh => "检查通过。模块、接口、类型、线性内存、并发和契约均已验证。",
     }
 }

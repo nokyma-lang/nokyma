@@ -73,8 +73,14 @@ fn main() -> Int {
     // 19.4: Provably-safe strength reduction for n > 1 while preserving overflow checks on *3 + 1
     assert!(c_code.contains("& 1LL"), "expected bitwise & 1LL");
     assert!(c_code.contains(">> 1"), "expected bitwise >> 1");
-    assert!(c_code.contains("nk_i64_mul"), "must preserve signed overflow check on *");
-    assert!(c_code.contains("nk_i64_add"), "must preserve signed overflow check on +");
+    assert!(
+        c_code.contains("nk_i64_mul"),
+        "must preserve signed overflow check on *"
+    );
+    assert!(
+        c_code.contains("nk_i64_add"),
+        "must preserve signed overflow check on +"
+    );
 
     // Differential parity VM vs AOT
     let compiled = BytecodeCompiler::compile_module(&ir).expect("bytecode");
@@ -90,7 +96,8 @@ fn main() -> Int {
 
 #[test]
 fn test_p19_2_multithreaded_disables_single_thread_rc_and_runs_workers_pool() {
-    let src = std::fs::read_to_string("benchmarks/workers_pool/bench.nk").expect("read workers_pool");
+    let src =
+        std::fs::read_to_string("benchmarks/workers_pool/bench.nk").expect("read workers_pool");
     let ir = lower_to_ir(&src);
     let c_code = emit_c11_program(&ir).expect("emit C11");
 
@@ -147,6 +154,10 @@ fn main() -> Int {
     let mut vm = BytecodeVm::new(compiled);
     let vm_res = vm.execute_function("main", vec![]).expect("vm run");
     let aot_out = run_aot(src, "json_zero_copy");
-    assert!(matches!(vm_res, Value::Int(12600)), "VM result: {:?}", vm_res);
+    assert!(
+        matches!(vm_res, Value::Int(12600)),
+        "VM result: {:?}",
+        vm_res
+    );
     assert_eq!(aot_out, "12600");
 }

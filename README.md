@@ -22,19 +22,18 @@ curl -fsSL https://raw.githubusercontent.com/nokyma-lang/nokyma/main/scripts/ins
 
 ## Verification Matrix: Compile-Time vs Runtime Guarantees
 
-Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)** checks. This table reflects the exact state of `nokymac v1.0.1`:
+Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)** checks. This table reflects the exact state of `nokymac v1.1.0+`:
 
-| Property | Enforced At | Current Implementation & Limitations |
+| Property | Enforced At | Current Implementation & Honest Boundaries |
 | :--- | :--- | :--- |
 | **Linear resource consumption (`unique`)** | **Compile time** (`TypeChecker`) + **Runtime** (`PERCEUS_DROP`) | Static use-after-move detection on `PgTx`, `KvTx`, `HttpReply`, `QueueMsg`. Unconsumed handles trigger automatic `ROLLBACK` / HTTP `500` / requeue on scope exit. |
 | **Capability typing (`FsCap`, `NetCap`, `EnvCap`, …)** | **Compile time** (type signatures & `inspect`) | Functions cannot call I/O primitives without receiving the corresponding capability parameter; `nokymac inspect --json` statically extracts required & minted capabilities. |
-| **Import path confinement** | **Compile time** (`frontend::loader`) | `import` paths are confined to the project root, `std/`, and explicitly declared `nokyma.policy.json` dependency directories (blocks absolute paths, `..` traversal, and non-`.nk` files). |
+| **Import path confinement** | **Compile time** (`frontend::loader`, `NK0203`) | `import` paths are confined to the project root, `std/`, and explicitly declared `nokyma.policy.json` dependency directories (blocks absolute paths, `..` traversal, and non-`.nk` files). |
 | **Contracts (`requires`, `ensures`, `where`)** | **Runtime** (IR assertions) | Lowered into runtime `Assert` checks on function entry/exit and parameter binding — **not** statically proved by an SMT solver. |
-| **Exhaustive `match` & `?` error propagation** | **Compile time** (`TypeChecker`) | No `try/catch/throw`; `Result`-like ADTs (including `PgCommitResult`, `JsonParseResult`, `HttpResult`) are checked for variant exhaustiveness. |
-| **Package signatures (`Ed25519`) & `allow_caps`** | **Compile time** (`pkg verify` / `nokyma.policy.json`) | Ed25519 proves **author provenance & AST integrity**; the compiler independently enforces `allow_caps` (e.g. `PURE_COMPUTATION`). Currently uses custom Ed25519 implementation (migration to audited `ed25519-dalek` planned in Phase 14.1). |
-| **TLS / HTTPS (`https://`)** | **Runtime** | Currently delegates TLS connections to the host `openssl` binary (migration to audited in-process `rustls` + `webpki-roots` planned in Phase 14.2). |
-| **Multithreading (`sync { spawn }`, channels)** | **Runtime** (OS `pthreads` in C11 AOT / Rust threads in VM) | Message-passing channels (`channel_bounded`, `recv_timeout_or`) with atomic Perceus refcounting; full `Send`/capture soundness enforcement planned in Phase 15.1. |
-| **C11 AOT backend (`--native`)** | **Compile time → Native ELF** | Compiles core language, Perceus RC, structs/enums, closures, and `pthreads` to C11 (`-O3`). Full HTTP/PG/Mongo runtime parity in AOT is staged for Phase 16. |
+| **Exhaustive `match`, Generic ADTs & `?`** | **Compile time** (`TypeChecker`) | No `try/catch/throw`; user-defined generic ADTs (`type Res[T] = Ok(T) \| Err(String)`) and builtin results (`PgCommitResult`, `JsonParseResult`, `HttpResult`) are checked for exhaustiveness. |
+| **Package signatures (`Ed25519`) & `allow_caps`** | **Compile time** (`pkg verify` / `nokyma.policy.json`) | Uses audited `ed25519-dalek` + `zeroize` by default. *(An experimental, unaudited `--features zero-dep-crypto` module exists opt-in only and is not enabled in production builds.)* |
+| **TLS / HTTPS, PostgreSQL & MongoDB Auth** | **Runtime** (`nokymac run`) | In-process audited `rustls 0.23` (`ring`) + `webpki-roots` for HTTPS, PostgreSQL `SSLRequest` + `SCRAM-SHA-256`, and MongoDB TLS + `SCRAM-SHA-256`. *(Experimental `--features zero-dep-tls` is opt-in/unaudited only.)* |
+| **C11 AOT (`--native`) vs Bytecode VM (`run`)** | **Explicit Runtime Boundary** | **AOT (`--native`)** compiles compute, `Map`, zero-copy JSON, SIMD `Matrix`, and `pthreads` concurrency (with `setjmp` task isolation) to ~50 KB `-O3` ELFs — it does **not** support full enterprise I/O (`pg_*`, `mongo_*`, `http_respond`, closures). **Bytecode VM (`run`)** executes all 212 enterprise I/O primitives and closures (non-JIT interpreter: slower than Python on pure CPU loops, fast on JSON/HTTP I/O). For native full-stack codegen, use `--emit-rust`. |
 
 ---
 

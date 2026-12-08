@@ -4,8 +4,8 @@ use nokyma_sec::{bytes_to_hex, sha256_bytes};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 static NONCE_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -110,10 +110,10 @@ fn connect_tcp_with_timeout(
 }
 
 fn extract_host(endpoint: &str) -> String {
-    if let Some(rest) = endpoint.strip_prefix('[') {
-        if let Some((host, _)) = rest.split_once(']') {
-            return host.to_string();
-        }
+    if let Some(rest) = endpoint.strip_prefix('[')
+        && let Some((host, _)) = rest.split_once(']')
+    {
+        return host.to_string();
     }
     match endpoint.rsplit_once(':') {
         Some((host, _port)) => host.to_string(),
@@ -280,7 +280,8 @@ impl PgConn {
                             let (scram, initial_bytes) = ScramClient::new_initial(user, &nonce);
                             let mut sasl_init = Vec::new();
                             push_cstring(&mut sasl_init, "SCRAM-SHA-256");
-                            sasl_init.extend_from_slice(&(initial_bytes.len() as i32).to_be_bytes());
+                            sasl_init
+                                .extend_from_slice(&(initial_bytes.len() as i32).to_be_bytes());
                             sasl_init.extend_from_slice(&initial_bytes);
                             self.send_tagged(b'p', &sasl_init)?;
                             scram_state = Some((scram, nonce));
@@ -303,7 +304,8 @@ impl PgConn {
                                 let want = format!("v={}", exp);
                                 if !server_final.split(',').any(|p| p == want) {
                                     return Err(
-                                        "PostgreSQL: firma final SCRAM del servidor inválida".into(),
+                                        "PostgreSQL: firma final SCRAM del servidor inválida"
+                                            .into(),
                                     );
                                 }
                             }
@@ -312,7 +314,7 @@ impl PgConn {
                             return Err(format!(
                                 "PostgreSQL: tipo de autenticación {} no soportado",
                                 other
-                            ))
+                            ));
                         }
                     }
                 }

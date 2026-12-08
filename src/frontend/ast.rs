@@ -218,7 +218,7 @@ pub enum Expr {
         operand: Box<Expr>,
     },
     Block(Block),
-    
+
     // --- NUEVAS CAPACIDADES ---
     // 1. Condicional lógico
     If {
@@ -226,7 +226,7 @@ pub enum Expr {
         then_branch: Block,
         else_branch: Option<Block>,
     },
-    
+
     // 2. Creación / Inicialización de Structs (ej. PetEvent { id: "1" })
     StructInit {
         name: String,
@@ -285,9 +285,19 @@ pub enum Literal {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum BinaryOp {
-    Add, Sub, Mul, Div,
-    Eq, Mod, Neq, Lt, Lte, Gt, Gte,
-    And, Or,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Eq,
+    Mod,
+    Neq,
+    Lt,
+    Lte,
+    Gt,
+    Gte,
+    And,
+    Or,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

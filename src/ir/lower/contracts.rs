@@ -117,9 +117,11 @@ fn substitute_var_stmt(stmt: &IrStmt, from_var: &str, replacement: &IrExpr) -> I
                 .collect(),
         },
         IrStmt::Expr(e) => IrStmt::Expr(substitute_var(e, from_var, replacement)),
-        IrStmt::Return(opt_e) => {
-            IrStmt::Return(opt_e.as_ref().map(|e| substitute_var(e, from_var, replacement)))
-        }
+        IrStmt::Return(opt_e) => IrStmt::Return(
+            opt_e
+                .as_ref()
+                .map(|e| substitute_var(e, from_var, replacement)),
+        ),
         IrStmt::Sync(inner) => IrStmt::Sync(
             inner
                 .iter()

@@ -53,24 +53,22 @@ fn find_project_root(entry_canonical: &Path) -> PathBuf {
 
 fn find_std_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        if let Ok(c) = fs::canonicalize(cwd.join("std")) {
-            roots.push(c);
-        }
+    if let Ok(cwd) = std::env::current_dir()
+        && let Ok(c) = fs::canonicalize(cwd.join("std"))
+    {
+        roots.push(c);
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            if let Ok(c) = fs::canonicalize(dir.join("std")) {
-                if !roots.contains(&c) {
-                    roots.push(c);
-                }
-            }
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+        && let Ok(c) = fs::canonicalize(dir.join("std"))
+        && !roots.contains(&c)
+    {
+        roots.push(c);
     }
-    if let Ok(c) = fs::canonicalize(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("std")) {
-        if !roots.contains(&c) {
-            roots.push(c);
-        }
+    if let Ok(c) = fs::canonicalize(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("std"))
+        && !roots.contains(&c)
+    {
+        roots.push(c);
     }
     roots
 }
@@ -175,13 +173,14 @@ fn load_recursive(
             });
         }
         if let Some(pol) = policy {
-            pol.audit_imported_file(&canonical).map_err(|msg| LoadError {
-                file: path.to_path_buf(),
-                phase: "pkg_policy",
-                message: msg,
-                source: None,
-                span: None,
-            })?;
+            pol.audit_imported_file(&canonical)
+                .map_err(|msg| LoadError {
+                    file: path.to_path_buf(),
+                    phase: "pkg_policy",
+                    message: msg,
+                    source: None,
+                    span: None,
+                })?;
         }
     }
 
@@ -287,14 +286,16 @@ fn load_recursive(
                         if let Some(alias) = alias_opt {
                             match &mut sd.node {
                                 TopLevelDecl::Fn(f) => {
-                                    f.name = crate::semantic::typecheck::interfaces::mangle_method_name(
-                                        alias, &f.name,
-                                    );
+                                    f.name =
+                                        crate::semantic::typecheck::interfaces::mangle_method_name(
+                                            alias, &f.name,
+                                        );
                                 }
                                 TopLevelDecl::Task(t) => {
-                                    t.name = crate::semantic::typecheck::interfaces::mangle_method_name(
-                                        alias, &t.name,
-                                    );
+                                    t.name =
+                                        crate::semantic::typecheck::interfaces::mangle_method_name(
+                                            alias, &t.name,
+                                        );
                                 }
                                 _ => {}
                             }
@@ -380,14 +381,13 @@ fn is_allowed_import_path(
     if std_roots.iter().any(|r| canonical.starts_with(r)) {
         return true;
     }
-    if let Some(pol) = policy {
-        if pol
+    if let Some(pol) = policy
+        && pol
             .dependencies
             .keys()
             .any(|dep_dir| canonical.starts_with(dep_dir))
-        {
-            return true;
-        }
+    {
+        return true;
     }
     false
 }

@@ -200,12 +200,12 @@ impl<'a> JsonParser<'a> {
                             self.pos += 4;
                             let code = u32::from_str_radix(hex, 16)
                                 .map_err(|_| "Hex inválido en \\uXXXX")?;
-                            let decoded = char::from_u32(code)
-                                .ok_or("Código Unicode inválido en \\uXXXX")?;
+                            let decoded =
+                                char::from_u32(code).ok_or("Código Unicode inválido en \\uXXXX")?;
                             out.push(decoded);
                         }
                         other => {
-                            return Err(format!("Secuencia de escape JSON inválida: \\{}", other))
+                            return Err(format!("Secuencia de escape JSON inválida: \\{}", other));
                         }
                     }
                 }
@@ -483,4 +483,3 @@ impl<'a> JsonTape<'a> {
         }
     }
 }
-

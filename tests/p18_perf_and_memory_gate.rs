@@ -6,7 +6,7 @@
 //! 3. `nokyma-http`: `HttpKeepAliveClient` reutiliza un único socket TCP para N peticiones.
 
 use nokyma_http::{HttpClientOutcome, HttpKeepAliveClient};
-use nokyma_json::{parse_json_str, JsonTape, JsonVal};
+use nokyma_json::{JsonTape, JsonVal, parse_json_str};
 use nokyma_sec::NetCapData;
 use nokymac::frontend::{lexer, parser};
 use nokymac::ir::{lower, perceus};
@@ -50,7 +50,11 @@ fn main() -> Int {
 }
 "#;
     let (res, stats) = compile_and_run_vm(src);
-    assert!(matches!(res, Value::Int(12497500)), "unexpected result: {:?}", res);
+    assert!(
+        matches!(res, Value::Int(12497500)),
+        "unexpected result: {:?}",
+        res
+    );
     // 18.1: Trace vectors must remain strictly bounded (<= 2048) to prevent O(N) RSS leaks.
     assert!(
         stats.duped_vars.len() <= 2048,

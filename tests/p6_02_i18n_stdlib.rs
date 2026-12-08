@@ -33,7 +33,11 @@ fn main() -> String {
         panic!("expected String from both VMs");
     };
     assert_eq!(out, out_ir, "Bytecode VM and IR VM must match 100%");
-    assert!(out.contains("2025-12-04") || out.contains("+01:00"), "iso: {}", out);
+    assert!(
+        out.contains("2025-12-04") || out.contains("+01:00"),
+        "iso: {}",
+        out
+    );
     assert!(out.contains("121,00\u{a0}€"), "fmt_es: {}", out);
     assert!(out.contains("￥16,250"), "fmt_ja: {}", out);
     assert!(out.contains("3 pets"), "msg: {}", out);

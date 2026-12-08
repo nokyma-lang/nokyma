@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use nokymac::frontend::{lexer, parser};
-use nokymac::ir::{lower, perceus, IrModule};
+use nokymac::ir::{IrModule, lower, perceus};
 use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
 use nokymac::runtime::vm::{MemoryStats, Value, VirtualMachine};
 use nokymac::semantic::typecheck::TypeChecker;
@@ -122,12 +122,8 @@ pub fn make_temp_dir(tag: &str) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!(
-        "nokymac_{}_{}_{}",
-        tag,
-        std::process::id(),
-        nanos
-    ));
+    let dir =
+        std::env::temp_dir().join(format!("nokymac_{}_{}_{}", tag, std::process::id(), nanos));
     fs::create_dir_all(&dir).expect("No se pudo crear directorio temporal");
     dir
 }

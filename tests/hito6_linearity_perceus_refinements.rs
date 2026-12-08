@@ -66,7 +66,8 @@ fn test_linealidad_use_after_move_en_llamada_y_pipeline() {
             return data.length + res.length
         }
     "#;
-    let err2 = typecheck_only(after_pipeline).expect_err("uso tras pipeline consumidor debe fallar");
+    let err2 =
+        typecheck_only(after_pipeline).expect_err("uso tras pipeline consumidor debe fallar");
     assert!(
         err2.contains("use-after-move"),
         "Mensaje inesperado: {}",

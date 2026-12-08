@@ -8,6 +8,7 @@ pub enum BsonVal {
     Str(String),
     Doc(Vec<(String, BsonVal)>),
     Arr(Vec<BsonVal>),
+    Binary(Vec<u8>),
     Bool(bool),
     Null,
     Int32(i32),
@@ -80,6 +81,14 @@ fn encode_element(buf: &mut Vec<u8>, key: &str, val: &BsonVal) {
                 .map(|(idx, v)| (idx.to_string(), v.clone()))
                 .collect();
             buf.extend_from_slice(&encode_bson_doc(&indexed));
+        }
+        BsonVal::Binary(bytes) => {
+            buf.push(0x05);
+            push_cstring(buf, key);
+            let len = bytes.len() as i32;
+            buf.extend_from_slice(&len.to_le_bytes());
+            buf.push(0x00); // Generic binary subtype
+            buf.extend_from_slice(bytes);
         }
         BsonVal::Bool(b) => {
             buf.push(0x08);
@@ -179,6 +188,17 @@ fn decode_element_value(tag: u8, slice: &[u8]) -> Result<(JsonVal, usize), Strin
             indexed.sort_by_key(|(idx, _)| *idx);
             let arr = indexed.into_iter().map(|(_, v)| v).collect();
             Ok((JsonVal::Arr(arr), used))
+        }
+        0x05 => {
+            if slice.len() < 5 {
+                return Err("BSON Binary truncado".into());
+            }
+            let blen = i32::from_le_bytes(slice[0..4].try_into().unwrap()) as usize;
+            if 5 + blen > slice.len() {
+                return Err("BSON Binary con longitud fuera de rango".into());
+            }
+            let s = String::from_utf8_lossy(&slice[5..5 + blen]).to_string();
+            Ok((JsonVal::Str(s), 5 + blen))
         }
         0x07 => {
             if slice.len() < 12 {

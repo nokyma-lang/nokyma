@@ -8,7 +8,7 @@ pub mod registry;
 
 pub use ast_hash::canonical_ast_sha256;
 pub use manifest::{
-    enforce_capability_ceiling, generate_ed25519_keypair, sign_package_ed25519,
-    verify_package_entry, PackageManifest, MANIFEST_FILENAME,
+    MANIFEST_FILENAME, PackageManifest, enforce_capability_ceiling, generate_ed25519_keypair,
+    sign_package_ed25519, verify_package_entry,
 };
-pub use policy::{DependencyRule, ProjectPolicy, POLICY_FILENAME};
+pub use policy::{DependencyRule, POLICY_FILENAME, ProjectPolicy};

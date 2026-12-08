@@ -93,7 +93,8 @@ impl PgCapData {
         cfg: PgPoolConfig,
     ) -> Result<Self, String> {
         let conn_cfg = cfg.conn_config();
-        let initial = PgConn::connect_with_config(&endpoint, &user, &password, &database, &conn_cfg)?;
+        let initial =
+            PgConn::connect_with_config(&endpoint, &user, &password, &database, &conn_cfg)?;
         Ok(Self {
             endpoint,
             user,
@@ -130,19 +131,19 @@ impl PgCapData {
 
     pub fn acquire_conn(&self) -> Result<PgConn, String> {
         self.total_checkouts.fetch_add(1, Ordering::Relaxed);
-        if let Ok(mut guard) = self.pool.lock() {
-            if let Some(conn) = guard.pop() {
-                return Ok(conn);
-            }
+        if let Ok(mut guard) = self.pool.lock()
+            && let Some(conn) = guard.pop()
+        {
+            return Ok(conn);
         }
         self.dial_fresh()
     }
 
     pub fn release_conn(&self, conn: PgConn) {
-        if let Ok(mut guard) = self.pool.lock() {
-            if guard.len() < self.max_conns {
-                guard.push(conn);
-            }
+        if let Ok(mut guard) = self.pool.lock()
+            && guard.len() < self.max_conns
+        {
+            guard.push(conn);
         }
     }
 
@@ -233,12 +234,11 @@ pub struct PgTxInner {
 
 impl PgTxInner {
     pub fn return_to_pool(&mut self, conn: PgConn) {
-        if let Some(pool) = &self.pool {
-            if let Ok(mut guard) = pool.lock() {
-                if guard.len() < DEFAULT_MAX_IDLE_CONNS {
-                    guard.push(conn);
-                }
-            }
+        if let Some(pool) = &self.pool
+            && let Ok(mut guard) = pool.lock()
+            && guard.len() < DEFAULT_MAX_IDLE_CONNS
+        {
+            guard.push(conn);
         }
     }
 }
@@ -247,10 +247,10 @@ impl Drop for PgTxInner {
     fn drop(&mut self) {
         if !self.finalized {
             self.finalized = true;
-            if let Some(mut conn) = self.conn.take() {
-                if conn.simple_exec("ROLLBACK").is_ok() {
-                    self.return_to_pool(conn);
-                }
+            if let Some(mut conn) = self.conn.take()
+                && conn.simple_exec("ROLLBACK").is_ok()
+            {
+                self.return_to_pool(conn);
             }
         }
     }

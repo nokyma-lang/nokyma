@@ -43,7 +43,9 @@ fn is_valid_uuid(s: &str) -> bool {
 }
 
 fn is_alnum(s: &str) -> bool {
-    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 fn localized_validation_message(lang: Lang, code: &str, field: &str) -> String {
@@ -59,24 +61,39 @@ fn localized_validation_message(lang: Lang, code: &str, field: &str) -> String {
         (Lang::En, other) => format!("Field '{}' failed validation ({})", field, other),
 
         (Lang::Es, "REQUIRED") => format!("El campo '{}' es obligatorio", field),
-        (Lang::Es, "INVALID_EMAIL") => format!("El campo '{}' debe ser un correo electrónico válido", field),
+        (Lang::Es, "INVALID_EMAIL") => {
+            format!("El campo '{}' debe ser un correo electrónico válido", field)
+        }
         (Lang::Es, "INVALID_UUID") => format!("El campo '{}' debe ser un UUID válido", field),
         (Lang::Es, "INVALID_ALNUM") => format!("El campo '{}' debe ser alfanumérico", field),
-        (Lang::Es, "MIN_VALUE") => format!("El campo '{}' está por debajo del valor mínimo permitido", field),
+        (Lang::Es, "MIN_VALUE") => format!(
+            "El campo '{}' está por debajo del valor mínimo permitido",
+            field
+        ),
         (Lang::Es, "MAX_VALUE") => format!("El campo '{}' supera el valor máximo permitido", field),
-        (Lang::Es, "MIN_LENGTH") => format!("El campo '{}' es más corto que la longitud mínima", field),
-        (Lang::Es, "MAX_LENGTH") => format!("El campo '{}' supera la longitud máxima permitida", field),
+        (Lang::Es, "MIN_LENGTH") => {
+            format!("El campo '{}' es más corto que la longitud mínima", field)
+        }
+        (Lang::Es, "MAX_LENGTH") => {
+            format!("El campo '{}' supera la longitud máxima permitida", field)
+        }
         (Lang::Es, other) => format!("El campo '{}' no superó la validación ({})", field, other),
 
         (Lang::Fr, "REQUIRED") => format!("Le champ '{}' est obligatoire", field),
-        (Lang::Fr, "INVALID_EMAIL") => format!("Le champ '{}' doit être une adresse e-mail valide", field),
+        (Lang::Fr, "INVALID_EMAIL") => {
+            format!("Le champ '{}' doit être une adresse e-mail valide", field)
+        }
         (Lang::Fr, "INVALID_UUID") => format!("Le champ '{}' doit être un UUID valide", field),
-        (Lang::Fr, "MIN_VALUE") => format!("Le champ '{}' est inférieur à la valeur minimale", field),
+        (Lang::Fr, "MIN_VALUE") => {
+            format!("Le champ '{}' est inférieur à la valeur minimale", field)
+        }
         (Lang::Fr, "MAX_VALUE") => format!("Le champ '{}' dépasse la valeur maximale", field),
         (Lang::Fr, other) => format!("Le champ '{}' est invalide ({})", field, other),
 
         (Lang::De, "REQUIRED") => format!("Das Feld '{}' ist erforderlich", field),
-        (Lang::De, "INVALID_EMAIL") => format!("Das Feld '{}' muss eine gültige E-Mail-Adresse sein", field),
+        (Lang::De, "INVALID_EMAIL") => {
+            format!("Das Feld '{}' muss eine gültige E-Mail-Adresse sein", field)
+        }
         (Lang::De, "INVALID_UUID") => format!("Das Feld '{}' muss eine gültige UUID sein", field),
         (Lang::De, "MIN_VALUE") => format!("Das Feld '{}' unterschreitet den Mindestwert", field),
         (Lang::De, "MAX_VALUE") => format!("Das Feld '{}' überschreitet den Höchstwert", field),
@@ -90,15 +107,22 @@ fn localized_validation_message(lang: Lang, code: &str, field: &str) -> String {
         (Lang::Pt, other) => format!("O campo '{}' falhou na validação ({})", field, other),
 
         (Lang::It, "REQUIRED") => format!("Il campo '{}' è obbligatorio", field),
-        (Lang::It, "INVALID_EMAIL") => format!("Il campo '{}' deve essere un indirizzo email valido", field),
+        (Lang::It, "INVALID_EMAIL") => {
+            format!("Il campo '{}' deve essere un indirizzo email valido", field)
+        }
         (Lang::It, "INVALID_UUID") => format!("Il campo '{}' deve essere un UUID valido", field),
         (Lang::It, "MIN_VALUE") => format!("Il campo '{}' è inferiore al valore minimo", field),
         (Lang::It, "MAX_VALUE") => format!("Il campo '{}' supera il valore massimo", field),
         (Lang::It, other) => format!("Il campo '{}' non è valido ({})", field, other),
 
         (Lang::Ja, "REQUIRED") => format!("フィールド '{}' は必須です", field),
-        (Lang::Ja, "INVALID_EMAIL") => format!("フィールド '{}' は有効なメールアドレスである必要があります", field),
-        (Lang::Ja, "INVALID_UUID") => format!("フィールド '{}' は有効なUUIDである必要があります", field),
+        (Lang::Ja, "INVALID_EMAIL") => format!(
+            "フィールド '{}' は有効なメールアドレスである必要があります",
+            field
+        ),
+        (Lang::Ja, "INVALID_UUID") => {
+            format!("フィールド '{}' は有効なUUIDである必要があります", field)
+        }
         (Lang::Ja, "MIN_VALUE") => format!("フィールド '{}' が最小値を下回っています", field),
         (Lang::Ja, "MAX_VALUE") => format!("フィールド '{}' が最大値を超えています", field),
         (Lang::Ja, other) => format!("フィールド '{}' の検証に失敗しました ({})", field, other),
@@ -127,21 +151,23 @@ pub fn try_call_validation(func_name: &str, args: &[Value]) -> Option<Result<Val
             _ => Err("str_is_alnum expects (String)".into()),
         }),
         "val_new" => Some(Ok(Value::List(Vec::new()))),
-        "val_check" => Some(match (args.first(), args.get(1), args.get(2), args.get(3)) {
-            (
-                Some(Value::List(acc)),
-                Some(Value::String(field)),
-                Some(Value::Bool(ok)),
-                Some(Value::String(code)),
-            ) => {
-                let mut next = acc.clone();
-                if !*ok {
-                    next.push(Value::String(format!("{}|{}", field, code)));
+        "val_check" => Some(
+            match (args.first(), args.get(1), args.get(2), args.get(3)) {
+                (
+                    Some(Value::List(acc)),
+                    Some(Value::String(field)),
+                    Some(Value::Bool(ok)),
+                    Some(Value::String(code)),
+                ) => {
+                    let mut next = acc.clone();
+                    if !*ok {
+                        next.push(Value::String(format!("{}|{}", field, code)));
+                    }
+                    Ok(Value::List(next))
                 }
-                Ok(Value::List(next))
-            }
-            _ => Err("val_check expects (List[String], String, Bool, String)".into()),
-        }),
+                _ => Err("val_check expects (List[String], String, Bool, String)".into()),
+            },
+        ),
         "val_is_ok" => Some(match args.first() {
             Some(Value::List(acc)) => Ok(Value::Bool(acc.is_empty())),
             _ => Err("val_is_ok expects (List[String])".into()),
@@ -152,7 +178,8 @@ pub fn try_call_validation(func_name: &str, args: &[Value]) -> Option<Result<Val
                 let mut items = Vec::with_capacity(acc.len());
                 for entry in acc {
                     if let Value::String(raw) = entry {
-                        let (field, code) = raw.split_once('|').unwrap_or((raw.as_str(), "INVALID"));
+                        let (field, code) =
+                            raw.split_once('|').unwrap_or((raw.as_str(), "INVALID"));
                         let msg = localized_validation_message(lang, code, field);
                         items.push(format!(
                             "{{\"code\":{},\"field\":{},\"message\":{}}}",

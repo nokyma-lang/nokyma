@@ -1,10 +1,10 @@
 # Nokyma 60-Task Enterprise LLM Evaluation — Methodology & Results
 
-> **Radical Honesty Notice:** This report separates **(A) deterministic CI-verified reference & security audit metrics** (reproduced on every commit with zero API keys) from **(B) live multi-LLM `pass@1`/`pass@3` comparative runs** (which require an external LLM provider API key and are executed via `evals/run_eval.py --mode live`). No synthetic or fabricated LLM scores are reported.
+> **Radical Honesty Notice:** The `60 / 60` table below measures **compiler-verified reference solutions** (`evals/run_eval.py --mode verify-reference`), **NOT live LLM `pass@1` or `pass@3` scores**. We do **not** claim empirical superiority over Python, TypeScript, or Rust for LLMs until independent multi-model runs (with external API keys, language-neutral prompts, and hidden test assertions separate from model output) are executed and published via `evals/run_eval.py --mode live`.
 
 ## 1. Benchmark Suite (`evals/tasks.json` — 60 Enterprise Tasks)
 
-Every task uses a language-agnostic prompt so the exact same specification can be evaluated across **Nokyma, Python, TypeScript, and Rust** with the same model and `temperature = 0.0`.
+Every task specification is intended to be evaluated across **Nokyma, Python, TypeScript, and Rust** with the same model, `temperature = 0.0`, and hidden test assertions decoupled from the model's generated code.
 
 | Category | Tasks | Security / Correctness Focus | Reference Verified | Residual Security Defects |
 | :--- | :---: | :--- | :---: | :---: |

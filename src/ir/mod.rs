@@ -35,7 +35,7 @@ pub struct IrModule {
 pub struct IrTypeDef {
     pub name: String,
     // Por ahora simplificamos la definición a un alias de tipo IR
-    pub base_type: IrType, 
+    pub base_type: IrType,
     pub refinement: Option<IrExpr>,
 }
 
@@ -91,7 +91,7 @@ pub enum IrStmt {
     Return(Option<IrExpr>),
     Sync(Vec<IrStmt>),
     Spawn(IrExpr),
-    
+
     // Primitivas de Perceus (se inyectarán en la siguiente pasada)
     Dup(String),
     Drop(String),

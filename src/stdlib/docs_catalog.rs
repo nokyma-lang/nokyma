@@ -837,7 +837,13 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
     },
     PrimitiveDocMeta {
         name: "http_request",
-        param_names: &["net_cap", "metodo", "url", "cuerpo_opcional", "token_nokyma"],
+        param_names: &[
+            "net_cap",
+            "metodo",
+            "url",
+            "cuerpo_opcional",
+            "token_nokyma",
+        ],
         summary: "Ejecuta cualquier verbo HTTP/1.1 (`PATCH`, `HEAD`, etc.) confinado por `net_cap`.",
         example: "fn demo_req(net: NetCap) -> HttpResult {\n    return http_request(net, \"GET\", \"http://127.0.0.1:8080/health\", \"\", \"\")\n}",
     },
@@ -935,7 +941,12 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
     },
     PrimitiveDocMeta {
         name: "email_sandbox",
-        param_names: &["net_cap", "endpoint_smtp", "dominios_permitidos", "fs_outbox"],
+        param_names: &[
+            "net_cap",
+            "endpoint_smtp",
+            "dominios_permitidos",
+            "fs_outbox",
+        ],
         summary: "Crea una pasarela `EmailCap` que bloquea el envío a cualquier dominio fuera de `dominios_permitidos` (anti-exfiltración por agentes).",
         example: "fn demo_email_cap(net: NetCap, fs: FsCap) -> EmailCap {\n    return email_sandbox(net, \"smtp.empresa.local:587\", [\"empresa.local\"], fs)\n}",
     },

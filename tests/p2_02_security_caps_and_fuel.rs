@@ -1,6 +1,8 @@
 mod common;
 
-use common::{assert_parity_int, assert_parity_str, assert_runtime_err, compile_to_ir, make_temp_dir};
+use common::{
+    assert_parity_int, assert_parity_str, assert_runtime_err, compile_to_ir, make_temp_dir,
+};
 use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
 use nokymac::runtime::vm::{VirtualMachine, VmLimits};
 use std::fs;
@@ -167,7 +169,12 @@ fn test_presupuestos_vm_fuel_cpu_hilos_y_cuota_memoria() {
     "#;
 
     let ir = compile_to_ir(infinite_spawn).expect("Debe compilar");
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").unwrap().clone();
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .unwrap()
+        .clone();
     let strict_fuel = VmLimits {
         max_steps: Some(250),
         max_collection_items: None,
@@ -175,12 +182,20 @@ fn test_presupuestos_vm_fuel_cpu_hilos_y_cuota_memoria() {
 
     let mut ir_vm = VirtualMachine::new(&ir).with_limits(strict_fuel);
     let ir_err = ir_vm.execute_function(&main_fn, vec![]).unwrap_err();
-    assert!(ir_err.contains("PRESUPUESTO VM EXCEDIDO"), "IR err: {}", ir_err);
+    assert!(
+        ir_err.contains("PRESUPUESTO VM EXCEDIDO"),
+        "IR err: {}",
+        ir_err
+    );
 
     let compiled = BytecodeCompiler::compile_module(&ir).unwrap();
     let mut bc_vm = BytecodeVm::new(compiled).with_limits(strict_fuel);
     let bc_err = bc_vm.execute_function("main", vec![]).unwrap_err();
-    assert!(bc_err.contains("PRESUPUESTO VM EXCEDIDO"), "BC err: {}", bc_err);
+    assert!(
+        bc_err.contains("PRESUPUESTO VM EXCEDIDO"),
+        "BC err: {}",
+        bc_err
+    );
 
     // 2. Bomba de memoria (List.push sin fin) detenida por max_collection_items
     let memory_bomb = r#"

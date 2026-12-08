@@ -81,29 +81,28 @@ pub fn try_call_protocols(
                 _ => {
                     return Some(Err(
                         "email_sandbox espera (NetCap, String, List[String], FsCap)".into(),
-                    ))
+                    ));
                 }
             };
-            let domains = match args.get(2) {
-                Some(Value::List(items)) => {
-                    let mut set = HashSet::new();
-                    for item in items {
-                        match item {
-                            Value::String(d) if !d.trim().is_empty() => {
-                                set.insert(d.trim().to_ascii_lowercase());
-                            }
-                            _ => {
-                                return Some(Err(
+            let domains =
+                match args.get(2) {
+                    Some(Value::List(items)) => {
+                        let mut set = HashSet::new();
+                        for item in items {
+                            match item {
+                                Value::String(d) if !d.trim().is_empty() => {
+                                    set.insert(d.trim().to_ascii_lowercase());
+                                }
+                                _ => return Some(Err(
                                     "email_sandbox: dominios permitidos deben ser String no vacíos"
                                         .into(),
-                                ))
+                                )),
                             }
                         }
+                        set
                     }
-                    set
-                }
-                _ => return Some(Err("email_sandbox espera List[String] en arg 3".into())),
-            };
+                    _ => return Some(Err("email_sandbox espera List[String] en arg 3".into())),
+                };
             let spool = match borrow_fs_arc(args.get(3), "email_sandbox") {
                 Ok(f) => Arc::clone(f),
                 Err(e) => return Some(Err(e)),
@@ -111,15 +110,17 @@ pub fn try_call_protocols(
             EmailCapHandle::sandbox(net, smtp_ep, domains, spool)
                 .map(|c| Value::Handle(NativeHandle::EmailCap(c)))
         }),
-        "email_send" => Some(match (args.first(), args.get(1), args.get(2), args.get(3)) {
-            (
-                Some(Value::Handle(NativeHandle::EmailCap(cap))),
-                Some(Value::String(to_addr)),
-                Some(Value::String(subject)),
-                Some(Value::String(body)),
-            ) => cap.send(to_addr, subject, body).map(Value::Bool),
-            _ => Err("email_send espera (EmailCap, String, String, String)".into()),
-        }),
+        "email_send" => Some(
+            match (args.first(), args.get(1), args.get(2), args.get(3)) {
+                (
+                    Some(Value::Handle(NativeHandle::EmailCap(cap))),
+                    Some(Value::String(to_addr)),
+                    Some(Value::String(subject)),
+                    Some(Value::String(body)),
+                ) => cap.send(to_addr, subject, body).map(Value::Bool),
+                _ => Err("email_send espera (EmailCap, String, String, String)".into()),
+            },
+        ),
         "email_sent_count" => Some(match args.first() {
             Some(Value::Handle(NativeHandle::EmailCap(cap))) => {
                 Ok(Value::Int(cap.sent_count() as i64))

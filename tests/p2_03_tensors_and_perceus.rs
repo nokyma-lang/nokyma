@@ -1,6 +1,8 @@
 mod common;
 
-use common::{assert_compile_err, assert_parity_int, assert_parity_str, assert_runtime_err, compile_to_ir};
+use common::{
+    assert_compile_err, assert_parity_int, assert_parity_str, assert_runtime_err, compile_to_ir,
+};
 use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
 use nokymac::runtime::vm::VmLimits;
 

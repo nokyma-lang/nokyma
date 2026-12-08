@@ -97,7 +97,9 @@ impl TypeChecker {
                 self.verify_spawn_captures(base, env, span)?;
                 self.verify_spawn_captures(index, env, span)?;
             }
-            Expr::Path { args: Some(args), .. } => {
+            Expr::Path {
+                args: Some(args), ..
+            } => {
                 for arg in args {
                     self.verify_spawn_captures(arg, env, span)?;
                 }

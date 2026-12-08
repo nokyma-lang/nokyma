@@ -64,14 +64,14 @@ impl QueueMsgInner {
     pub fn reject_into_queue(&mut self) {
         if !self.settled {
             self.settled = true;
-            if let Some(item) = self.item.take() {
-                if let Ok(mut q) = self.queue.lock() {
-                    if item.attempts >= q.max_attempts {
-                        q.dlq.push(item);
-                    } else {
-                        q.requeued += 1;
-                        q.ready.push_back(item);
-                    }
+            if let Some(item) = self.item.take()
+                && let Ok(mut q) = self.queue.lock()
+            {
+                if item.attempts >= q.max_attempts {
+                    q.dlq.push(item);
+                } else {
+                    q.requeued += 1;
+                    q.ready.push_back(item);
                 }
             }
         }

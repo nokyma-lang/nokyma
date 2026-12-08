@@ -2,7 +2,7 @@
 //! cargador de módulos (`frontend::loader`) antes de compilar dependencias externas.
 
 use super::manifest::verify_package_entry;
-use nokyma_json::{parse_json_str, JsonVal};
+use nokyma_json::{JsonVal, parse_json_str};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -67,7 +67,7 @@ impl ProjectPolicy {
                         return Err(format!(
                             "nokyma.policy.json: 'pubkey' inválido en '{}'",
                             rel_dir
-                        ))
+                        ));
                     }
                 };
                 let allow_caps = match rule_obj.get("allow_caps") {
@@ -76,7 +76,7 @@ impl ProjectPolicy {
                         return Err(format!(
                             "nokyma.policy.json: falta 'allow_caps' explícito en '{}'",
                             rel_dir
-                        ))
+                        ));
                     }
                 };
                 let target_dir = root_dir.join(rel_dir);
@@ -128,7 +128,10 @@ fn parse_str_vec(items: &[JsonVal], field: &str) -> Result<Vec<String>, String> 
         .iter()
         .map(|v| match v {
             JsonVal::Str(s) => Ok(s.clone()),
-            _ => Err(format!("nokyma.policy.json: '{}' solo admite Strings", field)),
+            _ => Err(format!(
+                "nokyma.policy.json: '{}' solo admite Strings",
+                field
+            )),
         })
         .collect()
 }

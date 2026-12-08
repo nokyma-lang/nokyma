@@ -4,7 +4,7 @@
 use super::ast_hash::canonical_ast_sha256;
 use crate::frontend::loader::load_program_raw_no_policy;
 use crate::mcp::introspect::inspect_program;
-use nokyma_json::{parse_json_str, JsonVal};
+use nokyma_json::{JsonVal, parse_json_str};
 use nokyma_sec::{
     bytes_to_hex, constant_time_eq_bytes, ed25519_public_from_seed, ed25519_sign_bytes,
     ed25519_verify_bytes, hex_to_bytes, hmac_sha256_bytes, sha256_bytes,
@@ -127,9 +127,9 @@ impl PackageManifest {
 pub fn generate_ed25519_keypair(seed_hex_opt: Option<&str>) -> Result<(String, String), String> {
     let seed: [u8; 32] = if let Some(s) = seed_hex_opt {
         let bytes = hex_to_bytes(s)?;
-        bytes
-            .try_into()
-            .map_err(|_| "La semilla Ed25519 debe tener exactamente 32 bytes (64 hex chars)".to_string())?
+        bytes.try_into().map_err(|_| {
+            "La semilla Ed25519 debe tener exactamente 32 bytes (64 hex chars)".to_string()
+        })?
     } else {
         let mut entropy = [0u8; 32];
         if let Ok(mut urandom) = fs::File::open("/dev/urandom") {
@@ -161,12 +161,17 @@ pub fn sign_package_ed25519(
     seed_hex: &str,
 ) -> Result<PackageManifest, String> {
     let seed_vec = hex_to_bytes(seed_hex)?;
-    let seed: [u8; 32] = seed_vec
-        .try_into()
-        .map_err(|_| "Clave privada Ed25519 inválida: se esperaban 32 bytes (64 hex chars)".to_string())?;
+    let seed: [u8; 32] = seed_vec.try_into().map_err(|_| {
+        "Clave privada Ed25519 inválida: se esperaban 32 bytes (64 hex chars)".to_string()
+    })?;
 
-    let (ast, _) = load_program_raw_no_policy(entry_file)
-        .map_err(|e| format!("Error cargando paquete '{}': {}", entry_file.display(), e.message))?;
+    let (ast, _) = load_program_raw_no_policy(entry_file).map_err(|e| {
+        format!(
+            "Error cargando paquete '{}': {}",
+            entry_file.display(),
+            e.message
+        )
+    })?;
     let ast_sha256 = canonical_ast_sha256(&ast);
     let entry_name = entry_file
         .file_name()
@@ -221,13 +226,13 @@ pub fn verify_package_entry(
     let payload = manifest.canonical_signing_payload();
     match manifest.scheme.as_str() {
         "ed25519" => {
-            if let Some(exp_pk) = expected_pubkey_hex {
-                if !exp_pk.eq_ignore_ascii_case(&manifest.pubkey) {
-                    return Err(format!(
-                        "Violación de identidad en paquete '{}': clave pública '{}' no coincide con la clave autorizada '{}'",
-                        manifest.name, manifest.pubkey, exp_pk
-                    ));
-                }
+            if let Some(exp_pk) = expected_pubkey_hex
+                && !exp_pk.eq_ignore_ascii_case(&manifest.pubkey)
+            {
+                return Err(format!(
+                    "Violación de identidad en paquete '{}': clave pública '{}' no coincide con la clave autorizada '{}'",
+                    manifest.name, manifest.pubkey, exp_pk
+                ));
             }
             let pk_bytes: [u8; 32] = hex_to_bytes(&manifest.pubkey)?
                 .try_into()
@@ -243,9 +248,11 @@ pub fn verify_package_entry(
             }
         }
         "hmac-sha256" => {
-            let secret = hmac_secret
-                .ok_or_else(|| "El paquete usa 'hmac-sha256' pero no se proporcionó clave secreta".to_string())?;
-            let expected_mac = bytes_to_hex(&hmac_sha256_bytes(secret.as_bytes(), payload.as_bytes()));
+            let secret = hmac_secret.ok_or_else(|| {
+                "El paquete usa 'hmac-sha256' pero no se proporcionó clave secreta".to_string()
+            })?;
+            let expected_mac =
+                bytes_to_hex(&hmac_sha256_bytes(secret.as_bytes(), payload.as_bytes()));
             if !constant_time_eq_bytes(expected_mac.as_bytes(), manifest.signature.as_bytes()) {
                 return Err(format!(
                     "Firma HMAC-SHA256 inválida en paquete '{}'",
@@ -257,13 +264,18 @@ pub fn verify_package_entry(
             return Err(format!(
                 "Esquema de firma desconocido '{}' en '{}'",
                 other, manifest.name
-            ))
+            ));
         }
     }
 
     // 2. Recalcular hash canónico del AST real en disco y detectar cualquier adulteración post-firma
-    let (live_ast, _) = load_program_raw_no_policy(entry_file)
-        .map_err(|e| format!("Error parseando dependencia '{}': {}", entry_file.display(), e.message))?;
+    let (live_ast, _) = load_program_raw_no_policy(entry_file).map_err(|e| {
+        format!(
+            "Error parseando dependencia '{}': {}",
+            entry_file.display(),
+            e.message
+        )
+    })?;
     let live_hash = canonical_ast_sha256(&live_ast);
     if !constant_time_eq_bytes(live_hash.as_bytes(), manifest.ast_sha256.as_bytes()) {
         return Err(format!(
@@ -285,7 +297,13 @@ pub fn verify_package_entry(
     }
 
     if let Some(allowed) = allow_caps {
-        enforce_capability_ceiling(&manifest.name, &live_intro.capabilities_required, &live_intro.capabilities_minted, live_intro.pure_computation, allowed)?;
+        enforce_capability_ceiling(
+            &manifest.name,
+            &live_intro.capabilities_required,
+            &live_intro.capabilities_minted,
+            live_intro.pure_computation,
+            allowed,
+        )?;
     }
 
     Ok(manifest)

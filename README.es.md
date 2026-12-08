@@ -22,19 +22,18 @@ curl -fsSL https://raw.githubusercontent.com/nokyma-lang/nokyma/main/scripts/ins
 
 ## Matriz de Verificación: Garantías en Compilación vs Runtime
 
-Nokyma separa las garantías **estáticas (en compilación)** de las comprobaciones **dinámicas (en runtime)**. Esta tabla refleja el estado exacto de `nokymac v1.0.1`:
+Nokyma separa las garantías **estáticas (en compilación)** de las comprobaciones **dinámicas (en runtime)**. Esta tabla refleja el estado exacto de `nokymac v1.1.0+`:
 
-| Propiedad | Momento de Verificación | Implementación Actual y Limitaciones |
+| Propiedad | Momento de Verificación | Implementación Actual y Fronteras Honestas |
 | :--- | :--- | :--- |
 | **Consumo lineal de recursos (`unique`)** | **Compilación** (`TypeChecker`) + **Runtime** (`PERCEUS_DROP`) | Detección estática de *use-after-move* sobre `PgTx`, `KvTx`, `HttpReply`, `QueueMsg`. Los recursos no consumidos disparan `ROLLBACK` / HTTP `500` / reencolado al salir del ámbito. |
 | **Tipado de capacidades (`FsCap`, `NetCap`, `EnvCap`, …)** | **Compilación** (firmas y `inspect`) | Ninguna función puede invocar primitivas de I/O sin recibir la capacidad correspondiente; `nokymac inspect --json` extrae estáticamente las capacidades requeridas y acuñadas. |
-| **Confinamiento de rutas `import`** | **Compilación** (`frontend::loader`) | Las rutas `import` están confinadas a la raíz del proyecto, `std/` y directorios declarados explícitamente en `nokyma.policy.json` (bloquea rutas absolutas, `..` y archivos no `.nk`). |
+| **Confinamiento de rutas `import`** | **Compilación** (`frontend::loader`, `NK0203`) | Las rutas `import` están confinadas a la raíz del proyecto, `std/` y directorios declarados explícitamente en `nokyma.policy.json` (bloquea rutas absolutas, `..` y archivos no `.nk`). |
 | **Contratos (`requires`, `ensures`, `where`)** | **Runtime** (aserciones en IR) | Se compilan como comprobaciones `Assert` en tiempo de ejecución al entrar/salir de la función — **no** se demuestran estáticamente con un solver SMT. |
-| **`match` exhaustivo y propagación `?`** | **Compilación** (`TypeChecker`) | Sin `try/catch/throw`; los tipos suma `Result` (incluyendo `PgCommitResult`, `JsonParseResult`, `HttpResult`) se comprueban exhaustivamente en compilación. |
-| **Firmas de paquetes (`Ed25519`) y `allow_caps`** | **Compilación** (`pkg verify` / `nokyma.policy.json`) | Ed25519 demuestra **procedencia del autor e integridad del AST**; el compilador aplica `allow_caps` (p. ej. `PURE_COMPUTATION`) de forma independiente. Actualmente usa implementación propia de Ed25519 (migración a `ed25519-dalek` auditado en Fase 14.1). |
-| **TLS / HTTPS (`https://`)** | **Runtime** | Actualmente delega conexiones TLS al binario `openssl` del sistema (migración a `rustls` + `webpki-roots` en proceso planificada para Fase 14.2). |
-| **Multihilo (`sync { spawn }`, canales)** | **Runtime** (`pthreads` OS en AOT C11 / hilos Rust en VM) | Canales acotados (`channel_bounded`, `recv_timeout_or`) con conteo Perceus atómico; verificación estática completa de `Send`/capturas planificada en Fase 15.1. |
-| **Backend AOT C11 (`--native`)** | **Compilación → ELF nativo** | Compila el núcleo del lenguaje, Perceus RC, structs/enums, closures y `pthreads` a C11 (`-O3`). La paridad completa del runtime HTTP/PG/Mongo en AOT está prevista en Fase 16. |
+| **`match` exhaustivo, ADTs Genéricos y `?`** | **Compilación** (`TypeChecker`) | Sin `try/catch/throw`; los ADTs genéricos de usuario (`type Res[T] = Ok(T) \| Err(String)`) y resultados builtin (`PgCommitResult`, `JsonParseResult`, `HttpResult`) se comprueban exhaustivamente en compilación. |
+| **Firmas de paquetes (`Ed25519`) y `allow_caps`** | **Compilación** (`pkg verify` / `nokyma.policy.json`) | Usa `ed25519-dalek` + `zeroize` auditados por defecto. *(El módulo `--features zero-dep-crypto` es `EXPERIMENTAL / UNAUDITED` solo opt-in y no se activa en producción.)* |
+| **TLS / HTTPS, PostgreSQL y MongoDB Auth** | **Runtime** (`nokymac run`) | `rustls 0.23` (`ring`) + `webpki-roots` auditados en proceso para HTTPS, PostgreSQL `SSLRequest` + `SCRAM-SHA-256`, y MongoDB TLS + `SCRAM-SHA-256`. *(El módulo `--features zero-dep-tls` es `EXPERIMENTAL / UNAUDITED` solo opt-in.)* |
+| **AOT C11 (`--native`) vs Bytecode VM (`run`)** | **Frontera Explícita de Runtime** | **AOT (`--native`)** compila cómputo, `Map`, JSON zero-copy, `Matrix` SIMD y concurrencia `pthreads` (con aislamiento `setjmp` por tarea) a ELFs `-O3` de ~50 KB — **no** soporta la E/S enterprise completa (`pg_*`, `mongo_*`, `http_respond`, closures). **Bytecode VM (`run`)** ejecuta las 212 primitivas enterprise y closures (intérprete sin JIT: más lento que Python en bucles puros de CPU, rápido en I/O JSON/HTTP). Para código nativo full-stack, usa `--emit-rust`. |
 
 ---
 

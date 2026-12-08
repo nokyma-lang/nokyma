@@ -29,7 +29,11 @@ fn check_snippet(name: &str, code: &str) -> Result<(), String> {
     fs::write(&tmp, code).map_err(|e| e.to_string())?;
     let res = load_program_from_file(&tmp)
         .map_err(|e| e.message)
-        .and_then(|(prog, _)| TypeChecker::new().check_program(&prog).map_err(|e| e.message));
+        .and_then(|(prog, _)| {
+            TypeChecker::new()
+                .check_program(&prog)
+                .map_err(|e| e.message)
+        });
     let _ = fs::remove_file(&tmp);
     res
 }
@@ -48,11 +52,17 @@ fn p16_03_llms_txt_good_examples_pass_and_bad_examples_fail() {
     assert!(llms.contains("Perceus Linear `Drop` Rollback"));
     assert!(prompt.contains("NEVER use `Float` for Money"));
     assert!(prompt.contains("Failure Semantics Matrix"));
-    assert!(prompt.len() / 4 < 1500, "compact prompt must remain < 1500 tokens");
+    assert!(
+        prompt.len() / 4 < 1500,
+        "compact prompt must remain < 1500 tokens"
+    );
 
     let good_blocks = extract_blocks(&llms, "nokyma-good");
     let bad_blocks = extract_blocks(&llms, "nokyma-bad");
-    assert!(good_blocks.len() >= 5, "expected >= 5 GOOD pitfall examples");
+    assert!(
+        good_blocks.len() >= 5,
+        "expected >= 5 GOOD pitfall examples"
+    );
     assert!(bad_blocks.len() >= 4, "expected >= 4 BAD pitfall examples");
 
     for (i, code) in good_blocks.iter().enumerate() {

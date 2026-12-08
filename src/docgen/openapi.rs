@@ -79,30 +79,30 @@ fn scan_expr_routes(
                     *auth_seen = true;
                 }
             }
-            if let Some((method, path)) = match_route_condition(condition) {
-                if !path.starts_with("/__") {
-                    let mut codes = Vec::new();
-                    let mut schemas = BTreeMap::new();
-                    collect_responses_block(then_branch, &mut codes, &mut schemas);
-                    if *auth_seen && !codes.contains(&401) {
-                        codes.push(401);
-                        schemas.entry(401).or_insert_with(|| "ApiError".into());
-                    }
-                    if codes.is_empty() {
-                        codes.push(200);
-                    }
-                    codes.sort_unstable();
-                    codes.dedup();
-                    out.push(RestEndpointDoc {
-                        method,
-                        path,
-                        requires_auth: *auth_seen,
-                        status_codes: codes,
-                        response_schemas: schemas,
-                        source_file: file.to_string(),
-                        handler_fn: fn_name.to_string(),
-                    });
+            if let Some((method, path)) = match_route_condition(condition)
+                && !path.starts_with("/__")
+            {
+                let mut codes = Vec::new();
+                let mut schemas = BTreeMap::new();
+                collect_responses_block(then_branch, &mut codes, &mut schemas);
+                if *auth_seen && !codes.contains(&401) {
+                    codes.push(401);
+                    schemas.entry(401).or_insert_with(|| "ApiError".into());
                 }
+                if codes.is_empty() {
+                    codes.push(200);
+                }
+                codes.sort_unstable();
+                codes.dedup();
+                out.push(RestEndpointDoc {
+                    method,
+                    path,
+                    requires_auth: *auth_seen,
+                    status_codes: codes,
+                    response_schemas: schemas,
+                    source_file: file.to_string(),
+                    handler_fn: fn_name.to_string(),
+                });
             }
             scan_block_routes(file, fn_name, then_branch, auth_seen, out);
             if let Some(eb) = else_branch {
@@ -184,12 +184,12 @@ fn extract_http_path(expr: &Expr) -> Option<String> {
             _ => None,
         },
         Expr::Call { callee, args } => {
-            if matches!(&**callee, Expr::Variable(v) if v == "str_starts_with") {
-                if let Some(Expr::Literal(Literal::String(prefix))) = args.get(1) {
-                    if prefix.starts_with('/') && prefix.ends_with('/') {
-                        return Some(format!("{}{{id}}", prefix));
-                    }
-                }
+            if matches!(&**callee, Expr::Variable(v) if v == "str_starts_with")
+                && let Some(Expr::Literal(Literal::String(prefix))) = args.get(1)
+                && prefix.starts_with('/')
+                && prefix.ends_with('/')
+            {
+                return Some(format!("{}{{id}}", prefix));
             }
             None
         }
@@ -226,25 +226,21 @@ fn record_http_json_call(args: &[Expr], codes: &mut Vec<i64>, schemas: &mut BTre
     }
 }
 
-fn collect_responses_expr(
-    expr: &Expr,
-    codes: &mut Vec<i64>,
-    schemas: &mut BTreeMap<i64, String>,
-) {
+fn collect_responses_expr(expr: &Expr, codes: &mut Vec<i64>, schemas: &mut BTreeMap<i64, String>) {
     match expr {
         Expr::Pipeline { left, right } => {
-            if let Expr::Call { callee, args } = &**right {
-                if let Expr::Variable(name) = &**callee {
-                    if name == "http_json" {
-                        let mut full = Vec::with_capacity(args.len() + 1);
-                        full.push((**left).clone());
-                        full.extend(args.iter().cloned());
-                        record_http_json_call(&full, codes, schemas);
-                    } else if name == "http_respond" {
-                        if let Some(Expr::Literal(Literal::Int(code))) = args.first() {
-                            codes.push(*code);
-                        }
-                    }
+            if let Expr::Call { callee, args } = &**right
+                && let Expr::Variable(name) = &**callee
+            {
+                if name == "http_json" {
+                    let mut full = Vec::with_capacity(args.len() + 1);
+                    full.push((**left).clone());
+                    full.extend(args.iter().cloned());
+                    record_http_json_call(&full, codes, schemas);
+                } else if name == "http_respond"
+                    && let Some(Expr::Literal(Literal::Int(code))) = args.first()
+                {
+                    codes.push(*code);
                 }
             }
             collect_responses_expr(left, codes, schemas);

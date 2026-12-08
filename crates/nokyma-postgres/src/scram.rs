@@ -27,15 +27,12 @@ pub fn base64_encode(input: &[u8]) -> String {
 }
 
 pub fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
-    let clean: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
-    if clean.len() % 4 != 0 {
+    let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if !clean.len().is_multiple_of(4) {
         return Err("Base64 inválido: longitud no múltiplo de 4".into());
     }
     let mut out = Vec::with_capacity((clean.len() / 4) * 3);
-    for chunk in clean.chunks_exact(4) {
+    for chunk in clean.as_chunks::<4>().0 {
         let mut vals = [0u32; 4];
         let mut pad = 0usize;
         for (i, &c) in chunk.iter().enumerate() {
@@ -124,7 +121,9 @@ impl ScramClient {
 
         let r_val = full_nonce.ok_or("SCRAM-SHA-256: falta atributo 'r=' del servidor")?;
         if !r_val.starts_with(client_nonce) {
-            return Err("SCRAM-SHA-256: el nonce del servidor no coincide con el del cliente".into());
+            return Err(
+                "SCRAM-SHA-256: el nonce del servidor no coincide con el del cliente".into(),
+            );
         }
         let salt = base64_decode(salt_b64.ok_or("SCRAM-SHA-256: falta atributo 's='")?)?;
         let iter_count = iterations.ok_or("SCRAM-SHA-256: atributo 'i=' inválido")?;

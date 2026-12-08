@@ -38,9 +38,21 @@ fn main() -> Int {
     assert!(!out_json.status.success());
     let stdout = String::from_utf8_lossy(&out_json.stdout);
     assert!(stdout.contains("\"stack_trace\":["), "stdout: {}", stdout);
-    assert!(stdout.contains("\"leaf\""), "missing leaf frame: {}", stdout);
-    assert!(stdout.contains("\"middle\""), "missing middle frame: {}", stdout);
-    assert!(stdout.contains("\"main\""), "missing main frame: {}", stdout);
+    assert!(
+        stdout.contains("\"leaf\""),
+        "missing leaf frame: {}",
+        stdout
+    );
+    assert!(
+        stdout.contains("\"middle\""),
+        "missing middle frame: {}",
+        stdout
+    );
+    assert!(
+        stdout.contains("\"main\""),
+        "missing main frame: {}",
+        stdout
+    );
 
     // 2. Human mode prints Stack trace on stderr
     let out_human = Command::new(env!("CARGO_BIN_EXE_nokymac"))
@@ -83,11 +95,22 @@ fn main() -> String {
     let tmp_bin = std::env::temp_dir().join("nokyma_p12_03_aot_trace");
     codegen::compile_native_binary(&ir, &tmp_bin, None).expect("AOT compile");
     let out = Command::new(&tmp_bin).output().expect("exec AOT");
-    assert!(!out.status.success(), "AOT contract failure must exit non-zero");
+    assert!(
+        !out.status.success(),
+        "AOT contract failure must exit non-zero"
+    );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("Stack trace:"), "AOT stderr: {}", stderr);
-    assert!(stderr.contains("at validate_leaf()"), "AOT stderr: {}", stderr);
-    assert!(stderr.contains("at process_middle()"), "AOT stderr: {}", stderr);
+    assert!(
+        stderr.contains("at validate_leaf()"),
+        "AOT stderr: {}",
+        stderr
+    );
+    assert!(
+        stderr.contains("at process_middle()"),
+        "AOT stderr: {}",
+        stderr
+    );
     assert!(stderr.contains("at main()"), "AOT stderr: {}", stderr);
     let _ = fs::remove_file(&tmp_bin);
 }
@@ -126,7 +149,11 @@ fn main() -> Int {
     assert!(stdout.contains("\"ok\":true"), "stdout: {}", stdout);
     assert!(stdout.contains("\"result\":\"55\""), "stdout: {}", stdout);
     assert!(stdout.contains("\"profile\":{"), "stdout: {}", stdout);
-    assert!(stdout.contains("\"name\":\"square\",\"calls\":5"), "stdout: {}", stdout);
+    assert!(
+        stdout.contains("\"name\":\"square\",\"calls\":5"),
+        "stdout: {}",
+        stdout
+    );
     assert!(stdout.contains("\"perceus\":{"), "stdout: {}", stdout);
 
     let out_human = Command::new(env!("CARGO_BIN_EXE_nokymac"))
@@ -135,7 +162,11 @@ fn main() -> Int {
         .expect("run --profile");
     assert!(out_human.status.success());
     let stdout_h = String::from_utf8_lossy(&out_human.stdout);
-    assert!(stdout_h.contains("Profile Report"), "stdout_h: {}", stdout_h);
+    assert!(
+        stdout_h.contains("Profile Report"),
+        "stdout_h: {}",
+        stdout_h
+    );
     assert!(stdout_h.contains("square"), "stdout_h: {}", stdout_h);
     assert!(stdout_h.contains("Perceus:"), "stdout_h: {}", stdout_h);
 

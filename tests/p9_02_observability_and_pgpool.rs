@@ -52,7 +52,11 @@ test "prometheus counter and summary exposition" {
         String::from_utf8_lossy(&out.stderr)
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("\"passed\":2") || stdout.contains("\"passed\": 2"), "stdout={}", stdout);
+    assert!(
+        stdout.contains("\"passed\":2") || stdout.contains("\"passed\": 2"),
+        "stdout={}",
+        stdout
+    );
 }
 
 #[test]

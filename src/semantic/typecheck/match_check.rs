@@ -71,10 +71,8 @@ impl TypeChecker {
             branch_states.push((arm_env, arm_diverges));
         }
 
-        let branch_refs: Vec<(&HashMap<String, VarBinding>, bool)> = branch_states
-            .iter()
-            .map(|(e, d)| (e, *d))
-            .collect();
+        let branch_refs: Vec<(&HashMap<String, VarBinding>, bool)> =
+            branch_states.iter().map(|(e, d)| (e, *d)).collect();
         Self::merge_branch_moves(env, &branch_refs);
 
         // Validación de exhaustividad
@@ -97,7 +95,9 @@ impl TypeChecker {
             } else if target_name == "Bool" {
                 if !(seen_true && seen_false) {
                     return Err(TypeError {
-                        message: "Match no exhaustivo sobre 'Bool': cubre 'true' y 'false' o usa '_'.".into(),
+                        message:
+                            "Match no exhaustivo sobre 'Bool': cubre 'true' y 'false' o usa '_'."
+                                .into(),
                         span: span.clone(),
                     });
                 }
@@ -159,26 +159,24 @@ impl TypeChecker {
                 if let TypeExpr::Simple {
                     name: enum_name, ..
                 } = expected_ty
+                    && let Some(variants) = self.enums.get(enum_name)
+                    && let Some(v) = variants.iter().find(|v| &v.name == name)
                 {
-                    if let Some(variants) = self.enums.get(enum_name) {
-                        if let Some(v) = variants.iter().find(|v| &v.name == name) {
-                            if !v.parameters.is_empty() {
-                                return Err(TypeError {
-                                    message: format!(
-                                        "La variante '{}::{}' espera {} parámetros en el patrón.",
-                                        enum_name,
-                                        name,
-                                        v.parameters.len()
-                                    ),
-                                    span: span.clone(),
-                                });
-                            }
-                            if is_top_level {
-                                covered_variants.insert(name.clone());
-                            }
-                            return Ok(());
-                        }
+                    if !v.parameters.is_empty() {
+                        return Err(TypeError {
+                            message: format!(
+                                "La variante '{}::{}' espera {} parámetros en el patrón.",
+                                enum_name,
+                                name,
+                                v.parameters.len()
+                            ),
+                            span: span.clone(),
+                        });
                     }
+                    if is_top_level {
+                        covered_variants.insert(name.clone());
+                    }
+                    return Ok(());
                 }
 
                 arm_env.insert(
@@ -199,8 +197,10 @@ impl TypeChecker {
                 name,
                 subpatterns,
             } => {
-                let target_enum = match expected_ty {
-                    TypeExpr::Simple { name: n, .. } => n,
+                let (target_enum, target_generics) = match expected_ty {
+                    TypeExpr::Simple {
+                        name: n, generics, ..
+                    } => (n, generics),
                     _ => {
                         return Err(TypeError {
                             message: format!(
@@ -208,20 +208,20 @@ impl TypeChecker {
                                 name, expected_ty
                             ),
                             span: span.clone(),
-                        })
+                        });
                     }
                 };
 
-                if let Some(explicit_enum) = enum_name {
-                    if explicit_enum != target_enum {
-                        return Err(TypeError {
-                            message: format!(
-                                "La variante '{}::{}' no corresponde al tipo '{}'.",
-                                explicit_enum, name, target_enum
-                            ),
-                            span: span.clone(),
-                        });
-                    }
+                if let Some(explicit_enum) = enum_name
+                    && explicit_enum != target_enum
+                {
+                    return Err(TypeError {
+                        message: format!(
+                            "La variante '{}::{}' no corresponde al tipo '{}'.",
+                            explicit_enum, name, target_enum
+                        ),
+                        span: span.clone(),
+                    });
                 }
 
                 let variants = self.enums.get(target_enum).ok_or_else(|| TypeError {
@@ -229,15 +229,17 @@ impl TypeChecker {
                     span: span.clone(),
                 })?;
 
-                let variant = variants.iter().find(|v| &v.name == name).ok_or_else(|| {
-                    TypeError {
-                        message: format!(
-                            "La variante '{}' no existe en el tipo suma '{}'.",
-                            name, target_enum
-                        ),
-                        span: span.clone(),
-                    }
-                })?;
+                let variant =
+                    variants
+                        .iter()
+                        .find(|v| &v.name == name)
+                        .ok_or_else(|| TypeError {
+                            message: format!(
+                                "La variante '{}' no existe en el tipo suma '{}'.",
+                                name, target_enum
+                            ),
+                            span: span.clone(),
+                        })?;
 
                 if subpatterns.len() != variant.parameters.len() {
                     return Err(TypeError {
@@ -252,10 +254,22 @@ impl TypeChecker {
                     });
                 }
 
+                let mut subst: HashMap<String, TypeExpr> = HashMap::new();
+                if let Some(gparams) = self.enum_generics.get(target_enum) {
+                    for (gp, concrete) in gparams.iter().zip(target_generics.iter()) {
+                        subst.insert(gp.clone(), concrete.clone());
+                    }
+                }
+
                 for (subpat, param_ty) in subpatterns.iter().zip(&variant.parameters) {
+                    let resolved_ty = if subst.is_empty() {
+                        param_ty.clone()
+                    } else {
+                        Self::substitute_type(param_ty, &subst)
+                    };
                     self.bind_pattern(
                         subpat,
-                        param_ty,
+                        &resolved_ty,
                         arm_env,
                         false,
                         covered_variants,

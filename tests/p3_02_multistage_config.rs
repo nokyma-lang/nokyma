@@ -107,7 +107,12 @@ fn test_cli_check_config_valida_stages_petshop_y_rechaza_errores() {
     }
 
     let missing = Command::new(exe)
-        .args(["check-config", "--json", "demo/pet_shop/config", "inexistente"])
+        .args([
+            "check-config",
+            "--json",
+            "demo/pet_shop/config",
+            "inexistente",
+        ])
         .output()
         .expect("ejecución check-config inexistente");
     assert!(!missing.status.success());

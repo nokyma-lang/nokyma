@@ -20,7 +20,9 @@ fn duplicar(x: Int) -> Int
 }
 "#;
     let tokens = lexer::tokenize(src).expect("lex ok");
-    let prog = parser::Parser::new(tokens).parse_program().expect("parse ok");
+    let prog = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse ok");
     let manifest = inspect_program("untrusted.nk", &prog);
 
     // 1. Modo por defecto (anti-prompt-injection): CERO texto libre de `///`

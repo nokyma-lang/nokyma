@@ -1,7 +1,7 @@
+use nokyma_json::escape_json_str;
 use nokymac::diagnostics::Diagnostic;
 use nokymac::i18n::Lang;
 use nokymac::lsp::serve_io;
-use nokyma_json::escape_json_str;
 use std::io::Cursor;
 
 fn frame(json: &str) -> String {
@@ -25,10 +25,13 @@ fn p15_03_lsp_multifile_imports_crossfile_definition_hover_and_quickfix() {
     // Also test a file with an immutable reassignment to verify machine-applicable WorkspaceEdit
     let fix_path = dir.join("fixme.nk");
     let fix_uri = format!("file://{}", fix_path.display());
-    let fix_src = "fn main() -> Int {\n    let counter = 1\n    counter = 2\n    return counter\n}\n";
+    let fix_src =
+        "fn main() -> Int {\n    let counter = 1\n    counter = 2\n    return counter\n}\n";
 
     let mut input = String::new();
-    input.push_str(&frame(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#));
+    input.push_str(&frame(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+    ));
     // Open lib_uri ONLY in memory (never written to disk!) to prove overlay works
     input.push_str(&frame(&format!(
         r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":{},"languageId":"nokyma","version":1,"text":{}}}}}}}"#,
@@ -60,7 +63,9 @@ fn p15_03_lsp_multifile_imports_crossfile_definition_hover_and_quickfix() {
         r#"{{"jsonrpc":"2.0","id":4,"method":"textDocument/codeAction","params":{{"textDocument":{{"uri":{}}},"context":{{"diagnostics":[]}}}}}}"#,
         escape_json_str(&fix_uri)
     )));
-    input.push_str(&frame(r#"{"jsonrpc":"2.0","id":5,"method":"shutdown","params":null}"#));
+    input.push_str(&frame(
+        r#"{"jsonrpc":"2.0","id":5,"method":"shutdown","params":null}"#,
+    ));
     input.push_str(&frame(r#"{"jsonrpc":"2.0","method":"exit","params":null}"#));
 
     let mut out_buf = Vec::new();
@@ -76,12 +81,21 @@ fn p15_03_lsp_multifile_imports_crossfile_definition_hover_and_quickfix() {
     );
 
     // 2. Cross-file hover returns signature + doc comment from math_lib.nk
-    assert!(out.contains("fn triple(x: Int) -> Int"), "missing cross-file hover");
-    assert!(out.contains("Triples an integer."), "missing cross-file doc");
+    assert!(
+        out.contains("fn triple(x: Int) -> Int"),
+        "missing cross-file hover"
+    );
+    assert!(
+        out.contains("Triples an integer."),
+        "missing cross-file doc"
+    );
 
     // 3. Cross-file definition jumps to math_lib.nk URI
     assert!(
-        out.contains(&format!(r#""id":3,"result":{{"uri":{}"#, escape_json_str(&lib_uri))),
+        out.contains(&format!(
+            r#""id":3,"result":{{"uri":{}"#,
+            escape_json_str(&lib_uri)
+        )),
         "cross-file definition should point to math_lib.nk, got:\n{}",
         out
     );

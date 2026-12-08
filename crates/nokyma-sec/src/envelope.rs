@@ -15,7 +15,13 @@ pub enum EnvelopeOutcome {
 }
 
 fn canonical_mac_input(sender: &str, seq: i64, payload: &str) -> String {
-    format!("NOKYMA-ENV-V1|{}:{}|{}|{}", sender.len(), sender, seq, payload)
+    format!(
+        "NOKYMA-ENV-V1|{}:{}|{}|{}",
+        sender.len(),
+        sender,
+        seq,
+        payload
+    )
 }
 
 pub fn seal_envelope_str(

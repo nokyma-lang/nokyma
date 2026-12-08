@@ -1,7 +1,7 @@
 mod common;
 
 use common::make_temp_dir;
-use nokyma_json::{parse_json_str, JsonVal};
+use nokyma_json::{JsonVal, parse_json_str};
 use nokymac::fmt::format_source;
 use nokymac::test_runner::run_tests;
 use std::fs;
@@ -53,7 +53,8 @@ fn test_compact_system_prompt_token_budget_and_eval_reference_suite() {
         };
 
         // Formatter idempotency
-        let f1 = format_source(&reference).unwrap_or_else(|e| panic!("fmt failed on {}: {}", id, e));
+        let f1 =
+            format_source(&reference).unwrap_or_else(|e| panic!("fmt failed on {}: {}", id, e));
         let f2 = format_source(&f1).unwrap_or_else(|e| panic!("fmt2 failed on {}: {}", id, e));
         assert_eq!(f1, f2, "fmt not idempotent on {}", id);
 

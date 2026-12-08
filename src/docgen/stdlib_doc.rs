@@ -44,7 +44,8 @@ fn categorize_fn(name: &str) -> &'static str {
             | "env_get_or"
     ) {
         "Zero-Trust Capabilities (FsCap, NetCap, EnvCap)"
-    } else if name.starts_with("jwt_") || name.starts_with("password_") || name.starts_with("auth_") {
+    } else if name.starts_with("jwt_") || name.starts_with("password_") || name.starts_with("auth_")
+    {
         "Authentication & Authorization (JWT, PBKDF2 & RBAC)"
     } else if name.starts_with("ed25519_")
         || matches!(
@@ -65,7 +66,8 @@ fn categorize_fn(name: &str) -> &'static str {
         "Multi-Agent Queues with Drop Requeue & DLQ (QueueCap)"
     } else if name.starts_with("sftp_") || name.starts_with("email_") {
         "Secure Enterprise Protocols (SftpCap / EmailCap)"
-    } else if name.starts_with("clock_") || name.starts_with("money_") || name.starts_with("i18n_") {
+    } else if name.starts_with("clock_") || name.starts_with("money_") || name.starts_with("i18n_")
+    {
         "Global i18n, Exact ISO 4217 Money & ClockCap"
     } else if name.starts_with("val_") || name.starts_with("str_is_") {
         "Declarative Validation & 8-Language i18n Errors"
@@ -159,7 +161,9 @@ fn format_sig(sig: &StdlibSignature) -> StdlibFnDoc {
         name: sig.name.to_string(),
         signature: full,
         linear_note,
-        summary: meta.map(|m| m.summary).unwrap_or("Native standard library primitive."),
+        summary: meta
+            .map(|m| m.summary)
+            .unwrap_or("Native standard library primitive."),
         example: meta.map(|m| m.example).unwrap_or(""),
     }
 }
@@ -178,7 +182,9 @@ fn build_poly_doc(name: &'static str, sig: &'static str, linear_note: &'static s
 fn category_domain(cat: &str) -> &'static str {
     match cat {
         "Core Primitives, Strings & Concurrency"
-        | "2D Contiguous Matrix & Perceus Zero-Copy (unique Matrix)" => "Core, Collections & Concurrency",
+        | "2D Contiguous Matrix & Perceus Zero-Copy (unique Matrix)" => {
+            "Core, Collections & Concurrency"
+        }
         "Canonical JSON & Single-Pass JsonDoc Tree (RFC 8259)"
         | "Declarative Validation & 8-Language i18n Errors" => "Data, JSON & Validation",
         "PostgreSQL v3.0 & Linear Outbox (PgCap / unique PgTx)"
@@ -242,26 +248,102 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
 
         if cat == "Core Primitives, Strings & Concurrency" {
             let polymorphic = [
-                ("err_context", "fn err_context(result: R, context: String) -> R", "Enriches Err/JsonInvalid before ? propagation"),
-                ("map_new", "fn map_new() -> Map[String, V]", "Deterministic ordered BTreeMap"),
-                ("map_set", "fn map_set(map: Map[String, V], key: String, value: V) -> Map[String, V]", "Immutable copy-on-write update"),
-                ("map_get", "fn map_get(map: Map[String, V], key: String, default: V) -> V", "Typed lookup with default (alias of map_get_or)"),
-                ("map_get_or", "fn map_get_or(map: Map[String, V], key: String, default: V) -> V", "Canonical typed lookup with fallback default (uniform *_or convention)"),
-                ("map_has", "fn map_has(map: Map[String, V], key: String) -> Bool", "Key membership check"),
-                ("map_remove", "fn map_remove(map: Map[String, V], key: String) -> Map[String, V]", "Immutable key removal"),
-                ("map_keys", "fn map_keys(map: Map[String, V]) -> List[String]", "Sorted key list"),
-                ("map_len", "fn map_len(map: Map[String, V]) -> Int", "Map entry count"),
-                ("assert", "fn assert(cond: Bool, msg: String) -> Unit", "Core testing assertion"),
+                (
+                    "err_context",
+                    "fn err_context(result: R, context: String) -> R",
+                    "Enriches Err/JsonInvalid before ? propagation",
+                ),
+                (
+                    "map_new",
+                    "fn map_new() -> Map[String, V]",
+                    "Deterministic ordered BTreeMap",
+                ),
+                (
+                    "map_set",
+                    "fn map_set(map: Map[String, V], key: String, value: V) -> Map[String, V]",
+                    "Immutable copy-on-write update",
+                ),
+                (
+                    "map_get",
+                    "fn map_get(map: Map[String, V], key: String, default: V) -> V",
+                    "Typed lookup with default (alias of map_get_or)",
+                ),
+                (
+                    "map_get_or",
+                    "fn map_get_or(map: Map[String, V], key: String, default: V) -> V",
+                    "Canonical typed lookup with fallback default (uniform *_or convention)",
+                ),
+                (
+                    "map_has",
+                    "fn map_has(map: Map[String, V], key: String) -> Bool",
+                    "Key membership check",
+                ),
+                (
+                    "map_remove",
+                    "fn map_remove(map: Map[String, V], key: String) -> Map[String, V]",
+                    "Immutable key removal",
+                ),
+                (
+                    "map_keys",
+                    "fn map_keys(map: Map[String, V]) -> List[String]",
+                    "Sorted key list",
+                ),
+                (
+                    "map_len",
+                    "fn map_len(map: Map[String, V]) -> Int",
+                    "Map entry count",
+                ),
+                (
+                    "assert",
+                    "fn assert(cond: Bool, msg: String) -> Unit",
+                    "Core testing assertion",
+                ),
                 ("print", "fn print(value: T) -> Unit", "Polymorphic"),
-                ("to_string", "fn to_string(value: T) -> String", "Polymorphic"),
-                ("json_stringify", "fn json_stringify(value: T) -> String", "Canonical deterministic JSON"),
-                ("to_int", "fn to_int(value: Int | Float | Bool | String) -> Int", "Explicit conversion"),
-                ("to_float", "fn to_float(value: Int | Float | String) -> Float", "Explicit conversion"),
-                ("channel", "fn channel[T]() -> Channel[T]", "Share-Nothing channel between tasks"),
-                ("channel_bounded", "fn channel_bounded[T](cap: Int) -> Channel[T]", "Bounded Share-Nothing channel with backpressure"),
-                ("send", "fn send(channel: Channel[T], msg: unique T) -> Unit", "Transfers ownership into channel"),
-                ("recv", "fn recv(channel: Channel[T]) -> T", "Typed blocking receive"),
-                ("recv_timeout_or", "fn recv_timeout_or(channel: Channel[T], timeout_ms: Int, default: T) -> T", "Typed receive with millisecond timeout fallback"),
+                (
+                    "to_string",
+                    "fn to_string(value: T) -> String",
+                    "Polymorphic",
+                ),
+                (
+                    "json_stringify",
+                    "fn json_stringify(value: T) -> String",
+                    "Canonical deterministic JSON",
+                ),
+                (
+                    "to_int",
+                    "fn to_int(value: Int | Float | Bool | String) -> Int",
+                    "Explicit conversion",
+                ),
+                (
+                    "to_float",
+                    "fn to_float(value: Int | Float | String) -> Float",
+                    "Explicit conversion",
+                ),
+                (
+                    "channel",
+                    "fn channel[T]() -> Channel[T]",
+                    "Share-Nothing channel between tasks",
+                ),
+                (
+                    "channel_bounded",
+                    "fn channel_bounded[T](cap: Int) -> Channel[T]",
+                    "Bounded Share-Nothing channel with backpressure",
+                ),
+                (
+                    "send",
+                    "fn send(channel: Channel[T], msg: unique T) -> Unit",
+                    "Transfers ownership into channel",
+                ),
+                (
+                    "recv",
+                    "fn recv(channel: Channel[T]) -> T",
+                    "Typed blocking receive",
+                ),
+                (
+                    "recv_timeout_or",
+                    "fn recv_timeout_or(channel: Channel[T], timeout_ms: Int, default: T) -> T",
+                    "Typed receive with millisecond timeout fallback",
+                ),
             ];
             for (n, s, note) in polymorphic.into_iter().rev() {
                 fns.insert(0, build_poly_doc(n, s, note));
@@ -292,21 +374,41 @@ pub fn render_stdlib_markdown() -> String {
         let desc = match *ty {
             "FsCap" => "Capacidad de sistema de ficheros confinada a un directorio raíz canónico.",
             "NetCap" => "Capacidad de red confinada a una lista blanca explícita de `host:puerto`.",
-            "EnvCap" => "Capacidad de lectura de variables de entorno restringida por lista blanca.",
-            "ConfigCap" => "Capacidad de configuración multi-stage (`default.json` + `<stage>.json` + overrides `EnvCap`).",
-            "JsonDoc" => "Árbol JSON inmutable pre-parseado en una sola pasada (`Arc<JsonVal>`) con acceso `O(log K)` / `O(1)`.",
+            "EnvCap" => {
+                "Capacidad de lectura de variables de entorno restringida por lista blanca."
+            }
+            "ConfigCap" => {
+                "Capacidad de configuración multi-stage (`default.json` + `<stage>.json` + overrides `EnvCap`)."
+            }
+            "JsonDoc" => {
+                "Árbol JSON inmutable pre-parseado en una sola pasada (`Arc<JsonVal>`) con acceso `O(log K)` / `O(1)`."
+            }
             "PgCap" => "Capacidad de conexión autenticada (SCRAM-SHA-256) a PostgreSQL v3.0.",
-            "PgTx" => "Transacción SQL lineal (`unique PgTx`) con `ROLLBACK` automático en `PERCEUS_DROP`.",
-            "MongoCap" => "Capacidad de proyección y lectura CQRS sobre MongoDB (`OP_MSG` + `BSON`).",
+            "PgTx" => {
+                "Transacción SQL lineal (`unique PgTx`) con `ROLLBACK` automático en `PERCEUS_DROP`."
+            }
+            "MongoCap" => {
+                "Capacidad de proyección y lectura CQRS sobre MongoDB (`OP_MSG` + `BSON`)."
+            }
             "HttpListener" => "Socket servidor HTTP/1.1 activo autorizado por `NetCap`.",
-            "HttpReply" => "Token lineal de respuesta HTTP (`unique HttpReply`) con auto-500 en `Drop`.",
-            "QueueCap" => "Cola transaccional multi-agente con soporte integrado de Dead-Letter Queue.",
-            "QueueMsg" => "Lease lineal de mensaje (`unique QueueMsg`) con reencolado automático en `Drop`.",
+            "HttpReply" => {
+                "Token lineal de respuesta HTTP (`unique HttpReply`) con auto-500 en `Drop`."
+            }
+            "QueueCap" => {
+                "Cola transaccional multi-agente con soporte integrado de Dead-Letter Queue."
+            }
+            "QueueMsg" => {
+                "Lease lineal de mensaje (`unique QueueMsg`) con reencolado automático en `Drop`."
+            }
             "KvStore" => "Almacén clave-valor transaccional en memoria.",
-            "KvTx" => "Transacción lineal en memoria (`unique KvTx`) con `ROLLBACK` automático en `Drop`.",
+            "KvTx" => {
+                "Transacción lineal en memoria (`unique KvTx`) con `ROLLBACK` automático en `Drop`."
+            }
             "Matrix" => "Matriz 2D contigua `f64` con reutilización de buffer in-place Perceus.",
             "SftpCap" => "Cliente SFTP confinado con verificación criptográfica lateral `.sha256`.",
-            "EmailCap" => "Pasarela de correo anti-exfiltración con dominios destinatarios restringidos.",
+            "EmailCap" => {
+                "Pasarela de correo anti-exfiltración con dominios destinatarios restringidos."
+            }
             _ => "Recurso nativo gestionado por el runtime.",
         };
         md.push_str(&format!("| `{}` | {} |\n", ty, desc));

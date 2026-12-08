@@ -14,23 +14,49 @@ use std::time::Instant;
 
 fn print_usage() {
     eprintln!("Uso: nokymac [--lang <en|es|fr|de|pt|it|ja|zh>] <comando> [opciones] [archivo.nk]");
-    eprintln!("  check [--json] <archivo.nk>                        : Valida módulos, interfaces, tipos, linealidad y contratos.");
-    eprintln!("  inspect [--json] [--with-docs] <archivo.nk>        : Extrae el Manifiesto AI-First (interfaces, contratos y capacidades).");
-    eprintln!("  run [--json] [--ir] [--max-steps N] [--max-alloc N] <f.nk> : Ejecuta en Bytecode VM (o --ir) con cuotas opcionales.");
-    eprintln!("  build [--native] [--emit-c] [--emit-rust] [-o <bin|dir>] <archivo.nk>: Compila Nokyma a binario nativo AOT (-O3) o proyecto Rust legible (--emit-rust).");
-    eprintln!("  disasm <archivo.nk>                                : Compila a bytecode y muestra el desensamblado.");
-    eprintln!("  explain [--list] [--json] [<NKxxxx>]               : Explica un código de diagnóstico NKxxxx con ejemplos en 8 idiomas.");
-    eprintln!("  version [--json]                                   : Muestra versión del compilador e idiomas soportados.");
-    eprintln!("  check-config [--json] <dir_config> <stage>         : Valida fusión y tipos entre default.json y <stage>.json en CI/CD.");
-    eprintln!("  pkg <keygen|sign|verify> [opciones]                : Firma Ed25519 y auditoría Zero-Trust de paquetes .nk.");
-    eprintln!("  migrate <up|status|verify> [--json] [--url URL] <dir> : Migraciones SQL deterministas con checksum SHA-256 y PgTx.");
-    eprintln!("  doc [--out <dir>] [--lang en|es] [<ruta_nk_o_dir>] : Autogenera portal HTML, OpenAPI 3.1 y referencias API.");
-    eprintln!("  mcp                                                : Inicia el servidor Model Context Protocol (JSON-RPC 2.0 stdio).");
+    eprintln!(
+        "  check [--json] <archivo.nk>                        : Valida módulos, interfaces, tipos, linealidad y contratos."
+    );
+    eprintln!(
+        "  inspect [--json] [--with-docs] <archivo.nk>        : Extrae el Manifiesto AI-First (interfaces, contratos y capacidades)."
+    );
+    eprintln!(
+        "  run [--json] [--ir] [--max-steps N] [--max-alloc N] <f.nk> : Ejecuta en Bytecode VM (o --ir) con cuotas opcionales."
+    );
+    eprintln!(
+        "  build [--native] [--emit-c] [--emit-rust] [-o <bin|dir>] <archivo.nk>: Compila Nokyma a binario nativo AOT (-O3) o proyecto Rust legible (--emit-rust)."
+    );
+    eprintln!(
+        "  disasm <archivo.nk>                                : Compila a bytecode y muestra el desensamblado."
+    );
+    eprintln!(
+        "  explain [--list] [--json] [<NKxxxx>]               : Explica un código de diagnóstico NKxxxx con ejemplos en 8 idiomas."
+    );
+    eprintln!(
+        "  version [--json]                                   : Muestra versión del compilador e idiomas soportados."
+    );
+    eprintln!(
+        "  check-config [--json] <dir_config> <stage>         : Valida fusión y tipos entre default.json y <stage>.json en CI/CD."
+    );
+    eprintln!(
+        "  pkg <keygen|sign|verify> [opciones]                : Firma Ed25519 y auditoría Zero-Trust de paquetes .nk."
+    );
+    eprintln!(
+        "  migrate <up|status|verify> [--json] [--url URL] <dir> : Migraciones SQL deterministas con checksum SHA-256 y PgTx."
+    );
+    eprintln!(
+        "  doc [--out <dir>] [--lang en|es] [<ruta_nk_o_dir>] : Autogenera portal HTML, OpenAPI 3.1 y referencias API."
+    );
+    eprintln!(
+        "  mcp                                                : Inicia el servidor Model Context Protocol (JSON-RPC 2.0 stdio)."
+    );
 }
 
 fn handle_migrate_subcommand(args: &[String]) {
     if args.is_empty() {
-        eprintln!("Uso: nokymac migrate <up|status|verify> [--json] [--url postgres://...] [--table <name>] <dir>");
+        eprintln!(
+            "Uso: nokymac migrate <up|status|verify> [--json] [--url postgres://...] [--table <name>] <dir>"
+        );
         process::exit(1);
     }
     let action = args[0].as_str();
@@ -81,7 +107,10 @@ fn handle_migrate_subcommand(args: &[String]) {
 
     let pool = nokyma_postgres::PgCapData::connect_pooled(ep, user, pass, db).unwrap_or_else(|e| {
         if json_mode {
-            println!("{{\"ok\":false,\"error\":{}}}", nokyma_json::escape_json_str(&e));
+            println!(
+                "{{\"ok\":false,\"error\":{}}}",
+                nokyma_json::escape_json_str(&e)
+            );
         } else {
             eprintln!("❌ PostgreSQL connection error: {}", e);
         }
@@ -93,11 +122,27 @@ fn handle_migrate_subcommand(args: &[String]) {
         "up" => match nokymac::migrate::migrate_up(&pool, dir_path, &table) {
             Ok(rep) => {
                 if json_mode {
-                    let applied: Vec<String> = rep.applied.iter().map(|s| nokyma_json::escape_json_str(s)).collect();
-                    let skipped: Vec<String> = rep.skipped.iter().map(|s| nokyma_json::escape_json_str(s)).collect();
-                    println!("{{\"ok\":true,\"applied\":[{}],\"skipped\":[{}]}}", applied.join(","), skipped.join(","));
+                    let applied: Vec<String> = rep
+                        .applied
+                        .iter()
+                        .map(|s| nokyma_json::escape_json_str(s))
+                        .collect();
+                    let skipped: Vec<String> = rep
+                        .skipped
+                        .iter()
+                        .map(|s| nokyma_json::escape_json_str(s))
+                        .collect();
+                    println!(
+                        "{{\"ok\":true,\"applied\":[{}],\"skipped\":[{}]}}",
+                        applied.join(","),
+                        skipped.join(",")
+                    );
                 } else {
-                    println!("✅ Applied {} migration(s), skipped {}.", rep.applied.len(), rep.skipped.len());
+                    println!(
+                        "✅ Applied {} migration(s), skipped {}.",
+                        rep.applied.len(),
+                        rep.skipped.len()
+                    );
                     for v in &rep.applied {
                         println!("   + {}", v);
                     }
@@ -105,7 +150,10 @@ fn handle_migrate_subcommand(args: &[String]) {
             }
             Err(e) => {
                 if json_mode {
-                    println!("{{\"ok\":false,\"error\":{}}}", nokyma_json::escape_json_str(&e));
+                    println!(
+                        "{{\"ok\":false,\"error\":{}}}",
+                        nokyma_json::escape_json_str(&e)
+                    );
                 } else {
                     eprintln!("❌ {}", e);
                 }
@@ -115,22 +163,32 @@ fn handle_migrate_subcommand(args: &[String]) {
         "status" => match nokymac::migrate::migrate_status(&pool, dir_path, &table) {
             Ok(rep) => {
                 if json_mode {
-                    let items: Vec<String> = rep.migrations.iter().map(|m| {
-                        let st = match m.state {
-                            nokymac::migrate::MigrationState::Applied => "applied",
-                            nokymac::migrate::MigrationState::Pending => "pending",
-                            nokymac::migrate::MigrationState::ChecksumMismatch => "checksum_mismatch",
-                        };
-                        format!(
-                            "{{\"version\":{},\"checksum\":{},\"state\":\"{}\"}}",
-                            nokyma_json::escape_json_str(&m.version),
-                            nokyma_json::escape_json_str(&m.checksum),
-                            st
-                        )
-                    }).collect();
+                    let items: Vec<String> = rep
+                        .migrations
+                        .iter()
+                        .map(|m| {
+                            let st = match m.state {
+                                nokymac::migrate::MigrationState::Applied => "applied",
+                                nokymac::migrate::MigrationState::Pending => "pending",
+                                nokymac::migrate::MigrationState::ChecksumMismatch => {
+                                    "checksum_mismatch"
+                                }
+                            };
+                            format!(
+                                "{{\"version\":{},\"checksum\":{},\"state\":\"{}\"}}",
+                                nokyma_json::escape_json_str(&m.version),
+                                nokyma_json::escape_json_str(&m.checksum),
+                                st
+                            )
+                        })
+                        .collect();
                     println!(
                         "{{\"ok\":{},\"applied_count\":{},\"pending_count\":{},\"mismatch_count\":{},\"migrations\":[{}]}}",
-                        rep.ok, rep.applied_count, rep.pending_count, rep.mismatch_count, items.join(",")
+                        rep.ok,
+                        rep.applied_count,
+                        rep.pending_count,
+                        rep.mismatch_count,
+                        items.join(",")
                     );
                 } else {
                     println!(
@@ -144,7 +202,10 @@ fn handle_migrate_subcommand(args: &[String]) {
             }
             Err(e) => {
                 if json_mode {
-                    println!("{{\"ok\":false,\"error\":{}}}", nokyma_json::escape_json_str(&e));
+                    println!(
+                        "{{\"ok\":false,\"error\":{}}}",
+                        nokyma_json::escape_json_str(&e)
+                    );
                 } else {
                     eprintln!("❌ {}", e);
                 }
@@ -167,7 +228,10 @@ fn handle_migrate_subcommand(args: &[String]) {
             }
             Err(e) => {
                 if json_mode {
-                    println!("{{\"ok\":false,\"error\":{}}}", nokyma_json::escape_json_str(&e));
+                    println!(
+                        "{{\"ok\":false,\"error\":{}}}",
+                        nokyma_json::escape_json_str(&e)
+                    );
                 } else {
                     eprintln!("❌ {}", e);
                 }
@@ -175,7 +239,10 @@ fn handle_migrate_subcommand(args: &[String]) {
             }
         },
         other => {
-            eprintln!("❌ Acción desconocida en 'migrate': {} (esperado: up|status|verify)", other);
+            eprintln!(
+                "❌ Acción desconocida en 'migrate': {} (esperado: up|status|verify)",
+                other
+            );
             process::exit(1);
         }
     }
@@ -208,7 +275,10 @@ fn handle_version_subcommand(args: &[String]) {
     let json_mode = args.iter().any(|a| a == "--json");
     let ver = env!("CARGO_PKG_VERSION");
     if json_mode {
-        let langs: Vec<String> = Lang::ALL.iter().map(|l| format!("\"{}\"", l.tag())).collect();
+        let langs: Vec<String> = Lang::ALL
+            .iter()
+            .map(|l| format!("\"{}\"", l.tag()))
+            .collect();
         println!(
             "{{\"version\":\"{}\",\"langs\":[{}]}}",
             ver,
@@ -239,7 +309,11 @@ fn handle_explain_subcommand(args: &[String], lang: Lang) {
         let codes = i18n::all_codes();
         if json_mode {
             let items: Vec<String> = codes.iter().map(|c| format!("\"{}\"", c)).collect();
-            println!("{{\"lang\":\"{}\",\"codes\":[{}]}}", lang.tag(), items.join(","));
+            println!(
+                "{{\"lang\":\"{}\",\"codes\":[{}]}}",
+                lang.tag(),
+                items.join(",")
+            );
         } else {
             for c in codes {
                 let t = i18n::title(c, lang).unwrap_or_default();
@@ -348,7 +422,9 @@ fn handle_pkg_subcommand(args: &[String]) {
                 i += 1;
             }
             let (Some(entry_file), Some(seed_hex)) = (entry, key) else {
-                eprintln!("Uso: nokymac pkg sign <entry.nk> --name <pkg> --version <ver> --key <secret_hex>");
+                eprintln!(
+                    "Uso: nokymac pkg sign <entry.nk> --name <pkg> --version <ver> --key <secret_hex>"
+                );
                 process::exit(1);
             };
             match nokymac::pkg::sign_package_ed25519(
@@ -400,7 +476,9 @@ fn handle_pkg_subcommand(args: &[String]) {
                 i += 1;
             }
             let Some(entry_file) = entry else {
-                eprintln!("Uso: nokymac pkg verify <entry.nk> [--pubkey <hex>] [--allow-caps PURE_COMPUTATION|Cap1,Cap2]");
+                eprintln!(
+                    "Uso: nokymac pkg verify <entry.nk> [--pubkey <hex>] [--allow-caps PURE_COMPUTATION|Cap1,Cap2]"
+                );
                 process::exit(1);
             };
             match nokymac::pkg::verify_package_entry(
@@ -493,7 +571,9 @@ fn handle_pkg_subcommand(args: &[String]) {
                 i += 1;
             }
             let (Some(entry_file), Some(key_hex), Some(reg_dir)) = (entry, key, registry) else {
-                eprintln!("Usage: nokymac pkg publish <entry.nk> --name <n> --version <v> --key <priv_hex> --registry <dir>");
+                eprintln!(
+                    "Usage: nokymac pkg publish <entry.nk> --name <n> --version <v> --key <priv_hex> --registry <dir>"
+                );
                 process::exit(1);
             };
             match nokymac::pkg::registry::publish_package(
@@ -538,7 +618,9 @@ fn handle_pkg_subcommand(args: &[String]) {
                 i += 1;
             }
             let Some(reg) = registry else {
-                eprintln!("Usage: nokymac pkg fetch [--dir <project_dir>] --registry <dir|http://url>");
+                eprintln!(
+                    "Usage: nokymac pkg fetch [--dir <project_dir>] --registry <dir|http://url>"
+                );
                 process::exit(1);
             };
             match nokymac::pkg::registry::fetch_dependencies(Path::new(&dir), &reg) {
@@ -715,11 +797,11 @@ fn main() {
         }
         match nokymac::test_runner::run_tests(&targets, filter.as_deref()) {
             Ok(report) => {
-                if let Some(jpath) = junit_out {
-                    if let Err(e) = std::fs::write(&jpath, report.to_junit_xml()) {
-                        eprintln!("❌ Could not write JUnit XML '{}': {}", jpath, e);
-                        process::exit(1);
-                    }
+                if let Some(jpath) = junit_out
+                    && let Err(e) = std::fs::write(&jpath, report.to_junit_xml())
+                {
+                    eprintln!("❌ Could not write JUnit XML '{}': {}", jpath, e);
+                    process::exit(1);
                 }
                 if json_mode {
                     println!("{}", report.to_json());
@@ -895,18 +977,24 @@ fn main() {
             }
             "--max-steps" => {
                 i += 1;
-                let val = args.get(i).and_then(|s| s.parse::<u64>().ok()).unwrap_or_else(|| {
-                    eprintln!("❌ '--max-steps' requiere un entero positivo.");
-                    process::exit(1);
-                });
+                let val = args
+                    .get(i)
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or_else(|| {
+                        eprintln!("❌ '--max-steps' requiere un entero positivo.");
+                        process::exit(1);
+                    });
                 limits.max_steps = Some(val);
             }
             "--max-alloc" => {
                 i += 1;
-                let val = args.get(i).and_then(|s| s.parse::<usize>().ok()).unwrap_or_else(|| {
-                    eprintln!("❌ '--max-alloc' requiere un entero positivo.");
-                    process::exit(1);
-                });
+                let val = args
+                    .get(i)
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or_else(|| {
+                        eprintln!("❌ '--max-alloc' requiere un entero positivo.");
+                        process::exit(1);
+                    });
                 limits.max_collection_items = Some(val);
             }
             other if other.starts_with('-') => {
@@ -1019,11 +1107,8 @@ fn main() {
                 .and_then(|s| s.to_str())
                 .unwrap_or("nokyma_app");
             if let Some(out_dir) = &output_path {
-                match nokymac::codegen::emit_rust_cargo_project(
-                    &ast,
-                    pkg_name,
-                    Path::new(out_dir),
-                ) {
+                match nokymac::codegen::emit_rust_cargo_project(&ast, pkg_name, Path::new(out_dir))
+                {
                     Ok(rep) => {
                         println!(
                             "✅ Proyecto Cargo Rust legible emitido en '{}' ({} bytes en src/main.rs).",
@@ -1235,7 +1320,10 @@ fn main() {
     }
 
     if use_ir_vm {
-        println!("🚀 Nokyma IR VM (referencia): Ejecutando '{}'...\n", filename);
+        println!(
+            "🚀 Nokyma IR VM (referencia): Ejecutando '{}'...\n",
+            filename
+        );
         let mut runtime = vm::VirtualMachine::new(&ir_module).with_limits(limits);
         match runtime.execute_function(main_func, input_args) {
             Ok(result) => {

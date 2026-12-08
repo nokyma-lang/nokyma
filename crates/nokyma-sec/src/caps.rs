@@ -49,7 +49,11 @@ impl FsCapData {
     }
 
     /// Resuelve una ruta relativa verificando ausencia de `..`, rutas absolutas y escapes por symlink.
-    pub fn resolve_confined(&self, rel_path: &str, create_parents: bool) -> Result<PathBuf, String> {
+    pub fn resolve_confined(
+        &self,
+        rel_path: &str,
+        create_parents: bool,
+    ) -> Result<PathBuf, String> {
         if rel_path.is_empty() || rel_path.contains('\0') {
             return Err("Violación FsCap: ruta vacía o con bytes nulos".into());
         }

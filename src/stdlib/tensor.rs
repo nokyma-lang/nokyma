@@ -58,8 +58,11 @@ pub fn try_call_tensor(
 ) -> Option<Result<Value, String>> {
     match func_name {
         "matrix_zeros" => Some(match (args.first(), args.get(1)) {
-            (Some(Value::Int(r)), Some(Value::Int(c))) => checked_dims(*r, *c, limits)
-                .map(|(rows, cols, _)| Value::Handle(NativeHandle::Matrix(MatrixData::zeros(rows, cols)))),
+            (Some(Value::Int(r)), Some(Value::Int(c))) => {
+                checked_dims(*r, *c, limits).map(|(rows, cols, _)| {
+                    Value::Handle(NativeHandle::Matrix(MatrixData::zeros(rows, cols)))
+                })
+            }
             _ => Err("matrix_zeros espera (Int, Int)".into()),
         }),
         "matrix_fill" => Some(match (args.first(), args.get(1), args.get(2)) {
@@ -96,7 +99,7 @@ pub fn try_call_tensor(
                                 _ => {
                                     return Some(Err(
                                         "matrix_from_list: los elementos deben ser Float".into(),
-                                    ))
+                                    ));
                                 }
                             }
                         }
@@ -113,16 +116,18 @@ pub fn try_call_tensor(
                 if let Err(e) = limits.check_alloc(m.data.len(), "List") {
                     return Some(Err(e));
                 }
-                Ok(Value::List(m.data.iter().map(|&x| Value::Float(x)).collect()))
+                Ok(Value::List(
+                    m.data.iter().map(|&x| Value::Float(x)).collect(),
+                ))
             }
             Err(e) => Err(e),
         }),
-        "matrix_rows" => Some(
-            borrow_matrix(args.first(), "matrix_rows").map(|m| Value::Int(m.rows as i64)),
-        ),
-        "matrix_cols" => Some(
-            borrow_matrix(args.first(), "matrix_cols").map(|m| Value::Int(m.cols as i64)),
-        ),
+        "matrix_rows" => {
+            Some(borrow_matrix(args.first(), "matrix_rows").map(|m| Value::Int(m.rows as i64)))
+        }
+        "matrix_cols" => {
+            Some(borrow_matrix(args.first(), "matrix_cols").map(|m| Value::Int(m.cols as i64)))
+        }
         "matrix_get" => Some(
             match (
                 borrow_matrix(args.first(), "matrix_get"),
@@ -269,9 +274,9 @@ pub fn try_call_tensor(
             borrow_matrix(args.first(), "matrix_transpose")
                 .map(|m| Value::Handle(NativeHandle::Matrix(m.transpose()))),
         ),
-        "matrix_sum" => Some(
-            borrow_matrix(args.first(), "matrix_sum").map(|m| Value::Float(m.sum())),
-        ),
+        "matrix_sum" => {
+            Some(borrow_matrix(args.first(), "matrix_sum").map(|m| Value::Float(m.sum())))
+        }
         "matrix_dot" => Some({
             let a = match borrow_matrix(args.first(), "matrix_dot") {
                 Ok(m) => m,

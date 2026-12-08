@@ -1,4 +1,4 @@
-pub use nokyma_json::{count_json_nodes, escape_json_str, parse_json_str, JsonVal};
+pub use nokyma_json::{JsonVal, count_json_nodes, escape_json_str, parse_json_str};
 
 use crate::runtime::vm::Value;
 

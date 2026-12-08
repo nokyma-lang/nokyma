@@ -2,7 +2,7 @@
 //! distributed Ed25519 package registry (`init`, `publish`, `fetch`) with zero external dependencies.
 
 use crate::pkg::manifest::{
-    sign_package_ed25519, verify_package_entry, PackageManifest, MANIFEST_FILENAME,
+    MANIFEST_FILENAME, PackageManifest, sign_package_ed25519, verify_package_entry,
 };
 use nokyma_json::escape_json_str;
 use std::collections::BTreeMap;
@@ -143,9 +143,12 @@ fn parse_inline_dep(name: &str, val: &str, line_no: usize) -> Result<DependencyS
         if trimmed.is_empty() {
             continue;
         }
-        let (fk, fv) = trimmed
-            .split_once('=')
-            .ok_or_else(|| format!("nokyma.toml:{}: invalid inline field '{}'", line_no, trimmed))?;
+        let (fk, fv) = trimmed.split_once('=').ok_or_else(|| {
+            format!(
+                "nokyma.toml:{}: invalid inline field '{}'",
+                line_no, trimmed
+            )
+        })?;
         match fk.trim() {
             "version" => version = Some(unquote(fv.trim())?),
             "pubkey" => pubkey = Some(unquote(fv.trim())?),
@@ -213,8 +216,13 @@ pub fn publish_package(
     registry_dir: &Path,
 ) -> Result<PackageManifest, String> {
     let pkg_dir = registry_dir.join("packages").join(name).join(version);
-    fs::create_dir_all(&pkg_dir)
-        .map_err(|e| format!("Could not create registry dir '{}': {}", pkg_dir.display(), e))?;
+    fs::create_dir_all(&pkg_dir).map_err(|e| {
+        format!(
+            "Could not create registry dir '{}': {}",
+            pkg_dir.display(),
+            e
+        )
+    })?;
 
     let target_lib = pkg_dir.join("lib.nk");
     fs::copy(entry_nk, &target_lib)
@@ -222,8 +230,13 @@ pub fn publish_package(
 
     let manifest = sign_package_ed25519(&target_lib, name, version, priv_hex)?;
     let manifest_path = pkg_dir.join(MANIFEST_FILENAME);
-    fs::write(&manifest_path, manifest.to_json_pretty())
-        .map_err(|e| format!("Could not write manifest '{}': {}", manifest_path.display(), e))?;
+    fs::write(&manifest_path, manifest.to_json_pretty()).map_err(|e| {
+        format!(
+            "Could not write manifest '{}': {}",
+            manifest_path.display(),
+            e
+        )
+    })?;
 
     update_registry_index(registry_dir, &manifest)?;
     Ok(manifest)
@@ -233,13 +246,12 @@ fn update_registry_index(registry_dir: &Path, manifest: &PackageManifest) -> Res
     let index_path = registry_dir.join("index.json");
     let mut entries: BTreeMap<String, String> = BTreeMap::new();
 
-    if index_path.exists() {
-        if let Ok(raw) = fs::read_to_string(&index_path) {
-            if let Ok(nokyma_json::JsonVal::Obj(obj)) = nokyma_json::parse_json_str(&raw) {
-                for (k, v) in obj {
-                    entries.insert(k, v.to_canonical_string());
-                }
-            }
+    if index_path.exists()
+        && let Ok(raw) = fs::read_to_string(&index_path)
+        && let Ok(nokyma_json::JsonVal::Obj(obj)) = nokyma_json::parse_json_str(&raw)
+    {
+        for (k, v) in obj {
+            entries.insert(k, v.to_canonical_string());
         }
     }
 
@@ -251,7 +263,10 @@ fn update_registry_index(registry_dir: &Path, manifest: &PackageManifest) -> Res
         escape_json_str(&manifest.pubkey),
         escape_json_str(&manifest.ast_sha256),
         escape_json_str(&manifest.signature),
-        escape_json_str(&format!("packages/{}/{}/lib.nk", manifest.name, manifest.version))
+        escape_json_str(&format!(
+            "packages/{}/{}/lib.nk",
+            manifest.name, manifest.version
+        ))
     );
     entries.insert(key, val);
 
@@ -267,8 +282,13 @@ fn update_registry_index(registry_dir: &Path, manifest: &PackageManifest) -> Res
     }
     out.push_str("\n}\n");
 
-    fs::write(&index_path, out)
-        .map_err(|e| format!("Could not write registry index '{}': {}", index_path.display(), e))
+    fs::write(&index_path, out).map_err(|e| {
+        format!(
+            "Could not write registry index '{}': {}",
+            index_path.display(),
+            e
+        )
+    })
 }
 
 /// Fetches, verifies (Ed25519 + canonical AST SHA-256 + capability ceiling), and locks all
@@ -285,7 +305,10 @@ pub fn fetch_dependencies(
     let mut locked = Vec::new();
     for dep in &proj.dependencies {
         let lib_rel = format!("packages/{}/{}/lib.nk", dep.name, dep.version);
-        let pkg_rel = format!("packages/{}/{}/{}", dep.name, dep.version, MANIFEST_FILENAME);
+        let pkg_rel = format!(
+            "packages/{}/{}/{}",
+            dep.name, dep.version, MANIFEST_FILENAME
+        );
 
         let lib_bytes = fetch_bytes(registry, &lib_rel)?;
         let pkg_bytes = fetch_bytes(registry, &pkg_rel)?;
@@ -310,18 +333,14 @@ pub fn fetch_dependencies(
         } else {
             Some(dep.allow_caps.as_slice())
         };
-        let verified = match verify_package_entry(
-            &local_lib,
-            dep.pubkey.as_deref(),
-            None,
-            allow_slice,
-        ) {
-            Ok(m) => m,
-            Err(e) => {
-                let _ = fs::remove_dir_all(&vendor_dir);
-                return Err(e);
-            }
-        };
+        let verified =
+            match verify_package_entry(&local_lib, dep.pubkey.as_deref(), None, allow_slice) {
+                Ok(m) => m,
+                Err(e) => {
+                    let _ = fs::remove_dir_all(&vendor_dir);
+                    return Err(e);
+                }
+            };
 
         locked.push(LockedPackage {
             name: dep.name.clone(),

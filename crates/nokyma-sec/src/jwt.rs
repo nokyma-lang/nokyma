@@ -5,11 +5,10 @@ use crate::crypto::{
     bytes_to_hex, constant_time_eq_bytes, hex_to_bytes, hmac_sha256_bytes, sha256_bytes,
 };
 use crate::ed25519::{ed25519_sign_bytes, ed25519_verify_bytes};
-use nokyma_json::{escape_json_str, parse_json_str, JsonVal};
+use nokyma_json::{JsonVal, escape_json_str, parse_json_str};
 use zeroize::Zeroize;
 
-const B64_ALPHABET: &[u8; 64] =
-    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const B64_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /// OWASP minimum recommended PBKDF2-HMAC-SHA256 iteration count.
 pub const PBKDF2_MIN_ITERATIONS: u32 = 600_000;

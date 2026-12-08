@@ -48,11 +48,16 @@ fn value_to_json_fragment(v: &Value) -> String {
     }
 }
 
-pub fn try_call_observability(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, String>> {
+pub fn try_call_observability(
+    func_name: &str,
+    eval_args: &[Value],
+) -> Option<Result<Value, String>> {
     match func_name {
         "log_json" => {
             if eval_args.len() != 3 {
-                return Some(Err("log_json espera 3 argumentos (level, msg, fields)".into()));
+                return Some(Err(
+                    "log_json espera 3 argumentos (level, msg, fields)".into()
+                ));
             }
             let level = match &eval_args[0] {
                 Value::String(s) => s.to_uppercase(),
@@ -107,7 +112,9 @@ pub fn try_call_observability(func_name: &str, eval_args: &[Value]) -> Option<Re
         }
         "metric_observe" => {
             if eval_args.len() != 2 {
-                return Some(Err("metric_observe espera 2 argumentos (name, value)".into()));
+                return Some(Err(
+                    "metric_observe espera 2 argumentos (name, value)".into()
+                ));
             }
             let name = match &eval_args[0] {
                 Value::String(s) => s.clone(),
@@ -119,10 +126,10 @@ pub fn try_call_observability(func_name: &str, eval_args: &[Value]) -> Option<Re
                 _ => return Some(Err("metric_observe: value debe ser Float o Int".into())),
             };
             let mut reg = metrics().lock().unwrap();
-            let entry = reg
-                .summaries
-                .entry(name)
-                .or_insert((0, 0.0, f64::INFINITY, f64::NEG_INFINITY));
+            let entry =
+                reg.summaries
+                    .entry(name)
+                    .or_insert((0, 0.0, f64::INFINITY, f64::NEG_INFINITY));
             entry.0 += 1;
             entry.1 += val;
             if val < entry.2 {

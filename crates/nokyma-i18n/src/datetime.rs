@@ -5,7 +5,7 @@
 //! > uniformly to all years (historical pre-2007 rule changes are not tabulated).
 
 use crate::locale::Locale;
-use crate::plural::{plural_category_int, PluralCategory};
+use crate::plural::{PluralCategory, plural_category_int};
 
 const MS_PER_SEC: i64 = 1_000;
 const MS_PER_MIN: i64 = 60_000;
@@ -21,7 +21,13 @@ pub fn days_in_month(year: i64, month: u32) -> u32 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
-        2 => if is_leap_year(year) { 29 } else { 28 },
+        2 => {
+            if is_leap_year(year) {
+                29
+            } else {
+                28
+            }
+        }
         _ => 0,
     }
 }
@@ -97,29 +103,190 @@ struct TzDef {
 }
 
 const TIME_ZONES: &[TzDef] = &[
-    TzDef { name: "UTC", std_offset: 0, dst_offset: 0, std_abbr: "UTC", dst_abbr: "UTC", rule: DstRule::None },
-    TzDef { name: "Europe/Madrid", std_offset: 60, dst_offset: 120, std_abbr: "CET", dst_abbr: "CEST", rule: DstRule::Eu },
-    TzDef { name: "Europe/Lisbon", std_offset: 0, dst_offset: 60, std_abbr: "WET", dst_abbr: "WEST", rule: DstRule::Eu },
-    TzDef { name: "Europe/London", std_offset: 0, dst_offset: 60, std_abbr: "GMT", dst_abbr: "BST", rule: DstRule::Eu },
-    TzDef { name: "Europe/Paris", std_offset: 60, dst_offset: 120, std_abbr: "CET", dst_abbr: "CEST", rule: DstRule::Eu },
-    TzDef { name: "Europe/Berlin", std_offset: 60, dst_offset: 120, std_abbr: "CET", dst_abbr: "CEST", rule: DstRule::Eu },
-    TzDef { name: "Europe/Rome", std_offset: 60, dst_offset: 120, std_abbr: "CET", dst_abbr: "CEST", rule: DstRule::Eu },
-    TzDef { name: "Europe/Zurich", std_offset: 60, dst_offset: 120, std_abbr: "CET", dst_abbr: "CEST", rule: DstRule::Eu },
-    TzDef { name: "Atlantic/Canary", std_offset: 0, dst_offset: 60, std_abbr: "WET", dst_abbr: "WEST", rule: DstRule::Eu },
-    TzDef { name: "America/New_York", std_offset: -300, dst_offset: -240, std_abbr: "EST", dst_abbr: "EDT", rule: DstRule::Us },
-    TzDef { name: "America/Chicago", std_offset: -360, dst_offset: -300, std_abbr: "CST", dst_abbr: "CDT", rule: DstRule::Us },
-    TzDef { name: "America/Denver", std_offset: -420, dst_offset: -360, std_abbr: "MST", dst_abbr: "MDT", rule: DstRule::Us },
-    TzDef { name: "America/Phoenix", std_offset: -420, dst_offset: -420, std_abbr: "MST", dst_abbr: "MST", rule: DstRule::None },
-    TzDef { name: "America/Los_Angeles", std_offset: -480, dst_offset: -420, std_abbr: "PST", dst_abbr: "PDT", rule: DstRule::Us },
-    TzDef { name: "America/Mexico_City", std_offset: -360, dst_offset: -360, std_abbr: "CST", dst_abbr: "CST", rule: DstRule::None },
-    TzDef { name: "America/Sao_Paulo", std_offset: -180, dst_offset: -180, std_abbr: "BRT", dst_abbr: "BRT", rule: DstRule::None },
-    TzDef { name: "America/Argentina/Buenos_Aires", std_offset: -180, dst_offset: -180, std_abbr: "ART", dst_abbr: "ART", rule: DstRule::None },
-    TzDef { name: "Asia/Tokyo", std_offset: 540, dst_offset: 540, std_abbr: "JST", dst_abbr: "JST", rule: DstRule::None },
-    TzDef { name: "Asia/Shanghai", std_offset: 480, dst_offset: 480, std_abbr: "CST", dst_abbr: "CST", rule: DstRule::None },
-    TzDef { name: "Asia/Kolkata", std_offset: 330, dst_offset: 330, std_abbr: "IST", dst_abbr: "IST", rule: DstRule::None },
-    TzDef { name: "Asia/Dubai", std_offset: 240, dst_offset: 240, std_abbr: "GST", dst_abbr: "GST", rule: DstRule::None },
-    TzDef { name: "Australia/Sydney", std_offset: 600, dst_offset: 660, std_abbr: "AEST", dst_abbr: "AEDT", rule: DstRule::Australia },
-    TzDef { name: "Pacific/Auckland", std_offset: 720, dst_offset: 780, std_abbr: "NZST", dst_abbr: "NZDT", rule: DstRule::NewZealand },
+    TzDef {
+        name: "UTC",
+        std_offset: 0,
+        dst_offset: 0,
+        std_abbr: "UTC",
+        dst_abbr: "UTC",
+        rule: DstRule::None,
+    },
+    TzDef {
+        name: "Europe/Madrid",
+        std_offset: 60,
+        dst_offset: 120,
+        std_abbr: "CET",
+        dst_abbr: "CEST",
+        rule: DstRule::Eu,
+    },
+    TzDef {
+        name: "Europe/Lisbon",
+        std_offset: 0,
+        dst_offset: 60,
+        std_abbr: "WET",
+        dst_abbr: "WEST",
+        rule: DstRule::Eu,
+    },
+    TzDef {
+        name: "Europe/London",
+        std_offset: 0,
+        dst_offset: 60,
+        std_abbr: "GMT",
+        dst_abbr: "BST",
+        rule: DstRule::Eu,
+    },
+    TzDef {
+        name: "Europe/Paris",
+        std_offset: 60,
+        dst_offset: 120,
+        std_abbr: "CET",
+        dst_abbr: "CEST",
+        rule: DstRule::Eu,
+    },
+    TzDef {
+        name: "Europe/Berlin",
+        std_offset: 60,
+        dst_offset: 120,
+        std_abbr: "CET",
+        dst_abbr: "CEST",
+        rule: DstRule::Eu,
+    },
+    TzDef {
+        name: "Europe/Rome",
+        std_offset: 60,
+        dst_offset: 120,
+        std_abbr: "CET",
+        dst_abbr: "CEST",
+        rule: DstRule::Eu,
+    },
+    TzDef {
+        name: "Europe/Zurich",
+        std_offset: 60,
+        dst_offset: 120,
+        std_abbr: "CET",
+        dst_abbr: "CEST",
+        rule: DstRule::Eu,
+    },
+    TzDef {
+        name: "Atlantic/Canary",
+        std_offset: 0,
+        dst_offset: 60,
+        std_abbr: "WET",
+        dst_abbr: "WEST",
+        rule: DstRule::Eu,
+    },
+    TzDef {
+        name: "America/New_York",
+        std_offset: -300,
+        dst_offset: -240,
+        std_abbr: "EST",
+        dst_abbr: "EDT",
+        rule: DstRule::Us,
+    },
+    TzDef {
+        name: "America/Chicago",
+        std_offset: -360,
+        dst_offset: -300,
+        std_abbr: "CST",
+        dst_abbr: "CDT",
+        rule: DstRule::Us,
+    },
+    TzDef {
+        name: "America/Denver",
+        std_offset: -420,
+        dst_offset: -360,
+        std_abbr: "MST",
+        dst_abbr: "MDT",
+        rule: DstRule::Us,
+    },
+    TzDef {
+        name: "America/Phoenix",
+        std_offset: -420,
+        dst_offset: -420,
+        std_abbr: "MST",
+        dst_abbr: "MST",
+        rule: DstRule::None,
+    },
+    TzDef {
+        name: "America/Los_Angeles",
+        std_offset: -480,
+        dst_offset: -420,
+        std_abbr: "PST",
+        dst_abbr: "PDT",
+        rule: DstRule::Us,
+    },
+    TzDef {
+        name: "America/Mexico_City",
+        std_offset: -360,
+        dst_offset: -360,
+        std_abbr: "CST",
+        dst_abbr: "CST",
+        rule: DstRule::None,
+    },
+    TzDef {
+        name: "America/Sao_Paulo",
+        std_offset: -180,
+        dst_offset: -180,
+        std_abbr: "BRT",
+        dst_abbr: "BRT",
+        rule: DstRule::None,
+    },
+    TzDef {
+        name: "America/Argentina/Buenos_Aires",
+        std_offset: -180,
+        dst_offset: -180,
+        std_abbr: "ART",
+        dst_abbr: "ART",
+        rule: DstRule::None,
+    },
+    TzDef {
+        name: "Asia/Tokyo",
+        std_offset: 540,
+        dst_offset: 540,
+        std_abbr: "JST",
+        dst_abbr: "JST",
+        rule: DstRule::None,
+    },
+    TzDef {
+        name: "Asia/Shanghai",
+        std_offset: 480,
+        dst_offset: 480,
+        std_abbr: "CST",
+        dst_abbr: "CST",
+        rule: DstRule::None,
+    },
+    TzDef {
+        name: "Asia/Kolkata",
+        std_offset: 330,
+        dst_offset: 330,
+        std_abbr: "IST",
+        dst_abbr: "IST",
+        rule: DstRule::None,
+    },
+    TzDef {
+        name: "Asia/Dubai",
+        std_offset: 240,
+        dst_offset: 240,
+        std_abbr: "GST",
+        dst_abbr: "GST",
+        rule: DstRule::None,
+    },
+    TzDef {
+        name: "Australia/Sydney",
+        std_offset: 600,
+        dst_offset: 660,
+        std_abbr: "AEST",
+        dst_abbr: "AEDT",
+        rule: DstRule::Australia,
+    },
+    TzDef {
+        name: "Pacific/Auckland",
+        std_offset: 720,
+        dst_offset: 780,
+        std_abbr: "NZST",
+        dst_abbr: "NZDT",
+        rule: DstRule::NewZealand,
+    },
 ];
 
 fn parse_fixed_offset(tz: &str) -> Option<i32> {
@@ -128,10 +295,9 @@ fn parse_fixed_offset(tz: &str) -> Option<i32> {
     }
     let (sign, rest) = if let Some(r) = tz.strip_prefix('+') {
         (1, r)
-    } else if let Some(r) = tz.strip_prefix('-') {
-        (-1, r)
     } else {
-        return None;
+        let r = tz.strip_prefix('-')?;
+        (-1, r)
     };
     let (hh, mm) = if let Some((h, m)) = rest.split_once(':') {
         (h, m)
@@ -254,11 +420,20 @@ pub fn parse_iso8601(s: &str) -> Result<i64, String> {
     if dparts.len() != 3 {
         return Err(format!("invalid ISO 8601 date '{}'", s));
     }
-    let year: i64 = dparts[0].parse().map_err(|_| format!("invalid year in '{}'", s))?;
-    let month: u32 = dparts[1].parse().map_err(|_| format!("invalid month in '{}'", s))?;
-    let day: u32 = dparts[2].parse().map_err(|_| format!("invalid day in '{}'", s))?;
+    let year: i64 = dparts[0]
+        .parse()
+        .map_err(|_| format!("invalid year in '{}'", s))?;
+    let month: u32 = dparts[1]
+        .parse()
+        .map_err(|_| format!("invalid month in '{}'", s))?;
+    let day: u32 = dparts[2]
+        .parse()
+        .map_err(|_| format!("invalid day in '{}'", s))?;
     if !(1..=12).contains(&month) || day == 0 || day > days_in_month(year, month) {
-        return Err(format!("invalid calendar date {:04}-{:02}-{:02}", year, month, day));
+        return Err(format!(
+            "invalid calendar date {:04}-{:02}-{:02}",
+            year, month, day
+        ));
     }
     let base_days = days_from_civil(year, month, day);
     let Some(tp) = time_part else {
@@ -292,10 +467,16 @@ pub fn parse_iso8601(s: &str) -> Result<i64, String> {
     if tparts.len() < 2 || tparts.len() > 3 {
         return Err(format!("invalid ISO 8601 time '{}'", s));
     }
-    let hour: i64 = tparts[0].parse().map_err(|_| format!("invalid hour in '{}'", s))?;
-    let min: i64 = tparts[1].parse().map_err(|_| format!("invalid minute in '{}'", s))?;
+    let hour: i64 = tparts[0]
+        .parse()
+        .map_err(|_| format!("invalid hour in '{}'", s))?;
+    let min: i64 = tparts[1]
+        .parse()
+        .map_err(|_| format!("invalid minute in '{}'", s))?;
     let sec: i64 = if tparts.len() == 3 {
-        tparts[2].parse().map_err(|_| format!("invalid second in '{}'", s))?
+        tparts[2]
+            .parse()
+            .map_err(|_| format!("invalid second in '{}'", s))?
     } else {
         0
     };
@@ -416,7 +597,11 @@ pub fn format_pattern(loc: &Locale, ms: i64, tz: &str, pattern: &str) -> Result<
                 "mm" => out.push_str(&format!("{:02}", min)),
                 "ss" => out.push_str(&format!("{:02}", sec)),
                 "SSS" => out.push_str(&format!("{:03}", millis)),
-                "a" => out.push_str(if hour24 < 12 { loc.am_label } else { loc.pm_label }),
+                "a" => out.push_str(if hour24 < 12 {
+                    loc.am_label
+                } else {
+                    loc.pm_label
+                }),
                 "XXX" => {
                     if off == 0 {
                         out.push('Z');
@@ -468,7 +653,10 @@ pub fn format_datetime(
 ) -> Result<String, String> {
     let d = format_date(loc, ms, tz, date_style)?;
     let t = format_time(loc, ms, tz, time_style)?;
-    Ok(loc.datetime_join.replace("{date}", &d).replace("{time}", &t))
+    Ok(loc
+        .datetime_join
+        .replace("{date}", &d)
+        .replace("{time}", &t))
 }
 
 /// Adds `days` whole 24-hour days to `ms`.
@@ -488,7 +676,8 @@ pub fn add_months(ms: i64, months: i64, tz: &str) -> Result<i64, String> {
     let new_y = total_m.div_euclid(12);
     let new_m = (total_m.rem_euclid(12) + 1) as u32;
     let new_d = d.min(days_in_month(new_y, new_m));
-    let approx_utc = days_from_civil(new_y, new_m, new_d) * MS_PER_DAY + rem - i64::from(off) * MS_PER_MIN;
+    let approx_utc =
+        days_from_civil(new_y, new_m, new_d) * MS_PER_DAY + rem - i64::from(off) * MS_PER_MIN;
     let new_off = tz_offset_minutes(tz, approx_utc)?;
     Ok(days_from_civil(new_y, new_m, new_d) * MS_PER_DAY + rem - i64::from(new_off) * MS_PER_MIN)
 }
@@ -524,53 +713,96 @@ pub fn relative_time(loc: &Locale, delta_seconds: i64) -> String {
     };
     let one = plural_category_int(loc.tag, qty) == PluralCategory::One;
     let u = match (loc.language, unit, one) {
-        ("en", "second", true) => "second", ("en", "second", false) => "seconds",
-        ("en", "minute", true) => "minute", ("en", "minute", false) => "minutes",
-        ("en", "hour", true) => "hour",     ("en", "hour", false) => "hours",
-        ("en", "day", true) => "day",       ("en", "day", false) => "days",
-        ("en", "month", true) => "month",   ("en", "month", false) => "months",
-        ("en", "year", true) => "year",     ("en", "year", false) => "years",
+        ("en", "second", true) => "second",
+        ("en", "second", false) => "seconds",
+        ("en", "minute", true) => "minute",
+        ("en", "minute", false) => "minutes",
+        ("en", "hour", true) => "hour",
+        ("en", "hour", false) => "hours",
+        ("en", "day", true) => "day",
+        ("en", "day", false) => "days",
+        ("en", "month", true) => "month",
+        ("en", "month", false) => "months",
+        ("en", "year", true) => "year",
+        ("en", "year", false) => "years",
 
-        ("es", "second", true) => "segundo", ("es", "second", false) => "segundos",
-        ("es", "minute", true) => "minuto",  ("es", "minute", false) => "minutos",
-        ("es", "hour", true) => "hora",      ("es", "hour", false) => "horas",
-        ("es", "day", true) => "día",        ("es", "day", false) => "días",
-        ("es", "month", true) => "mes",      ("es", "month", false) => "meses",
-        ("es", "year", true) => "año",       ("es", "year", false) => "años",
+        ("es", "second", true) => "segundo",
+        ("es", "second", false) => "segundos",
+        ("es", "minute", true) => "minuto",
+        ("es", "minute", false) => "minutos",
+        ("es", "hour", true) => "hora",
+        ("es", "hour", false) => "horas",
+        ("es", "day", true) => "día",
+        ("es", "day", false) => "días",
+        ("es", "month", true) => "mes",
+        ("es", "month", false) => "meses",
+        ("es", "year", true) => "año",
+        ("es", "year", false) => "años",
 
-        ("fr", "second", true) => "seconde", ("fr", "second", false) => "secondes",
-        ("fr", "minute", true) => "minute",  ("fr", "minute", false) => "minutes",
-        ("fr", "hour", true) => "heure",     ("fr", "hour", false) => "heures",
-        ("fr", "day", true) => "jour",       ("fr", "day", false) => "jours",
+        ("fr", "second", true) => "seconde",
+        ("fr", "second", false) => "secondes",
+        ("fr", "minute", true) => "minute",
+        ("fr", "minute", false) => "minutes",
+        ("fr", "hour", true) => "heure",
+        ("fr", "hour", false) => "heures",
+        ("fr", "day", true) => "jour",
+        ("fr", "day", false) => "jours",
         ("fr", "month", _) => "mois",
-        ("fr", "year", true) => "an",        ("fr", "year", false) => "ans",
+        ("fr", "year", true) => "an",
+        ("fr", "year", false) => "ans",
 
-        ("de", "second", true) => "Sekunde", ("de", "second", false) => "Sekunden",
-        ("de", "minute", true) => "Minute",  ("de", "minute", false) => "Minuten",
-        ("de", "hour", true) => "Stunde",    ("de", "hour", false) => "Stunden",
-        ("de", "day", true) => "Tag",        ("de", "day", false) => "Tagen",
-        ("de", "month", true) => "Monat",    ("de", "month", false) => "Monaten",
-        ("de", "year", true) => "Jahr",      ("de", "year", false) => "Jahren",
+        ("de", "second", true) => "Sekunde",
+        ("de", "second", false) => "Sekunden",
+        ("de", "minute", true) => "Minute",
+        ("de", "minute", false) => "Minuten",
+        ("de", "hour", true) => "Stunde",
+        ("de", "hour", false) => "Stunden",
+        ("de", "day", true) => "Tag",
+        ("de", "day", false) => "Tagen",
+        ("de", "month", true) => "Monat",
+        ("de", "month", false) => "Monaten",
+        ("de", "year", true) => "Jahr",
+        ("de", "year", false) => "Jahren",
 
-        ("pt", "second", true) => "segundo", ("pt", "second", false) => "segundos",
-        ("pt", "minute", true) => "minuto",  ("pt", "minute", false) => "minutos",
-        ("pt", "hour", true) => "hora",      ("pt", "hour", false) => "horas",
-        ("pt", "day", true) => "dia",        ("pt", "day", false) => "dias",
-        ("pt", "month", true) => "mês",      ("pt", "month", false) => "meses",
-        ("pt", "year", true) => "ano",       ("pt", "year", false) => "anos",
+        ("pt", "second", true) => "segundo",
+        ("pt", "second", false) => "segundos",
+        ("pt", "minute", true) => "minuto",
+        ("pt", "minute", false) => "minutos",
+        ("pt", "hour", true) => "hora",
+        ("pt", "hour", false) => "horas",
+        ("pt", "day", true) => "dia",
+        ("pt", "day", false) => "dias",
+        ("pt", "month", true) => "mês",
+        ("pt", "month", false) => "meses",
+        ("pt", "year", true) => "ano",
+        ("pt", "year", false) => "anos",
 
-        ("it", "second", true) => "secondo", ("it", "second", false) => "secondi",
-        ("it", "minute", true) => "minuto",  ("it", "minute", false) => "minuti",
-        ("it", "hour", true) => "ora",       ("it", "hour", false) => "ore",
-        ("it", "day", true) => "giorno",     ("it", "day", false) => "giorni",
-        ("it", "month", true) => "mese",     ("it", "month", false) => "mesi",
-        ("it", "year", true) => "anno",      ("it", "year", false) => "anni",
+        ("it", "second", true) => "secondo",
+        ("it", "second", false) => "secondi",
+        ("it", "minute", true) => "minuto",
+        ("it", "minute", false) => "minuti",
+        ("it", "hour", true) => "ora",
+        ("it", "hour", false) => "ore",
+        ("it", "day", true) => "giorno",
+        ("it", "day", false) => "giorni",
+        ("it", "month", true) => "mese",
+        ("it", "month", false) => "mesi",
+        ("it", "year", true) => "anno",
+        ("it", "year", false) => "anni",
 
-        ("ja", "second", _) => "秒", ("ja", "minute", _) => "分", ("ja", "hour", _) => "時間",
-        ("ja", "day", _) => "日",    ("ja", "month", _) => "か月", ("ja", "year", _) => "年",
+        ("ja", "second", _) => "秒",
+        ("ja", "minute", _) => "分",
+        ("ja", "hour", _) => "時間",
+        ("ja", "day", _) => "日",
+        ("ja", "month", _) => "か月",
+        ("ja", "year", _) => "年",
 
-        ("zh", "second", _) => "秒", ("zh", "minute", _) => "分钟", ("zh", "hour", _) => "小时",
-        ("zh", "day", _) => "天",    ("zh", "month", _) => "个月",  ("zh", "year", _) => "年",
+        ("zh", "second", _) => "秒",
+        ("zh", "minute", _) => "分钟",
+        ("zh", "hour", _) => "小时",
+        ("zh", "day", _) => "天",
+        ("zh", "month", _) => "个月",
+        ("zh", "year", _) => "年",
 
         _ => unit,
     };

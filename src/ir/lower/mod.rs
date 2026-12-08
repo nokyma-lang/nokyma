@@ -212,18 +212,17 @@ impl LoweringContext {
             })
             .collect();
 
-        if let Some(ref ret_ty) = f.return_type {
-            if let Some((type_name, pred)) = self.refinement_for_type(ret_ty) {
-                let cond =
-                    contracts::substitute_var(&pred, "value", &IrExpr::Var("result".into()));
-                ensures_checks.push((
-                    cond,
-                    format!(
-                        "Refinamiento de tipo de retorno '{}' violado al salir de '{}'",
-                        type_name, f.name
-                    ),
-                ));
-            }
+        if let Some(ref ret_ty) = f.return_type
+            && let Some((type_name, pred)) = self.refinement_for_type(ret_ty)
+        {
+            let cond = contracts::substitute_var(&pred, "value", &IrExpr::Var("result".into()));
+            ensures_checks.push((
+                cond,
+                format!(
+                    "Refinamiento de tipo de retorno '{}' violado al salir de '{}'",
+                    type_name, f.name
+                ),
+            ));
         }
 
         if !ensures_checks.is_empty() {
@@ -360,21 +359,18 @@ impl LoweringContext {
                     value: lowered_val,
                 });
 
-                if let Some(type_name) = self.var_refinements.get(target).cloned() {
-                    if let Some(pred) = self.refined_predicates.get(&type_name).cloned() {
-                        let cond = contracts::substitute_var(
-                            &pred,
-                            "value",
-                            &IrExpr::Var(target.clone()),
-                        );
-                        out.push(IrStmt::Assert {
-                            condition: cond,
-                            message: format!(
-                                "Refinamiento de tipo '{}' violado al reasignar '{}'",
-                                type_name, target
-                            ),
-                        });
-                    }
+                if let Some(type_name) = self.var_refinements.get(target).cloned()
+                    && let Some(pred) = self.refined_predicates.get(&type_name).cloned()
+                {
+                    let cond =
+                        contracts::substitute_var(&pred, "value", &IrExpr::Var(target.clone()));
+                    out.push(IrStmt::Assert {
+                        condition: cond,
+                        message: format!(
+                            "Refinamiento de tipo '{}' violado al reasignar '{}'",
+                            type_name, target
+                        ),
+                    });
                 }
             }
             Statement::While { condition, body } => out.push(IrStmt::While {
@@ -384,19 +380,17 @@ impl LoweringContext {
             Statement::Break => out.push(IrStmt::Break),
             Statement::Continue => out.push(IrStmt::Continue),
             Statement::Expr(Expr::Call { callee, args }) => {
-                if let Expr::FieldAccess { base, field } = &**callee {
-                    if field == "push"
-                        && args.len() == 1
-                        && !self.resolver.has_custom_method(base, "push")
-                    {
-                        if let Expr::Variable(target) = &**base {
-                            out.push(IrStmt::ListPush {
-                                target: target.clone(),
-                                value: self.lower_expr(&args[0]),
-                            });
-                            return;
-                        }
-                    }
+                if let Expr::FieldAccess { base, field } = &**callee
+                    && field == "push"
+                    && args.len() == 1
+                    && !self.resolver.has_custom_method(base, "push")
+                    && let Expr::Variable(target) = &**base
+                {
+                    out.push(IrStmt::ListPush {
+                        target: target.clone(),
+                        value: self.lower_expr(&args[0]),
+                    });
+                    return;
                 }
                 out.push(IrStmt::Expr(self.lower_expr(&Expr::Call {
                     callee: callee.clone(),
@@ -783,5 +777,11 @@ impl LoweringContext {
                 }
             }
         }
+    }
+}
+
+impl Default for LoweringContext {
+    fn default() -> Self {
+        Self::new()
     }
 }

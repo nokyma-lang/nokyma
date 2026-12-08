@@ -36,8 +36,7 @@ impl TypeChecker {
             }
 
             Expr::FieldAccess { base, field } => {
-                let raw_base_type =
-                    self.infer_expr(base, env, fn_return_type, loop_depth, span)?;
+                let raw_base_type = self.infer_expr(base, env, fn_return_type, loop_depth, span)?;
                 let base_type = self.resolve_base_type(&raw_base_type);
                 match base_type {
                     TypeExpr::Simple {
@@ -63,24 +62,23 @@ impl TypeChecker {
                             span: span.clone(),
                         })?;
                         let field_decl =
-                            fields.iter().find(|f| &f.name == field).ok_or_else(|| {
-                                TypeError {
+                            fields
+                                .iter()
+                                .find(|f| &f.name == field)
+                                .ok_or_else(|| TypeError {
                                     message: format!(
                                         "El campo '{}' no existe en el struct '{}'",
                                         field, struct_name
                                     ),
                                     span: span.clone(),
-                                }
-                            })?;
-                        if let Some(gparams) = self.struct_generics.get(&struct_name) {
-                            if !base_generics.is_empty() && gparams.len() == base_generics.len() {
-                                let subst: HashMap<String, TypeExpr> = gparams
-                                    .iter()
-                                    .cloned()
-                                    .zip(base_generics.into_iter())
-                                    .collect();
-                                return Ok(Self::substitute_type(&field_decl.type_expr, &subst));
-                            }
+                                })?;
+                        if let Some(gparams) = self.struct_generics.get(&struct_name)
+                            && !base_generics.is_empty()
+                            && gparams.len() == base_generics.len()
+                        {
+                            let subst: HashMap<String, TypeExpr> =
+                                gparams.iter().cloned().zip(base_generics).collect();
+                            return Ok(Self::substitute_type(&field_decl.type_expr, &subst));
                         }
                         Ok(field_decl.type_expr.clone())
                     }
@@ -123,18 +121,14 @@ impl TypeChecker {
                 let index_ty = self.infer_expr(index, env, fn_return_type, loop_depth, span)?;
 
                 match base_ty {
-                    TypeExpr::Simple {
-                        name, generics, ..
-                    } if name == "List" => {
+                    TypeExpr::Simple { name, generics, .. } if name == "List" => {
                         self.expect_type(&Self::simple_type("Int"), &index_ty, span)?;
                         Ok(generics
                             .into_iter()
                             .next()
                             .unwrap_or_else(|| Self::simple_type("Unknown")))
                     }
-                    TypeExpr::Simple {
-                        name, generics, ..
-                    } if name == "Map" => {
+                    TypeExpr::Simple { name, generics, .. } if name == "Map" => {
                         self.expect_type(&Self::simple_type("String"), &index_ty, span)?;
                         Ok(generics
                             .into_iter()
@@ -163,13 +157,17 @@ impl TypeChecker {
                         });
                     }
                 };
-                let variants = self.enums.get(&enum_name).cloned().ok_or_else(|| TypeError {
-                    message: format!(
-                        "Operator '?' requires a Result-like sum type, found '{}'",
-                        enum_name
-                    ),
-                    span: span.clone(),
-                })?;
+                let variants = self
+                    .enums
+                    .get(&enum_name)
+                    .cloned()
+                    .ok_or_else(|| TypeError {
+                        message: format!(
+                            "Operator '?' requires a Result-like sum type, found '{}'",
+                            enum_name
+                        ),
+                        span: span.clone(),
+                    })?;
                 let ok_var = variants
                     .iter()
                     .find(|v| v.name == "Ok" || v.name == "JsonOk")
@@ -197,7 +195,9 @@ impl TypeChecker {
                     TypeExpr::Simple { name, .. } => name.clone(),
                     _ => {
                         return Err(TypeError {
-                            message: "Enclosing function must return a Result-like sum type to use '?'".into(),
+                            message:
+                                "Enclosing function must return a Result-like sum type to use '?'"
+                                    .into(),
                             span: span.clone(),
                         });
                     }
@@ -220,7 +220,9 @@ impl TypeChecker {
                         span: span.clone(),
                     })?;
 
-                if let (Some(in_e), Some(out_e)) = (err_var.parameters.first(), ret_err.parameters.first()) {
+                if let (Some(in_e), Some(out_e)) =
+                    (err_var.parameters.first(), ret_err.parameters.first())
+                {
                     self.expect_type(out_e, in_e, span)?;
                 }
 
@@ -237,65 +239,60 @@ impl TypeChecker {
                 args,
             } => {
                 // 1. Si es una variante de un Tipo Suma (ADT) declarado
-                if let Some(variants) = self.enums.get(type_name) {
-                    if let Some(variant) = variants.iter().find(|v| &v.name == member) {
-                        let empty_args = Vec::new();
-                        let provided = args.as_ref().unwrap_or(&empty_args);
+                if let Some(variants) = self.enums.get(type_name)
+                    && let Some(variant) = variants.iter().find(|v| &v.name == member)
+                {
+                    let empty_args = Vec::new();
+                    let provided = args.as_ref().unwrap_or(&empty_args);
 
-                        if provided.len() != variant.parameters.len() {
-                            return Err(TypeError {
-                                message: format!(
-                                    "La variante '{}::{}' espera {} argumentos, pero se pasaron {}",
-                                    type_name,
-                                    member,
-                                    variant.parameters.len(),
-                                    provided.len()
-                                ),
-                                span: span.clone(),
-                            });
-                        }
-
-                        let gparams = self
-                            .enum_generics
-                            .get(type_name)
-                            .cloned()
-                            .unwrap_or_default();
-                        let mut subst: HashMap<String, TypeExpr> = HashMap::new();
-                        for (arg_expr, expected_ty) in provided.iter().zip(&variant.parameters) {
-                            let arg_ty = self.infer_expr(
-                                arg_expr,
-                                env,
-                                fn_return_type,
-                                loop_depth,
-                                span,
-                            )?;
-                            Self::unify_generic_type(expected_ty, &arg_ty, &gparams, &mut subst);
-                            let resolved_exp = Self::substitute_type(expected_ty, &subst);
-                            self.expect_type(&resolved_exp, &arg_ty, span)?;
-                            if Self::is_unique_type(&resolved_exp) {
-                                self.consume_expr_if_unique(arg_expr, env, span)?;
-                            }
-                        }
-
-                        if !gparams.is_empty() {
-                            let resolved_generics = gparams
-                                .iter()
-                                .map(|gp| {
-                                    subst
-                                        .get(gp)
-                                        .cloned()
-                                        .unwrap_or_else(|| Self::simple_type("Unknown"))
-                                })
-                                .collect();
-                            return Ok(TypeExpr::Simple {
-                                qualifier: None,
-                                name: type_name.clone(),
-                                generics: resolved_generics,
-                            });
-                        }
-
-                        return Ok(Self::simple_type(type_name));
+                    if provided.len() != variant.parameters.len() {
+                        return Err(TypeError {
+                            message: format!(
+                                "La variante '{}::{}' espera {} argumentos, pero se pasaron {}",
+                                type_name,
+                                member,
+                                variant.parameters.len(),
+                                provided.len()
+                            ),
+                            span: span.clone(),
+                        });
                     }
+
+                    let gparams = self
+                        .enum_generics
+                        .get(type_name)
+                        .cloned()
+                        .unwrap_or_default();
+                    let mut subst: HashMap<String, TypeExpr> = HashMap::new();
+                    for (arg_expr, expected_ty) in provided.iter().zip(&variant.parameters) {
+                        let arg_ty =
+                            self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
+                        Self::unify_generic_type(expected_ty, &arg_ty, &gparams, &mut subst);
+                        let resolved_exp = Self::substitute_type(expected_ty, &subst);
+                        self.expect_type(&resolved_exp, &arg_ty, span)?;
+                        if Self::is_unique_type(&resolved_exp) {
+                            self.consume_expr_if_unique(arg_expr, env, span)?;
+                        }
+                    }
+
+                    if !gparams.is_empty() {
+                        let resolved_generics = gparams
+                            .iter()
+                            .map(|gp| {
+                                subst
+                                    .get(gp)
+                                    .cloned()
+                                    .unwrap_or_else(|| Self::simple_type("Unknown"))
+                            })
+                            .collect();
+                        return Ok(TypeExpr::Simple {
+                            qualifier: None,
+                            name: type_name.clone(),
+                            generics: resolved_generics,
+                        });
+                    }
+
+                    return Ok(Self::simple_type(type_name));
                 }
 
                 // 2. Si es una llamada a método asociado / implementación de interfaz `Tipo::metodo(...)`
@@ -501,11 +498,7 @@ impl TypeChecker {
                     message: format!("Struct no declarado: '{}'", name),
                     span: span.clone(),
                 })?;
-                let gparams = self
-                    .struct_generics
-                    .get(name)
-                    .cloned()
-                    .unwrap_or_default();
+                let gparams = self.struct_generics.get(name).cloned().unwrap_or_default();
                 let mut subst: HashMap<String, TypeExpr> = HashMap::new();
 
                 let mut seen_fields = HashMap::new();
@@ -581,121 +574,117 @@ impl TypeChecker {
             }
 
             Expr::Pipeline { left, right } => {
-                if let Expr::Call { callee, args } = &**right {
-                    if let Expr::Variable(func_name) = &**callee {
-                        let mut full_args = Vec::with_capacity(args.len() + 1);
-                        full_args.push((**left).clone());
-                        full_args.extend(args.iter().cloned());
+                if let Expr::Call { callee, args } = &**right
+                    && let Expr::Variable(func_name) = &**callee
+                {
+                    let mut full_args = Vec::with_capacity(args.len() + 1);
+                    full_args.push((**left).clone());
+                    full_args.extend(args.iter().cloned());
 
-                        if let Some(res) = self.try_check_polymorphic_builtin(
-                            func_name,
-                            &full_args,
-                            env,
-                            fn_return_type,
-                            loop_depth,
-                            span,
-                        ) {
-                            return res;
+                    if let Some(res) = self.try_check_polymorphic_builtin(
+                        func_name,
+                        &full_args,
+                        env,
+                        fn_return_type,
+                        loop_depth,
+                        span,
+                    ) {
+                        return res;
+                    }
+
+                    if let Some(signature) = self.functions.get(func_name).cloned() {
+                        let left_ty =
+                            self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
+                        if args.len() + 1 != signature.params.len() {
+                            return Err(TypeError {
+                                message: format!(
+                                    "La función '{}' espera {} argumentos, pero el pipeline pasó {}",
+                                    func_name,
+                                    signature.params.len(),
+                                    args.len() + 1
+                                ),
+                                span: span.clone(),
+                            });
                         }
+                        let mut subst: HashMap<String, TypeExpr> = HashMap::new();
+                        Self::unify_generic_type(
+                            &signature.params[0],
+                            &left_ty,
+                            &signature.generics,
+                            &mut subst,
+                        );
+                        let exp0 = Self::substitute_type(&signature.params[0], &subst);
+                        self.expect_type(&exp0, &left_ty, span)?;
+                        if Self::is_unique_type(&exp0) {
+                            self.consume_expr_if_unique(left, env, span)?;
+                        }
+                        for (arg_expr, expected_type) in
+                            args.iter().zip(signature.params.iter().skip(1))
+                        {
+                            let arg_type =
+                                self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
+                            Self::unify_generic_type(
+                                expected_type,
+                                &arg_type,
+                                &signature.generics,
+                                &mut subst,
+                            );
+                            let resolved_exp = Self::substitute_type(expected_type, &subst);
+                            self.expect_type(&resolved_exp, &arg_type, span)?;
+                            if Self::is_unique_type(&resolved_exp) {
+                                self.consume_expr_if_unique(arg_expr, env, span)?;
+                            }
+                        }
+                        return Ok(Self::substitute_type(&signature.return_type, &subst));
+                    }
 
-                        if let Some(signature) = self.functions.get(func_name).cloned() {
-                            let left_ty =
-                                self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
-                            if args.len() + 1 != signature.params.len() {
+                    if let Some(binding) = env.get(func_name).cloned() {
+                        let resolved = self.resolve_base_type(&binding.ty);
+                        if let TypeExpr::Fn { params, ret } = resolved {
+                            let total_args = 1 + args.len();
+                            if params.len() != total_args {
                                 return Err(TypeError {
                                     message: format!(
-                                        "La función '{}' espera {} argumentos, pero el pipeline pasó {}",
+                                        "Número incorrecto de argumentos al invocar '{}' en pipeline: esperados {}, encontrados {}",
                                         func_name,
-                                        signature.params.len(),
-                                        args.len() + 1
+                                        params.len(),
+                                        total_args
                                     ),
                                     span: span.clone(),
                                 });
                             }
-                            let mut subst: HashMap<String, TypeExpr> = HashMap::new();
-                            Self::unify_generic_type(
-                                &signature.params[0],
-                                &left_ty,
-                                &signature.generics,
-                                &mut subst,
-                            );
-                            let exp0 = Self::substitute_type(&signature.params[0], &subst);
-                            self.expect_type(&exp0, &left_ty, span)?;
-                            if Self::is_unique_type(&exp0) {
+                            let left_ty =
+                                self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
+                            self.expect_type(&params[0], &left_ty, span)?;
+                            if Self::is_unique_type(&params[0]) {
                                 self.consume_expr_if_unique(left, env, span)?;
                             }
-                            for (arg_expr, expected_type) in
-                                args.iter().zip(signature.params.iter().skip(1))
-                            {
-                                let arg_type = self.infer_expr(
+                            for (arg_expr, expected_ty) in args.iter().zip(params.iter().skip(1)) {
+                                let arg_ty = self.infer_expr(
                                     arg_expr,
                                     env,
                                     fn_return_type,
                                     loop_depth,
                                     span,
                                 )?;
-                                Self::unify_generic_type(
-                                    expected_type,
-                                    &arg_type,
-                                    &signature.generics,
-                                    &mut subst,
-                                );
-                                let resolved_exp = Self::substitute_type(expected_type, &subst);
-                                self.expect_type(&resolved_exp, &arg_type, span)?;
-                                if Self::is_unique_type(&resolved_exp) {
+                                self.expect_type(expected_ty, &arg_ty, span)?;
+                                if Self::is_unique_type(expected_ty) {
                                     self.consume_expr_if_unique(arg_expr, env, span)?;
                                 }
                             }
-                            return Ok(Self::substitute_type(&signature.return_type, &subst));
+                            return Ok(*ret);
                         }
-
-                        if let Some(binding) = env.get(func_name).cloned() {
-                            let resolved = self.resolve_base_type(&binding.ty);
-                            if let TypeExpr::Fn { params, ret } = resolved {
-                                let total_args = 1 + args.len();
-                                if params.len() != total_args {
-                                    return Err(TypeError {
-                                        message: format!(
-                                            "Número incorrecto de argumentos al invocar '{}' en pipeline: esperados {}, encontrados {}",
-                                            func_name,
-                                            params.len(),
-                                            total_args
-                                        ),
-                                        span: span.clone(),
-                                    });
-                                }
-                                let left_ty =
-                                    self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
-                                self.expect_type(&params[0], &left_ty, span)?;
-                                if Self::is_unique_type(&params[0]) {
-                                    self.consume_expr_if_unique(left, env, span)?;
-                                }
-                                for (arg_expr, expected_ty) in args.iter().zip(params.iter().skip(1)) {
-                                    let arg_ty = self.infer_expr(
-                                        arg_expr,
-                                        env,
-                                        fn_return_type,
-                                        loop_depth,
-                                        span,
-                                    )?;
-                                    self.expect_type(expected_ty, &arg_ty, span)?;
-                                    if Self::is_unique_type(expected_ty) {
-                                        self.consume_expr_if_unique(arg_expr, env, span)?;
-                                    }
-                                }
-                                return Ok(*ret);
-                            }
-                        }
-
-                        return Err(TypeError {
-                            message: format!("Función no declarada en pipeline: '{}'", func_name),
-                            span: span.clone(),
-                        });
                     }
+
+                    return Err(TypeError {
+                        message: format!("Función no declarada en pipeline: '{}'", func_name),
+                        span: span.clone(),
+                    });
                 }
 
                 Err(TypeError {
-                    message: "El lado derecho de '|>' debe ser una llamada a función o método".into(),
+                    message: "El lado derecho de '|>' debe ser una llamada a función o método"
+                        .into(),
                     span: span.clone(),
                 })
             }
@@ -708,13 +697,12 @@ impl TypeChecker {
                 let mut param_tys = Vec::with_capacity(params.len());
                 for p in params {
                     let mut ty = p.type_expr.clone();
-                    if let Some(qual) = &p.qualifier {
-                        if let TypeExpr::Simple {
+                    if let Some(qual) = &p.qualifier
+                        && let TypeExpr::Simple {
                             ref mut qualifier, ..
                         } = ty
-                        {
-                            *qualifier = Some(qual.clone());
-                        }
+                    {
+                        *qualifier = Some(qual.clone());
                     }
                     param_tys.push(ty.clone());
                     lambda_env.insert(
@@ -738,7 +726,14 @@ impl TypeChecker {
                 // 1. Llamadas con receptor `base.metodo(...)` (incluyendo `lista.push(...)`)
                 if let Expr::FieldAccess { base, field } = &**callee {
                     if field == "push" {
-                        return self.check_list_push(base, args, env, fn_return_type, loop_depth, span);
+                        return self.check_list_push(
+                            base,
+                            args,
+                            env,
+                            fn_return_type,
+                            loop_depth,
+                            span,
+                        );
                     }
 
                     let raw_base_ty =
@@ -828,13 +823,8 @@ impl TypeChecker {
                         }
                         let mut subst: HashMap<String, TypeExpr> = HashMap::new();
                         for (arg_expr, expected_type) in args.iter().zip(&signature.params) {
-                            let arg_type = self.infer_expr(
-                                arg_expr,
-                                env,
-                                fn_return_type,
-                                loop_depth,
-                                span,
-                            )?;
+                            let arg_type =
+                                self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
                             Self::unify_generic_type(
                                 expected_type,
                                 &arg_type,
@@ -922,9 +912,10 @@ impl TypeChecker {
             Expr::Variable(n) => n,
             _ => {
                 return Err(TypeError {
-                    message: "'.push()' solo puede invocarse sobre una variable List mutable.".into(),
+                    message: "'.push()' solo puede invocarse sobre una variable List mutable."
+                        .into(),
                     span: span.clone(),
-                })
+                });
             }
         };
         let binding = env.get(var_name).cloned().ok_or_else(|| TypeError {
@@ -959,7 +950,7 @@ impl TypeChecker {
                 return Err(TypeError {
                     message: format!("'.push()' solo aplica a List[T], encontrado {:?}", other),
                     span: span.clone(),
-                })
+                });
             }
         };
         if args.len() != 1 {

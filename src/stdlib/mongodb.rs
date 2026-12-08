@@ -1,4 +1,4 @@
-pub use nokyma_mongodb::{bson, MongoCapData};
+pub use nokyma_mongodb::{MongoCapData, bson};
 
 use super::caps::{NativeHandle, NetCapData};
 use crate::runtime::vm::Value;
@@ -49,9 +49,7 @@ pub fn try_call_mongodb(func_name: &str, args: &[Value]) -> Option<Result<Value,
                     Some(Value::String(collection)),
                     Some(Value::String(id)),
                     Some(Value::String(doc_json)),
-                ) => mongo
-                    .upsert_doc(collection, id, doc_json)
-                    .map(Value::Bool),
+                ) => mongo.upsert_doc(collection, id, doc_json).map(Value::Bool),
                 _ => Err("mongo_upsert_doc espera (MongoCap, String, String, String)".into()),
             }
         }),
@@ -61,9 +59,9 @@ pub fn try_call_mongodb(func_name: &str, args: &[Value]) -> Option<Result<Value,
                 Err(e) => return Some(Err(e)),
             };
             match (args.get(1), args.get(2)) {
-                (Some(Value::String(collection)), Some(Value::String(id))) => mongo
-                    .find_one_canonical(collection, id)
-                    .map(Value::String),
+                (Some(Value::String(collection)), Some(Value::String(id))) => {
+                    mongo.find_one_canonical(collection, id).map(Value::String)
+                }
                 _ => Err("mongo_find_one espera (MongoCap, String, String)".into()),
             }
         }),

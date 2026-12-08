@@ -6,7 +6,10 @@ pub(crate) fn eval_unary(op: &UnaryOp, val: Value) -> Result<Value, String> {
         (UnaryOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
         (UnaryOp::Neg, Value::Int(i)) => Ok(Value::Int(-i)),
         (UnaryOp::Neg, Value::Float(f)) => Ok(Value::Float(-f)),
-        _ => Err(format!("Operador unario {:?} no soportado para este valor", op)),
+        _ => Err(format!(
+            "Operador unario {:?} no soportado para este valor",
+            op
+        )),
     }
 }
 

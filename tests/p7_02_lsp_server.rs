@@ -52,9 +52,7 @@ fn test_lsp_initialize_diagnostics_hover_definition_formatting_and_code_action()
     input.push_str(&frame(
         r#"{"jsonrpc":"2.0","id":6,"method":"shutdown","params":null}"#,
     ));
-    input.push_str(&frame(
-        r#"{"jsonrpc":"2.0","method":"exit","params":null}"#,
-    ));
+    input.push_str(&frame(r#"{"jsonrpc":"2.0","method":"exit","params":null}"#));
 
     let mut output = Vec::new();
     serve_io(Cursor::new(input.into_bytes()), &mut output, Lang::En)
