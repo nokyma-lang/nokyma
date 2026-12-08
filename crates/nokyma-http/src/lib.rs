@@ -180,59 +180,90 @@ pub fn write_http_reply(reply: HttpReplyHandle, status: i64, body: &str) -> Resu
         .map_err(|e| format!("Error enviando respuesta HTTP: {}", e))
 }
 
-pub fn send_http_request(
-    cap: &NetCapData,
+/// Validates that an HTTP token/header value contains no CRLF, NUL, or control characters.
+fn reject_control_or_crlf(label: &str, value: &str, allow_spaces: bool) -> Result<(), String> {
+    for b in value.bytes() {
+        if b == b'\r' || b == b'\n' || b == 0 || b < 0x20 || b == 0x7f || (!allow_spaces && b == b' ')
+        {
+            return Err(format!(
+                "Invalid HTTP {} (forbidden CRLF/control character)",
+                label
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Centralized, CRLF-safe HTTP/1.1 request builder shared by HTTP and HTTPS clients.
+pub fn build_http11_request(
     method: &str,
-    url: &str,
+    path: &str,
+    host_header: &str,
     body: Option<&str>,
     token: Option<&str>,
-    max_body_bytes: Option<usize>,
-) -> HttpClientOutcome {
-    let (host_port, path) = match parse_http_url(url) {
-        Ok(pair) => pair,
-        Err(e) => return HttpClientOutcome::Err(e),
-    };
-
-    if !cap.allows(&host_port) {
-        return HttpClientOutcome::Err(format!(
-            "Violación NetCap: conexión HTTP bloqueada hacia endpoint no autorizado '{}'",
-            host_port
-        ));
+) -> Result<Vec<u8>, String> {
+    if method.is_empty()
+        || !method
+            .bytes()
+            .all(|b| b.is_ascii_alphabetic() || b == b'-' || b == b'_')
+    {
+        return Err(format!("Invalid HTTP method: '{}'", method));
     }
-
-    let mut stream = match TcpStream::connect(&host_port) {
-        Ok(s) => s,
-        Err(e) => {
-            return HttpClientOutcome::Err(format!("Error conectando a '{}': {}", host_port, e))
-        }
-    };
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    if !path.starts_with('/') {
+        return Err(format!("Invalid HTTP path (must start with '/'): '{}'", path));
+    }
+    reject_control_or_crlf("path", path, false)?;
+    if host_header.is_empty() {
+        return Err("Empty HTTP Host header".into());
+    }
+    reject_control_or_crlf("host", host_header, false)?;
+    if let Some(t) = token {
+        reject_control_or_crlf("X-Nokyma-Token", t, true)?;
+    }
 
     let payload = body.unwrap_or("");
-    let auth_header = match token {
-        Some(t) if !t.is_empty() => format!("X-Nokyma-Token: {}\r\n", t.replace(['\r', '\n'], "")),
-        _ => String::new(),
-    };
-    let content_headers = if body.is_some() {
-        format!(
+    let mut req = format!(
+        "{} {} HTTP/1.1\r\nHost: {}\r\n",
+        method, path, host_header
+    );
+    if let Some(t) = token {
+        if !t.is_empty() {
+            req.push_str(&format!("X-Nokyma-Token: {}\r\n", t));
+        }
+    }
+    if body.is_some() {
+        req.push_str(&format!(
             "Content-Type: application/json\r\nContent-Length: {}\r\n",
             payload.len()
-        )
+        ));
     } else {
-        "Content-Length: 0\r\n".to_string()
-    };
-
-    let req = format!(
-        "{} {} HTTP/1.1\r\nHost: {}\r\n{}{}Connection: close\r\n\r\n{}",
-        method, path, host_port, auth_header, content_headers, payload
-    );
-
-    if let Err(e) = stream.write_all(req.as_bytes()) {
-        return HttpClientOutcome::Err(format!("Error enviando petición HTTP: {}", e));
+        req.push_str("Content-Length: 0\r\n");
     }
-    let _ = stream.flush();
+    req.push_str("Connection: close\r\n\r\n");
+    let mut bytes = req.into_bytes();
+    bytes.extend_from_slice(payload.as_bytes());
+    Ok(bytes)
+}
 
+fn connect_tcp_with_timeout(host_port: &str, timeout: Duration) -> Result<TcpStream, String> {
+    use std::net::ToSocketAddrs;
+    let mut addrs = host_port
+        .to_socket_addrs()
+        .map_err(|e| format!("DNS resolution failed for '{}': {}", host_port, e))?;
+    let addr = addrs
+        .next()
+        .ok_or_else(|| format!("No socket addresses resolved for '{}'", host_port))?;
+    let stream = TcpStream::connect_timeout(&addr, timeout)
+        .map_err(|e| format!("Error conectando a '{}': {}", host_port, e))?;
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    Ok(stream)
+}
+
+fn read_http11_response<R: Read>(
+    stream: R,
+    max_body_bytes: Option<usize>,
+) -> HttpClientOutcome {
     let mut reader = BufReader::new(stream);
     let mut status_line = String::new();
     if let Err(e) = reader.read_line(&mut status_line) {
@@ -250,8 +281,10 @@ pub fn send_http_request(
     let mut content_len: Option<usize> = None;
     loop {
         let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 {
-            break;
+        match reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) => return HttpClientOutcome::Err(format!("Error leyendo cabeceras HTTP: {}", e)),
         }
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
@@ -280,14 +313,23 @@ pub fn send_http_request(
         String::from_utf8_lossy(&buf).to_string()
     } else {
         let mut buf = Vec::new();
-        let _ = reader.read_to_end(&mut buf);
         if let Some(limit) = max_body_bytes {
+            let mut limited = reader.take((limit + 1) as u64);
+            if let Err(e) = limited.read_to_end(&mut buf) {
+                if buf.is_empty() {
+                    return HttpClientOutcome::Err(format!("Error leyendo cuerpo HTTP: {}", e));
+                }
+            }
             if buf.len() > limit {
                 return HttpClientOutcome::Err(format!(
                     "Cuota de memoria excedida en HttpBody: solicitó {} elementos (máximo permitido: {})",
                     buf.len(),
                     limit
                 ));
+            }
+        } else if let Err(e) = reader.read_to_end(&mut buf) {
+            if buf.is_empty() {
+                return HttpClientOutcome::Err(format!("Error leyendo cuerpo HTTP: {}", e));
             }
         }
         String::from_utf8_lossy(&buf).to_string()
@@ -297,6 +339,64 @@ pub fn send_http_request(
         status,
         body: resp_body,
     }
+}
+
+pub fn send_http_request(
+    cap: &NetCapData,
+    method: &str,
+    url: &str,
+    body: Option<&str>,
+    token: Option<&str>,
+    max_body_bytes: Option<usize>,
+) -> HttpClientOutcome {
+    send_http_request_with_timeout(
+        cap,
+        method,
+        url,
+        body,
+        token,
+        max_body_bytes,
+        Duration::from_secs(5),
+    )
+}
+
+pub fn send_http_request_with_timeout(
+    cap: &NetCapData,
+    method: &str,
+    url: &str,
+    body: Option<&str>,
+    token: Option<&str>,
+    max_body_bytes: Option<usize>,
+    timeout: Duration,
+) -> HttpClientOutcome {
+    let (host_port, path) = match parse_http_url(url) {
+        Ok(pair) => pair,
+        Err(e) => return HttpClientOutcome::Err(e),
+    };
+
+    if !cap.allows(&host_port) {
+        return HttpClientOutcome::Err(format!(
+            "Violación NetCap: conexión HTTP bloqueada hacia endpoint no autorizado '{}'",
+            host_port
+        ));
+    }
+
+    let req = match build_http11_request(method, &path, &host_port, body, token) {
+        Ok(r) => r,
+        Err(e) => return HttpClientOutcome::Err(e),
+    };
+
+    let mut stream = match connect_tcp_with_timeout(&host_port, timeout) {
+        Ok(s) => s,
+        Err(e) => return HttpClientOutcome::Err(e),
+    };
+
+    if let Err(e) = stream.write_all(&req) {
+        return HttpClientOutcome::Err(format!("Error enviando petición HTTP: {}", e));
+    }
+    let _ = stream.flush();
+
+    read_http11_response(stream, max_body_bytes)
 }
 
 /// Parses an `https://host[:port]/path` URL (defaulting to port `443`).
@@ -319,8 +419,8 @@ pub fn parse_https_url(url: &str) -> Result<(String, String, String), String> {
     Ok((host, host_port, path))
 }
 
-/// Executes a Zero-Trust TLS 1.3 / 1.2 HTTPS request confined by `NetCap` (anti-SSRF).
-/// Uses system OpenSSL with strict certificate verification (zero Rust crate bloat).
+/// Executes an in-process audited TLS 1.3 / 1.2 (`rustls` + `webpki-roots`) HTTPS request
+/// confined by `NetCap` (anti-SSRF) with strict RFC 6125 hostname verification and timeouts.
 pub fn send_https_request(
     cap: &NetCapData,
     method: &str,
@@ -329,6 +429,29 @@ pub fn send_https_request(
     token: Option<&str>,
     ca_file: Option<&str>,
     max_body_bytes: Option<usize>,
+) -> HttpClientOutcome {
+    send_https_request_with_timeout(
+        cap,
+        method,
+        url,
+        body,
+        token,
+        ca_file,
+        max_body_bytes,
+        Duration::from_secs(5),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn send_https_request_with_timeout(
+    cap: &NetCapData,
+    method: &str,
+    url: &str,
+    body: Option<&str>,
+    token: Option<&str>,
+    ca_file: Option<&str>,
+    max_body_bytes: Option<usize>,
+    timeout: Duration,
 ) -> HttpClientOutcome {
     let (host, host_port, path) = match parse_https_url(url) {
         Ok(v) => v,
@@ -341,96 +464,88 @@ pub fn send_https_request(
         ));
     }
 
-    let payload = body.unwrap_or("");
-    let mut raw_req = format!(
-        "{} {} HTTP/1.1\r\nHost: {}\r\nContent-Length: {}\r\nConnection: close\r\n",
-        method,
-        path,
-        host,
-        payload.len()
-    );
-    if !payload.is_empty() {
-        raw_req.push_str("Content-Type: application/json\r\n");
-    }
-    if let Some(tok) = token {
-        if !tok.is_empty() {
-            raw_req.push_str(&format!("X-Nokyma-Token: {}\r\n", tok));
-        }
-    }
-    raw_req.push_str("\r\n");
-    raw_req.push_str(payload);
+    let raw_req = match build_http11_request(method, &path, &host, body, token) {
+        Ok(r) => r,
+        Err(e) => return HttpClientOutcome::Err(e),
+    };
 
-    let mut cmd = std::process::Command::new("openssl");
-    cmd.args([
-        "s_client",
-        "-connect",
-        &host_port,
-        "-servername",
-        &host,
-        "-quiet",
-        "-verify_return_error",
-    ]);
-    if let Some(ca) = ca_file {
-        cmd.args(["-CAfile", ca]);
-    }
-    cmd.stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
+    let mut root_store = rustls::RootCertStore::empty();
+    if let Some(ca_path) = ca_file {
+        let pem_bytes = match std::fs::read(ca_path) {
+            Ok(b) => b,
+            Err(e) => {
+                return HttpClientOutcome::Err(format!(
+                    "Failed to read CA file '{}': {}",
+                    ca_path, e
+                ))
+            }
+        };
+        let mut cursor = std::io::Cursor::new(pem_bytes);
+        let certs: Vec<_> = match rustls_pemfile::certs(&mut cursor).collect::<Result<Vec<_>, _>>()
+        {
+            Ok(c) if !c.is_empty() => c,
+            Ok(_) => {
+                return HttpClientOutcome::Err(format!(
+                    "No valid PEM certificates found in CA file '{}'",
+                    ca_path
+                ))
+            }
+            Err(e) => {
+                return HttpClientOutcome::Err(format!(
+                    "Invalid PEM certificate in CA file '{}': {}",
+                    ca_path, e
+                ))
+            }
+        };
+        let (added, _ignored) = root_store.add_parsable_certificates(certs);
+        if added == 0 {
             return HttpClientOutcome::Err(format!(
-                "TLS client failed to invoke openssl: {}",
-                e
+                "Failed to load any trusted root certificate from '{}'",
+                ca_path
+            ));
+        }
+    } else {
+        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    }
+
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let tls_cfg = match rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+    {
+        Ok(b) => b.with_root_certificates(root_store).with_no_client_auth(),
+        Err(e) => return HttpClientOutcome::Err(format!("TLS config error: {}", e)),
+    };
+
+    let server_name = match rustls::pki_types::ServerName::try_from(host.clone()) {
+        Ok(sn) => sn,
+        Err(_) => {
+            return HttpClientOutcome::Err(format!(
+                "Invalid TLS server name (RFC 6125): '{}'",
+                host
             ))
         }
     };
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(raw_req.as_bytes());
-        let _ = stdin.flush();
-    }
-    let output = match child.wait_with_output() {
-        Ok(o) => o,
-        Err(e) => return HttpClientOutcome::Err(format!("TLS I/O wait error: {}", e)),
+
+    let conn = match rustls::ClientConnection::new(Arc::new(tls_cfg), server_name) {
+        Ok(c) => c,
+        Err(e) => return HttpClientOutcome::Err(format!("TLS client init error: {}", e)),
     };
 
-    let raw_resp = output.stdout;
-    if raw_resp.is_empty() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return HttpClientOutcome::Err(format!(
-            "TLS handshake or HTTP response failed: {}",
-            stderr.trim()
-        ));
-    }
-    let split = match raw_resp.windows(4).position(|w| w == b"\r\n\r\n") {
-        Some(idx) => idx,
-        None => return HttpClientOutcome::Err("Malformed HTTPS response headers".into()),
+    let tcp = match connect_tcp_with_timeout(&host_port, timeout) {
+        Ok(s) => s,
+        Err(e) => return HttpClientOutcome::Err(e),
     };
-    let head = String::from_utf8_lossy(&raw_resp[..split]);
-    let status = head
-        .lines()
-        .next()
-        .and_then(|l| l.split_whitespace().nth(1))
-        .and_then(|s| s.parse::<i64>().ok())
-        .unwrap_or(0);
-    if status == 0 {
-        return HttpClientOutcome::Err("Malformed HTTPS status line".into());
+
+    let mut tls_stream = rustls::StreamOwned::new(conn, tcp);
+    if let Err(e) = tls_stream.write_all(&raw_req) {
+        return HttpClientOutcome::Err(format!("TLS handshake/write failed: {}", e));
     }
-    let body_bytes = &raw_resp[split + 4..];
-    if let Some(limit) = max_body_bytes {
-        if body_bytes.len() > limit {
-            return HttpClientOutcome::Err(format!(
-                "Memory quota exceeded in HTTPS body: {} bytes (max {})",
-                body_bytes.len(),
-                limit
-            ));
-        }
+    if let Err(e) = tls_stream.flush() {
+        return HttpClientOutcome::Err(format!("TLS flush failed: {}", e));
     }
-    HttpClientOutcome::Ok {
-        status,
-        body: String::from_utf8_lossy(body_bytes).to_string(),
-    }
+
+    read_http11_response(tls_stream, max_body_bytes)
 }
 
 /// Multi-threaded concurrent HTTP/1.1 acceptor preventing head-of-line blocking
