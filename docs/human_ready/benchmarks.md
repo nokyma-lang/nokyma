@@ -1,3 +1,5 @@
+> 🇬🇧 **English** | [🇪🇸 Español](benchmarks.es.md)
+
 # Nokyma Reproducible Runtime, HTTP & Memory Benchmarks
 
 All benchmarks in this document are **100% reproducible** from [`benchmarks/run_benchmarks.py`](../../benchmarks/run_benchmarks.py) and compare **Nokyma AOT (`-O3`)** and **Nokyma Bytecode VM** against equivalent implementations in **C (`gcc -O3`)**, **Rust (`rustc -O`)**, **Go (`go build`)**, and **Python 3.12** on identical hardware.

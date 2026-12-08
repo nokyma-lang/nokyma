@@ -1,163 +1,133 @@
-# Tutorial Rápido de Nokyma (`nokymac v1.0`)
+> 🇬🇧 **English** | [🇪🇸 Español](tutorial.es.md)
 
-Esta guía te lleva desde tu primer programa hasta concurrencia Share-Nothing, contratos ejecutables, módulos multi-archivo e inspección de bytecode en menos de 10 minutos. Todos los ejemplos son 100% válidos y ejecutables hoy con `nokymac v1.0`.
+# Nokyma 10-Minute Quickstart Tutorial (`v1.1.0+`)
 
-> **Regla de oro sintáctica:** En Nokyma **no existen puntos y coma (`;`)**. Las sentencias se separan por saltos de línea y las variables son inmutables por defecto (`let`), salvo mutabilidad explícita (`let mut`).
+This hands-on guide takes you from your first `.nk` program to contracts, generic ADTs, closures, Share-Nothing concurrency, native AOT compilation, and `--emit-rust`.
+
+> **Golden Syntax Rule:** Nokyma has **no semicolons (`;`)**. Statements are separated by newlines, variables are immutable by default (`let`), and mutability is explicit (`let mut`).
 
 ---
 
-## 1. Tu Primer Programa con Contratos y Stdlib
+## 1. Hello World & Exact Contracts
 
-Crea un archivo `saludo.nk`:
+Save as `hello.nk`:
 
 ```nokyma
-type EdadValida = Int where value >= 0 and value <= 150
+type PositiveInt = Int where value > 0
 
-fn clasificar_edad(edad: EdadValida) -> String
-    ensures result.length > 0
+fn double_positive(x: PositiveInt) -> Int
+    ensures result == x * 2
 {
-    if edad < 18 {
-        return "Menor (" + to_string(edad) + ")"
-    } else if edad < 65 {
-        return "Adulto (" + to_string(edad) + ")"
-    } else {
-        return "Senior (" + to_string(edad) + ")"
-    }
+    return x * 2
 }
 
-fn main() -> String {
-    let edad: EdadValida = 32
-    let etiqueta = clasificar_edad(edad)
-    print("Resultado: " + etiqueta)
-    return etiqueta
+fn main() -> Int {
+    let ans = 21 |> double_positive
+    print("Result: " + to_string(ans))
+    return ans
 }
 ```
 
-Valida y ejecuta:
+Check and run:
 
 ```bash
-# Validación estática legible para humanos
-cargo run -- check saludo.nk
-
-# Validación estática en formato JSON (ideal para agentes IA / CI)
-cargo run -- check --json saludo.nk
-
-# Ejecución en la Bytecode VM v1.0
-cargo run -- run saludo.nk
+nokymac check --json hello.nk
+nokymac run hello.nk
+nokymac build --native -o /tmp/hello_bin hello.nk && /tmp/hello_bin
 ```
 
 ---
 
-## 2. Bucles (`while`), Mutabilidad (`let mut`) y Listas (`List[T]`)
+## 2. User-Defined Generic ADTs, Closures & Exhaustive `match`
 
-Las listas son homogéneas y solo admiten `.push(...)` si la variable se declaró con `let mut`:
-
-```nokyma
-fn sumar_pares(limite: Int) -> Int
-    requires limite >= 0
-    ensures result >= 0
-{
-    let mut pares: List[Int] = []
-    let mut i = 0
-
-    while i <= limite {
-        if i % 2 == 0 {
-            pares.push(i)
-        }
-        i = i + 1
-    }
-
-    let mut suma = 0
-    let mut j = 0
-    while j < pares.length {
-        suma = suma + pares[j]
-        j = j + 1
-    }
-    return suma
-}
-```
-
-Prueba también el demo completo de listas, tipos suma y `match` exhaustivo:
-```bash
-cargo run -- run demo/result_and_lists.nk
-```
-
----
-
-## 3. Manejo de Errores sin Excepciones: Tipos Suma (ADTs) y `match`
-
-Nokyma no tiene excepciones ocultas. Los resultados falibles se modelan explícitamente con tipos suma y `match` **verificado estáticamente para exhaustividad**:
+Nokyma has no `null` and no `try/catch/throw`. Model failures with sum types (including generic ADTs):
 
 ```nokyma
-type Resultado = Ok(Int) | Err(String)
+type Res[T] = Ok(T) | Err(String)
 
-fn dividir(a: Int, b: Int) -> Resultado {
+fn safe_div(a: Int, b: Int) -> Res[Int] {
     if b == 0 {
-        return Resultado::Err("división por cero")
+        return Res::Err("division by zero")
     }
-    return Resultado::Ok(a / b)
+    return Res::Ok(a / b)
+}
+
+fn apply_twice(x: Int, f: Fn(Int) -> Int) -> Int {
+    return f(f(x))
 }
 
 fn main() -> Int {
-    let r = dividir(100, 4)
-    return match r {
-        Resultado::Ok(v) => v,
-        Resultado::Err(_) => 0,
+    let r = safe_div(84, 2)
+    let base = match r {
+        Res::Ok(v) => v,
+        Res::Err(_) => 0,
     }
+    return apply_twice(base, (n: Int) => n + 1)
 }
 ```
-Si olvidas cubrir la variante `Resultado::Err`, `nokymac check` abortará la compilación indicando exactamente la variante faltante.
 
 ---
 
-## 4. Concurrencia Share-Nothing Real (`task`, `Channel[T]`, `spawn`, `sync`)
-
-Las tareas concurrentes se declaran con `task` (el compilador prohíbe parámetros `borrow` para garantizar aislamiento total) y se comunican únicamente por canales tipados `Channel[T]`:
+## 3. Bounded Share-Nothing Concurrency (`sync` / `spawn` / `Channel[T]`)
 
 ```nokyma
-task trabajador(id: Int, salida: Channel[Int]) {
-    send(salida, (id + 1) * 10)
+type JobMsg = Work(Int) | Stop
+
+task worker(jobs: Channel[JobMsg], out: Channel[Int]) {
+    let mut active = true
+    while active {
+        match recv(jobs) {
+            JobMsg::Work(n) => { let _ = send(out, n * n) },
+            JobMsg::Stop => { active = false },
+        }
+    }
 }
 
 fn main() -> Int {
-    let ch: Channel[Int] = channel()
-
-    // Barrera estructurada: espera a todos los hilos y propaga cualquier error
+    let jobs: Channel[JobMsg] = channel_bounded(16)
+    let out: Channel[Int] = channel_bounded(16)
+    let mut sum = 0
     sync {
-        spawn trabajador(0, ch)
-        spawn trabajador(1, ch)
-        spawn trabajador(2, ch)
+        spawn worker(jobs, out)
+        let _ = send(jobs, JobMsg::Work(3))
+        let _ = send(jobs, JobMsg::Work(4))
+        let _ = send(jobs, JobMsg::Stop)
+        sum = recv(out) + recv(out)
     }
-
-    return recv(ch) + recv(ch) + recv(ch)
+    return sum
 }
 ```
 
-Ejecuta el demo concurrente real:
+Compile to native `pthreads` ELF (~50 KB, `< 1 MB` RSS) or standalone Rust project:
+
 ```bash
-cargo run -- run demo/concurrent_pipeline.nk
+nokymac build --native -o /tmp/workers workers.nk && /tmp/workers
+nokymac build --emit-rust -o /tmp/workers_rs workers.nk
 ```
 
 ---
 
-## 5. Proyectos Multi-Archivo (`import`) e Inspección de Bytecode (`disasm`)
+## 4. Namespaced Imports, Native Tests & Formatter
 
-Divide tu código en archivos con `import "ruta_relativa.nk"`. Revisa el ejemplo multi-archivo en [`demo/modular_app/`](../../demo/modular_app/main.nk):
+```nokyma
+import "std/http_router.nk" as router
+
+test "matches pet route" {
+    assert(router::route_match("/pets/:id", "/pets/42"), "route must match")
+}
+```
+
+Run formatting and native tests:
 
 ```bash
-# Ejecutar en la Bytecode VM (por defecto)
-cargo run -- run demo/modular_app/main.nk
-
-# Comparar con la VM IR de referencia (muestra trazas Perceus y contratos)
-cargo run -- run --ir demo/modular_app/main.nk
-
-# Ver el bytecode plano generado (PERCEUS_DUP/DROP, MOVE_VAR, ASSERT, SPAWN, SYNC)
-cargo run -- disasm demo/modular_app/main.nk
+nokymac fmt --check .
+nokymac test --json .
 ```
 
 ---
 
-## Siguientes Pasos
-- Profundiza en cada regla del lenguaje en el [**Manual de Referencia (LRM)**](language_reference.md).
-- Explora cómo funciona internamente el compilador en [**Arquitectura de `nokymac`**](architecture.md).
-- ¿Trabajas con un agente IA? Apúntale a [`docs/ai_ready/README.md`](../ai_ready/README.md).
+## 5. Next Steps
+
+- Read the full [Language Reference Manual](language_reference.md).
+- Understand the [Compiler & Workspace Architecture](architecture.md) and [Benchmarks & AOT/VM Boundary](benchmarks.md).
+- Explore the 10 embedded `std/*.nk` modules and 212 stdlib primitives in [`../api/stdlib_reference.md`](../api/stdlib_reference.md).

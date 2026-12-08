@@ -1,49 +1,56 @@
-# Arquitectura del Compilador, Cargo Workspace, Backend AOT y Registro Firmado (`nokymac` Fase 4)
+> 🇬🇧 **English** | [🇪🇸 Español](architecture.es.md)
 
-`nokymac` está organizado como un **Cargo Workspace de 11 miembros** (compilador raíz + **10 crates autónomos bajo [`crates/`](../../crates/README.md) con cero dependencias externas**), manteniendo únicamente `logos` y `serde` en el compilador raíz.
+# Compiler, Cargo Workspace, AOT Backend & Signed Registry Architecture (`v1.1.0+`)
+
+`nokymac` is organized as a **13-member Cargo Workspace** (the root `nokymac` compiler + **12 modular internal crates** under [`crates/`](../../crates/README.md)), with audited production dependencies for cryptography (`ed25519-dalek` + `zeroize`) and TLS (`rustls 0.23` + `ring` + `webpki-roots`).
 
 ---
 
-## 1. Pipeline Completo Multi-Backend y Auditoría Zero-Trust
+## 1. End-to-End Compilation & Execution Pipeline
 
 ```mermaid
-flowchart TD
-    SRC["Archivos fuente .nk<br/>(import + nokyma.policy.json)"] --> PKG["0. Auditoría Criptográfica de Paquetes<br/>src/pkg/ (Ed25519 + Hash AST + allow_caps)"]
-    PKG --> LOADER["1. Module Loader + Lexer /// + Parser LL(1)<br/>src/frontend/"]
-    LOADER --> TC["2. Type Checker + Interfaces Liskov<br/>+ Linealidad + Share-Nothing<br/>src/semantic/typecheck/"]
-    TC -- "inspect / MCP" --> MCP["Introspección AI-First & Servidor MCP<br/>src/mcp/"]
-    TC -- "nokymac doc" --> DOCGEN["Doctests .nk + OpenAPI 3.1 + Corpus JSONL<br/>src/docgen/"]
-    TC -- "Válido ✅" --> LOWER["3. Lowering Tipado + Herencia Contratos<br/>src/ir/lower/"]
-    LOWER --> PERCEUS["4. Optimizador Perceus<br/>src/ir/perceus.rs<br/>(Dup / Drop RAII / Move In-Place)"]
-    PERCEUS --> AOT["5a. Backend Nativo AOT (-O3 SIMD)<br/>src/codegen/ -> Binario ELF Nativo"]
-    PERCEUS --> BCVM["5b. Bytecode VM + VmLimits<br/>src/runtime/bytecode/"]
-    PERCEUS --> IRVM["5c. VM IR de Referencia (--ir)<br/>src/runtime/vm/"]
-    BCVM --> CRATES["6. Crates Oficiales Desacoplados (crates/nokyma-*)<br/>json, sec, tensor, postgres, mongodb, http, queue, sftp, email, kv"]
-    IRVM --> CRATES
+flowchart LR
+    A[".nk Source + std/*.nk"] --> B["frontend (lexer, parser, confined loader NK0203)"]
+    B --> C["semantic (TypeChecker, Generic ADTs, Linearity, Captures, Contracts)"]
+    C --> D["ir (Lowering + Perceus Dup/Drop/Move Pass)"]
+    D --> E1["BytecodeVm (run: 212 enterprise I/O primitives, ~4 MB RSS)"]
+    D --> E2["C11 AOT (--native: -O3, FxHash64, Zero-Copy JSON, pthreads + setjmp, ~0.5 MB RSS)"]
+    B --> E3["Rust Transpiler (--emit-rust: zero-dep Cargo project)"]
+    B --> F["Tooling (fmt, lsp, test, inspect, doc/OpenAPI/Portal, mcp)"]
 ```
 
 ---
 
-## 2. Mapa del Cargo Workspace (`src/` + `crates/`)
+## 2. Cargo Workspace Crates (13 Members)
 
-### Compilador Core (`src/`)
-- **`frontend/`**: `loader.rs` (con auditoría automática `ProjectPolicy`), `lexer.rs` (`///` doc-comments), `ast.rs` y `parser/`.
-- **`semantic/typecheck/`**: tipos, interfaces Liskov, `let _ =` seguro, `http_json` polimórfico y verificación de las **141 primitivas**.
-- **`ir/`**: `lower/` (preservando `IrType` real en parámetros/retornos) y `perceus.rs` (`Dup`/`Drop`/`Move`).
-- **`codegen/`** (`c_runtime.rs`, `c_emit.rs`, `mod.rs`): **Backend Nativo Ahead-of-Time (`nokymac build --native`)** con especialización escalar sin boxing (`nk_raw_*`) y kernels `Matrix` SIMD por bloques (`32x32`). Ver [benchmarks medidos](benchmarks.md).
-- **`pkg/`** (`ast_hash.rs`, `manifest.rs`, `policy.rs`): hash canónico AST (`SHA-256` inmune a comentarios), firmado `Ed25519` (`nokymac pkg`) y políticas declarativas `nokyma.policy.json`.
-- **`runtime/`**, **`mcp/`** y **`docgen/`**: `BytecodeVm`, `VirtualMachine` IR, servidor MCP JSON-RPC 2.0 y generador OpenAPI 3.1 + corpus JSONL.
-
-### Crates Oficiales sin Dependencias Externas ([`crates/`](../../crates/README.md))
-| Crate | Responsabilidad |
+| Crate | Responsibility |
 | :--- | :--- |
-| `crates/nokyma-json` | Parser de pasada única y serializador canónico RFC 8259 (`JsonVal`). |
-| `crates/nokyma-sec` | `FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `SHA-256`, `SHA-512`, `HMAC-SHA256`, **`Ed25519` (RFC 8032)** y sobres `NKE1:`. |
-| `crates/nokyma-tensor` | `MatrixData` 2D (reutilización *in-place* Perceus + *cache tiling* 32x32 + SIMD paralelo) y tensores N-dimensionales `TensorNd`. |
-| `crates/nokyma-postgres` | Driver binario PostgreSQL v3.0 (`SCRAM-SHA-256`), **pool de conexiones**, consultas asíncronas y `unique PgTx` (`ROLLBACK` en `Drop`). |
-| `crates/nokyma-mongodb` | Driver binario MongoDB `OP_MSG` + `BSON` con **pool de sockets TCP** y comandos asíncronos CQRS. |
-| `crates/nokyma-http` | Servidor y cliente HTTP/1.1 sobre TCP con `unique HttpReply` (auto-HTTP 500 en `Drop`). |
-| `crates/nokyma-queue` | Cola multi-agente con lease lineal `unique QueueMsg` y *Dead-Letter Queue*. |
-| `crates/nokyma-sftp` | Transferencia confinada con verificación lateral `.sha256`. |
-| `crates/nokyma-email` | Pasarela SMTP/spool anti-exfiltración con lista blanca de dominios. |
-| `crates/nokyma-kv` | Almacén transaccional en memoria con `unique KvTx` (`ROLLBACK` en `Drop`) y snapshots. |
+| **`nokymac`** *(root)* | CLI, frontend (`lexer`/`parser`/`loader` with embedded `std/*.nk`), `semantic`, `ir` + Perceus, `BytecodeVm` + reference `VirtualMachine`, C11 AOT (`c_emit`/`c_runtime`), `--emit-rust`, `fmt`, `lsp`, `migrate`, `pkg`, `docgen`, `i18n` (8 languages), and `mcp`. |
+| **`nokyma-sec`** | `FsCap`/`NetCap`/`EnvCap`/`ConfigCap`, SHA-256, HMAC-SHA256, PBKDF2-HMAC-SHA256, JWT (HS256 + EdDSA), and audited `ed25519-dalek` signing/verification. *(Optional `ed25519_ct` is `EXPERIMENTAL/UNAUDITED` opt-in only.)* |
+| **`nokyma-json`** | Canonical RFC 8259 JSON parser (`JsonVal`), fast unescaped slice scanner, and zero-copy `JsonTape<'a>`. |
+| **`nokyma-http`** | `NetCap`-confined HTTP/1.1 server & client, `TCP_NODELAY`, `HttpKeepAliveClient`, `rustls` HTTPS client, and linear `HttpReplyHandle` (auto-500 on `Drop`). *(Optional `tls13_zerodep` is `EXPERIMENTAL/UNAUDITED` opt-in only.)* |
+| **`nokyma-postgres`** | PostgreSQL v3.0 wire driver with `SSLRequest` TLS (`rustls`), `SCRAM-SHA-256`, connection pooling, and linear `PgTxHandle` (auto-`ROLLBACK` on `Drop`). |
+| **`nokyma-mongodb`** | MongoDB 7 `OP_MSG` + `BSON` driver with TLS (`rustls`), `SCRAM-SHA-256` (`saslStart`/`saslContinue`), and socket pooling. |
+| **`nokyma-i18n`** | Exact ISO 4217 minor-unit `Money`, CLDR plurals/numbers/dates, and RFC 4647 `Accept-Language` negotiation. |
+| **`nokyma-tensor`** | Contiguous 2D `Matrix` (`f64`) with Perceus in-place reuse (`Arc::try_unwrap`) and blocked kernels. |
+| **`nokyma-kv`** | Linear transactional key-value store (`KvStore` / `unique KvTx` with auto-rollback + snapshots). |
+| **`nokyma-queue`** | In-memory transactional queue (`QueueCap` / `unique QueueMsg` with auto-requeue + DLQ). |
+| **`nokyma-sftp`** | `NetCap` + `FsCap` confined SFTP client abstraction. |
+| **`nokyma-email`** | `NetCap` + `FsCap` confined transactional email sandbox. |
+| **`nokyma-rt-cabi`** | Static C ABI bridge (`libnokyma_rt_cabi.a`) linking `Money`, `i18n`, `Clock`, and AOT HTTP helpers into C11 AOT binaries when needed. |
+
+---
+
+## 3. Runtime Execution Boundaries (Honest Matrix)
+
+- **Bytecode VM (`nokymac run`)**: Executes all **212 stdlib primitives** (HTTP/TLS, PostgreSQL 16, MongoDB 7, SFTP, Email, KV, Queue, closures) with indexed local slots, `Arc<BTreeMap>` COW maps, bounded Perceus trace, and optional CPU/memory quotas (`--max-steps`, `--max-alloc`). Non-JIT interpreter (`~4.1 MB` RSS).
+- **C11 AOT (`nokymac build --native`)**: Compiles scalar compute (with provably-safe strength reduction and default overflow traps), `NkMap` (FxHash64 + splitmix64), native zero-copy RFC 8259 JSON, SIMD `Matrix`, and `pthreads` concurrency (with `setjmp` task isolation and `NkEnum` slab pool) into `~50 KB` hardened ELF binaries (`0.50–0.75 MB` RSS). Automatically emits non-atomic RC (`NK_SINGLE_THREADED`) and immortal `.rodata` string literals for single-threaded modules. Does **not** execute full enterprise I/O (`pg_*`, `mongo_*`, `http_respond`, closures).
+- **Rust Escape Hatch (`nokymac build --emit-rust`)**: Generates clean, zero-dependency Cargo Rust projects that compile with `cargo clippy -- -D warnings`.
+
+---
+
+## 4. Organization Repositories
+
+- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) — Compiler, 12 crates, 10 embedded `std/*.nk` modules, IDE plugins (VS Code & IntelliJ), benchmarks, evals, and Versioned API Portal.
+- [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) — PetShop CQRS (PostgreSQL 16 + Outbox + MongoDB 7 + JWT/RBAC) and Golden-Path showcase apps.
+- [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) — Hardened 8-language Web Playground with `RLIMIT_*` (`RLIMIT_NPROC`, `RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_FSIZE`), strict default-deny `seccomp-bpf` allowlist, and rate-limited HTTP/1.1 engine.

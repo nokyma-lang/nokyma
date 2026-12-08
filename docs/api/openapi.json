@@ -7,10 +7,20 @@
   },
   "components": {
     "schemas": {
-      "AuthPrincipal": {"properties":{"roles": {"type":"string"}, "scopes": {"type":"string"}, "sub": {"type":"string"}},"required":["roles", "scopes", "sub"],"type":"object"},
-      "NativeHttpResponse": {"properties":{"body": {"type":"string"}, "status": {"type":"integer"}},"required":["body", "status"],"type":"object"},
-      "Page": {"properties":{"items": {"items":{"type":"string"},"type":"array"}, "page": {"type":"integer"}, "page_size": {"type":"integer"}, "total": {"type":"integer"}},"required":["items", "page", "page_size", "total"],"type":"object"},
-      "RequestContext": {"properties":{"lang": {"type":"string"}, "method": {"type":"string"}, "path": {"type":"string"}, "principal_roles": {"type":"string"}, "principal_sub": {"type":"string"}, "trace_id": {"type":"string"}},"required":["lang", "method", "path", "principal_roles", "principal_sub", "trace_id"],"type":"object"}
+      "AdminStats": {"properties":{"outbox_pending": {"type":"integer"}, "pets_pg": {"type":"integer"}, "pets_view": {"type":"integer"}, "stage": {"type":"string"}},"required":["outbox_pending", "pets_pg", "pets_view", "stage"],"type":"object"},
+      "ApiError": {"properties":{"error": {"type":"string"}},"required":["error"],"type":"object"},
+      "CapaDensa": {"properties":{"pesos": {"type":"string"}, "sesgo": {"type":"string"}},"required":["pesos", "sesgo"],"type":"object"},
+      "DeletePetResult": {"properties":{"deleted": {"type":"boolean"}, "id": {"type":"string"}},"required":["deleted", "id"],"type":"object"},
+      "DetectorAnomalias": {"properties":{"escala": {"type":"number"}, "id_modelo": {"type":"string"}},"required":["escala", "id_modelo"],"type":"object"},
+      "HealthStatus": {"properties":{"ok": {"type":"boolean"}, "service": {"type":"string"}},"required":["ok", "service"],"type":"object"},
+      "LocalizedApiError": {"properties":{"error": {"type":"string"}, "lang": {"type":"string"}, "message": {"type":"string"}},"required":["error", "lang", "message"],"type":"object"},
+      "Mascota": {"properties":{"categoria": {"type":"string"}, "id": {"type":"string"}, "nombre": {"type":"string"}, "precio": {"type":"string"}},"required":["categoria", "id", "nombre", "precio"],"type":"object"},
+      "OutboxFlushResult": {"properties":{"flushed": {"type":"integer"}},"required":["flushed"],"type":"object"},
+      "PasarelaCripto": {"properties":{"red": {"type":"string"}},"required":["red"],"type":"object"},
+      "PasarelaLocal": {"properties":{"comercio": {"type":"string"}, "tarifa": {"type":"integer"}},"required":["comercio", "tarifa"],"type":"object"},
+      "PetQuote": {"properties":{"currency": {"type":"string"}, "formatted": {"type":"string"}, "id": {"type":"string"}, "locale": {"type":"string"}, "price": {"type":"number"}},"required":["currency", "formatted", "id", "locale", "price"],"type":"object"},
+      "Resumen": {"properties":{"etiqueta": {"type":"string"}, "puntuacion": {"type":"number"}},"required":["etiqueta", "puntuacion"],"type":"object"},
+      "ShutdownAck": {"properties":{"shutdown": {"type":"boolean"}},"required":["shutdown"],"type":"object"}
     },
     "securitySchemes": {
       "NokymaHmacToken": {
@@ -21,6 +31,23 @@
     }
   },
   "paths": {
-
+  "/admin/stats": {
+    "get": {"parameters":[],"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AdminStats"}}}}},"security":[],"summary":"GET /admin/stats (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
+  },
+  "/health": {
+    "get": {"parameters":[],"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HealthStatus"}}}}},"security":[],"summary":"GET /health (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
+  },
+  "/outbox/flush": {
+    "post": {"parameters":[],"requestBody":{"content":{"application/json":{"schema":{"type":"object"}}},"required":true},"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OutboxFlushResult"}}}}},"security":[],"summary":"POST /outbox/flush (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
+  },
+  "/pets": {
+    "get": {"parameters":[],"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/Mascota"},"type":"array"}}}}},"security":[],"summary":"GET /pets (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"},
+    "post": {"parameters":[],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}},"required":true},"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "201": {"description":"Recurso creado en PostgreSQL + registrado en Transactional Outbox","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "400": {"description":"Violación de contrato o tipo refinado (PgTx revertida vía Perceus Drop)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}, "404": {"description":"Recurso no encontrado en proyección CQRS MongoDB","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}},"security":[],"summary":"POST /pets (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
+  },
+  "/pets/{id}": {
+    "get": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/PetQuote"}}}}},"security":[],"summary":"GET /pets/{id} (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"},
+    "put": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}},"required":true},"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "201": {"description":"Recurso creado en PostgreSQL + registrado en Transactional Outbox","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "400": {"description":"Violación de contrato o tipo refinado (PgTx revertida vía Perceus Drop)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}, "404": {"description":"Recurso no encontrado en proyección CQRS MongoDB","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}},"security":[],"summary":"PUT /pets/{id} (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"},
+    "delete": {"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200": {"description":"OK (JSON canónico tipado)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "201": {"description":"Recurso creado en PostgreSQL + registrado en Transactional Outbox","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Mascota"}}}}, "400": {"description":"Violación de contrato o tipo refinado (PgTx revertida vía Perceus Drop)","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}, "404": {"description":"Recurso no encontrado en proyección CQRS MongoDB","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}}},"security":[],"summary":"DELETE /pets/{id} (handler `atender_peticion_rest` en `demo/pet_shop/handlers.nk`)"}
+  }
   }
 }
