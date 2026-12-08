@@ -8,9 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: "pages-and-ci-${{ github.ref }}"
@@ -20,6 +18,10 @@ jobs:
   verify-and-build-apidocs:
     name: Compiler Tests, Live PG+Mongo CQRS & API Docs
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
     services:
       postgres:
         image: postgres:16-alpine
@@ -63,6 +65,11 @@ jobs:
           PG_ENDPOINT: "127.0.0.1:5432"
           MONGO_ENDPOINT: "127.0.0.1:27017"
         run: cargo test --workspace --locked
+
+      - name: Run ASan/UBSan Differential VM-vs-AOT & TSan pthreads checks
+        run: |
+          NOKYMA_AOT_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" cargo test --locked --test p14_06_differential_vm_vs_aot
+          NOKYMA_AOT_CFLAGS="-fsanitize=thread -fno-omit-frame-pointer" cargo test --locked --test p12_01_multithreading_aot_and_timeouts
 
       - name: Run PetShop CQRS End-to-End verification program
         env:
@@ -167,6 +174,9 @@ jobs:
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: verify-and-build-apidocs
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -15,20 +15,20 @@ pub(crate) fn group_int_digits(loc: &Locale, digits: &str) -> String {
         Grouping::Standard3 => {
             let mut end = len;
             while end > 3 {
-                rev_chunks.push(std::str::from_utf8(&bytes[end - 3..end]).unwrap());
+                rev_chunks.push(std::str::from_utf8(&bytes[end - 3..end]).unwrap_or_default());
                 end -= 3;
             }
-            rev_chunks.push(std::str::from_utf8(&bytes[..end]).unwrap());
+            rev_chunks.push(std::str::from_utf8(&bytes[..end]).unwrap_or_default());
         }
         Grouping::Indian => {
-            rev_chunks.push(std::str::from_utf8(&bytes[len - 3..len]).unwrap());
+            rev_chunks.push(std::str::from_utf8(&bytes[len - 3..len]).unwrap_or_default());
             let mut end = len - 3;
             while end > 2 {
-                rev_chunks.push(std::str::from_utf8(&bytes[end - 2..end]).unwrap());
+                rev_chunks.push(std::str::from_utf8(&bytes[end - 2..end]).unwrap_or_default());
                 end -= 2;
             }
             if end > 0 {
-                rev_chunks.push(std::str::from_utf8(&bytes[..end]).unwrap());
+                rev_chunks.push(std::str::from_utf8(&bytes[..end]).unwrap_or_default());
             }
         }
     }

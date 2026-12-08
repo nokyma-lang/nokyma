@@ -83,7 +83,9 @@ fn render_segment(
     let bytes = pattern.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        let ch = pattern[i..].chars().next().unwrap();
+        let Some(ch) = pattern[i..].chars().next() else {
+            break;
+        };
         if ch == '\'' {
             if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
                 out.push('\'');
@@ -102,7 +104,9 @@ fn render_segment(
                             break;
                         }
                     } else {
-                        let c = pattern[i..].chars().next().unwrap();
+                        let Some(c) = pattern[i..].chars().next() else {
+                            break;
+                        };
                         out.push(c);
                         i += c.len_utf8();
                     }
@@ -465,7 +469,9 @@ impl<'a> MiniJson<'a> {
             } else {
                 let s = std::str::from_utf8(&self.s[self.i..])
                     .map_err(|_| "invalid utf8 in catalog JSON".to_string())?;
-                let ch = s.chars().next().unwrap();
+                let Some(ch) = s.chars().next() else {
+                    break;
+                };
                 out.push(ch);
                 self.i += ch.len_utf8();
             }

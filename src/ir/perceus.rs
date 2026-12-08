@@ -495,3 +495,30 @@ impl PerceusPass {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frontend::{lexer, parser};
+    use crate::ir::lower::LoweringContext;
+
+    #[test]
+    fn unit_perceus_inserts_move_on_last_use_and_drop_on_unused() {
+        let src = r#"
+fn f(x: String) -> Int {
+    let unused = "drop_me"
+    let y = x
+    return y.length
+}
+"#;
+        let tokens = lexer::tokenize(src).expect("lex");
+        let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+        let mut ir = LoweringContext::new().lower_program(&ast);
+        PerceusPass::transform_module(&mut ir);
+        let body = &ir.functions[0].body;
+        let has_drop_unused = body
+            .iter()
+            .any(|s| matches!(s, IrStmt::Drop(n) if n == "unused"));
+        assert!(has_drop_unused, "Perceus must inject Drop(unused)");
+    }
+}

@@ -330,3 +330,46 @@ impl TypeChecker {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frontend::{lexer, parser};
+
+    #[test]
+    fn unit_linearity_rejects_use_after_move_and_loop_consume() {
+        let bad_double = r#"
+fn double_commit(pg: PgCap) -> PgCommitResult {
+    let tx = pg_begin(pg)
+    let _a = pg_commit(tx)
+    return pg_commit(tx)
+}
+"#;
+        let ast = parser::Parser::new(lexer::tokenize(bad_double).unwrap())
+            .parse_program()
+            .unwrap();
+        let err = TypeChecker::new()
+            .check_program(&ast)
+            .expect_err("must reject double commit");
+        assert!(err.message.contains("tx"));
+
+        let bad_loop = r#"
+fn consume_in_loop(pg: PgCap) -> Int {
+    let tx = pg_begin(pg)
+    let mut i = 0
+    while i < 2 {
+        let _r = pg_commit(tx)
+        i = i + 1
+    }
+    return 0
+}
+"#;
+        let ast2 = parser::Parser::new(lexer::tokenize(bad_loop).unwrap())
+            .parse_program()
+            .unwrap();
+        let err2 = TypeChecker::new()
+            .check_program(&ast2)
+            .expect_err("must reject consuming unique tx inside while loop");
+        assert!(err2.message.contains("while") || err2.message.contains("tx"));
+    }
+}

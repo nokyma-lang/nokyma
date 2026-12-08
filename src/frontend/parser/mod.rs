@@ -150,3 +150,30 @@ impl Parser {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frontend::lexer;
+
+    #[test]
+    fn unit_parser_handles_malformed_inputs_without_panicking() {
+        let malformed_cases = [
+            "",
+            "fn",
+            "fn f(",
+            "fn f(x: Fn(",
+            "struct S { a: ",
+            "match x { A =>",
+            "let x = [1, 2,",
+            "((((((((",
+            "}}}}}",
+            "import",
+        ];
+        for src in malformed_cases {
+            if let Ok(tokens) = lexer::tokenize(src) {
+                let _ = Parser::new(tokens).parse_program();
+            }
+        }
+    }
+}
