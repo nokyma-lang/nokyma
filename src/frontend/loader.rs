@@ -58,12 +58,39 @@ fn find_std_roots() -> Vec<PathBuf> {
             roots.push(c);
         }
     }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            if let Ok(c) = fs::canonicalize(dir.join("std")) {
+                if !roots.contains(&c) {
+                    roots.push(c);
+                }
+            }
+        }
+    }
     if let Ok(c) = fs::canonicalize(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("std")) {
         if !roots.contains(&c) {
             roots.push(c);
         }
     }
     roots
+}
+
+/// Embedded self-hosted `std/*.nk` modules so standalone `nokymac` binaries
+/// resolve `import "std/..."` anywhere without requiring a sibling `std/` folder.
+pub fn embedded_std_module(std_sub: &str) -> Option<&'static str> {
+    match std_sub {
+        "auth.nk" => Some(include_str!("../../std/auth.nk")),
+        "collections.nk" => Some(include_str!("../../std/collections.nk")),
+        "concurrency.nk" => Some(include_str!("../../std/concurrency.nk")),
+        "context.nk" => Some(include_str!("../../std/context.nk")),
+        "http_client.nk" => Some(include_str!("../../std/http_client.nk")),
+        "http_router.nk" => Some(include_str!("../../std/http_router.nk")),
+        "resp.nk" => Some(include_str!("../../std/resp.nk")),
+        "result.nk" => Some(include_str!("../../std/result.nk")),
+        "session.nk" => Some(include_str!("../../std/session.nk")),
+        "validation.nk" => Some(include_str!("../../std/validation.nk")),
+        _ => None,
+    }
 }
 
 fn load_with_optional_policy(
@@ -218,6 +245,68 @@ fn load_recursive(
                     Some((p, a)) => (p.trim(), Some(a.trim())),
                     None => (raw_import.as_str(), None),
                 };
+                let normalized_std = if rel_path.ends_with(".nk") {
+                    rel_path.to_string()
+                } else {
+                    format!("{}.nk", rel_path)
+                };
+                let embedded_fallback = normalized_std.strip_prefix("std/").and_then(|sub| {
+                    if std_roots.iter().any(|r| r.join(sub).exists()) {
+                        None
+                    } else {
+                        embedded_std_module(sub).map(|src| (sub.to_string(), src))
+                    }
+                });
+
+                if let Some((std_sub, src)) = embedded_fallback {
+                    let virt_key = PathBuf::from(format!("__embedded_std__/{}", std_sub));
+                    if alias_opt.is_none() && loaded.contains(&virt_key) {
+                        continue;
+                    }
+                    let emb_tokens = lexer::tokenize(src).map_err(|(msg, span)| LoadError {
+                        file: virt_key.clone(),
+                        phase: "lex",
+                        message: msg,
+                        source: Some(src.to_string()),
+                        span: Some(span),
+                    })?;
+                    let emb_ast =
+                        parser::Parser::new(emb_tokens)
+                            .parse_program()
+                            .map_err(|err| LoadError {
+                                file: virt_key.clone(),
+                                phase: "parse",
+                                message: err.message,
+                                source: Some(src.to_string()),
+                                span: Some(err.span),
+                            })?;
+                    for mut sd in emb_ast.declarations {
+                        if matches!(sd.node, TopLevelDecl::Test(_)) {
+                            continue;
+                        }
+                        if let Some(alias) = alias_opt {
+                            match &mut sd.node {
+                                TopLevelDecl::Fn(f) => {
+                                    f.name = crate::semantic::typecheck::interfaces::mangle_method_name(
+                                        alias, &f.name,
+                                    );
+                                }
+                                TopLevelDecl::Task(t) => {
+                                    t.name = crate::semantic::typecheck::interfaces::mangle_method_name(
+                                        alias, &t.name,
+                                    );
+                                }
+                                _ => {}
+                            }
+                        }
+                        merged_decls.push(sd);
+                    }
+                    if alias_opt.is_none() {
+                        loaded.insert(virt_key);
+                    }
+                    continue;
+                }
+
                 let target =
                     resolve_import_target(base_dir, rel_path, project_root, std_roots, policy)?;
                 if let Some(alias) = alias_opt {
