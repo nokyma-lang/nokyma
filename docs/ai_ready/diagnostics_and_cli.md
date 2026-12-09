@@ -1,4 +1,4 @@
-# Nokyma CLI, AOT Build, `--emit-rust`, Signed Packages, LSP & MCP (`v1.1.0+` — AI-Ready)
+# Nokyma CLI, AOT Build, `--emit-rust`, Signed Packages, LSP & MCP (`v1.1.2` — AI-Ready)
 
 This specification defines the CLI commands, diagnostic JSON schema (`NK0001`–`NK2900` in 8 languages), native AOT vs. Bytecode VM boundaries, Ed25519 package policies, LSP, and **Model Context Protocol (MCP)** JSON-RPC 2.0 interface built into `nokymac`.
 
