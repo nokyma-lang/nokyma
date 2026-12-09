@@ -9,6 +9,8 @@ WORKDIR /usr/src/nokymac
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY src ./src
+COPY std ./std
+COPY assets ./assets
 
 RUN cargo build --release --locked -p nokymac
 
