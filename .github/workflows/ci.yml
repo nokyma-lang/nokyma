@@ -1,0 +1,48 @@
+name: CI — Rust & Multi-architecture Docker
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  test-and-build:
+    name: Test and build (linux/${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked --workspace
+
+      - name: Build release compiler
+        run: cargo build --release --locked -p nokymac
+
+      - name: Validate Docker Compose configuration
+        env:
+          PG_PASS: ci_dummy_pg
+          MONGO_PASS: ci_dummy_mongo
+          API_SECRET: ci_dummy_api_secret_16
+        run: docker compose config -q
+
+      - name: Build and smoke-test target-native compiler image
+        run: |
+          docker build --platform linux/${{ matrix.arch }} -t nokyma-petshop-ci .
+          docker run --rm --platform linux/${{ matrix.arch }} --entrypoint /usr/local/bin/nokymac nokyma-petshop-ci version --json

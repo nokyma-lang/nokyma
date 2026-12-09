@@ -1,10 +1,12 @@
 services:
+  # Database dependencies for local integration/development workflows.
+  # Showcase applications live in nokyma-examples.
   postgres:
     image: postgres:16-alpine
     container_name: nokyma-petshop-postgres
     environment:
       POSTGRES_USER: nokyma
-      POSTGRES_PASSWORD: nokyma_secret_pg_password
+      POSTGRES_PASSWORD: ${PG_PASS:-nokyma_secret_pg_password}
       POSTGRES_DB: petshop
     ports:
       - "5432:5432"
@@ -24,23 +26,3 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
-
-  petshop-api:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: nokyma-petshop-api
-    depends_on:
-      postgres:
-        condition: service_healthy
-      mongodb:
-        condition: service_healthy
-    environment:
-      NOKYMA_STAGE: "prod"
-      PG_PASS: "nokyma_secret_pg_password"
-      API_SECRET: "nokyma-petshop-hmac-secret-2026"
-    ports:
-      - "8080:8080"
-
-  # The interactive 8-language Web Playground now lives in its own repository:
-  # https://github.com/nokyma-lang/nokyma-playground
