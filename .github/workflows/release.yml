@@ -22,11 +22,15 @@ jobs:
       matrix:
         include:
           - arch: x86_64
+            platform: amd64
             target: x86_64-unknown-linux-gnu
             runner: ubuntu-24.04
+            machine: x86_64
           - arch: aarch64
+            platform: arm64
             target: aarch64-unknown-linux-gnu
             runner: ubuntu-24.04-arm
+            machine: aarch64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -42,21 +46,43 @@ jobs:
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
-      - name: Install Rust stable toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo registry & build
-        uses: Swatinem/rust-cache@v2
-
-      - name: Build release artifacts
+      - name: Confirm native runner architecture
         run: |
-          cargo build --release --locked -p nokymac
-          cargo build --release --locked -p nokyma-rt-cabi
+          test "$(uname -m)" = "${{ matrix.machine }}"
+          docker version
 
-      - name: Smoke test native binary
+      - name: Build and smoke-test inside Debian Bookworm
         run: |
-          ./target/release/nokymac version --json
-          ./target/release/nokymac --lang en explain NK1201 --json > /dev/null
+          mkdir -p "$HOME/.cargo/registry" "$HOME/.cargo/git"
+          docker run --rm \
+            --platform "linux/${{ matrix.platform }}" \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -v "$HOME/.cargo/registry:/usr/local/cargo/registry" \
+            -v "$HOME/.cargo/git:/usr/local/cargo/git" \
+            -w /workspace \
+            rust:1-slim-bookworm \
+            sh -euc '
+              rustc --version
+              ldd --version | head -n 1
+              cargo build --release --locked -p nokymac
+              cargo build --release --locked -p nokyma-rt-cabi
+              ./target/release/nokymac version --json
+              ./target/release/nokymac --lang en explain NK1201 --json > /dev/null
+            '
+
+      - name: Enforce Debian Bookworm GLIBC compatibility
+        run: |
+          set -euo pipefail
+          MAX_GLIBC="$(readelf --version-info target/release/nokymac \
+            | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' \
+            | sort -Vu | tail -n 1)"
+          echo "Maximum required GLIBC: ${MAX_GLIBC}"
+          test -n "$MAX_GLIBC"
+          HIGHEST="$(printf '%s\n' "$MAX_GLIBC" GLIBC_2.36 | sort -V | tail -n 1)"
+          if [ "$HIGHEST" != "GLIBC_2.36" ]; then
+            echo "ERROR: binary requires ${MAX_GLIBC}, newer than Debian Bookworm GLIBC_2.36"
+            exit 1
+          fi
 
       - name: Package architecture-specific archive and checksum
         run: |
