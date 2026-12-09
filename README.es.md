@@ -4,7 +4,7 @@
   <img src="assets/logo.jpeg" alt="Nokyma — The LLM-Native Language" width="220" />
 </p>
 
-<h1 align="center">Nokyma (<code>nokymac</code> v1.1.0 — Technical Preview / Pre-Auditoría)</h1>
+<h1 align="center">Nokyma (<code>nokymac</code> v1.1.2 — Technical Preview / Pre-Auditoría)</h1>
 
 <p align="center">
   <strong>Propiedad Lineal Perceus · Capacidades Explícitas · AOT C11 Nativo (<code>-O3</code>, pthreads) · <code>Result</code>/<code>?</code> Explícitos · Genéricos y Closures · Migraciones SQL · Profiler y Stack Traces · MCP Nativo</strong>
