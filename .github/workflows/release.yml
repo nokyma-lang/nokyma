@@ -61,19 +61,22 @@ jobs:
       - name: Package architecture-specific archive and checksum
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
-          mkdir -p dist/pkg
-          cp target/release/nokymac dist/pkg/nokymac
-          cp target/release/libnokyma_rt_cabi.a dist/pkg/libnokyma_rt_cabi.a
-          cp README.md dist/pkg/README.md
+          PACKAGE_DIR="$(mktemp -d)"
+          cp target/release/nokymac "$PACKAGE_DIR/nokymac"
+          cp target/release/libnokyma_rt_cabi.a "$PACKAGE_DIR/libnokyma_rt_cabi.a"
+          cp README.md "$PACKAGE_DIR/README.md"
           ARCHIVE="nokymac-${TAG}-${{ matrix.target }}.tar.gz"
-          tar -czf "dist/${ARCHIVE}" -C dist/pkg nokymac libnokyma_rt_cabi.a README.md
+          mkdir -p dist
+          tar -czf "dist/${ARCHIVE}" -C "$PACKAGE_DIR" nokymac libnokyma_rt_cabi.a README.md
           (cd dist && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
 
       - name: Upload architecture artifact
         uses: actions/upload-artifact@v4
         with:
           name: nokymac-linux-${{ matrix.arch }}
-          path: dist/*
+          path: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -117,7 +120,7 @@ jobs:
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+            gh release upload "$TAG" dist/*.tar.gz dist/*.tar.gz.sha256 --clobber
           else
-            gh release create "$TAG" dist/* --title "Nokyma ${TAG}" --generate-notes
+            gh release create "$TAG" dist/*.tar.gz dist/*.tar.gz.sha256 --title "Nokyma ${TAG}" --generate-notes
           fi
