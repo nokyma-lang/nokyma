@@ -74,11 +74,11 @@ jobs:
         run: |
           set -euo pipefail
           MAX_GLIBC="$(readelf --version-info target/release/nokymac \
-            | grep -oE 'GLIBC_[0-9]+(\\.[0-9]+)+' \
+            | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' \
             | sort -Vu | tail -n 1)"
           echo "Maximum required GLIBC: ${MAX_GLIBC}"
           test -n "$MAX_GLIBC"
-          HIGHEST="$(printf '%s\\n' "$MAX_GLIBC" GLIBC_2.36 | sort -V | tail -n 1)"
+          HIGHEST="$(printf '%s\n' "$MAX_GLIBC" GLIBC_2.36 | sort -V | tail -n 1)"
           if [ "$HIGHEST" != "GLIBC_2.36" ]; then
             echo "ERROR: binary requires ${MAX_GLIBC}, newer than Debian Bookworm GLIBC_2.36"
             exit 1
