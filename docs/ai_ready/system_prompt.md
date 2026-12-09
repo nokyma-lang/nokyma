@@ -1,4 +1,4 @@
-# Nokyma System Prompt & Stdlib Reference (`v1.1.0+` — AI-Ready)
+# Nokyma System Prompt & Stdlib Reference (`v1.1.2` — AI-Ready)
 
 Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs. For minimal-token prompting (<1.5k tokens), see [`system_prompt_compact.md`](system_prompt_compact.md).
 

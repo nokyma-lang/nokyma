@@ -1,6 +1,6 @@
 > [🇬🇧 English](security_checklist_v1_1.md) | 🇪🇸 **Español**
 
-# Nokyma `v1.1.0` — Checklist Interno de Evidencia de Ingeniería y Seguridad
+# Nokyma `v1.1.2` — Checklist Interno de Evidencia de Ingeniería y Seguridad
 
 > [!IMPORTANT]
 > **Estado: Evidencia Interna de Ingeniería (Sin Auditoría Externa Aún).**

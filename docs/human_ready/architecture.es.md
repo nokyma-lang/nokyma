@@ -1,6 +1,6 @@
 > [🇬🇧 English](architecture.md) | 🇪🇸 **Español**
 
-# Arquitectura del Compilador, Cargo Workspace, Backend AOT y Registro Firmado (`v1.1.0+`)
+# Arquitectura del Compilador, Cargo Workspace, Backend AOT y Registro Firmado (`v1.1.2`)
 
 `nokymac` está organizado como un **Cargo Workspace de 13 miembros** (compilador raíz `nokymac` + **12 crates internos modulares** bajo [`crates/`](../../crates/README.md)), con dependencias auditadas de producción para criptografía (`ed25519-dalek` + `zeroize`) y TLS (`rustls 0.23` + `ring` + `webpki-roots`).
 

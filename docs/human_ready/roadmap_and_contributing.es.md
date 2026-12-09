@@ -1,6 +1,6 @@
 > [🇬🇧 English](roadmap_and_contributing.md) | 🇪🇸 **Español**
 
-# Hoja de Ruta Estratégica y Guía de Contribución (`v1.1.0`)
+# Hoja de Ruta Estratégica y Guía de Contribución (`v1.1.2`)
 
 Nokyma ha completado las **Fases 1–23 y 25** en `nokyma-lang/nokyma`, `nokyma-lang/nokyma-examples` y `nokyma-lang/nokyma-playground` (trazabilidad histórica completa en [`ROADMAP.es.md`](../../ROADMAP.es.md) y en los [Milestones de GitHub](https://github.com/nokyma-lang/nokyma/milestones?state=closed)).
 

@@ -1,6 +1,6 @@
 > 🇬🇧 **English** | [🇪🇸 Español](architecture.es.md)
 
-# Compiler, Cargo Workspace, AOT Backend & Signed Registry Architecture (`v1.1.0+`)
+# Compiler, Cargo Workspace, AOT Backend & Signed Registry Architecture (`v1.1.2`)
 
 `nokymac` is organized as a **13-member Cargo Workspace** (the root `nokymac` compiler + **12 modular internal crates** under [`crates/`](../../crates/README.md)), with audited production dependencies for cryptography (`ed25519-dalek` + `zeroize`) and TLS (`rustls 0.23` + `ring` + `webpki-roots`).
 
