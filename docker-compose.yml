@@ -1,24 +1,24 @@
 services:
-  # Local database dependencies for integration tests and development.
-  # Showcase applications consuming these services live in nokyma-examples.
+  # Database dependencies for local integration/development workflows.
+  # Showcase applications live in nokyma-examples.
   postgres:
     image: postgres:16-alpine
-    container_name: nokyma-postgres
+    container_name: nokyma-petshop-postgres
     environment:
       POSTGRES_USER: nokyma
-      POSTGRES_PASSWORD: ${PG_PASS:-nokyma_dev_pg}
-      POSTGRES_DB: nokyma
+      POSTGRES_PASSWORD: ${PG_PASS:-nokyma_secret_pg_password}
+      POSTGRES_DB: petshop
     ports:
       - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nokyma -d nokyma"]
+      test: ["CMD-SHELL", "pg_isready -U nokyma -d petshop"]
       interval: 2s
       timeout: 3s
       retries: 20
 
   mongodb:
     image: mongo:7
-    container_name: nokyma-mongodb
+    container_name: nokyma-petshop-mongodb
     ports:
       - "27017:27017"
     healthcheck:
