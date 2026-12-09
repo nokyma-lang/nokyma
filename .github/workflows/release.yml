@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.6.0)"
+        description: "Release tag (e.g. v1.1.0)"
         required: true
         type: string
 
@@ -15,15 +15,25 @@ permissions:
   contents: write
 
 jobs:
-  build-and-release:
-    name: Build & Publish nokymac (linux-x86_64)
-    runs-on: ubuntu-latest
+  build:
+    name: Build nokymac (linux-${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+          - arch: aarch64
+            target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Determine release tag
         id: meta
+        shell: bash
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG="${{ inputs.tag }}"
@@ -38,54 +48,76 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      - name: Build nokymac & nokyma-rt-cabi release artifacts
+      - name: Build release artifacts
         run: |
           cargo build --release --locked -p nokymac
           cargo build --release --locked -p nokyma-rt-cabi
 
-      - name: Smoke test binary
+      - name: Smoke test native binary
         run: |
           ./target/release/nokymac version --json
           ./target/release/nokymac --lang en explain NK1201 --json > /dev/null
 
-      - name: Package tarballs & SHA-256 checksums
+      - name: Package architecture-specific archive and checksum
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           mkdir -p dist/pkg
           cp target/release/nokymac dist/pkg/nokymac
           cp target/release/libnokyma_rt_cabi.a dist/pkg/libnokyma_rt_cabi.a
           cp README.md dist/pkg/README.md
-          tar -czf "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" -C dist/pkg nokymac libnokyma_rt_cabi.a README.md
-          cp "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" "dist/nokymac-linux-x86_64.tar.gz"
+          ARCHIVE="nokymac-${TAG}-${{ matrix.target }}.tar.gz"
+          tar -czf "dist/${ARCHIVE}" -C dist/pkg nokymac libnokyma_rt_cabi.a README.md
+          (cd dist && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
+
+      - name: Upload architecture artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nokymac-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Download architecture artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: nokymac-linux-*
+          path: dist
+          merge-multiple: true
+
+      - name: Package editor extensions
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p dist
           tar -czf "dist/nokyma-vscode-${TAG}.tar.gz" -C editors vscode
           tar -czf "dist/nokyma-intellij-${TAG}.tar.gz" -C editors intellij
-          (
-            cd dist
-            sha256sum "nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz" > "nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz.sha256"
-            sha256sum "nokymac-linux-x86_64.tar.gz" > "nokymac-linux-x86_64.tar.gz.sha256"
-            sha256sum "nokyma-vscode-${TAG}.tar.gz" > "nokyma-vscode-${TAG}.tar.gz.sha256"
-            sha256sum "nokyma-intellij-${TAG}.tar.gz" > "nokyma-intellij-${TAG}.tar.gz.sha256"
-          )
+          (cd dist && sha256sum "nokyma-vscode-${TAG}.tar.gz" > "nokyma-vscode-${TAG}.tar.gz.sha256")
+          (cd dist && sha256sum "nokyma-intellij-${TAG}.tar.gz" > "nokyma-intellij-${TAG}.tar.gz.sha256")
 
-      - name: Publish GitHub Release
+      - name: Publish assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
-          ASSETS=(
-            "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz"
-            "dist/nokymac-${TAG}-x86_64-unknown-linux-gnu.tar.gz.sha256"
-            "dist/nokymac-linux-x86_64.tar.gz"
-            "dist/nokymac-linux-x86_64.tar.gz.sha256"
-            "dist/nokyma-vscode-${TAG}.tar.gz"
-            "dist/nokyma-vscode-${TAG}.tar.gz.sha256"
-            "dist/nokyma-intellij-${TAG}.tar.gz"
-            "dist/nokyma-intellij-${TAG}.tar.gz.sha256"
-          )
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+            gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" "${ASSETS[@]}" \
-              --title "Nokyma ${TAG}" \
-              --generate-notes
+            gh release create "$TAG" dist/* --title "Nokyma ${TAG}" --generate-notes
           fi
