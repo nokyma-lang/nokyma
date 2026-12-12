@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ComputeBackend"],"fn":["fma_row_4x","simd_dot_f64","simd_sum_f64"],"struct":["MatrixData","TensorNd"]};

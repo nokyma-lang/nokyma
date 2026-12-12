@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ALL_PRIMITIVE_DOCS"],"fn":["lookup_primitive_doc"],"struct":["PrimitiveDocMeta"]};

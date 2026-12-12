@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["format_expr_compact","format_type_expr","inspect_program"],"struct":["FunctionSummary","ImplSummary","InterfaceSummary","ModuleManifest","TypeSummary"]};

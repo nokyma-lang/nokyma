@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["char_count","collate_cmp","fold_diacritics","lower","truncate_chars","upper"]};

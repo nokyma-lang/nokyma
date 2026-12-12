@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["BinaryOp","ContractClause","Expr","LinearQualifier","Literal","Pattern","Statement","TopLevelDecl","TypeExpr","UnaryOp"],"struct":["Block","FieldDecl","FnDecl","ImplDecl","InterfaceDecl","InterfaceMethod","MatchArm","Param","Program","Spanned","StructDecl","TaskDecl","TestDecl","TypeDecl","Variant"],"type":["Span"]};

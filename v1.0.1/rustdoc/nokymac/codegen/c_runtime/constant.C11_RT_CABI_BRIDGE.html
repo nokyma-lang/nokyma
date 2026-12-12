@@ -1,0 +1,98 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Declaraciones C ABI opcionales enlazadas con `libnokyma_rt_cabi.a` cuando un programa AOT utiliza primitivas de runtime empresarial (`JsonDoc`, `Money`, `i18n`, `Clock`, `HTTP`)."><title>C11_RT_CABI_BRIDGE in nokymac::codegen::c_runtime - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="nokymac" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc constant"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">C11_RT_CABI_BRIDGE</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../../nokymac/index.html">nokymac</a><span class="version">1.0.1</span></h2></div><div class="sidebar-elems"><div id="rustdoc-modnav"><h2><a href="index.html">In nokymac::<wbr>codegen::<wbr>c_<wbr>runtime</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../../index.html">nokymac</a>::<wbr><a href="../index.html">codegen</a>::<wbr><a href="index.html">c_runtime</a></div><h1>Constant <span class="constant">C11_<wbr>RT_<wbr>CABI_<wbr>BRIDGE</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../../src/nokymac/codegen/c_runtime.rs.html#1140-1235">Source</a> </span></div><pre class="rust item-decl"><code>pub const C11_RT_CABI_BRIDGE: &amp;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a> = r#&quot;
+/* ================= Full-Stack Native AOT Bridge (libnokyma_rt_cabi.a) ================= */
+extern void nk_cabi_str_free(char* ptr);
+extern int64_t nk_cabi_json_parse(const char* raw);
+extern char* nk_cabi_jdoc_str(int64_t handle, const char* key);
+extern int64_t nk_cabi_jdoc_int(int64_t handle, const char* key);
+extern void nk_cabi_jdoc_free(int64_t handle);
+extern char* nk_cabi_money_format(const char* locale, int64_t minor, const char* currency, const char* style);
+extern char* nk_cabi_i18n_format_iso8601(int64_t ms, const char* tz);
+extern char* nk_cabi_http_get(const char* url);
+extern int64_t nk_cabi_http_bind(const char* addr);
+extern char* nk_cabi_http_local_addr(int64_t handle);
+extern char* nk_cabi_http_serve_once(int64_t handle, int64_t status, const char* body);
+extern void nk_cabi_http_close(int64_t handle);
+
+static NkVal nk_cabi_take_str(char* raw) {
+    if (!raw) return nk_str_lit(&quot;&quot;);
+    NkVal s = nk_str_lit(raw);
+    nk_cabi_str_free(raw);
+    return s;
+}
+
+static NkVal nk_std_http_aot_bind(NkVal addr) {
+    int64_t h = nk_cabi_http_bind(addr.u.s-&gt;data);
+    nk_release(addr);
+    return nk_int(h);
+}
+
+static NkVal nk_std_http_aot_addr(NkVal handle) {
+    return nk_cabi_take_str(nk_cabi_http_local_addr(handle.u.i));
+}
+
+static NkVal nk_std_http_aot_serve_once(NkVal handle, NkVal status, NkVal body) {
+    NkVal out = nk_cabi_take_str(nk_cabi_http_serve_once(handle.u.i, status.u.i, body.u.s-&gt;data));
+    nk_release(body);
+    return out;
+}
+
+static NkVal nk_std_http_aot_close(NkVal handle) {
+    nk_cabi_http_close(handle.u.i);
+    return nk_unit();
+}
+
+static NkVal nk_std_json_parse(NkVal raw) {
+    int64_t h = nk_cabi_json_parse(raw.u.s-&gt;data);
+    nk_release(raw);
+    if (h &gt;= 1) {
+        NkVal args[1] = { nk_int(h) };
+        return nk_enum_new(&quot;JsonParseResult&quot;, &quot;JsonOk&quot;, 1, args);
+    }
+    NkVal args[1] = { nk_str_lit(&quot;invalid JSON&quot;) };
+    return nk_enum_new(&quot;JsonParseResult&quot;, &quot;JsonInvalid&quot;, 1, args);
+}
+
+static NkVal nk_std_jdoc_str(NkVal doc, NkVal key) {
+    NkVal res = nk_cabi_take_str(nk_cabi_jdoc_str(doc.u.i, key.u.s-&gt;data));
+    nk_release(doc); nk_release(key);
+    return res;
+}
+
+static NkVal nk_std_jdoc_int(NkVal doc, NkVal key) {
+    int64_t res = nk_cabi_jdoc_int(doc.u.i, key.u.s-&gt;data);
+    nk_release(doc); nk_release(key);
+    return nk_int(res);
+}
+
+static NkVal nk_std_money_from_minor(NkVal minor, NkVal currency) {
+    NkField fields[2] = {
+        { &quot;minor&quot;, minor },
+        { &quot;currency&quot;, currency }
+    };
+    return nk_struct_new(&quot;Money&quot;, 2, fields);
+}
+
+static NkVal nk_std_money_format(NkVal locale, NkVal money, NkVal style) {
+    NkVal minor = nk_field_get(nk_retain(money), &quot;minor&quot;);
+    NkVal cur = nk_field_get(money, &quot;currency&quot;);
+    NkVal out = nk_cabi_take_str(nk_cabi_money_format(locale.u.s-&gt;data, minor.u.i, cur.u.s-&gt;data, style.u.s-&gt;data));
+    nk_release(locale); nk_release(cur); nk_release(style);
+    return out;
+}
+
+static NkVal nk_std_i18n_format_iso8601(NkVal ms, NkVal tz) {
+    NkVal out = nk_cabi_take_str(nk_cabi_i18n_format_iso8601(ms.u.i, tz.u.s-&gt;data));
+    nk_release(tz);
+    return out;
+}
+
+static NkVal nk_std_clock_fixed(NkVal ms) {
+    return ms;
+}
+
+static NkVal nk_std_clock_now_ms(NkVal clk) {
+    return clk;
+}
+&quot;#;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Declaraciones C ABI opcionales enlazadas con <code>libnokyma_rt_cabi.a</code> cuando un programa AOT
+utiliza primitivas de runtime empresarial (<code>JsonDoc</code>, <code>Money</code>, <code>i18n</code>, <code>Clock</code>, <code>HTTP</code>).</p>
+</div></details></section></div></main></body></html>

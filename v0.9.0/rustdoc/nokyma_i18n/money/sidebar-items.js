@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["MoneyStyle"],"fn":["lookup_currency","money_add","money_allocate","money_cmp","money_convert","money_format","money_from_minor","money_mul","money_neg","money_parse","money_sub","money_to_decimal_string"],"static":["CURRENCIES"],"struct":["Currency","Money"]};

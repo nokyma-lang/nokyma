@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["format_decimal","format_int","format_percent","parse_decimal"]};

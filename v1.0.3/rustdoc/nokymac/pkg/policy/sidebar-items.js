@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["POLICY_FILENAME"],"struct":["DependencyRule","ProjectPolicy"]};

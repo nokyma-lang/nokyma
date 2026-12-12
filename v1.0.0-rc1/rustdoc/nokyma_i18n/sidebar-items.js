@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["datetime","locale","message","money","negotiate","number","plural","text"]};

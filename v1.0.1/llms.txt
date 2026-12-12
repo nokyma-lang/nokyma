@@ -1,0 +1,11 @@
+# Nokyma (nokymac) — AI-First Systems Language, Native AOT Compiler & Global i18n Runtime
+
+> AI-First programming language built for deterministic LLM code generation and human auditability: Perceus linear memory (zero GC, zero manual lifetimes), Liskov interface contracts (`requires`/`ensures`/`where`), Zero-Trust object capabilities (`FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `ClockCap`, `PgCap`, `MongoCap`), exact ISO 4217 `Money` & CLDR i18n, Native AOT C11 (-O3 SIMD), Ed25519 signed package policy, interactive Playground, and native MCP server.
+
+## Auto-Generated Context & Training Artifacts
+
+- [llms-full.txt](llms-full.txt): Complete single-file LLM context (language invariants + 213 stdlib primitives with compiler-verified examples + 10 module manifests).
+- [llm_training_examples.jsonl](llm_training_examples.jsonl): SFT / Few-Shot RAG corpus with 223 compiler-verified examples (English & Spanish).
+- [openapi.json](openapi.json): OpenAPI 3.1.0 specification with typed `components.schemas` (0 REST endpoints).
+- [stdlib_reference.md](stdlib_reference.md): Detailed standard library reference with named parameters and `.nk` examples.
+- [modules_reference.md](modules_reference.md): Contracts, refined types, and capability profiles of reference modules.

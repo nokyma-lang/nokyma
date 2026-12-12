@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["ct_scalarmult_base_bytes","public_from_seed_ct","sign_ct","verify_strict_ct","zeroize_bytes"]};

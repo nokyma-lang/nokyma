@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_MIGRATIONS_TABLE"],"enum":["MigrationState"],"fn":["ensure_migrations_table","load_migrations","migrate_status","migrate_up","migrate_verify","parse_postgres_url"],"struct":["MigrateStatusReport","MigrateUpReport","MigrationFile","MigrationStatusEntry"]};
