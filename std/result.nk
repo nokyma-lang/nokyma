@@ -1,4 +1,44 @@
+/// Legacy concrete result (v1.0). New code should use the predeclared generic
+/// `Result[T, E] = Ok(T) | Err(E)` and, for driver failures, `Result[T, DriverError]`.
 type StdResult = Ok(String) | Err(String)
+
+/// Stable machine-readable code for an `ErrorKind` (identical to the runtime's codes).
+fn error_kind_code(kind: ErrorKind) -> String {
+    return match kind {
+        ErrorKind::Timeout => "timeout",
+        ErrorKind::Unavailable => "unavailable",
+        ErrorKind::AuthFailed => "auth_failed",
+        ErrorKind::PermissionDenied => "permission_denied",
+        ErrorKind::NotFound => "not_found",
+        ErrorKind::InvalidInput => "invalid_input",
+        ErrorKind::Conflict => "conflict",
+        ErrorKind::ResourceExhausted => "resource_exhausted",
+        ErrorKind::Malformed => "malformed",
+        ErrorKind::AmbiguousWrite => "ambiguous_write",
+        ErrorKind::Internal => "internal"
+    }
+}
+
+/// Category of a driver failure.
+fn driver_error_kind(err: DriverError) -> ErrorKind {
+    return match err {
+        DriverError::Failure(kind, _) => kind
+    }
+}
+
+/// Redacted, bounded diagnostic detail of a driver failure (not a stable contract).
+fn driver_error_detail(err: DriverError) -> String {
+    return match err {
+        DriverError::Failure(_, detail) => detail
+    }
+}
+
+/// Human/agent readable one-line description: "<code>: <detail>".
+fn driver_error_describe(err: DriverError) -> String {
+    return match err {
+        DriverError::Failure(kind, detail) => error_kind_code(kind) + ": " + detail
+    }
+}
 
 /// Returns true if the result is Ok.
 fn result_is_ok(r: StdResult) -> Bool {
@@ -34,4 +74,32 @@ test "std/result Ok and Err helpers" {
         StdResult::Err(e) => e
     }
     assert(msg == "pg_connect: connection refused", "context prefix preserved")
+}
+
+/// Unwraps `Result::Ok(v)` or returns `fallback` on `Result::Err`.
+fn result_value_or[T, E](r: Result[T, E], fallback: T) -> T {
+    return match r {
+        Result::Ok(v) => v,
+        Result::Err(_) => fallback
+    }
+}
+
+/// Returns true if a generic `Result` holds its success variant.
+fn result_succeeded[T, E](r: Result[T, E]) -> Bool {
+    return match r {
+        Result::Ok(_) => true,
+        Result::Err(_) => false
+    }
+}
+
+test "std/result generic Result and DriverError helpers" {
+    let ok: Result[Int, DriverError] = Result::Ok(7)
+    assert(result_succeeded(ok), "Ok should succeed")
+    assert(result_value_or(ok, 0) == 7, "Ok value")
+    let failed: Result[Int, DriverError] = Result::Err(DriverError::Failure(ErrorKind::Timeout, "pg_exec: read timeout"))
+    assert(not result_succeeded(failed), "Err should not succeed")
+    assert(result_value_or(failed, 0) == 0, "Err fallback")
+    let err = DriverError::Failure(ErrorKind::AuthFailed, "mongo_find_one: authentication required")
+    assert(error_kind_code(driver_error_kind(err)) == "auth_failed", "stable code")
+    assert(driver_error_describe(err) == "auth_failed: mongo_find_one: authentication required", "describe")
 }

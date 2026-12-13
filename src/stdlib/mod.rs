@@ -4,6 +4,7 @@ pub mod config;
 pub mod core;
 pub mod crypto;
 pub mod docs_catalog;
+pub mod failure;
 pub mod fs;
 pub mod http;
 pub mod i18n;
@@ -90,9 +91,50 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
     ]
 }
 
+/// Parámetros genéricos de los tipos suma predeclarados (solo los que son genéricos).
+///
+/// Un programa de usuario puede redeclarar cualquiera de estos tipos; su declaración
+/// ensombrece (shadowing) la predeclarada, incluidos sus parámetros genéricos.
+pub fn builtin_enum_generics() -> Vec<(&'static str, Vec<String>)> {
+    vec![("Result", vec!["T".into(), "E".into()])]
+}
+
 /// Tipos suma (ADTs) predeclarados en la plataforma Nokyma para manejo seguro sin excepciones.
 pub fn builtin_enums() -> Vec<(&'static str, Vec<Variant>)> {
     vec![
+        // Fase 28 (#110): resultado recuperable genérico canónico.
+        (
+            "Result",
+            vec![
+                Variant {
+                    name: "Ok".into(),
+                    parameters: vec![t_simple("T")],
+                },
+                Variant {
+                    name: "Err".into(),
+                    parameters: vec![t_simple("E")],
+                },
+            ],
+        ),
+        // Fase 28 (#110): categoría estable y cerrada de fallos recuperables de drivers.
+        (
+            "ErrorKind",
+            failure::ErrorKind::ALL
+                .iter()
+                .map(|k| Variant {
+                    name: k.variant_name().into(),
+                    parameters: vec![],
+                })
+                .collect(),
+        ),
+        // Fase 28 (#110): registro de error común de drivers (categoría + contexto redactado).
+        (
+            "DriverError",
+            vec![Variant {
+                name: "Failure".into(),
+                parameters: vec![t_simple("ErrorKind"), t_simple("String")],
+            }],
+        ),
         (
             "EnvelopeResult",
             vec![

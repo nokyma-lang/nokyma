@@ -415,6 +415,8 @@ pub fn render_stdlib_markdown() -> String {
     }
 
     md.push_str("\n## 2. Tipos Suma Predeclarados (ADTs sin Excepciones)\n\n");
+    let builtin_generics: std::collections::HashMap<&str, Vec<String>> =
+        stdlib::builtin_enum_generics().into_iter().collect();
     for (enum_name, variants) in stdlib::builtin_enums() {
         let vars: Vec<String> = variants
             .iter()
@@ -427,7 +429,11 @@ pub fn render_stdlib_markdown() -> String {
                 }
             })
             .collect();
-        md.push_str(&format!("- **`{}`** = `{}`\n", enum_name, vars.join(" | ")));
+        let display_name = match builtin_generics.get(enum_name) {
+            Some(g) if !g.is_empty() => format!("{}[{}]", enum_name, g.join(", ")),
+            _ => enum_name.to_string(),
+        };
+        md.push_str(&format!("- **`{}`** = `{}`\n", display_name, vars.join(" | ")));
     }
 
     md.push_str("\n## 3. Catálogo Detallado de Primitivas y Ejemplos de Uso\n\n");

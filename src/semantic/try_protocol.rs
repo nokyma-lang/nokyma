@@ -18,7 +18,7 @@ pub fn resolve_try_protocol(enum_name: &str, variants: &[Variant]) -> Result<Try
     let (success_name, error_name) = match enum_name {
         "JsonParseResult" => ("JsonOk", "JsonInvalid"),
         "HttpResult" => ("HttpOk", "HttpErr"),
-        "PgCommitResult" | "StdResult" => ("Ok", "Err"),
+        "Result" | "PgCommitResult" | "StdResult" => ("Ok", "Err"),
         _ => ("Ok", "Err"),
     };
 

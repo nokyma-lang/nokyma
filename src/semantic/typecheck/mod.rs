@@ -86,13 +86,17 @@ impl TypeChecker {
         for (name, variants) in crate::stdlib::builtin_enums() {
             enums.insert(name.to_string(), variants);
         }
+        let mut enum_generics = HashMap::new();
+        for (name, generics) in crate::stdlib::builtin_enum_generics() {
+            enum_generics.insert(name.to_string(), generics);
+        }
 
         Self {
             functions,
             structs: HashMap::new(),
             struct_generics: HashMap::new(),
             enums,
-            enum_generics: HashMap::new(),
+            enum_generics,
             refined_types: HashMap::new(),
             interfaces: HashMap::new(),
             implemented_interfaces: HashSet::new(),
@@ -242,12 +246,18 @@ impl TypeChecker {
                     match &t.type_expr {
                         TypeExpr::Sum(variants) => {
                             self.enums.insert(t.name.clone(), variants.clone());
-                            if !t.generics.is_empty() {
+                            // La declaración de usuario ensombrece por completo a la
+                            // predeclarada homónima (p. ej. `Result`), genéricos incluidos.
+                            if t.generics.is_empty() {
+                                self.enum_generics.remove(&t.name);
+                            } else {
                                 self.enum_generics
                                     .insert(t.name.clone(), t.generics.clone());
                             }
                         }
                         other => {
+                            self.enums.remove(&t.name);
+                            self.enum_generics.remove(&t.name);
                             self.refined_types.insert(
                                 t.name.clone(),
                                 RefinedTypeInfo {

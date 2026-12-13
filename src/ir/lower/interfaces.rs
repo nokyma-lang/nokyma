@@ -34,6 +34,9 @@ impl MethodResolver {
             res.enum_defs.insert(enum_name.to_string(), variants);
             res.enum_generics.insert(enum_name.to_string(), Vec::new());
         }
+        for (enum_name, generics) in crate::stdlib::builtin_enum_generics() {
+            res.enum_generics.insert(enum_name.to_string(), generics);
+        }
         res.fn_return_types
             .insert("to_string".into(), "String".into());
         res.fn_return_types
@@ -69,6 +72,9 @@ impl MethodResolver {
                             .insert(t.name.clone(), t.generics.clone());
                     }
                     other => {
+                        self.enum_variants.remove(&t.name);
+                        self.enum_defs.remove(&t.name);
+                        self.enum_generics.remove(&t.name);
                         if let Some(base_n) = extract_type_name(other) {
                             self.type_aliases.insert(t.name.clone(), base_n);
                         }
