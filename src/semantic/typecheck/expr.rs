@@ -148,8 +148,8 @@ impl TypeChecker {
             Expr::Try(inner) => {
                 let raw_inner = self.infer_expr(inner, env, fn_return_type, loop_depth, span)?;
                 let inner_ty = self.resolve_base_type(&raw_inner);
-                let enum_name = match &inner_ty {
-                    TypeExpr::Simple { name, .. } => name.clone(),
+                let (enum_name, inner_generics) = match &inner_ty {
+                    TypeExpr::Simple { name, generics, .. } => (name.clone(), generics.clone()),
                     _ => {
                         return Err(TypeError {
                             message: "Operator '?' requires a Result-like sum type (Ok/Err or JsonOk/JsonErr)".into(),
@@ -168,6 +168,15 @@ impl TypeChecker {
                         ),
                         span: span.clone(),
                     })?;
+                let inner_subst: HashMap<String, TypeExpr> = self
+                    .enum_generics
+                    .get(&enum_name)
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .zip(inner_generics)
+                    .collect();
+
                 let ok_var = variants
                     .iter()
                     .find(|v| v.name == "Ok" || v.name == "JsonOk")
@@ -189,10 +198,10 @@ impl TypeChecker {
                         span: span.clone(),
                     })?;
 
-                // Verify enclosing function returns a compatible Result-like sum type
+                // Verify enclosing function returns a compatible Result-like sum type.
                 let ret_resolved = self.resolve_base_type(fn_return_type);
-                let ret_enum = match &ret_resolved {
-                    TypeExpr::Simple { name, .. } => name.clone(),
+                let (ret_enum, ret_generics) = match &ret_resolved {
+                    TypeExpr::Simple { name, generics, .. } => (name.clone(), generics.clone()),
                     _ => {
                         return Err(TypeError {
                             message:
@@ -209,6 +218,14 @@ impl TypeChecker {
                     ),
                     span: span.clone(),
                 })?;
+                let ret_subst: HashMap<String, TypeExpr> = self
+                    .enum_generics
+                    .get(&ret_enum)
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .zip(ret_generics)
+                    .collect();
                 let ret_err = ret_variants
                     .iter()
                     .find(|v| v.name == "Err" || v.name == "JsonErr" || v.name == "JsonInvalid")
@@ -220,16 +237,22 @@ impl TypeChecker {
                         span: span.clone(),
                     })?;
 
-                if let (Some(in_e), Some(out_e)) =
-                    (err_var.parameters.first(), ret_err.parameters.first())
-                {
+                let input_error = err_var
+                    .parameters
+                    .first()
+                    .map(|ty| Self::substitute_type(ty, &inner_subst));
+                let output_error = ret_err
+                    .parameters
+                    .first()
+                    .map(|ty| Self::substitute_type(ty, &ret_subst));
+                if let (Some(in_e), Some(out_e)) = (&input_error, &output_error) {
                     self.expect_type(out_e, in_e, span)?;
                 }
 
                 Ok(ok_var
                     .parameters
                     .first()
-                    .cloned()
+                    .map(|ty| Self::substitute_type(ty, &inner_subst))
                     .unwrap_or_else(|| Self::simple_type("Unit")))
             }
 
