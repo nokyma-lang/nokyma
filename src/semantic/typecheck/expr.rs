@@ -152,7 +152,8 @@ impl TypeChecker {
                     TypeExpr::Simple { name, generics, .. } => (name.clone(), generics.clone()),
                     _ => {
                         return Err(TypeError {
-                            message: "Operator '?' requires a supported Result-shaped sum type".into(),
+                            message: "Operator '?' requires a supported Result-shaped sum type"
+                                .into(),
                             span: span.clone(),
                         });
                     }
@@ -164,14 +165,15 @@ impl TypeChecker {
                     ),
                     span: span.clone(),
                 })?;
-                let input_protocol = crate::semantic::try_protocol::resolve_try_protocol(
-                    &enum_name,
-                    variants,
-                )
-                .map_err(|reason| TypeError {
-                    message: format!("Type '{}' cannot be used with '?': {}", enum_name, reason),
-                    span: span.clone(),
-                })?;
+                let input_protocol =
+                    crate::semantic::try_protocol::resolve_try_protocol(&enum_name, variants)
+                        .map_err(|reason| TypeError {
+                            message: format!(
+                                "Type '{}' cannot be used with '?': {}",
+                                enum_name, reason
+                            ),
+                            span: span.clone(),
+                        })?;
 
                 let inner_subst: HashMap<String, TypeExpr> = self
                     .enum_generics
@@ -207,17 +209,15 @@ impl TypeChecker {
                     ),
                     span: span.clone(),
                 })?;
-                let output_protocol = crate::semantic::try_protocol::resolve_try_protocol(
-                    &ret_enum,
-                    ret_variants,
-                )
-                .map_err(|reason| TypeError {
-                    message: format!(
-                        "Enclosing return type '{}' cannot be used with '?': {}",
-                        ret_enum, reason
-                    ),
-                    span: span.clone(),
-                })?;
+                let output_protocol =
+                    crate::semantic::try_protocol::resolve_try_protocol(&ret_enum, ret_variants)
+                        .map_err(|reason| TypeError {
+                            message: format!(
+                                "Enclosing return type '{}' cannot be used with '?': {}",
+                                ret_enum, reason
+                            ),
+                            span: span.clone(),
+                        })?;
 
                 let ret_subst: HashMap<String, TypeExpr> = self
                     .enum_generics
@@ -232,14 +232,10 @@ impl TypeChecker {
                     .find(|v| v.name == output_protocol.error_variant)
                     .expect("resolved return error variant");
 
-                let input_error_ty = Self::substitute_type(
-                    &input_error.parameters[0],
-                    &inner_subst,
-                );
-                let output_error_ty = Self::substitute_type(
-                    &output_error.parameters[0],
-                    &ret_subst,
-                );
+                let input_error_ty =
+                    Self::substitute_type(&input_error.parameters[0], &inner_subst);
+                let output_error_ty =
+                    Self::substitute_type(&output_error.parameters[0], &ret_subst);
                 self.expect_type(&output_error_ty, &input_error_ty, span)?;
 
                 Ok(Self::substitute_type(
