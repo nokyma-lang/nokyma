@@ -38,10 +38,11 @@ Operates on `Nokyma IR` via backward liveness analysis (zero tracing GC, zero ru
 2. **Capture Isolation (`spawn` & closures):**
    - Static check (`captures.rs`): rejects any `borrow` variable referenced directly or nested inside `ListLiteral`, `StructInit`, `EnumInit`, `Call`, or lambda captures inside `spawn`.
    - Runtime (`BytecodeVm` & C11 AOT): transfers ownership of moved captures into an isolated child environment / `pthread` argument struct.
-3. **Structured Concurrency (`sync`) & Isolation:**
-   - Every `sync { ... }` joins ALL spawned threads on exit (`ExitSync` / `nk_sync_join_all`), including early `return`, `break`, or error.
-   - **Bytecode VM:** Contract violations in HTTP worker tasks with a `unique HttpReply` trigger `PERCEUS_DROP` (sending HTTP 500 + `ROLLBACK` on `PgTx`) without crashing the server; normal `sync` tasks propagate errors deterministically to the parent `sync`.
-   - **C11 AOT (`--native`):** Each `pthread` trampoline activates `nk_task_jmp_active` + `setjmp(nk_task_jmp)` so contract assertions (`nk_assert`) and arithmetic traps (`nk_trap_rt`) unwind the failing task cleanly and propagate the error to `nk_sync_join_all`.
+3. **Structured Concurrency (`sync`) & Task Isolation:**
+   - Every function owns an implicit root task scope. A spawned task belongs to the innermost active `sync` scope, or to the root scope when no explicit `sync` is active. The owning scope joins its children before leaving, including early `return`, `break`, or `continue` where applicable.
+   - **IR VM / Bytecode VM:** HTTP worker tasks that own a `unique HttpReply` are isolated: a contract violation triggers deterministic Perceus cleanup (HTTP 500 + rollback of an uncommitted `PgTx`) without terminating the server. Ordinary `sync` task failures propagate to the parent after sibling tasks have been joined.
+   - **C11 AOT (`--native`):** Each `pthread` trampoline activates `nk_task_jmp_active` + `setjmp(nk_task_jmp)` so task assertions and runtime traps unwind the failing task and propagate through the owning task scope.
+   - **AOT HTTP capability boundary:** The current native HTTP API is `http_aot_bind`, `http_aot_addr`, `http_aot_serve_once`, and `http_aot_close`. `http_aot_serve_once` accepts one connection and emits the caller-supplied fixed status/body; it returns the request method and path. This API does **not** expose the VM `HttpInbound` / linear `HttpReply` handler model, concurrent per-request workers, automatic HTTP 500 on dropped replies, or request-scoped transaction rollback. Do not claim VM HTTP-worker isolation or server-continuity parity for this AOT API.
 4. **Typed Channels (`Channel[T]`):**
    - `channel()` (unbounded) and `channel_bounded(cap)` (backpressure).
    - `send(ch, val)` enforces `val: T`, rejects `borrow`, and consumes `unique` ownership.
@@ -58,5 +59,5 @@ Operates on `Nokyma IR` via backward liveness analysis (zero tracing GC, zero ru
 3. **Deterministic `PERCEUS_DROP` Cleanup on Linear Resources:**
    - `unique PgTx`: if dropped without `pg_commit(tx)` / `pg_rollback(tx)`, `Drop` executes SQL **`ROLLBACK`** automatically.
    - `unique KvTx`: if dropped without `kv_commit(tx)`, `Drop` executes **`ROLLBACK`** automatically.
-   - `unique HttpReply`: if dropped without `http_respond`/`http_json`, `Drop` writes **`HTTP/1.1 500 Internal Server Error`** and closes the socket.
+   - `unique HttpReply` (IR VM / Bytecode VM HTTP handler API): if dropped without `http_respond`/`http_json`, `Drop` writes **`HTTP/1.1 500 Internal Server Error`** and closes the socket. The current C11 AOT `http_aot_*` API does not expose `HttpReply` and has no equivalent automatic-drop response contract.
    - `unique QueueMsg`: if dropped without `queue_ack(msg)`, `Drop` **requeues** the message (or moves it to the DLQ once `attempts >= max_attempts`).
