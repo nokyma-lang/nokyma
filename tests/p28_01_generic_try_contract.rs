@@ -360,3 +360,88 @@ fn main() -> String {
             if value == "Err:forced_failure|false|rb=1|Ok:true|true|cm=1"
     ));
 }
+
+
+#[test]
+fn try_early_return_drops_live_unique_pg_transaction_on_both_vms() {
+    use std::net::TcpStream;
+    use std::time::Duration;
+
+    let endpoint = std::env::var("PG_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:5432".into());
+    let socket = endpoint.parse().unwrap_or_else(|_| "127.0.0.1:5432".parse().unwrap());
+    if TcpStream::connect_timeout(&socket, Duration::from_millis(500)).is_err() {
+        assert_ne!(
+            std::env::var("REQUIRE_DB_TESTS").unwrap_or_default(),
+            "1",
+            "REQUIRE_DB_TESTS=1 activo pero PostgreSQL no está accesible"
+        );
+        eprintln!("Aviso: omitiendo prueba live de PgTx (PostgreSQL no iniciado localmente)");
+        return;
+    }
+
+    let table = format!("nokyma_try_pg_tx_{}", std::process::id());
+    let src = format!(
+        r#"
+type GateResult = Ok(Int) | Err(String)
+type ServiceResult = Ok(Bool) | Err(String)
+
+fn gate(should_fail: Bool) -> GateResult {{
+    if should_fail {{
+        return GateResult::Err("forced_failure")
+    }}
+    return GateResult::Ok(1)
+}}
+
+fn register(pg: PgCap, should_fail: Bool, table: String, id: String) -> ServiceResult {{
+    let tx = pg_begin(pg)
+    let tx = pg_tx_exec(tx, "INSERT INTO " + table + " (id) VALUES ($1)", [id])
+    let _value = gate(should_fail)?
+    let committed = pg_commit(tx)
+    return match committed {{
+        PgCommitResult::Ok(value) => ServiceResult::Ok(value),
+        PgCommitResult::Err(error) => ServiceResult::Err(error)
+    }}
+}}
+
+fn main() -> String {{
+    let env = env_sandbox(["PG_ENDPOINT", "PG_USER", "PG_PASS", "PG_DB"])
+    let endpoint = env_get_or(env, "PG_ENDPOINT", "127.0.0.1:5432")
+    let user = env_get_or(env, "PG_USER", "nokyma")
+    let password = env_get_or(env, "PG_PASS", "nokyma_secret_pg_password")
+    let database = env_get_or(env, "PG_DB", "petshop")
+    let net = net_sandbox([endpoint])
+    let pg = pg_connect(net, endpoint, user, password, database)
+
+    let _ = pg_exec(pg, "DROP TABLE IF EXISTS " + table, [])
+    let _ = pg_exec(pg, "CREATE TABLE " + table + " (id TEXT PRIMARY KEY)", [])
+
+    let failed = register(pg, true, table, "must_rollback")
+    let failed_rows = pg_query_doc(pg, "SELECT id FROM " + table + " WHERE id = $1", ["must_rollback"])
+
+    let succeeded = register(pg, false, table, "must_commit")
+    let success_rows = pg_query_doc(pg, "SELECT id FROM " + table + " WHERE id = $1", ["must_commit"])
+
+    let failed_text = match failed {{
+        ServiceResult::Ok(_) => "unexpected_ok",
+        ServiceResult::Err(error) => "Err:" + error
+    }}
+    let success_text = match succeeded {{
+        ServiceResult::Ok(value) => "Ok:" + to_string(value),
+        ServiceResult::Err(error) => "Err:" + error
+    }}
+    let summary = failed_text + "|failed_rows=" + to_string(jdoc_len(failed_rows))
+        + "|" + success_text + "|success_rows=" + to_string(jdoc_len(success_rows))
+
+    let _ = pg_exec(pg, "DROP TABLE " + table, [])
+    return summary
+}}
+"#,
+        table = table
+    );
+
+    assert!(matches!(
+        run_both_vms(&src),
+        Value::String(value)
+            if value == "Err:forced_failure|failed_rows=0|Ok:true|success_rows=1"
+    ));
+}
