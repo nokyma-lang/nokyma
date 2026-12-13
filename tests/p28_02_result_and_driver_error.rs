@@ -279,8 +279,8 @@ fn main() -> String {
 
 #[test]
 fn runtime_driver_failure_values_match_declared_adt_shape() {
-    use nokymac::stdlib::failure::{result_err, DriverFailure, ErrorKind};
     use nokymac::stdlib::builtin_enums;
+    use nokymac::stdlib::failure::{DriverFailure, ErrorKind, result_err};
 
     let enums = builtin_enums();
     let error_kind_variants: Vec<String> = enums
