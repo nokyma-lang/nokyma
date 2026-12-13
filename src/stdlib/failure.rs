@@ -217,14 +217,12 @@ pub fn into_result_value(outcome: Result<Value, DriverFailure>) -> Value {
 pub fn sanitize_detail(raw: &str) -> String {
     let redacted = redact_secrets(raw);
     let mut out = String::with_capacity(redacted.len().min(MAX_DETAIL_CHARS + 1));
-    let mut count = 0usize;
-    for ch in redacted.chars() {
+    for (count, ch) in redacted.chars().enumerate() {
         if count == MAX_DETAIL_CHARS {
             out.push('…');
             break;
         }
         out.push(if ch.is_control() { ' ' } else { ch });
-        count += 1;
     }
     out
 }
