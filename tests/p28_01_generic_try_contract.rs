@@ -510,3 +510,65 @@ fn main() -> String {
             if value == "Err:forced_failure|req=1|ready=1|Ok:try:queue-message|ack=1|ready=0"
     ));
 }
+
+#[test]
+fn try_early_return_from_sync_drops_live_unique_kv_transaction_on_both_vms() {
+    let src = r#"
+type GateResult = Ok(Int) | Err(String)
+type ServiceResult = Ok(Bool) | Err(String)
+
+fn gate(should_fail: Bool) -> GateResult {
+    if should_fail {
+        return GateResult::Err("forced_failure")
+    }
+    return GateResult::Ok(1)
+}
+
+fn register(store: KvStore, should_fail: Bool) -> ServiceResult {
+    let tx = kv_begin(store)
+    let tx = kv_tx_put(tx, "try:sync-record", "pending")
+
+    // The early return crosses the sync block while tx remains live.
+    sync {
+        let _value = gate(should_fail)?
+    }
+
+    let committed = kv_commit(tx)
+    return ServiceResult::Ok(committed)
+}
+
+fn main() -> String {
+    let store = kv_open()
+
+    let failed = register(store, true)
+    let rollback_count = kv_rollback_count(store)
+    let exists_after_failure = kv_has(store, "try:sync-record")
+
+    let succeeded = register(store, false)
+    let commit_count = kv_commit_count(store)
+    let exists_after_success = kv_has(store, "try:sync-record")
+
+    let failed_text = match failed {
+        ServiceResult::Ok(_) => "unexpected_ok",
+        ServiceResult::Err(error) => "Err:" + error
+    }
+    let success_text = match succeeded {
+        ServiceResult::Ok(committed) => "Ok:" + to_string(committed),
+        ServiceResult::Err(error) => "Err:" + error
+    }
+
+    return failed_text
+        + "|" + to_string(exists_after_failure)
+        + "|rb=" + to_string(rollback_count)
+        + "|" + success_text
+        + "|" + to_string(exists_after_success)
+        + "|cm=" + to_string(commit_count)
+}
+"#;
+
+    assert!(matches!(
+        run_both_vms(src),
+        Value::String(value)
+            if value == "Err:forced_failure|false|rb=1|Ok:true|true|cm=1"
+    ));
+}
