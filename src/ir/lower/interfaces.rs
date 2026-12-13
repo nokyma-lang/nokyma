@@ -234,10 +234,10 @@ impl MethodResolver {
                 name,
                 generics,
             } => {
-                if generics.is_empty() {
-                    if let Some(replacement) = subst.get(name) {
-                        return replacement.clone();
-                    }
+                if generics.is_empty()
+                    && let Some(replacement) = subst.get(name)
+                {
+                    return replacement.clone();
                 }
                 TypeExpr::Simple {
                     qualifier: qualifier.clone(),
