@@ -138,13 +138,27 @@ fn resp_get(net: NetCap, addr: String, key: String) -> String
 ```nokyma
 # Nokyma AI Contract Header: std/result.nk
 security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Legacy concrete result (v1.0). New code should use the predeclared generic
+/// `Result[T, E] = Ok(T) | Err(E)` and, for driver failures, `Result[T, DriverError]`.
 adt StdResult = Ok(String) | Err(String)
+/// Stable machine-readable code for an `ErrorKind` (identical to the runtime's codes).
+fn error_kind_code(kind: ErrorKind) -> String
+/// Category of a driver failure.
+fn driver_error_kind(err: DriverError) -> ErrorKind
+/// Redacted, bounded diagnostic detail of a driver failure (not a stable contract).
+fn driver_error_detail(err: DriverError) -> String
+/// Human/agent readable one-line description: "<code>: <detail>".
+fn driver_error_describe(err: DriverError) -> String
 /// Returns true if the result is Ok.
 fn result_is_ok(r: StdResult) -> Bool
 /// Unwraps Ok(v) or returns `fallback` on Err.
 fn result_unwrap_or(r: StdResult, fallback: String) -> String
 /// Enriches an Err with a context prefix before propagating with `?`.
 fn result_with_context(r: StdResult, ctx: String) -> StdResult
+/// Unwraps `Result::Ok(v)` or returns `fallback` on `Result::Err`.
+fn result_value_or(r: Result[T, E], fallback: T) -> T
+/// Returns true if a generic `Result` holds its success variant.
+fn result_succeeded(r: Result[T, E]) -> Bool
 ```
 
 ### `std/session.nk` — `CAPABILITY_GATED`
