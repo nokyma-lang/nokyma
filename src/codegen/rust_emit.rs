@@ -324,8 +324,8 @@ impl RustEmitter {
         for decl in &program.declarations {
             match &decl.node {
                 TopLevelDecl::Type(td) => {
+                    enum_names.insert(td.name.clone());
                     if let TypeExpr::Sum(variants) = &td.type_expr {
-                        enum_names.insert(td.name.clone());
                         let mut ok_v = None;
                         let mut err_v = None;
                         for v in variants {
@@ -381,6 +381,8 @@ impl RustEmitter {
         self.line("use nokyma_rt::*;");
         self.line("use std::collections::BTreeMap;");
         self.line("");
+
+        self.emit_required_builtin_types();
 
         let mut has_main = false;
         let mut main_returns_unit = true;
@@ -491,6 +493,46 @@ impl RustEmitter {
         self.indent -= 1;
         self.line("}");
         self.line("");
+    }
+
+    /// Emit the predeclared result ADTs required by std/result.nk.
+    /// User declarations shadow builtins, matching the semantic environment.
+    fn emit_required_builtin_types(&mut self) {
+        let generic_params: HashMap<String, Vec<String>> = crate::stdlib::builtin_enum_generics()
+            .into_iter()
+            .map(|(name, params)| (name.to_string(), params))
+            .collect();
+
+        for (name, variants) in crate::stdlib::builtin_enums() {
+            if !matches!(name, "Result" | "ErrorKind" | "DriverError")
+                || self.enum_names.contains(name)
+            {
+                continue;
+            }
+
+            let generics = generic_params
+                .get(name)
+                .map(|params| format!("<{}>", params.join(", ")))
+                .unwrap_or_default();
+            self.line("#[derive(Debug, Clone, PartialEq)]");
+            self.line(&format!("pub enum {name}{generics} {{"));
+            self.indent += 1;
+            for variant in variants {
+                if variant.parameters.is_empty() {
+                    self.line(&format!("{},", variant.name));
+                } else {
+                    let payloads: Vec<String> = variant
+                        .parameters
+                        .iter()
+                        .map(|ty| self.emit_type_expr(ty))
+                        .collect();
+                    self.line(&format!("{}({}),", variant.name, payloads.join(", ")));
+                }
+            }
+            self.indent -= 1;
+            self.line("}");
+            self.line("");
+        }
     }
 
     fn emit_type(&mut self, td: &TypeDecl) {
