@@ -279,7 +279,6 @@ fn main() -> Int {
     );
 }
 
-
 #[test]
 fn p12_01_aot_joins_all_active_scopes_before_parent_abort() {
     for (case, main_body) in [
@@ -324,19 +323,29 @@ fn main() -> Int {{
         let mut ir = lower::LoweringContext::new().lower_program(&ast);
         perceus::PerceusPass::transform_module(&mut ir);
 
-        let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main");
+        let main_fn = ir
+            .functions
+            .iter()
+            .find(|f| f.name == "main")
+            .expect("main");
         let mut tree_vm = VirtualMachine::new(&ir);
-        let tree_err = tree_vm.execute_function(main_fn, vec![])
+        let tree_err = tree_vm
+            .execute_function(main_fn, vec![])
             .expect_err("tree VM must preserve parent failure");
-        assert!(format!("{tree_err:?}").contains("PARENT_FAILURE"),
-            "tree VM replaced parent failure in {case}: {tree_err:?}");
+        assert!(
+            format!("{tree_err:?}").contains("PARENT_FAILURE"),
+            "tree VM replaced parent failure in {case}: {tree_err:?}"
+        );
 
         let bytecode = BytecodeCompiler::compile_module(&ir).expect("compile bytecode");
         let mut bytecode_vm = BytecodeVm::new(bytecode);
-        let bytecode_err = bytecode_vm.execute_function("main", vec![])
+        let bytecode_err = bytecode_vm
+            .execute_function("main", vec![])
             .expect_err("bytecode VM must preserve parent failure");
-        assert!(format!("{bytecode_err:?}").contains("PARENT_FAILURE"),
-            "bytecode VM replaced parent failure in {case}: {bytecode_err:?}");
+        assert!(
+            format!("{bytecode_err:?}").contains("PARENT_FAILURE"),
+            "bytecode VM replaced parent failure in {case}: {bytecode_err:?}"
+        );
 
         let tmp_bin = std::env::temp_dir().join(format!(
             "nokyma_p12_01_parent_abort_{case}_{}",
@@ -345,15 +354,23 @@ fn main() -> Int {{
         codegen::compile_native_binary(&ir, &tmp_bin, None).expect("compile AOT");
         let out = Command::new(&tmp_bin).output().expect("run AOT");
         let _ = std::fs::remove_file(&tmp_bin);
-        assert_eq!(out.status.code(), Some(2),
+        assert_eq!(
+            out.status.code(),
+            Some(2),
             "AOT {case} should preserve parent assertion failure: stdout={}, stderr={}",
-            String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(stdout.contains("SIBLING_FINISHED"),
+        assert!(
+            stdout.contains("SIBLING_FINISHED"),
             "AOT {case} aborted before joining sibling: stdout={stdout}, stderr={}",
-            String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stderr)
+        );
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.contains("PARENT_FAILURE"),
-            "AOT {case} replaced parent failure with child failure: stderr={stderr}");
+        assert!(
+            stderr.contains("PARENT_FAILURE"),
+            "AOT {case} replaced parent failure with child failure: stderr={stderr}"
+        );
     }
 }
