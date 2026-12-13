@@ -51,7 +51,7 @@ Nokyma es un lenguaje estáticamente tipado, orientado a expresiones, sin GC, co
   type Res[T] = Ok(T) | Err(String)
   ```
 - **`match` exhaustivo:** todas las variantes de un ADT (o `true`/`false` para `Bool`, o comodín `_`) deben cubrirse en compilación.
-- **Propagación de errores (`?`):** extrae `Ok(v)` y retorna temprano `Err(e)` en funciones cuyo tipo de retorno sea un ADT compatible (`StdResult`, `JsonParseResult`, `HttpResult`, `PgCommitResult` o un ADT `Ok/Err` de usuario).
+- **Propagación de errores (`?`):** extrae el único payload de la variante de éxito y retorna anticipadamente el payload de error mediante la variante de error resuelta del tipo de retorno. Los protocolos admitidos son ADT de usuario con exactamente `Ok(T) | Err(E)`, `StdResult`, `PgCommitResult` y `JsonParseResult` (`JsonOk(JsonDoc) | JsonInvalid(String)`). El operando se evalúa una sola vez y la compatibilidad de los payloads de error genéricos se comprueba estáticamente. `HttpResult` sigue siendo compatible con `match`, pero no con `?`, porque `HttpOk` contiene dos payloads.
 - **Interfaces (`interface` / `impl`):** los métodos usan `borrow self: Self` o `unique self: Self` y heredan automáticamente todos los contratos `requires`/`ensures` de la interfaz (sustitución de Liskov).
 
 ---
