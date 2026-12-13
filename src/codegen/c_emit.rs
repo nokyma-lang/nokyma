@@ -765,9 +765,15 @@ impl<'a> ScalarEmitter<'a> {
                 }
             }
             IrStmt::Break => {
+                if let Some(depth) = self.loop_sync_depths.last().copied() {
+                    self.emit_join_scopes_from(depth);
+                }
                 let _ = writeln!(self.out, "    break;");
             }
             IrStmt::Continue => {
+                if let Some(depth) = self.loop_sync_depths.last().copied() {
+                    self.emit_join_scopes_from(depth);
+                }
                 let _ = writeln!(self.out, "    continue;");
             }
             IrStmt::Return(Some(e)) => {
@@ -907,6 +913,7 @@ struct GeneralEmitter<'a> {
     str_lits: &'a mut Vec<(String, String)>,
     str_lit_map: &'a mut HashMap<String, String>,
     sync_stack: Vec<String>,
+    loop_sync_depths: Vec<usize>,
     user_fns: &'a HashSet<String>,
     stdlib_map: &'a HashMap<&'static str, &'static str>,
     all_locals: &'a BTreeSet<String>,
@@ -931,10 +938,14 @@ impl<'a> GeneralEmitter<'a> {
         name
     }
 
-    fn emit_join_active_scopes(&mut self) {
-        for scope in self.sync_stack.iter().rev() {
+    fn emit_join_scopes_from(&mut self, depth: usize) {
+        for scope in self.sync_stack[depth..].iter().rev() {
             let _ = writeln!(self.out, "    nk_sync_join_all(&{});", scope);
         }
+    }
+
+    fn emit_join_active_scopes(&mut self) {
+        self.emit_join_scopes_from(0);
     }
 
     fn emit_cleanup_locals(&mut self, except: Option<&str>) {
@@ -1017,9 +1028,11 @@ impl<'a> GeneralEmitter<'a> {
             }
             IrStmt::While { condition, body } => {
                 let _ = writeln!(self.out, "    while (1) {{");
+                self.loop_sync_depths.push(self.sync_stack.len());
                 let cond_c = self.emit_expr(condition)?;
                 let _ = writeln!(self.out, "        if (!({}).u.b) break;", cond_c);
                 self.emit_block(body, None)?;
+                self.loop_sync_depths.pop();
                 let _ = writeln!(self.out, "    }}");
                 if let Some(d) = dst {
                     let _ = writeln!(self.out, "    nk_assign(&{}, nk_unit());", d);
@@ -1764,6 +1777,7 @@ fn emit_general_fn(
         str_lits,
         str_lit_map,
         sync_stack: vec!["_root_sync".into()],
+        loop_sync_depths: Vec::new(),
         user_fns,
         stdlib_map,
         all_locals: &all_locals,

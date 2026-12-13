@@ -148,3 +148,54 @@ fn main() -> Int {{
         );
     }
 }
+
+
+#[test]
+fn p12_01_aot_joins_sync_scopes_when_breaking_or_continuing_loops() {
+    for (case, main_body) in [
+        (
+            "sync_break",
+            "    while true {\\n        sync {\\n            spawn delayed_worker()\\n            break\\n        }\\n    }\\n    return 0",
+        ),
+        (
+            "sync_continue",
+            "    let mut i = 0\\n    while i < 1 {\\n        sync {\\n            spawn delayed_worker()\\n            i = i + 1\\n            continue\\n        }\\n    }\\n    return 0",
+        ),
+    ] {
+        let src = format!(
+            r#"
+task delayed_worker() {{
+    sleep_ms(40)
+    print("TASK_FINISHED")
+}}
+
+fn main() -> Int {{
+{main_body}
+}}
+"#
+        );
+        let tokens = lexer::tokenize(&src).expect("tokenize");
+        let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+        TypeChecker::new().check_program(&ast).expect("typecheck");
+        let mut ir = lower::LoweringContext::new().lower_program(&ast);
+        perceus::PerceusPass::transform_module(&mut ir);
+
+        let tmp_bin = std::env::temp_dir().join(format!(
+            "nokyma_p12_01_{case}_sync_join_{}",
+            std::process::id()
+        ));
+        codegen::compile_native_binary(&ir, &tmp_bin, None).expect("compile AOT");
+        let out = Command::new(&tmp_bin).output().expect("run AOT");
+        let _ = std::fs::remove_file(&tmp_bin);
+        assert!(
+            out.status.success(),
+            "AOT {case} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("TASK_FINISHED"),
+            "AOT {case} left a spawned task unjoined; stdout: {stdout}"
+        );
+    }
+}
