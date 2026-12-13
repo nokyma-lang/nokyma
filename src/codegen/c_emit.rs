@@ -931,6 +931,12 @@ impl<'a> GeneralEmitter<'a> {
         name
     }
 
+    fn emit_join_active_scopes(&mut self) {
+        for scope in self.sync_stack.iter().rev() {
+            let _ = writeln!(self.out, "    nk_sync_join_all(&{});", scope);
+        }
+    }
+
     fn emit_cleanup_locals(&mut self, except: Option<&str>) {
         for loc in self.all_locals {
             let slot = mangle_ident("lv", loc);
@@ -1031,6 +1037,7 @@ impl<'a> GeneralEmitter<'a> {
                     let v = self.emit_expr(e)?;
                     let _ = writeln!(self.out, "    {} = {};", ret_tmp, v);
                 }
+                self.emit_join_active_scopes();
                 self.emit_cleanup_locals(None);
                 let _ = writeln!(self.out, "    nk_trace_pop();");
                 let _ = writeln!(self.out, "    return {};", ret_tmp);
@@ -1730,6 +1737,7 @@ fn emit_general_fn(
         gen_sig
     );
     let _ = writeln!(code, "    nk_trace_push({});", escape_c_str(&f.name));
+    let _ = writeln!(code, "    NkSyncScope _root_sync = {{ NULL, 0, 0 }};");
 
     let mut all_locals = BTreeSet::new();
     for p in &f.params {
@@ -1755,7 +1763,7 @@ fn emit_general_fn(
         tramp_seq,
         str_lits,
         str_lit_map,
-        sync_stack: Vec::new(),
+        sync_stack: vec!["_root_sync".into()],
         user_fns,
         stdlib_map,
         all_locals: &all_locals,
@@ -1763,6 +1771,7 @@ fn emit_general_fn(
     };
     let ret_slot = emitter.fresh_tmp();
     emitter.emit_block(&f.body, Some(&ret_slot))?;
+    emitter.emit_join_active_scopes();
     emitter.emit_cleanup_locals(None);
     let _ = writeln!(code, "    nk_trace_pop();");
     let _ = writeln!(code, "    return {};\n}}\n", ret_slot);
