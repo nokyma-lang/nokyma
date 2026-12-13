@@ -240,6 +240,7 @@ fn p16_05_emit_rust_user_type_alias_shadows_builtin_adt() {
     let src = r#"type ErrorKind = String
 
 fn main() -> String {
+    print("USER_TYPE_SHADOWS_BUILTIN")
     return "USER_TYPE_SHADOWS_BUILTIN"
 }
 "#;
