@@ -374,3 +374,68 @@ fn main() -> Int {{
         );
     }
 }
+
+#[test]
+fn p12_01_aot_joins_all_active_scopes_before_parent_runtime_trap() {
+    for (case, main_body) in [
+        (
+            "root",
+            r#"    spawn sibling_worker()
+    sleep_ms(20)
+    return 9223372036854775807 + 1"#,
+        ),
+        (
+            "sync",
+            r#"    sync {
+        spawn sibling_worker()
+        sleep_ms(20)
+        return 9223372036854775807 + 1
+    }"#,
+        ),
+    ] {
+        let src = format!(
+            r#"
+task sibling_worker() {{
+    sleep_ms(80)
+    print("SIBLING_FINISHED")
+}}
+
+fn main() -> Int {{
+{main_body}
+}}
+"#
+        );
+        let tokens = lexer::tokenize(&src).expect("tokenize");
+        let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+        TypeChecker::new().check_program(&ast).expect("typecheck");
+        let mut ir = lower::LoweringContext::new().lower_program(&ast);
+        perceus::PerceusPass::transform_module(&mut ir);
+
+        let tmp_bin = std::env::temp_dir().join(format!(
+            "nokyma_p12_01_runtime_trap_{case}_{}",
+            std::process::id()
+        ));
+        codegen::compile_native_binary(&ir, &tmp_bin, None).expect("compile AOT");
+        let out = Command::new(&tmp_bin).output().expect("run AOT");
+        let _ = std::fs::remove_file(&tmp_bin);
+
+        assert_eq!(
+            out.status.code(),
+            Some(3),
+            "AOT {case} should preserve the parent runtime trap: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("SIBLING_FINISHED"),
+            "AOT {case} trapped before joining sibling: stdout={stdout}, stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("Desbordamiento de entero"),
+            "AOT {case} lost the original runtime trap: stderr={stderr}"
+        );
+    }
+}
