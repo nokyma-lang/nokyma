@@ -155,11 +155,11 @@ fn p12_01_aot_joins_sync_scopes_when_breaking_or_continuing_loops() {
     for (case, main_body) in [
         (
             "sync_break",
-            "    while true {\\n        sync {\\n            spawn delayed_worker()\\n            break\\n        }\\n    }\\n    return 0",
+            "    while true {\n        sync {\n            spawn delayed_worker()\n            break\n        }\n    }\n    return 0",
         ),
         (
             "sync_continue",
-            "    let mut i = 0\\n    while i < 1 {\\n        sync {\\n            spawn delayed_worker()\\n            i = i + 1\\n            continue\\n        }\\n    }\\n    return 0",
+            "    let mut i = 0\n    while i < 1 {\n        sync {\n            spawn delayed_worker()\n            i = i + 1\n            continue\n        }\n    }\n    return 0",
         ),
     ] {
         let src = format!(
