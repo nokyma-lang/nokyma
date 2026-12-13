@@ -90,3 +90,63 @@ fn main() -> Int {
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "76");
     let _ = std::fs::remove_file(&tmp_bin);
 }
+
+
+#[test]
+fn p12_01_aot_joins_root_and_active_sync_scopes_before_early_return() {
+    for (case, main_body) in [
+        (
+            "root",
+            "    spawn delayed_worker()\n    return 0",
+        ),
+        (
+            "sync_return",
+            "    sync {\n        spawn delayed_worker()\n        return 0\n    }",
+        ),
+    ] {
+        let src = format!(
+            r#"
+task delayed_worker() {{
+    sleep_ms(40)
+    print("TASK_FINISHED")
+}}
+
+fn main() -> Int {{
+{main_body}
+}}
+"#
+        );
+        let tokens = lexer::tokenize(&src).expect("tokenize");
+        let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+        TypeChecker::new().check_program(&ast).expect("typecheck");
+        let mut ir = lower::LoweringContext::new().lower_program(&ast);
+        perceus::PerceusPass::transform_module(&mut ir);
+
+        let compiled = BytecodeCompiler::compile_module(&ir).expect("compile bytecode");
+        let mut vm = BytecodeVm::new(compiled);
+        let vm_res = vm.execute_function("main", vec![]).expect("run bytecode VM");
+        assert!(
+            matches!(vm_res, Value::Int(0)),
+            "unexpected VM result for {case}: {:?}",
+            vm_res
+        );
+
+        let tmp_bin = std::env::temp_dir().join(format!(
+            "nokyma_p12_01_{case}_root_join_{}",
+            std::process::id()
+        ));
+        codegen::compile_native_binary(&ir, &tmp_bin, None).expect("compile AOT");
+        let out = Command::new(&tmp_bin).output().expect("run AOT");
+        let _ = std::fs::remove_file(&tmp_bin);
+        assert!(
+            out.status.success(),
+            "AOT {case} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("TASK_FINISHED"),
+            "AOT {case} returned before its spawned task completed; stdout: {stdout}"
+        );
+    }
+}
