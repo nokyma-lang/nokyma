@@ -177,3 +177,32 @@ fn main() -> String {
         Value::String(value) if value.contains("\"answer\":42")
     ));
 }
+
+#[test]
+fn try_propagates_into_alias_of_result_return_type() {
+    let src = r#"
+type ApiResult[T, E] = Ok(T) | Err(E)
+type ServiceResult = Ok(Int) | Err(String)
+type PublicServiceResult = ServiceResult
+
+fn fetch() -> ApiResult[Int, String] {
+    return ApiResult::Err("upstream_unavailable")
+}
+
+fn service() -> PublicServiceResult {
+    let value = fetch()?
+    return ServiceResult::Ok(value)
+}
+
+fn main() -> String {
+    return match service() {
+        ServiceResult::Ok(value) => to_string(value),
+        ServiceResult::Err(error) => error
+    }
+}
+"#;
+    assert!(matches!(
+        run_both_vms(src),
+        Value::String(value) if value == "upstream_unavailable"
+    ));
+}
