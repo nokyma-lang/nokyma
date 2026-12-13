@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct MethodResolver {
     pub(super) interfaces: HashMap<String, InterfaceDecl>,
     enum_variants: HashMap<String, HashSet<String>>,
+    enum_defs: HashMap<String, Vec<Variant>>,
     struct_fields: HashMap<String, HashMap<String, String>>,
     type_aliases: HashMap<String, String>,
     fn_return_types: HashMap<String, String>,
@@ -23,8 +24,9 @@ impl MethodResolver {
             }
         }
         for (enum_name, variants) in crate::stdlib::builtin_enums() {
-            let set: HashSet<String> = variants.into_iter().map(|v| v.name).collect();
+            let set: HashSet<String> = variants.iter().map(|v| v.name.clone()).collect();
             res.enum_variants.insert(enum_name.to_string(), set);
+            res.enum_defs.insert(enum_name.to_string(), variants);
         }
         res.fn_return_types
             .insert("to_string".into(), "String".into());
@@ -56,6 +58,7 @@ impl MethodResolver {
                         let set: HashSet<String> =
                             variants.iter().map(|v| v.name.clone()).collect();
                         self.enum_variants.insert(t.name.clone(), set);
+                        self.enum_defs.insert(t.name.clone(), variants.clone());
                     }
                     other => {
                         if let Some(base_n) = extract_type_name(other) {
@@ -136,6 +139,17 @@ impl MethodResolver {
         if let Some(tn) = inferred {
             self.var_types.insert(name.to_string(), tn);
         }
+    }
+
+    pub(super) fn try_protocol(
+        &self,
+        type_name: &str,
+    ) -> Result<crate::semantic::try_protocol::TryProtocol, String> {
+        let resolved_name = self.resolve_alias(type_name);
+        let variants = self.enum_defs.get(&resolved_name).ok_or_else(|| {
+            format!("'{}' is not a known sum type", resolved_name)
+        })?;
+        crate::semantic::try_protocol::resolve_try_protocol(&resolved_name, variants)
     }
 
     pub(super) fn is_enum_variant(&self, type_name: &str, member: &str) -> bool {
