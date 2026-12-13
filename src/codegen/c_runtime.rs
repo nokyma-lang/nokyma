@@ -480,13 +480,28 @@ static _Thread_local bool nk_task_jmp_active = false;
 static _Thread_local const char* nk_task_err = NULL;
 static _Thread_local char nk_task_err_buf[1024];
 
+static char* nk_task_error_copy(const char* err) {
+    if (err == NULL) return NULL;
+    size_t len = strlen(err) + 1;
+    char* copy = (char*)malloc(len);
+    if (copy == NULL) {
+        fprintf(stderr, "OOM copying task error\n");
+        exit(3);
+    }
+    memcpy(copy, err, len);
+    return copy;
+}
+
 static void nk_sync_join_all(NkSyncScope* sc) {
-    const char* first_err = NULL;
+    char* first_err = NULL;
     for (size_t i = 0; i < sc->len; i++) {
         void* ret = NULL;
         pthread_join(sc->threads[i], &ret);
-        if (ret != NULL && first_err == NULL) {
-            first_err = (const char*)ret;
+        char* task_err = (char*)ret;
+        if (task_err != NULL && first_err == NULL) {
+            first_err = task_err;
+        } else {
+            free(task_err);
         }
     }
     free(sc->threads);
@@ -495,10 +510,13 @@ static void nk_sync_join_all(NkSyncScope* sc) {
     sc->cap = 0;
     if (first_err != NULL) {
         if (nk_task_jmp_active) {
-            nk_task_err = first_err;
+            snprintf(nk_task_err_buf, sizeof(nk_task_err_buf), "%s", first_err);
+            nk_task_err = nk_task_err_buf;
+            free(first_err);
             longjmp(nk_task_jmp, 2);
         }
         fprintf(stderr, "Error propagado desde tarea AOT en sync: %s\n", first_err);
+        free(first_err);
         exit(2);
     }
 }
