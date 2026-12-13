@@ -27,6 +27,28 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 
+/// Nokyma's stable, closed category for recoverable driver failures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ErrorKind {
+    Timeout,
+    Unavailable,
+    AuthFailed,
+    PermissionDenied,
+    NotFound,
+    InvalidInput,
+    Conflict,
+    ResourceExhausted,
+    Malformed,
+    AmbiguousWrite,
+    Internal,
+}
+
+/// Recoverable driver failure exposed by the predeclared Nokyma ADT.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DriverError {
+    Failure(ErrorKind, String),
+}
+
 pub trait NkAdd<Rhs = Self> {
     type Output;
     fn nk_add(self, rhs: Rhs) -> Self::Output;
