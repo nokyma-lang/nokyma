@@ -447,3 +447,67 @@ fn main() -> String {{
             if value == "Err:forced_failure|failed_rows=0|Ok:true|success_rows=1"
     ));
 }
+
+
+#[test]
+fn try_early_return_requeues_live_unique_queue_message_on_both_vms() {
+    let src = r#"
+type GateResult = Ok(Int) | Err(String)
+type ServiceResult = Ok(String) | Err(String)
+
+fn gate(should_fail: Bool) -> GateResult {
+    if should_fail {
+        return GateResult::Err("forced_failure")
+    }
+    return GateResult::Ok(1)
+}
+
+fn process_one(q: QueueCap, should_fail: Bool) -> ServiceResult {
+    match queue_lease(q) {
+        QueueLease::QueueEmpty => ServiceResult::Err("empty"),
+        QueueLease::QueueItem(msg) => {
+            let body = queue_msg_body(msg)
+            // On Err, msg remains live and Perceus must requeue it exactly once.
+            let _value = gate(should_fail)?
+            let _acked = queue_ack(msg)
+            return ServiceResult::Ok(body)
+        }
+    }
+}
+
+fn main() -> String {
+    let q = queue_open(3)
+    let _pushed = queue_push(q, "try:queue-message")
+
+    let failed = process_one(q, true)
+    let requeued_after_failure = queue_requeued_count(q)
+    let ready_after_failure = queue_len(q)
+
+    let retried = process_one(q, false)
+    let acked_after_retry = queue_acked_count(q)
+    let ready_after_retry = queue_len(q)
+
+    let failed_text = match failed {
+        ServiceResult::Ok(body) => "unexpected_ok:" + body,
+        ServiceResult::Err(error) => "Err:" + error
+    }
+    let retry_text = match retried {
+        ServiceResult::Ok(body) => "Ok:" + body,
+        ServiceResult::Err(error) => "Err:" + error
+    }
+
+    return failed_text
+        + "|req=" + to_string(requeued_after_failure)
+        + "|ready=" + to_string(ready_after_failure)
+        + "|" + retry_text
+        + "|ack=" + to_string(acked_after_retry)
+        + "|ready=" + to_string(ready_after_retry)
+}
+"#;
+
+    assert!(matches!(
+        run_both_vms(src),
+        Value::String(value)
+            if value == "Err:forced_failure|req=1|ready=1|Ok:try:queue-message|ack=1|ready=0"
+    ));
+}
