@@ -459,11 +459,26 @@ static NkVal nk_std_sleep_ms(NkVal ms) {
     return nk_unit();
 }
 
-typedef struct {
+typedef struct NkSyncScope {
     pthread_t* threads;
     size_t len;
     size_t cap;
+    struct NkSyncScope* prev;
 } NkSyncScope;
+
+static _Thread_local NkSyncScope* nk_active_sync_scope = NULL;
+
+static void nk_sync_scope_push(NkSyncScope* sc) {
+    sc->prev = nk_active_sync_scope;
+    nk_active_sync_scope = sc;
+}
+
+static void nk_sync_scope_pop(NkSyncScope* sc) {
+    NkSyncScope** cursor = &nk_active_sync_scope;
+    while (*cursor != NULL && *cursor != sc) cursor = &(*cursor)->prev;
+    if (*cursor == sc) *cursor = sc->prev;
+    sc->prev = NULL;
+}
 
 static void nk_sync_push(NkSyncScope* sc, pthread_t t) {
     if (sc->len == sc->cap) {
@@ -492,36 +507,52 @@ static char* nk_task_error_copy(const char* err) {
     return copy;
 }
 
-static void nk_sync_join_all(NkSyncScope* sc) {
+static char* nk_sync_join_collect(NkSyncScope* sc) {
     char* first_err = NULL;
     for (size_t i = 0; i < sc->len; i++) {
         void* ret = NULL;
         pthread_join(sc->threads[i], &ret);
         char* task_err = (char*)ret;
-        if (task_err != NULL && first_err == NULL) {
-            first_err = task_err;
-        } else {
-            free(task_err);
-        }
+        if (task_err != NULL && first_err == NULL) first_err = task_err;
+        else free(task_err);
     }
     free(sc->threads);
     sc->threads = NULL;
     sc->len = 0;
     sc->cap = 0;
+    return first_err;
+}
+
+/* Join all scopes owned by this thread without replacing its active failure. */
+static void nk_sync_abort_active(void) {
+    while (nk_active_sync_scope != NULL) {
+        NkSyncScope* sc = nk_active_sync_scope;
+        nk_active_sync_scope = sc->prev;
+        sc->prev = NULL;
+        char* child_err = nk_sync_join_collect(sc);
+        free(child_err);
+    }
+}
+
+static void nk_sync_join_all(NkSyncScope* sc) {
+    nk_sync_scope_pop(sc);
+    char* first_err = nk_sync_join_collect(sc);
     if (first_err != NULL) {
         if (nk_task_jmp_active) {
             snprintf(nk_task_err_buf, sizeof(nk_task_err_buf), "%s", first_err);
-            nk_task_err = nk_task_err_buf;
             free(first_err);
+            nk_sync_abort_active();
+            nk_task_err = nk_task_err_buf;
             longjmp(nk_task_jmp, 2);
         }
         fprintf(stderr, "Error propagado desde tarea AOT en sync: %s\n", first_err);
         free(first_err);
+        nk_sync_abort_active();
         exit(2);
     }
 }
 
-static inline NkVal nk_move(NkVal* slot) {
+static inline NkVal nk_movestatic inline NkVal nk_move(NkVal* slot) {
     NkVal out = *slot;
     slot->tag = NK_UNIT;
     slot->u.i = 0;
@@ -561,8 +592,10 @@ static inline void nk_assert(bool cond, const char* msg) {
     if (!cond) {
         fprintf(stderr, "Violación de contrato AOT: %s\n", msg);
         nk_trace_dump();
+        snprintf(nk_task_err_buf, sizeof(nk_task_err_buf), "%s", msg);
+        nk_sync_abort_active();
         if (nk_task_jmp_active) {
-            nk_task_err = msg;
+            nk_task_err = nk_task_err_buf;
             longjmp(nk_task_jmp, 2);
         }
         exit(2);
@@ -585,8 +618,10 @@ static bool nk_val_eq(NkVal a, NkVal b) {
 __attribute__((cold, noreturn))
 static void nk_trap_rt(const char* msg) {
     fprintf(stderr, "🚨 PANIC AOT C11: %s\n", msg);
+    snprintf(nk_task_err_buf, sizeof(nk_task_err_buf), "%s", msg);
+    nk_sync_abort_active();
     if (nk_task_jmp_active) {
-        nk_task_err = msg;
+        nk_task_err = nk_task_err_buf;
         longjmp(nk_task_jmp, 3);
     }
     exit(3);
@@ -995,15 +1030,14 @@ static NkVal nk_std_assert(NkVal cond, NkVal msg) {
         const char* message = (msg.tag == NK_STR && msg.u.s) ? msg.u.s->data : "Assertion failed";
         fprintf(stderr, "Assertion failed: %s\n", message);
         nk_trace_dump();
-        if (nk_task_jmp_active) {
-            snprintf(nk_task_err_buf, sizeof(nk_task_err_buf), "%s", message);
-            nk_task_err = nk_task_err_buf;
-            nk_release(cond);
-            nk_release(msg);
-            longjmp(nk_task_jmp, 2);
-        }
+        snprintf(nk_task_err_buf, sizeof(nk_task_err_buf), "%s", message);
         nk_release(cond);
         nk_release(msg);
+        nk_sync_abort_active();
+        if (nk_task_jmp_active) {
+            nk_task_err = nk_task_err_buf;
+            longjmp(nk_task_jmp, 2);
+        }
         exit(2);
     }
     nk_release(cond);

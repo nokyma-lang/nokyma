@@ -278,3 +278,74 @@ fn main() -> Int {
         "AOT lost the original task failure: stderr={stderr}"
     );
 }
+
+
+#[test]
+fn p12_01_aot_joins_all_active_scopes_before_parent_abort() {
+    for (case, main_body) in [
+        (
+            "root",
+            "    spawn failing_worker()\\n    spawn sibling_worker()\\n    sleep_ms(20)\\n    assert(false, \\"PARENT_FAILURE\\")",
+        ),
+        (
+            "sync",
+            "    sync {\\n        spawn failing_worker()\\n        spawn sibling_worker()\\n        sleep_ms(20)\\n        assert(false, \\"PARENT_FAILURE\\")\\n    }",
+        ),
+    ] {
+        let src = format!(
+            r#"
+task failing_worker() {{
+    sleep_ms(10)
+    assert(false, "CHILD_FAILURE")
+}}
+
+task sibling_worker() {{
+    sleep_ms(80)
+    print("SIBLING_FINISHED")
+}}
+
+fn main() -> Int {{
+{main_body}
+    return 0
+}}
+"#
+        );
+        let tokens = lexer::tokenize(&src).expect("tokenize");
+        let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+        TypeChecker::new().check_program(&ast).expect("typecheck");
+        let mut ir = lower::LoweringContext::new().lower_program(&ast);
+        perceus::PerceusPass::transform_module(&mut ir);
+
+        let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main");
+        let mut tree_vm = VirtualMachine::new(&ir);
+        let tree_err = tree_vm.execute_function(main_fn, vec![])
+            .expect_err("tree VM must preserve parent failure");
+        assert!(format!("{tree_err:?}").contains("PARENT_FAILURE"),
+            "tree VM replaced parent failure in {case}: {tree_err:?}");
+
+        let bytecode = BytecodeCompiler::compile_module(&ir).expect("compile bytecode");
+        let mut bytecode_vm = BytecodeVm::new(bytecode);
+        let bytecode_err = bytecode_vm.execute_function("main", vec![])
+            .expect_err("bytecode VM must preserve parent failure");
+        assert!(format!("{bytecode_err:?}").contains("PARENT_FAILURE"),
+            "bytecode VM replaced parent failure in {case}: {bytecode_err:?}");
+
+        let tmp_bin = std::env::temp_dir().join(format!(
+            "nokyma_p12_01_parent_abort_{case}_{}",
+            std::process::id()
+        ));
+        codegen::compile_native_binary(&ir, &tmp_bin, None).expect("compile AOT");
+        let out = Command::new(&tmp_bin).output().expect("run AOT");
+        let _ = std::fs::remove_file(&tmp_bin);
+        assert_eq!(out.status.code(), Some(2),
+            "AOT {case} should preserve parent assertion failure: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("SIBLING_FINISHED"),
+            "AOT {case} aborted before joining sibling: stdout={stdout}, stderr={}",
+            String::from_utf8_lossy(&out.stderr));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("PARENT_FAILURE"),
+            "AOT {case} replaced parent failure with child failure: stderr={stderr}");
+    }
+}
