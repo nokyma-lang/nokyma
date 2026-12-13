@@ -7,7 +7,7 @@
 use crate::frontend::ast::{
     BinaryOp, Block, ContractClause, Expr, FieldDecl, FnDecl, ImplDecl, InterfaceDecl, Literal,
     Param, Pattern, Program, Statement, StructDecl, TaskDecl, TestDecl, TopLevelDecl, TypeDecl,
-    TypeExpr, UnaryOp, Variant,
+    TypeExpr, UnaryOp,
 };
 use std::collections::{HashMap, HashSet};
 use std::fs;
