@@ -2,7 +2,7 @@ use nokymac::codegen;
 use nokymac::frontend::{lexer, parser};
 use nokymac::ir::{lower, perceus};
 use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
-use nokymac::runtime::vm::Value;
+use nokymac::runtime::vm::{Value, VirtualMachine};
 use nokymac::semantic::typecheck::TypeChecker;
 use std::process::Command;
 
@@ -221,13 +221,35 @@ fn main() -> Int {
 
     // Both VMs must surface the task failure; AOT must additionally prove that
     // the sibling is joined before the first failure is propagated.
-    assert_runtime_err(src, "EXPECTED_TASK_FAILURE");
-
     let tokens = lexer::tokenize(src).expect("tokenize");
     let ast = parser::Parser::new(tokens).parse_program().expect("parse");
     TypeChecker::new().check_program(&ast).expect("typecheck");
     let mut ir = lower::LoweringContext::new().lower_program(&ast);
     perceus::PerceusPass::transform_module(&mut ir);
+
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|function| function.name == "main")
+        .expect("main function");
+    let mut tree_vm = VirtualMachine::new(&ir);
+    let tree_err = tree_vm
+        .execute_function(main_fn, vec![])
+        .expect_err("tree VM must propagate spawned task failure");
+    assert!(
+        format!("{tree_err:?}").contains("EXPECTED_TASK_FAILURE"),
+        "tree VM lost the original task failure: {tree_err:?}"
+    );
+
+    let bytecode = BytecodeCompiler::compile_module(&ir).expect("compile bytecode");
+    let mut bytecode_vm = BytecodeVm::new(bytecode);
+    let bytecode_err = bytecode_vm
+        .execute_function("main", vec![])
+        .expect_err("bytecode VM must propagate spawned task failure");
+    assert!(
+        format!("{bytecode_err:?}").contains("EXPECTED_TASK_FAILURE"),
+        "bytecode VM lost the original task failure: {bytecode_err:?}"
+    );
 
     let tmp_bin = std::env::temp_dir().join(format!(
         "nokyma_p12_01_sibling_failure_join_{}",
