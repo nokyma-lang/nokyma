@@ -20,6 +20,7 @@ pub fn resolve_try_protocol(
 ) -> Result<TryProtocol, String> {
     let (success_name, error_name) = match enum_name {
         "JsonParseResult" => ("JsonOk", "JsonInvalid"),
+        "HttpResult" => ("HttpOk", "HttpErr"),
         "PgCommitResult" | "StdResult" => ("Ok", "Err"),
         _ => ("Ok", "Err"),
     };
@@ -31,8 +32,14 @@ pub fn resolve_try_protocol(
         ));
     }
 
-    let success = variants.iter().filter(|v| v.name == success_name).collect::<Vec<_>>();
-    let error = variants.iter().filter(|v| v.name == error_name).collect::<Vec<_>>();
+    let success = variants
+        .iter()
+        .filter(|v| v.name == success_name)
+        .collect::<Vec<_>>();
+    let error = variants
+        .iter()
+        .filter(|v| v.name == error_name)
+        .collect::<Vec<_>>();
     if success.len() != 1 || error.len() != 1 {
         return Err(format!(
             "type '{}' must use the unambiguous '{}'/'{}' protocol to support '?'",
