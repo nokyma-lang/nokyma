@@ -308,19 +308,51 @@ impl MethodResolver {
                     &subst,
                 ))
             }
-            Expr::Path { type_name, member, .. } if self.is_enum_variant(type_name, member) => {
-                Some(TypeExpr::Simple { qualifier: None, name: type_name.clone(), generics: vec![] })
-            }
-            Expr::Path { type_name, member, .. } => self.fn_return_type_exprs
-                .get(&mangle_method_name(type_name, member)).cloned(),
-            Expr::Literal(Literal::Int(_)) => Some(TypeExpr::Simple { qualifier: None, name: "Int".into(), generics: vec![] }),
-            Expr::Literal(Literal::Float(_)) => Some(TypeExpr::Simple { qualifier: None, name: "Float".into(), generics: vec![] }),
-            Expr::Literal(Literal::Bool(_)) => Some(TypeExpr::Simple { qualifier: None, name: "Bool".into(), generics: vec![] }),
-            Expr::Literal(Literal::String(_)) => Some(TypeExpr::Simple { qualifier: None, name: "String".into(), generics: vec![] }),
-            Expr::StructInit { name, .. } => Some(TypeExpr::Simple { qualifier: None, name: name.clone(), generics: vec![] }),
-            _ => self.infer_expr_type_name(expr).map(|name| TypeExpr::Simple {
-                qualifier: None, name, generics: vec![]
+            Expr::Path {
+                type_name, member, ..
+            } if self.is_enum_variant(type_name, member) => Some(TypeExpr::Simple {
+                qualifier: None,
+                name: type_name.clone(),
+                generics: vec![],
             }),
+            Expr::Path {
+                type_name, member, ..
+            } => self
+                .fn_return_type_exprs
+                .get(&mangle_method_name(type_name, member))
+                .cloned(),
+            Expr::Literal(Literal::Int(_)) => Some(TypeExpr::Simple {
+                qualifier: None,
+                name: "Int".into(),
+                generics: vec![],
+            }),
+            Expr::Literal(Literal::Float(_)) => Some(TypeExpr::Simple {
+                qualifier: None,
+                name: "Float".into(),
+                generics: vec![],
+            }),
+            Expr::Literal(Literal::Bool(_)) => Some(TypeExpr::Simple {
+                qualifier: None,
+                name: "Bool".into(),
+                generics: vec![],
+            }),
+            Expr::Literal(Literal::String(_)) => Some(TypeExpr::Simple {
+                qualifier: None,
+                name: "String".into(),
+                generics: vec![],
+            }),
+            Expr::StructInit { name, .. } => Some(TypeExpr::Simple {
+                qualifier: None,
+                name: name.clone(),
+                generics: vec![],
+            }),
+            _ => self
+                .infer_expr_type_name(expr)
+                .map(|name| TypeExpr::Simple {
+                    qualifier: None,
+                    name,
+                    generics: vec![],
+                }),
         }
     }
 
