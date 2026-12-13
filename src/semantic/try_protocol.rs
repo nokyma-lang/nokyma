@@ -14,10 +14,7 @@ pub struct TryProtocol {
 
 /// Resolve the only result protocols supported by the current single-payload `?`
 /// lowering. User ADTs use the canonical Ok/Err pair; built-ins are keyed by identity.
-pub fn resolve_try_protocol(
-    enum_name: &str,
-    variants: &[Variant],
-) -> Result<TryProtocol, String> {
+pub fn resolve_try_protocol(enum_name: &str, variants: &[Variant]) -> Result<TryProtocol, String> {
     let (success_name, error_name) = match enum_name {
         "JsonParseResult" => ("JsonOk", "JsonInvalid"),
         "HttpResult" => ("HttpOk", "HttpErr"),
