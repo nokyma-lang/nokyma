@@ -157,7 +157,7 @@ type FetchResult[T, E] = Ok(T) | Err(E)
 type ServiceResult = Ok(JsonDoc) | Err(String)
 
 fn fetch() -> FetchResult[JsonParseResult, String] {
-    return FetchResult::Ok(json_parse("{\\"answer\\":42}"))
+    return FetchResult::Ok(json_parse("{\"answer\":42}"))
 }
 
 fn service() -> ServiceResult {
@@ -175,6 +175,6 @@ fn main() -> String {
 "#;
     assert!(matches!(
         run_both_vms(src),
-        Value::String(value) if value.contains("\\"answer\\":42")
+        Value::String(value) if value.contains("\"answer\":42")
     ));
 }
