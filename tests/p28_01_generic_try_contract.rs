@@ -69,7 +69,7 @@ fn main() -> Int {
 }
 "#;
     let tokens = lexer::tokenize(src).expect("tokenize");
-    let ast = parser::Parser::new(tokens).expect("parse");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
     let err = TypeChecker::new()
         .check_program(&ast)
         .expect_err("String error payload must not propagate into Err(Int)");
