@@ -243,8 +243,8 @@ fn run_both_vms_with_stdout(src: &str) -> (Value, Vec<String>, Vec<String>) {
 }
 
 #[test]
-fn try_evaluates_side_effecting_operand_exactly_once_on_success_path() {
-    let src = r#"
+fn try_evaluates_side_effecting_operand_exactly_once_on_both_paths() {
+    let success_src = r#"
 type ApiResult[T, E] = Ok(T) | Err(E)
 type ServiceResult = Ok(Int) | Err(String)
 
@@ -266,15 +266,13 @@ fn main() -> String {
 }
 "#;
 
-    let (value, tree_stdout, bytecode_stdout) = run_both_vms_with_stdout(src);
-    assert!(matches!(value, Value::String(ref value) if value == "7"));
-    assert_eq!(tree_stdout, vec!["probe-called"]);
-    assert_eq!(bytecode_stdout, vec!["probe-called"]);
-}
+    let (success_value, success_tree_stdout, success_bytecode_stdout) =
+        run_both_vms_with_stdout(success_src);
+    assert!(matches!(success_value, Value::String(ref value) if value == "7"));
+    assert_eq!(success_tree_stdout, vec!["probe-called"]);
+    assert_eq!(success_bytecode_stdout, vec!["probe-called"]);
 
-#[test]
-fn try_evaluates_side_effecting_operand_exactly_once_on_error_path() {
-    let src = r#"
+    let error_src = r#"
 type ApiResult[T, E] = Ok(T) | Err(E)
 type ServiceResult = Ok(Int) | Err(String)
 
@@ -296,9 +294,9 @@ fn main() -> String {
 }
 "#;
 
-    let (value, tree_stdout, bytecode_stdout) = run_both_vms_with_stdout(src);
-    assert!(matches!(value, Value::String(ref value) if value == "upstream_unavailable"));
-    assert_eq!(tree_stdout, vec!["probe-called"]);
-    assert_eq!(bytecode_stdout, vec!["probe-called"]);
+    let (error_value, error_tree_stdout, error_bytecode_stdout) =
+        run_both_vms_with_stdout(error_src);
+    assert!(matches!(error_value, Value::String(ref value) if value == "upstream_unavailable"));
+    assert_eq!(error_tree_stdout, vec!["probe-called"]);
+    assert_eq!(error_bytecode_stdout, vec!["probe-called"]);
 }
-
