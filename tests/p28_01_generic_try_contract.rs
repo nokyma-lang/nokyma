@@ -206,3 +206,99 @@ fn main() -> String {
         Value::String(value) if value == "upstream_unavailable"
     ));
 }
+
+fn run_both_vms_with_stdout(src: &str) -> (Value, Vec<String>, Vec<String>) {
+    let tokens = lexer::tokenize(src).expect("tokenize");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    TypeChecker::new().check_program(&ast).expect("typecheck");
+
+    let mut ir = lower::LoweringContext::new().lower_program(&ast);
+    perceus::PerceusPass::transform_module(&mut ir);
+
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main fn");
+
+    nokymac::stdlib::core::begin_stdout_capture();
+    let mut tree_vm = VirtualMachine::new(&ir);
+    let tree_value = tree_vm.execute_function(main_fn, vec![]).expect("tree VM");
+    let tree_stdout = nokymac::stdlib::core::finish_stdout_capture();
+
+    let bytecode = BytecodeCompiler::compile_module(&ir).expect("bytecode compile");
+    nokymac::stdlib::core::begin_stdout_capture();
+    let mut bytecode_vm = BytecodeVm::new(bytecode);
+    let bytecode_value = bytecode_vm
+        .execute_function("main", vec![])
+        .expect("bytecode VM");
+    let bytecode_stdout = nokymac::stdlib::core::finish_stdout_capture();
+
+    assert_eq!(
+        format!("{:?}", tree_value),
+        format!("{:?}", bytecode_value),
+        "VM parity"
+    );
+    (bytecode_value, tree_stdout, bytecode_stdout)
+}
+
+#[test]
+fn try_evaluates_side_effecting_operand_exactly_once_on_success_path() {
+    let src = r#"
+type ApiResult[T, E] = Ok(T) | Err(E)
+type ServiceResult = Ok(Int) | Err(String)
+
+fn probe() -> ApiResult[Int, String] {
+    print("probe-called")
+    return ApiResult::Ok(7)
+}
+
+fn service() -> ServiceResult {
+    let value = probe()?
+    return ServiceResult::Ok(value)
+}
+
+fn main() -> String {
+    return match service() {
+        ServiceResult::Ok(value) => to_string(value),
+        ServiceResult::Err(error) => error
+    }
+}
+"#;
+
+    let (value, tree_stdout, bytecode_stdout) = run_both_vms_with_stdout(src);
+    assert!(matches!(value, Value::String(ref value) if value == "7"));
+    assert_eq!(tree_stdout, vec!["probe-called"]);
+    assert_eq!(bytecode_stdout, vec!["probe-called"]);
+}
+
+#[test]
+fn try_evaluates_side_effecting_operand_exactly_once_on_error_path() {
+    let src = r#"
+type ApiResult[T, E] = Ok(T) | Err(E)
+type ServiceResult = Ok(Int) | Err(String)
+
+fn probe() -> ApiResult[Int, String] {
+    print("probe-called")
+    return ApiResult::Err("upstream_unavailable")
+}
+
+fn service() -> ServiceResult {
+    let value = probe()?
+    return ServiceResult::Ok(value)
+}
+
+fn main() -> String {
+    return match service() {
+        ServiceResult::Ok(value) => to_string(value),
+        ServiceResult::Err(error) => error
+    }
+}
+"#;
+
+    let (value, tree_stdout, bytecode_stdout) = run_both_vms_with_stdout(src);
+    assert!(matches!(value, Value::String(ref value) if value == "upstream_unavailable"));
+    assert_eq!(tree_stdout, vec!["probe-called"]);
+    assert_eq!(bytecode_stdout, vec!["probe-called"]);
+}
+
