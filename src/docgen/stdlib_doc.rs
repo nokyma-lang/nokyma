@@ -434,7 +434,7 @@ pub fn render_stdlib_markdown() -> String {
             _ => enum_name.to_string(),
         };
         md.push_str(&format!(
-            "- **`{}`** = `{}`\\n",
+            "- **`{}`** = `{}`\n",
             display_name,
             vars.join(" | ")
         ));
