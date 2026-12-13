@@ -421,7 +421,7 @@ fn main() -> String {{
     let failed_rows = pg_query_doc(pg, "SELECT id FROM " + table + " WHERE id = {{1}}", ["must_rollback"])
 
     let succeeded = register(pg, false, table, "must_commit")
-    let success_rows = pg_query_doc(pg, "SELECT id FROM " + table + " WHERE id = $1", ["must_commit"])
+    let success_rows = pg_query_doc(pg, "SELECT id FROM " + table + " WHERE id = {{1}}", ["must_commit"])
 
     let failed_text = match failed {{
         ServiceResult::Ok(_) => "unexpected_ok",
