@@ -146,9 +146,10 @@ impl MethodResolver {
         type_name: &str,
     ) -> Result<crate::semantic::try_protocol::TryProtocol, String> {
         let resolved_name = self.resolve_alias(type_name);
-        let variants = self.enum_defs.get(&resolved_name).ok_or_else(|| {
-            format!("'{}' is not a known sum type", resolved_name)
-        })?;
+        let variants = self
+            .enum_defs
+            .get(&resolved_name)
+            .ok_or_else(|| format!("'{}' is not a known sum type", resolved_name))?;
         crate::semantic::try_protocol::resolve_try_protocol(&resolved_name, variants)
     }
 
