@@ -233,3 +233,20 @@ fn main() -> String {
         "RUST_RESULT_BUILTINS_OK unavailable: pg_connect: connection refused",
     );
 }
+
+
+#[test]
+fn p16_05_emit_rust_user_type_alias_shadows_builtin_adt() {
+    let src = r#"type ErrorKind = String
+
+fn main() -> String {
+    return "USER_TYPE_SHADOWS_BUILTIN"
+}
+"#;
+
+    transpile_compile_clippy_and_run(
+        "user_type_alias_shadows_builtin",
+        src,
+        "USER_TYPE_SHADOWS_BUILTIN",
+    );
+}
