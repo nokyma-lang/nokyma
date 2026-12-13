@@ -6,12 +6,16 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct MethodResolver {
     pub(super) interfaces: HashMap<String, InterfaceDecl>,
     enum_variants: HashMap<String, HashSet<String>>,
+    enum_defs: HashMap<String, Vec<Variant>>,
+    enum_generics: HashMap<String, Vec<String>>,
     struct_fields: HashMap<String, HashMap<String, String>>,
     type_aliases: HashMap<String, String>,
     fn_return_types: HashMap<String, String>,
+    fn_return_type_exprs: HashMap<String, TypeExpr>,
     known_methods: HashSet<String>,
     method_owners: HashMap<String, Vec<String>>,
     var_types: HashMap<String, String>,
+    var_type_exprs: HashMap<String, TypeExpr>,
 }
 
 impl MethodResolver {
@@ -20,11 +24,15 @@ impl MethodResolver {
         for sig in crate::stdlib::fixed_signatures() {
             if let Some(rt) = extract_type_name(&sig.return_type) {
                 res.fn_return_types.insert(sig.name.to_string(), rt);
+                res.fn_return_type_exprs
+                    .insert(sig.name.to_string(), sig.return_type.clone());
             }
         }
         for (enum_name, variants) in crate::stdlib::builtin_enums() {
-            let set: HashSet<String> = variants.into_iter().map(|v| v.name).collect();
+            let set: HashSet<String> = variants.iter().map(|v| v.name.clone()).collect();
             res.enum_variants.insert(enum_name.to_string(), set);
+            res.enum_defs.insert(enum_name.to_string(), variants);
+            res.enum_generics.insert(enum_name.to_string(), Vec::new());
         }
         res.fn_return_types
             .insert("to_string".into(), "String".into());
@@ -56,6 +64,9 @@ impl MethodResolver {
                         let set: HashSet<String> =
                             variants.iter().map(|v| v.name.clone()).collect();
                         self.enum_variants.insert(t.name.clone(), set);
+                        self.enum_defs.insert(t.name.clone(), variants.clone());
+                        self.enum_generics
+                            .insert(t.name.clone(), t.generics.clone());
                     }
                     other => {
                         if let Some(base_n) = extract_type_name(other) {
@@ -68,6 +79,7 @@ impl MethodResolver {
                         && let Some(tn) = extract_type_name(rt)
                     {
                         self.fn_return_types.insert(f.name.clone(), tn);
+                        self.fn_return_type_exprs.insert(f.name.clone(), rt.clone());
                     }
                 }
                 _ => {}
@@ -122,20 +134,38 @@ impl MethodResolver {
 
     pub(super) fn reset_fn_scope(&mut self, params: &[Param]) {
         self.var_types.clear();
+        self.var_type_exprs.clear();
         for p in params {
             if let Some(tn) = extract_type_name(&p.type_expr) {
                 self.var_types.insert(p.name.clone(), tn);
+                self.var_type_exprs
+                    .insert(p.name.clone(), p.type_expr.clone());
             }
         }
     }
 
     pub(super) fn record_let(&mut self, name: &str, type_expr: Option<&TypeExpr>, value: &Expr) {
-        let inferred = type_expr
-            .and_then(extract_type_name)
-            .or_else(|| self.infer_expr_type_name(value));
-        if let Some(tn) = inferred {
-            self.var_types.insert(name.to_string(), tn);
+        let inferred_expr = type_expr
+            .cloned()
+            .or_else(|| self.infer_expr_type_expr(value));
+        if let Some(expr) = inferred_expr {
+            if let Some(tn) = extract_type_name(&expr) {
+                self.var_types.insert(name.to_string(), tn);
+            }
+            self.var_type_exprs.insert(name.to_string(), expr);
         }
+    }
+
+    pub(super) fn try_protocol(
+        &self,
+        type_name: &str,
+    ) -> Result<crate::semantic::try_protocol::TryProtocol, String> {
+        let resolved_name = self.resolve_alias(type_name);
+        let variants = self
+            .enum_defs
+            .get(&resolved_name)
+            .ok_or_else(|| format!("'{}' is not a known sum type", resolved_name))?;
+        crate::semantic::try_protocol::resolve_try_protocol(&resolved_name, variants)
     }
 
     pub(super) fn is_enum_variant(&self, type_name: &str, member: &str) -> bool {
@@ -197,6 +227,135 @@ impl MethodResolver {
         curr
     }
 
+    fn substitute_type_expr(ty: &TypeExpr, subst: &HashMap<String, TypeExpr>) -> TypeExpr {
+        match ty {
+            TypeExpr::Simple {
+                qualifier,
+                name,
+                generics,
+            } => {
+                if generics.is_empty()
+                    && let Some(replacement) = subst.get(name)
+                {
+                    return replacement.clone();
+                }
+                TypeExpr::Simple {
+                    qualifier: qualifier.clone(),
+                    name: name.clone(),
+                    generics: generics
+                        .iter()
+                        .map(|g| Self::substitute_type_expr(g, subst))
+                        .collect(),
+                }
+            }
+            TypeExpr::Channel(inner) => {
+                TypeExpr::Channel(Box::new(Self::substitute_type_expr(inner, subst)))
+            }
+            TypeExpr::Fn { params, ret } => TypeExpr::Fn {
+                params: params
+                    .iter()
+                    .map(|p| Self::substitute_type_expr(p, subst))
+                    .collect(),
+                ret: Box::new(Self::substitute_type_expr(ret, subst)),
+            },
+            other => other.clone(),
+        }
+    }
+
+    fn infer_expr_type_expr(&self, expr: &Expr) -> Option<TypeExpr> {
+        match expr {
+            Expr::Variable(name) => self.var_type_exprs.get(name).cloned(),
+            Expr::Call { callee, .. } => match &**callee {
+                Expr::Variable(name) if name == "json_parse" => Some(TypeExpr::Simple {
+                    qualifier: None,
+                    name: "JsonParseResult".into(),
+                    generics: vec![],
+                }),
+                Expr::Variable(name) => self.fn_return_type_exprs.get(name).cloned(),
+                _ => self
+                    .infer_expr_type_name(expr)
+                    .map(|name| TypeExpr::Simple {
+                        qualifier: None,
+                        name,
+                        generics: vec![],
+                    }),
+            },
+            Expr::Try(inner) => {
+                let input_ty = self.infer_expr_type_expr(inner).or_else(|| {
+                    self.infer_expr_type_name(inner)
+                        .map(|name| TypeExpr::Simple {
+                            qualifier: None,
+                            name,
+                            generics: vec![],
+                        })
+                })?;
+                let TypeExpr::Simple { name, generics, .. } = input_ty else {
+                    return None;
+                };
+                let resolved_name = self.resolve_alias(&name);
+                let variants = self.enum_defs.get(&resolved_name)?;
+                let protocol =
+                    crate::semantic::try_protocol::resolve_try_protocol(&resolved_name, variants)
+                        .ok()?;
+                let generic_names = self.enum_generics.get(&resolved_name)?;
+                let subst: HashMap<String, TypeExpr> =
+                    generic_names.iter().cloned().zip(generics).collect();
+                let success = variants
+                    .iter()
+                    .find(|v| v.name == protocol.success_variant)?;
+                Some(Self::substitute_type_expr(
+                    success.parameters.first()?,
+                    &subst,
+                ))
+            }
+            Expr::Path {
+                type_name, member, ..
+            } if self.is_enum_variant(type_name, member) => Some(TypeExpr::Simple {
+                qualifier: None,
+                name: type_name.clone(),
+                generics: vec![],
+            }),
+            Expr::Path {
+                type_name, member, ..
+            } => self
+                .fn_return_type_exprs
+                .get(&mangle_method_name(type_name, member))
+                .cloned(),
+            Expr::Literal(Literal::Int(_)) => Some(TypeExpr::Simple {
+                qualifier: None,
+                name: "Int".into(),
+                generics: vec![],
+            }),
+            Expr::Literal(Literal::Float(_)) => Some(TypeExpr::Simple {
+                qualifier: None,
+                name: "Float".into(),
+                generics: vec![],
+            }),
+            Expr::Literal(Literal::Bool(_)) => Some(TypeExpr::Simple {
+                qualifier: None,
+                name: "Bool".into(),
+                generics: vec![],
+            }),
+            Expr::Literal(Literal::String(_)) => Some(TypeExpr::Simple {
+                qualifier: None,
+                name: "String".into(),
+                generics: vec![],
+            }),
+            Expr::StructInit { name, .. } => Some(TypeExpr::Simple {
+                qualifier: None,
+                name: name.clone(),
+                generics: vec![],
+            }),
+            _ => self
+                .infer_expr_type_name(expr)
+                .map(|name| TypeExpr::Simple {
+                    qualifier: None,
+                    name,
+                    generics: vec![],
+                }),
+        }
+    }
+
     pub(super) fn infer_expr_type_name(&self, expr: &Expr) -> Option<String> {
         match expr {
             Expr::Literal(Literal::Int(_)) => Some("Int".into()),
@@ -217,7 +376,10 @@ impl MethodResolver {
                         .cloned()
                 }
             }
-            Expr::Try(inner) => self.infer_expr_type_name(inner),
+            Expr::Try(inner) => self
+                .infer_expr_type_expr(&Expr::Try(Box::new((**inner).clone())))
+                .as_ref()
+                .and_then(extract_type_name),
             Expr::FieldAccess { base, field } => {
                 if field == "length" {
                     return Some("Int".into());

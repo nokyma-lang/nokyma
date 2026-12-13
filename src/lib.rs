@@ -97,6 +97,7 @@ pub mod frontend {
 
 /// Verificación estática de tipos, interfaces Liskov, linealidad `unique`/`borrow` y concurrencia *Share-Nothing*.
 pub mod semantic {
+    pub mod try_protocol;
     pub mod typecheck;
 }
 

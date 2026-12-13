@@ -12,7 +12,7 @@ pub struct LoweringContext {
     refined_predicates: HashMap<String, IrExpr>,
     var_refinements: HashMap<String, String>,
     resolver: MethodResolver,
-    current_fn_return_enum: Option<(String, String)>,
+    current_fn_return_enum: Option<(String, crate::semantic::try_protocol::TryProtocol)>,
     top_level_names: HashSet<String>,
     lifted_lambdas: Vec<IrFunction>,
     lambda_counter: usize,
@@ -182,16 +182,10 @@ impl LoweringContext {
 
         self.current_fn_return_enum = f.return_type.as_ref().and_then(|rt| {
             if let TypeExpr::Simple { name, .. } = rt {
-                let err_var = if name == "JsonParseResult"
-                    || self.resolver.is_enum_variant(name, "JsonInvalid")
-                {
-                    "JsonInvalid".to_string()
-                } else if self.resolver.is_enum_variant(name, "JsonErr") {
-                    "JsonErr".to_string()
-                } else {
-                    "Err".to_string()
-                };
-                Some((name.clone(), err_var))
+                self.resolver
+                    .try_protocol(name)
+                    .ok()
+                    .map(|protocol| (name.clone(), protocol))
             } else {
                 None
             }
@@ -530,13 +524,21 @@ impl LoweringContext {
             }
             Expr::Block(b) => IrExpr::Block(self.lower_block(b)),
             Expr::Try(inner) => {
-                let (ret_enum, ret_err_var) = self
+                let input_enum = self
+                    .resolver
+                    .infer_expr_type_name(inner)
+                    .expect("typechecker must resolve the operand type before lowering '?'");
+                let input_protocol = self.resolver.try_protocol(&input_enum).expect(
+                    "typechecker must validate the operand TryProtocol before lowering '?'",
+                );
+                let (ret_enum, ret_protocol) = self
                     .current_fn_return_enum
                     .clone()
-                    .unwrap_or_else(|| ("Result".to_string(), "Err".to_string()));
+                    .expect("typechecker must validate the enclosing return TryProtocol before lowering '?'");
+
                 let early_err = IrStmt::Return(Some(IrExpr::EnumInit {
                     enum_name: ret_enum,
-                    variant: ret_err_var,
+                    variant: ret_protocol.error_variant,
                     args: vec![IrExpr::Var("__try_err".to_string())],
                 }));
                 IrExpr::Match {
@@ -544,35 +546,14 @@ impl LoweringContext {
                     arms: vec![
                         IrMatchArm {
                             pattern: IrPattern::Variant {
-                                variant: "Ok".to_string(),
+                                variant: input_protocol.success_variant,
                                 subpatterns: vec![IrPattern::Variable("__try_ok".to_string())],
                             },
                             body: vec![IrStmt::Expr(IrExpr::Var("__try_ok".to_string()))],
                         },
                         IrMatchArm {
                             pattern: IrPattern::Variant {
-                                variant: "JsonOk".to_string(),
-                                subpatterns: vec![IrPattern::Variable("__try_ok".to_string())],
-                            },
-                            body: vec![IrStmt::Expr(IrExpr::Var("__try_ok".to_string()))],
-                        },
-                        IrMatchArm {
-                            pattern: IrPattern::Variant {
-                                variant: "Err".to_string(),
-                                subpatterns: vec![IrPattern::Variable("__try_err".to_string())],
-                            },
-                            body: vec![early_err.clone()],
-                        },
-                        IrMatchArm {
-                            pattern: IrPattern::Variant {
-                                variant: "JsonErr".to_string(),
-                                subpatterns: vec![IrPattern::Variable("__try_err".to_string())],
-                            },
-                            body: vec![early_err.clone()],
-                        },
-                        IrMatchArm {
-                            pattern: IrPattern::Variant {
-                                variant: "JsonInvalid".to_string(),
+                                variant: input_protocol.error_variant,
                                 subpatterns: vec![IrPattern::Variable("__try_err".to_string())],
                             },
                             body: vec![early_err],

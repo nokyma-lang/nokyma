@@ -148,89 +148,100 @@ impl TypeChecker {
             Expr::Try(inner) => {
                 let raw_inner = self.infer_expr(inner, env, fn_return_type, loop_depth, span)?;
                 let inner_ty = self.resolve_base_type(&raw_inner);
-                let enum_name = match &inner_ty {
-                    TypeExpr::Simple { name, .. } => name.clone(),
+                let (enum_name, inner_generics) = match &inner_ty {
+                    TypeExpr::Simple { name, generics, .. } => (name.clone(), generics.clone()),
                     _ => {
                         return Err(TypeError {
-                            message: "Operator '?' requires a Result-like sum type (Ok/Err or JsonOk/JsonErr)".into(),
+                            message: "Operator '?' requires a supported Result-shaped sum type"
+                                .into(),
                             span: span.clone(),
                         });
                     }
                 };
-                let variants = self
-                    .enums
-                    .get(&enum_name)
-                    .cloned()
-                    .ok_or_else(|| TypeError {
-                        message: format!(
-                            "Operator '?' requires a Result-like sum type, found '{}'",
-                            enum_name
-                        ),
-                        span: span.clone(),
-                    })?;
-                let ok_var = variants
-                    .iter()
-                    .find(|v| v.name == "Ok" || v.name == "JsonOk")
-                    .ok_or_else(|| TypeError {
-                        message: format!(
-                            "Type '{}' cannot be used with '?' (missing Ok/JsonOk variant)",
-                            enum_name
-                        ),
-                        span: span.clone(),
-                    })?;
-                let err_var = variants
-                    .iter()
-                    .find(|v| v.name == "Err" || v.name == "JsonErr" || v.name == "JsonInvalid")
-                    .ok_or_else(|| TypeError {
-                        message: format!(
-                            "Type '{}' cannot be used with '?' (missing Err/JsonInvalid variant)",
-                            enum_name
-                        ),
-                        span: span.clone(),
-                    })?;
-
-                // Verify enclosing function returns a compatible Result-like sum type
-                let ret_resolved = self.resolve_base_type(fn_return_type);
-                let ret_enum = match &ret_resolved {
-                    TypeExpr::Simple { name, .. } => name.clone(),
-                    _ => {
-                        return Err(TypeError {
-                            message:
-                                "Enclosing function must return a Result-like sum type to use '?'"
-                                    .into(),
-                            span: span.clone(),
-                        });
-                    }
-                };
-                let ret_variants = self.enums.get(&ret_enum).cloned().ok_or_else(|| TypeError {
+                let variants = self.enums.get(&enum_name).ok_or_else(|| TypeError {
                     message: format!(
-                        "Enclosing function returns '{}', which is not a Result-like sum type for '?'",
+                        "Operator '?' requires a supported Result-shaped sum type, found '{}'",
+                        enum_name
+                    ),
+                    span: span.clone(),
+                })?;
+                let input_protocol =
+                    crate::semantic::try_protocol::resolve_try_protocol(&enum_name, variants)
+                        .map_err(|reason| TypeError {
+                            message: format!(
+                                "Type '{}' cannot be used with '?': {}",
+                                enum_name, reason
+                            ),
+                            span: span.clone(),
+                        })?;
+
+                let inner_subst: HashMap<String, TypeExpr> = self
+                    .enum_generics
+                    .get(&enum_name)
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .zip(inner_generics)
+                    .collect();
+                let input_success = variants
+                    .iter()
+                    .find(|v| v.name == input_protocol.success_variant)
+                    .expect("resolved success variant");
+                let input_error = variants
+                    .iter()
+                    .find(|v| v.name == input_protocol.error_variant)
+                    .expect("resolved error variant");
+
+                let ret_resolved = self.resolve_base_type(fn_return_type);
+                let (ret_enum, ret_generics) = match &ret_resolved {
+                    TypeExpr::Simple { name, generics, .. } => (name.clone(), generics.clone()),
+                    _ => {
+                        return Err(TypeError {
+                            message: "Enclosing function must return a supported Result-shaped ADT to use '?'".into(),
+                            span: span.clone(),
+                        });
+                    }
+                };
+                let ret_variants = self.enums.get(&ret_enum).ok_or_else(|| TypeError {
+                    message: format!(
+                        "Enclosing return type '{}' is not a supported Result-shaped ADT for '?'",
                         ret_enum
                     ),
                     span: span.clone(),
                 })?;
-                let ret_err = ret_variants
-                    .iter()
-                    .find(|v| v.name == "Err" || v.name == "JsonErr" || v.name == "JsonInvalid")
-                    .ok_or_else(|| TypeError {
-                        message: format!(
-                            "Enclosing return type '{}' has no Err/JsonErr variant for '?'",
-                            ret_enum
-                        ),
-                        span: span.clone(),
-                    })?;
+                let output_protocol =
+                    crate::semantic::try_protocol::resolve_try_protocol(&ret_enum, ret_variants)
+                        .map_err(|reason| TypeError {
+                            message: format!(
+                                "Enclosing return type '{}' cannot be used with '?': {}",
+                                ret_enum, reason
+                            ),
+                            span: span.clone(),
+                        })?;
 
-                if let (Some(in_e), Some(out_e)) =
-                    (err_var.parameters.first(), ret_err.parameters.first())
-                {
-                    self.expect_type(out_e, in_e, span)?;
-                }
-
-                Ok(ok_var
-                    .parameters
-                    .first()
+                let ret_subst: HashMap<String, TypeExpr> = self
+                    .enum_generics
+                    .get(&ret_enum)
+                    .into_iter()
+                    .flatten()
                     .cloned()
-                    .unwrap_or_else(|| Self::simple_type("Unit")))
+                    .zip(ret_generics)
+                    .collect();
+                let output_error = ret_variants
+                    .iter()
+                    .find(|v| v.name == output_protocol.error_variant)
+                    .expect("resolved return error variant");
+
+                let input_error_ty =
+                    Self::substitute_type(&input_error.parameters[0], &inner_subst);
+                let output_error_ty =
+                    Self::substitute_type(&output_error.parameters[0], &ret_subst);
+                self.expect_type(&output_error_ty, &input_error_ty, span)?;
+
+                Ok(Self::substitute_type(
+                    &input_success.parameters[0],
+                    &inner_subst,
+                ))
             }
 
             Expr::Path {

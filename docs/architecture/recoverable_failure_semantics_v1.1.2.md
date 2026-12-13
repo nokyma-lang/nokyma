@@ -70,16 +70,32 @@ This is syntax sugar for a match plus early return. It is not exception handling
 
 ### 4.2 Static requirements
 
+The typechecker MUST resolve a concrete `TryProtocol` for both the operand ADT and the enclosing function's return ADT. Resolution MUST be deterministic and shared with lowering; the two compiler passes MUST NOT independently infer semantic roles from variant-name heuristics.
+
+A resolved protocol identifies exactly one success variant and exactly one error variant. For the current `?` representation, both variants MUST have exactly one payload. The operand and enclosing return ADTs MUST each consist of exactly those two variants. ADTs with duplicate role candidates, extra unclassified variants, missing roles, or incompatible arity are not eligible for `?`. They remain valid ADTs and may be handled with exhaustive `match`.
+
 The typechecker MUST prove all of the following before lowering:
-1. The operand is a declared sum type with exactly one recognized success role and one recognized error role for the selected Result protocol.
-2. The enclosing function has a declared return type implementing the same Result protocol.
-3. The operand's success payload type is the type of the `?` expression.
-4. The operand error payload is assignable to the enclosing function's error payload after generic substitution.
-5. The selected variants have compatible arity and payload shape; ambiguous ADTs must be rejected.
+1. The operand resolves to a supported `TryProtocol`.
+2. The enclosing function's declared return type resolves to a supported `TryProtocol`.
+3. The operand's success payload, after generic substitution, is the type of the `?` expression.
+4. The operand error payload is directionally assignable to the enclosing function's error payload after generic substitution.
+5. The selected variants have exactly one payload each; no implicit tuple packing, stringification, or lossy conversion is performed.
 
-The current implementation recognizes `Ok` / `Err` and JSON-specific `JsonOk`, `JsonErr`, `JsonInvalid` names. The long-term protocol should be explicit and consistent; names alone must not accidentally make an unrelated ADT eligible for `?`.
+The enclosing return ADT may use a different supported protocol from the operand. For example, `JsonParseResult::JsonInvalid(String)` may propagate into a user-defined `ServiceResult::Err(String)`. The lowering MUST match only the operand's resolved success/error variants and MUST construct only the enclosing return type's resolved error variant, preserving the original error payload.
 
-Error compatibility is directional: an error payload from the operand must be safely representable by the enclosing error payload. The reverse is not required. No implicit stringification or lossy conversion is allowed.
+#### 4.2.1 Supported protocols in v1.1.2
+
+| ADT | Success variant | Error variant | Eligible for `?` |
+|---|---|---|---|
+| User-defined result ADT | `Ok(T)` | `Err(E)` | Yes, only when these are its exact two variants |
+| `StdResult` | `Ok(String)` | `Err(String)` | Yes |
+| `PgCommitResult` | `Ok(Bool)` | `Err(String)` | Yes |
+| `JsonParseResult` | `JsonOk(JsonDoc)` | `JsonInvalid(String)` | Yes |
+| `HttpResult` | `HttpOk(Int, String)` | `HttpErr(String)` | No; success currently has two payloads, while `?` extracts one value |
+
+The protocol mapping for built-in ADTs is explicit and keyed by the ADT identity. User-defined ADTs use only the canonical `Ok` / `Err` pair. Names such as `JsonErr` MUST NOT be treated as aliases for an error role on arbitrary user-defined ADTs. A future protocol or multi-payload `?` representation requires an explicit language/API design change and conformance tests.
+
+Error compatibility is directional: an error payload from the operand must be safely representable by the enclosing error payload. The reverse is not required. No implicit cast or lossy conversion is allowed.
 
 ### 4.3 Generic substitution
 
@@ -157,10 +173,10 @@ For APIs that already return an operation-specific ADT, preserve the existing pu
 
 The source audit and follow-up code inspection show:
 - `std/result.nk` is concrete `StdResult = Ok(String) | Err(String)`, despite generic ADTs being supported elsewhere.
-- The language reference says `?` supports `StdResult`, `JsonParseResult`, `HttpResult`, `PgCommitResult`, and user-defined `Ok/Err` ADTs.
+- The language reference lists `HttpResult` as compatible with `?`, but its `HttpOk(Int, String)` success shape is not representable by the current single-payload `?` lowering. Under the closed protocol, `HttpResult` remains matchable but is not eligible for `?`.
 - `src/semantic/typecheck/expr.rs` currently checks the first error-variant parameter declarations directly. The `?` path does not visibly substitute the operand and enclosing ADT's concrete generic arguments before comparing error payload types. This must be covered by the positive/negative generic tests above before any claim of generic safety.
 - `src/ir/lower/mod.rs` lowers `?` into a match and early return. The lowering currently selects the enclosing error variant by naming heuristics and emits the same error payload variable into it. That makes correct static generic validation essential and warrants explicit protocol metadata/variant resolution rather than relying indefinitely on names.
-- The lowering emits patterns for `Ok`, `JsonOk`, `Err`, `JsonErr`, and `JsonInvalid`. The typechecker/lowering agreement must be tested so that accepted ADTs cannot lower into an incomplete or semantically different match.
+- The lowering emits patterns for `Ok`, `JsonOk`, `Err`, `JsonErr`, and `JsonInvalid` indiscriminately. It MUST instead consume the same resolved protocol mapping as the typechecker and emit only the selected input variants and output error variant.
 - Existing `tests/p8_01_ergonomics_map_result_try.rs` covers user-defined concrete `Ok/Err` and JSON propagation; `tests/p11_03_generics_and_closures.rs` covers generic ADTs without `?`. There is no evidence in this audit that the generic `?` mismatch case is currently rejected.
 
 These are audit findings, not claims that a particular invalid program has already been executed successfully. Add a reproducer test before implementing the fix.
