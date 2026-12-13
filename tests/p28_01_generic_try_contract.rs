@@ -149,7 +149,6 @@ fn main() -> Int {
     );
 }
 
-
 #[test]
 fn chained_try_uses_the_success_payload_protocol_after_intermediate_propagation() {
     let src = r#"
@@ -168,7 +167,7 @@ fn service() -> ServiceResult {
 
 fn main() -> String {
     return match service() {
-        ServiceResult::Ok(document) => json_stringify(document),
+        ServiceResult::Ok(document) => jdoc_to_json(document),
         ServiceResult::Err(error) => error
     }
 }
