@@ -91,7 +91,7 @@ fn main() -> Int {
 }
 
 #[test]
-fn try_propagates_the_same_error_variant_selected_by_typechecking() {
+fn try_rejects_ambiguous_error_protocol_before_lowering() {
     let src = r#"
 type ApiResult[T, E] = Ok(T) | Err(E)
 type ServiceResult = Ok(Int) | Err(String) | JsonErr(String)
@@ -105,16 +105,46 @@ fn service() -> ServiceResult {
     return ServiceResult::Ok(value)
 }
 
-fn main() -> String {
-    return match service() {
-        ServiceResult::Ok(value) => to_string(value),
-        ServiceResult::Err(error) => "ordinary_error",
-        ServiceResult::JsonErr(error) => "json_error"
-    }
+fn main() -> Int {
+    return 0
 }
 "#;
+    let tokens = lexer::tokenize(src).expect("tokenize");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    let err = TypeChecker::new()
+        .check_program(&ast)
+        .expect_err("ambiguous error variants must be rejected");
     assert!(
-        matches!(run_both_vms(src), Value::String(value) if value == "ordinary_error"),
-        "the lowering must preserve the Err variant selected by the typechecker"
+        err.message.contains("exactly") || err.message.contains("unambiguous"),
+        "unexpected protocol diagnostic: {}",
+        err.message
+    );
+}
+
+#[test]
+fn try_rejects_multi_payload_builtin_http_result() {
+    let src = r#"
+fn fetch() -> HttpResult {
+    return HttpResult::HttpErr("offline")
+}
+
+fn service() -> HttpResult {
+    let response = fetch()?
+    return HttpResult::HttpOk(200, response)
+}
+
+fn main() -> Int {
+    return 0
+}
+"#;
+    let tokens = lexer::tokenize(src).expect("tokenize");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    let err = TypeChecker::new()
+        .check_program(&ast)
+        .expect_err("HttpResult's two-payload success variant is not supported by '?'");
+    assert!(
+        err.message.contains("exactly one payload"),
+        "unexpected protocol diagnostic: {}",
+        err.message
     );
 }
