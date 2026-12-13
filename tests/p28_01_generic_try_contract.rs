@@ -12,15 +12,25 @@ fn run_both_vms(src: &str) -> Value {
     let mut ir = lower::LoweringContext::new().lower_program(&ast);
     perceus::PerceusPass::transform_module(&mut ir);
 
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main fn");
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main fn");
     let mut tree_vm = VirtualMachine::new(&ir);
     let tree_value = tree_vm.execute_function(main_fn, vec![]).expect("tree VM");
 
     let bytecode = BytecodeCompiler::compile_module(&ir).expect("bytecode compile");
     let mut bytecode_vm = BytecodeVm::new(bytecode);
-    let bytecode_value = bytecode_vm.execute_function("main", vec![]).expect("bytecode VM");
+    let bytecode_value = bytecode_vm
+        .execute_function("main", vec![])
+        .expect("bytecode VM");
 
-    assert_eq!(format!("{:?}", tree_value), format!("{:?}", bytecode_value), "VM parity");
+    assert_eq!(
+        format!("{:?}", tree_value),
+        format!("{:?}", bytecode_value),
+        "VM parity"
+    );
     bytecode_value
 }
 
