@@ -203,3 +203,34 @@ fn main() -> String {
         "RUST_ESCAPE_HATCH_OK ord-1:€4.50",
     );
 }
+
+
+#[test]
+fn p16_05_emit_rust_std_result_builtin_types_compile_and_run() {
+    let src = r#\"import \"std/result.nk\"
+
+fn connect() -> Result[Int, DriverError] {
+    return Result::Err(DriverError::Failure(
+        ErrorKind::Unavailable,
+        \"pg_connect: connection refused\"
+    ))
+}
+
+fn main() -> String {
+    let message = match connect() {
+        Result::Ok(value) => to_string(value),
+        Result::Err(DriverError::Failure(kind, detail)) => {
+            error_kind_code(kind) + \": \" + detail
+        }
+    }
+    print(\"RUST_RESULT_BUILTINS_OK \" + message)
+    return message
+}
+\"#;
+
+    transpile_compile_clippy_and_run(
+        \"std_result_builtin_types\",
+        src,
+        \"RUST_RESULT_BUILTINS_OK unavailable: pg_connect: connection refused\",
+    );
+}
