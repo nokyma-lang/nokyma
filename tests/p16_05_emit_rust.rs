@@ -234,7 +234,6 @@ fn main() -> String {
     );
 }
 
-
 #[test]
 fn p16_05_emit_rust_user_type_alias_shadows_builtin_adt() {
     let src = r#"type ErrorKind = String
