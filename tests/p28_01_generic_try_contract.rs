@@ -89,3 +89,32 @@ fn main() -> Int {
         err.message
     );
 }
+
+#[test]
+fn try_propagates_the_same_error_variant_selected_by_typechecking() {
+    let src = r#"
+type ApiResult[T, E] = Ok(T) | Err(E)
+type ServiceResult = Ok(Int) | Err(String) | JsonErr(String)
+
+fn fetch() -> ApiResult[Int, String] {
+    return ApiResult::Err("upstream_unavailable")
+}
+
+fn service() -> ServiceResult {
+    let value = fetch()?
+    return ServiceResult::Ok(value)
+}
+
+fn main() -> String {
+    return match service() {
+        ServiceResult::Ok(value) => to_string(value),
+        ServiceResult::Err(error) => "ordinary_error",
+        ServiceResult::JsonErr(error) => "json_error"
+    }
+}
+"#;
+    assert!(
+        matches!(run_both_vms(src), Value::String(value) if value == "ordinary_error"),
+        "the lowering must preserve the Err variant selected by the typechecker"
+    );
+}
