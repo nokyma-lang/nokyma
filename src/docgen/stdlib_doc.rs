@@ -433,7 +433,11 @@ pub fn render_stdlib_markdown() -> String {
             Some(g) if !g.is_empty() => format!("{}[{}]", enum_name, g.join(", ")),
             _ => enum_name.to_string(),
         };
-        md.push_str(&format!("- **`{}`** = `{}`\n", display_name, vars.join(" | ")));
+        md.push_str(&format!(
+            "- **`{}`** = `{}`\\n",
+            display_name,
+            vars.join(" | ")
+        ));
     }
 
     md.push_str("\n## 3. Catálogo Detallado de Primitivas y Ejemplos de Uso\n\n");
