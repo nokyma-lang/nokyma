@@ -448,7 +448,6 @@ fn main() -> String {{
     ));
 }
 
-
 #[test]
 fn try_early_return_requeues_live_unique_queue_message_on_both_vms() {
     let src = r#"
