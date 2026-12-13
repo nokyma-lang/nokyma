@@ -65,7 +65,8 @@ impl MethodResolver {
                             variants.iter().map(|v| v.name.clone()).collect();
                         self.enum_variants.insert(t.name.clone(), set);
                         self.enum_defs.insert(t.name.clone(), variants.clone());
-                        self.enum_generics.insert(t.name.clone(), t.generics.clone());
+                        self.enum_generics
+                            .insert(t.name.clone(), t.generics.clone());
                     }
                     other => {
                         if let Some(base_n) = extract_type_name(other) {
@@ -137,7 +138,8 @@ impl MethodResolver {
         for p in params {
             if let Some(tn) = extract_type_name(&p.type_expr) {
                 self.var_types.insert(p.name.clone(), tn);
-                self.var_type_exprs.insert(p.name.clone(), p.type_expr.clone());
+                self.var_type_exprs
+                    .insert(p.name.clone(), p.type_expr.clone());
             }
         }
     }
@@ -227,7 +229,11 @@ impl MethodResolver {
 
     fn substitute_type_expr(ty: &TypeExpr, subst: &HashMap<String, TypeExpr>) -> TypeExpr {
         match ty {
-            TypeExpr::Simple { qualifier, name, generics } => {
+            TypeExpr::Simple {
+                qualifier,
+                name,
+                generics,
+            } => {
                 if generics.is_empty() {
                     if let Some(replacement) = subst.get(name) {
                         return replacement.clone();
@@ -236,12 +242,20 @@ impl MethodResolver {
                 TypeExpr::Simple {
                     qualifier: qualifier.clone(),
                     name: name.clone(),
-                    generics: generics.iter().map(|g| Self::substitute_type_expr(g, subst)).collect(),
+                    generics: generics
+                        .iter()
+                        .map(|g| Self::substitute_type_expr(g, subst))
+                        .collect(),
                 }
             }
-            TypeExpr::Channel(inner) => TypeExpr::Channel(Box::new(Self::substitute_type_expr(inner, subst))),
+            TypeExpr::Channel(inner) => {
+                TypeExpr::Channel(Box::new(Self::substitute_type_expr(inner, subst)))
+            }
             TypeExpr::Fn { params, ret } => TypeExpr::Fn {
-                params: params.iter().map(|p| Self::substitute_type_expr(p, subst)).collect(),
+                params: params
+                    .iter()
+                    .map(|p| Self::substitute_type_expr(p, subst))
+                    .collect(),
                 ret: Box::new(Self::substitute_type_expr(ret, subst)),
             },
             other => other.clone(),
@@ -258,24 +272,41 @@ impl MethodResolver {
                     generics: vec![],
                 }),
                 Expr::Variable(name) => self.fn_return_type_exprs.get(name).cloned(),
-                _ => self.infer_expr_type_name(expr).map(|name| TypeExpr::Simple {
-                    qualifier: None, name, generics: vec![]
-                }),
+                _ => self
+                    .infer_expr_type_name(expr)
+                    .map(|name| TypeExpr::Simple {
+                        qualifier: None,
+                        name,
+                        generics: vec![],
+                    }),
             },
             Expr::Try(inner) => {
-                let input_ty = self.infer_expr_type_expr(inner)
-                    .or_else(|| self.infer_expr_type_name(inner).map(|name| TypeExpr::Simple {
-                        qualifier: None, name, generics: vec![]
-                    }))?;
-                let TypeExpr::Simple { name, generics, .. } = input_ty else { return None; };
+                let input_ty = self.infer_expr_type_expr(inner).or_else(|| {
+                    self.infer_expr_type_name(inner)
+                        .map(|name| TypeExpr::Simple {
+                            qualifier: None,
+                            name,
+                            generics: vec![],
+                        })
+                })?;
+                let TypeExpr::Simple { name, generics, .. } = input_ty else {
+                    return None;
+                };
                 let resolved_name = self.resolve_alias(&name);
                 let variants = self.enum_defs.get(&resolved_name)?;
-                let protocol = crate::semantic::try_protocol::resolve_try_protocol(&resolved_name, variants).ok()?;
+                let protocol =
+                    crate::semantic::try_protocol::resolve_try_protocol(&resolved_name, variants)
+                        .ok()?;
                 let generic_names = self.enum_generics.get(&resolved_name)?;
                 let subst: HashMap<String, TypeExpr> =
                     generic_names.iter().cloned().zip(generics).collect();
-                let success = variants.iter().find(|v| v.name == protocol.success_variant)?;
-                Some(Self::substitute_type_expr(success.parameters.first()?, &subst))
+                let success = variants
+                    .iter()
+                    .find(|v| v.name == protocol.success_variant)?;
+                Some(Self::substitute_type_expr(
+                    success.parameters.first()?,
+                    &subst,
+                ))
             }
             Expr::Path { type_name, member, .. } if self.is_enum_variant(type_name, member) => {
                 Some(TypeExpr::Simple { qualifier: None, name: type_name.clone(), generics: vec![] })
