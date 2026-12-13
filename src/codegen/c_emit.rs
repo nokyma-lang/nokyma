@@ -1137,7 +1137,10 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.trampolines, "    }}");
                 let _ = writeln!(self.trampolines, "    nk_task_jmp_active = false;");
                 let _ = writeln!(self.trampolines, "    const char* err = nk_task_err;");
-                let _ = writeln!(self.trampolines, "    char* err_copy = nk_task_error_copy(err);");
+                let _ = writeln!(
+                    self.trampolines,
+                    "    char* err_copy = nk_task_error_copy(err);"
+                );
                 let _ = writeln!(self.trampolines, "    free(p);");
                 let _ = writeln!(self.trampolines, "    return (void*)err_copy;\n}}\n");
 
