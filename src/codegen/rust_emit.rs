@@ -324,8 +324,8 @@ impl RustEmitter {
         for decl in &program.declarations {
             match &decl.node {
                 TopLevelDecl::Type(td) => {
+                    enum_names.insert(td.name.clone());
                     if let TypeExpr::Sum(variants) = &td.type_expr {
-                        enum_names.insert(td.name.clone());
                         let mut ok_v = None;
                         let mut err_v = None;
                         for v in variants {
