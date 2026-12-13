@@ -32,6 +32,7 @@ impl MethodResolver {
             let set: HashSet<String> = variants.iter().map(|v| v.name.clone()).collect();
             res.enum_variants.insert(enum_name.to_string(), set);
             res.enum_defs.insert(enum_name.to_string(), variants);
+            res.enum_generics.insert(enum_name.to_string(), Vec::new());
         }
         res.fn_return_types
             .insert("to_string".into(), "String".into());
@@ -286,7 +287,6 @@ impl MethodResolver {
             Expr::Literal(Literal::Bool(_)) => Some(TypeExpr::Simple { qualifier: None, name: "Bool".into(), generics: vec![] }),
             Expr::Literal(Literal::String(_)) => Some(TypeExpr::Simple { qualifier: None, name: "String".into(), generics: vec![] }),
             Expr::StructInit { name, .. } => Some(TypeExpr::Simple { qualifier: None, name: name.clone(), generics: vec![] }),
-            Expr::Try(_) => unreachable!(),
             _ => self.infer_expr_type_name(expr).map(|name| TypeExpr::Simple {
                 qualifier: None, name, generics: vec![]
             }),
