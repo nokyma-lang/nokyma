@@ -51,7 +51,7 @@ Nokyma is a statically typed, expression-oriented, zero-GC language with Perceus
   type Res[T] = Ok(T) | Err(String)
   ```
 - **Exhaustive `match`:** every variant of an ADT (or `true`/`false` for `Bool`, or `_` wildcard) must be covered at compile time.
-- **Error propagation (`?`):** unwraps `Ok(v)` and early-returns `Err(e)` inside functions returning a compatible `Result`-shaped ADT (`StdResult`, `JsonParseResult`, `HttpResult`, `PgCommitResult`, or user-defined `Ok/Err` ADT).
+- **Error propagation (`?`):** extracts the single payload of the success variant and early-returns the error payload through the enclosing function's resolved error variant. Supported protocols are user-defined ADTs with exactly `Ok(T) | Err(E)`, `StdResult`, `PgCommitResult`, and `JsonParseResult` (`JsonOk(JsonDoc) | JsonInvalid(String)`). The operand is evaluated once and generic error payload compatibility is checked statically. `HttpResult` remains match-only because `HttpOk` carries two payloads.
 - **Interfaces (`interface` / `impl`):** methods use `borrow self: Self` or `unique self: Self` and automatically inherit all `requires`/`ensures` contracts from the interface (Liskov substitution).
 
 ---
