@@ -765,15 +765,9 @@ impl<'a> ScalarEmitter<'a> {
                 }
             }
             IrStmt::Break => {
-                if let Some(depth) = self.loop_sync_depths.last().copied() {
-                    self.emit_join_scopes_from(depth);
-                }
                 let _ = writeln!(self.out, "    break;");
             }
             IrStmt::Continue => {
-                if let Some(depth) = self.loop_sync_depths.last().copied() {
-                    self.emit_join_scopes_from(depth);
-                }
                 let _ = writeln!(self.out, "    continue;");
             }
             IrStmt::Return(Some(e)) => {
@@ -1039,9 +1033,15 @@ impl<'a> GeneralEmitter<'a> {
                 }
             }
             IrStmt::Break => {
+                if let Some(depth) = self.loop_sync_depths.last().copied() {
+                    self.emit_join_scopes_from(depth);
+                }
                 let _ = writeln!(self.out, "    break;");
             }
             IrStmt::Continue => {
+                if let Some(depth) = self.loop_sync_depths.last().copied() {
+                    self.emit_join_scopes_from(depth);
+                }
                 let _ = writeln!(self.out, "    continue;");
             }
             IrStmt::Return(opt_e) => {
