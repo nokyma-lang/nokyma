@@ -395,7 +395,7 @@ fn gate(should_fail: Bool) -> GateResult {{
 
 fn register(pg: PgCap, should_fail: Bool, table: String, id: String) -> ServiceResult {{
     let tx = pg_begin(pg)
-    let tx = pg_tx_exec(tx, "INSERT INTO " + table + " (id) VALUES ({{1}})", [id])
+    let tx = pg_tx_exec(tx, "INSERT INTO " + table + " (id) VALUES ($1)", [id])
     let _value = gate(should_fail)?
     let committed = pg_commit(tx)
     return match committed {{
@@ -418,7 +418,7 @@ fn main() -> String {{
     let _ = pg_exec(pg, "CREATE TABLE " + table + " (id TEXT PRIMARY KEY)", [])
 
     let failed = register(pg, true, table, "must_rollback")
-    let failed_rows = pg_query_doc(pg, "SELECT id FROM " + table + " WHERE id = {{1}}", ["must_rollback"])
+    let failed_rows = pg_query_doc(pg, "SELECT id FROM " + table + " WHERE id = $1", ["must_rollback"])
 
     let succeeded = register(pg, false, table, "must_commit")
     let success_rows = pg_query_doc(pg, "SELECT id FROM " + table + " WHERE id = {{1}}", ["must_commit"])
