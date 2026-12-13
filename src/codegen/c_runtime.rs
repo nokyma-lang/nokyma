@@ -478,6 +478,7 @@ static void nk_sync_push(NkSyncScope* sc, pthread_t t) {
 static _Thread_local jmp_buf nk_task_jmp;
 static _Thread_local bool nk_task_jmp_active = false;
 static _Thread_local const char* nk_task_err = NULL;
+static _Thread_local char nk_task_err_buf[1024];
 
 static void nk_sync_join_all(NkSyncScope* sc) {
     const char* first_err = NULL;
@@ -973,8 +974,16 @@ static NkVal nk_std_matrix_dot(NkVal a, NkVal b) {
 
 static NkVal nk_std_assert(NkVal cond, NkVal msg) {
     if (cond.tag != NK_BOOL || !cond.u.b) {
-        fprintf(stderr, "Assertion failed: %s\n", (msg.tag == NK_STR && msg.u.s) ? msg.u.s->data : "");
+        const char* message = (msg.tag == NK_STR && msg.u.s) ? msg.u.s->data : "Assertion failed";
+        fprintf(stderr, "Assertion failed: %s\\n", message);
         nk_trace_dump();
+        if (nk_task_jmp_active) {
+            snprintf(nk_task_err_buf, sizeof(nk_task_err_buf), "%s", message);
+            nk_task_err = nk_task_err_buf;
+            nk_release(cond);
+            nk_release(msg);
+            longjmp(nk_task_jmp, 2);
+        }
         nk_release(cond);
         nk_release(msg);
         exit(2);
