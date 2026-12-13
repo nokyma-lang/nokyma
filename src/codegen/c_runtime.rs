@@ -552,7 +552,7 @@ static void nk_sync_join_all(NkSyncScope* sc) {
     }
 }
 
-static inline NkVal nk_movestatic inline NkVal nk_move(NkVal* slot) {
+static inline NkVal nk_move(NkVal* slot) {
     NkVal out = *slot;
     slot->tag = NK_UNIT;
     slot->u.i = 0;

@@ -285,11 +285,19 @@ fn p12_01_aot_joins_all_active_scopes_before_parent_abort() {
     for (case, main_body) in [
         (
             "root",
-            "    spawn failing_worker()\\n    spawn sibling_worker()\\n    sleep_ms(20)\\n    assert(false, \\"PARENT_FAILURE\\")",
+            r#"    spawn failing_worker()
+    spawn sibling_worker()
+    sleep_ms(20)
+    assert(false, "PARENT_FAILURE")"#,
         ),
         (
             "sync",
-            "    sync {\\n        spawn failing_worker()\\n        spawn sibling_worker()\\n        sleep_ms(20)\\n        assert(false, \\"PARENT_FAILURE\\")\\n    }",
+            r#"    sync {
+        spawn failing_worker()
+        spawn sibling_worker()
+        sleep_ms(20)
+        assert(false, "PARENT_FAILURE")
+    }"#,
         ),
     ] {
         let src = format!(
