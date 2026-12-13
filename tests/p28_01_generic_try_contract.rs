@@ -572,3 +572,63 @@ fn main() -> String {
             if value == "Err:forced_failure|false|rb=1|Ok:true|true|cm=1"
     ));
 }
+
+#[test]
+fn try_rejects_missing_protocol_roles_and_invalid_payload_arity() {
+    let cases = [
+        (
+            r#"
+type BadResult = Ok(Int) | Other(String)
+type ServiceResult = Ok(Int) | Err(String)
+
+fn fetch() -> BadResult {
+    return BadResult::Ok(1)
+}
+
+fn service() -> ServiceResult {
+    let value = fetch()?
+    return ServiceResult::Ok(value)
+}
+
+fn main() -> Int {
+    return 0
+}
+"#,
+            "unambiguous",
+        ),
+        (
+            r#"
+type BadResult = Ok(Int, String) | Err(String)
+type ServiceResult = Ok(Int) | Err(String)
+
+fn fetch() -> BadResult {
+    return BadResult::Ok(1, "extra")
+}
+
+fn service() -> ServiceResult {
+    let value = fetch()?
+    return ServiceResult::Ok(value)
+}
+
+fn main() -> Int {
+    return 0
+}
+"#,
+            "exactly one payload",
+        ),
+    ];
+
+    for (src, expected_diagnostic) in cases {
+        let tokens = lexer::tokenize(src).expect("tokenize");
+        let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+        let err = TypeChecker::new()
+            .check_program(&ast)
+            .expect_err("invalid TryProtocol must be rejected during typechecking");
+        assert!(
+            err.message.contains(expected_diagnostic),
+            "expected diagnostic containing '{}', got: {}",
+            expected_diagnostic,
+            err.message
+        );
+    }
+}
