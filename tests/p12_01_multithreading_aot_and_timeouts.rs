@@ -375,7 +375,6 @@ fn main() -> Int {{
     }
 }
 
-
 #[test]
 fn p12_01_aot_joins_all_active_scopes_before_parent_runtime_trap() {
     for (case, main_body) in [
