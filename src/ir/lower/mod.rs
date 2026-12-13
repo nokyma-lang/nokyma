@@ -528,10 +528,9 @@ impl LoweringContext {
                     .resolver
                     .infer_expr_type_name(inner)
                     .expect("typechecker must resolve the operand type before lowering '?'");
-                let input_protocol = self
-                    .resolver
-                    .try_protocol(&input_enum)
-                    .expect("typechecker must validate the operand TryProtocol before lowering '?'");
+                let input_protocol = self.resolver.try_protocol(&input_enum).expect(
+                    "typechecker must validate the operand TryProtocol before lowering '?'",
+                );
                 let (ret_enum, ret_protocol) = self
                     .current_fn_return_enum
                     .clone()
