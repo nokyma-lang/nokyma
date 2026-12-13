@@ -149,7 +149,6 @@ fn main() -> Int {{
     }
 }
 
-
 #[test]
 fn p12_01_aot_joins_sync_scopes_when_breaking_or_continuing_loops() {
     for (case, main_body) in [
