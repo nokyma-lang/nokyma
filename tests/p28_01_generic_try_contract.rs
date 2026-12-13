@@ -148,3 +148,33 @@ fn main() -> Int {
         err.message
     );
 }
+
+
+#[test]
+fn chained_try_uses_the_success_payload_protocol_after_intermediate_propagation() {
+    let src = r#"
+type FetchResult[T, E] = Ok(T) | Err(E)
+type ServiceResult = Ok(JsonDoc) | Err(String)
+
+fn fetch() -> FetchResult[JsonParseResult, String] {
+    return FetchResult::Ok(json_parse("{\\"answer\\":42}"))
+}
+
+fn service() -> ServiceResult {
+    let parsed = fetch()?
+    let document = parsed?
+    return ServiceResult::Ok(document)
+}
+
+fn main() -> String {
+    return match service() {
+        ServiceResult::Ok(document) => json_stringify(document),
+        ServiceResult::Err(error) => error
+    }
+}
+"#;
+    assert!(matches!(
+        run_both_vms(src),
+        Value::String(value) if value.contains("\\"answer\\":42")
+    ));
+}
