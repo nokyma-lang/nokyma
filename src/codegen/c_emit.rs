@@ -1068,9 +1068,10 @@ impl<'a> GeneralEmitter<'a> {
                 self.tmp_seq += 1;
                 let _ = writeln!(
                     self.out,
-                    "    NkSyncScope {} = {{ NULL, 0, 0 }};",
+                    "    NkSyncScope {} = {{ NULL, 0, 0, NULL }};",
                     scope_var
                 );
+                let _ = writeln!(self.out, "    nk_sync_scope_push(&{});", scope_var);
                 self.sync_stack.push(scope_var.clone());
                 self.emit_block(body, dst)?;
                 self.sync_stack.pop();
@@ -1754,7 +1755,8 @@ fn emit_general_fn(
         gen_sig
     );
     let _ = writeln!(code, "    nk_trace_push({});", escape_c_str(&f.name));
-    let _ = writeln!(code, "    NkSyncScope _root_sync = {{ NULL, 0, 0 }};");
+    let _ = writeln!(code, "    NkSyncScope _root_sync = {{ NULL, 0, 0, NULL }};");
+    let _ = writeln!(code, "    nk_sync_scope_push(&_root_sync);");
 
     let mut all_locals = BTreeSet::new();
     for p in &f.params {
