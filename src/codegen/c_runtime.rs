@@ -975,7 +975,7 @@ static NkVal nk_std_matrix_dot(NkVal a, NkVal b) {
 static NkVal nk_std_assert(NkVal cond, NkVal msg) {
     if (cond.tag != NK_BOOL || !cond.u.b) {
         const char* message = (msg.tag == NK_STR && msg.u.s) ? msg.u.s->data : "Assertion failed";
-        fprintf(stderr, "Assertion failed: %s\\n", message);
+        fprintf(stderr, "Assertion failed: %s\n", message);
         nk_trace_dump();
         if (nk_task_jmp_active) {
             snprintf(nk_task_err_buf, sizeof(nk_task_err_buf), "%s", message);
