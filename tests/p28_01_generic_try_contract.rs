@@ -361,14 +361,15 @@ fn main() -> String {
     ));
 }
 
-
 #[test]
 fn try_early_return_drops_live_unique_pg_transaction_on_both_vms() {
     use std::net::TcpStream;
     use std::time::Duration;
 
     let endpoint = std::env::var("PG_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:5432".into());
-    let socket = endpoint.parse().unwrap_or_else(|_| "127.0.0.1:5432".parse().unwrap());
+    let socket = endpoint
+        .parse()
+        .unwrap_or_else(|_| "127.0.0.1:5432".parse().unwrap());
     if TcpStream::connect_timeout(&socket, Duration::from_millis(500)).is_err() {
         assert_ne!(
             std::env::var("REQUIRE_DB_TESTS").unwrap_or_default(),
@@ -394,7 +395,7 @@ fn gate(should_fail: Bool) -> GateResult {{
 
 fn register(pg: PgCap, should_fail: Bool, table: String, id: String) -> ServiceResult {{
     let tx = pg_begin(pg)
-    let tx = pg_tx_exec(tx, "INSERT INTO " + table + " (id) VALUES ($1)", [id])
+    let tx = pg_tx_exec(tx, "INSERT INTO " + table + " (id) VALUES ({{1}})", [id])
     let _value = gate(should_fail)?
     let committed = pg_commit(tx)
     return match committed {{
@@ -404,6 +405,7 @@ fn register(pg: PgCap, should_fail: Bool, table: String, id: String) -> ServiceR
 }}
 
 fn main() -> String {{
+    let table = "{table}"
     let env = env_sandbox(["PG_ENDPOINT", "PG_USER", "PG_PASS", "PG_DB"])
     let endpoint = env_get_or(env, "PG_ENDPOINT", "127.0.0.1:5432")
     let user = env_get_or(env, "PG_USER", "nokyma")
@@ -416,7 +418,7 @@ fn main() -> String {{
     let _ = pg_exec(pg, "CREATE TABLE " + table + " (id TEXT PRIMARY KEY)", [])
 
     let failed = register(pg, true, table, "must_rollback")
-    let failed_rows = pg_query_doc(pg, "SELECT id FROM " + table + " WHERE id = $1", ["must_rollback"])
+    let failed_rows = pg_query_doc(pg, "SELECT id FROM " + table + " WHERE id = {{1}}", ["must_rollback"])
 
     let succeeded = register(pg, false, table, "must_commit")
     let success_rows = pg_query_doc(pg, "SELECT id FROM " + table + " WHERE id = $1", ["must_commit"])
