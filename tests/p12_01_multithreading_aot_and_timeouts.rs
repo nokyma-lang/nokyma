@@ -198,3 +198,60 @@ fn main() -> Int {{
         );
     }
 }
+
+
+#[test]
+fn p12_01_aot_joins_all_siblings_before_propagating_task_failure() {
+    let src = r#"
+task failing_worker() {
+    assert(false, "EXPECTED_TASK_FAILURE")
+}
+
+task sibling_worker() {
+    sleep_ms(80)
+    print("SIBLING_FINISHED")
+}
+
+fn main() -> Int {
+    spawn failing_worker()
+    spawn sibling_worker()
+    return 0
+}
+"#;
+
+    // Both VMs must surface the task failure; AOT must additionally prove that
+    // the sibling is joined before the first failure is propagated.
+    assert_runtime_err(src, "EXPECTED_TASK_FAILURE");
+
+    let tokens = lexer::tokenize(src).expect("tokenize");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    TypeChecker::new().check_program(&ast).expect("typecheck");
+    let mut ir = lower::LoweringContext::new().lower_program(&ast);
+    perceus::PerceusPass::transform_module(&mut ir);
+
+    let tmp_bin = std::env::temp_dir().join(format!(
+        "nokyma_p12_01_sibling_failure_join_{}",
+        std::process::id()
+    ));
+    codegen::compile_native_binary(&ir, &tmp_bin, None).expect("compile AOT");
+    let out = Command::new(&tmp_bin).output().expect("run AOT");
+    let _ = std::fs::remove_file(&tmp_bin);
+
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "AOT should propagate the spawned task failure: stdout={}, stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("SIBLING_FINISHED"),
+        "AOT propagated the first task failure before joining its sibling; stdout={stdout}"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("EXPECTED_TASK_FAILURE"),
+        "AOT lost the original task failure: stderr={stderr}"
+    );
+}
