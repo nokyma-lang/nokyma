@@ -91,14 +91,10 @@ fn main() -> Int {
     let _ = std::fs::remove_file(&tmp_bin);
 }
 
-
 #[test]
 fn p12_01_aot_joins_root_and_active_sync_scopes_before_early_return() {
     for (case, main_body) in [
-        (
-            "root",
-            "    spawn delayed_worker()\n    return 0",
-        ),
+        ("root", "    spawn delayed_worker()\n    return 0"),
         (
             "sync_return",
             "    sync {\n        spawn delayed_worker()\n        return 0\n    }",
@@ -124,7 +120,9 @@ fn main() -> Int {{
 
         let compiled = BytecodeCompiler::compile_module(&ir).expect("compile bytecode");
         let mut vm = BytecodeVm::new(compiled);
-        let vm_res = vm.execute_function("main", vec![]).expect("run bytecode VM");
+        let vm_res = vm
+            .execute_function("main", vec![])
+            .expect("run bytecode VM");
         assert!(
             matches!(vm_res, Value::Int(0)),
             "unexpected VM result for {case}: {:?}",
