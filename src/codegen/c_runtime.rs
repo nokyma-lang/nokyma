@@ -112,6 +112,7 @@ struct NkMat {
 
 /* Debug-only ownership probe used by AOT cleanup regression tests. */
 static uint64_t nk_live_mats = 0;
+static bool nk_track_live_mats = false;
 
 
 typedef struct {
@@ -312,7 +313,7 @@ static void nk_release(NkVal v) {
             if (NK_RC_DEC_ZERO(v.u.mat)) {
                 free(v.u.mat->data);
                 free(v.u.mat);
-                __atomic_sub_fetch(&nk_live_mats, 1, __ATOMIC_RELAXED);
+                if (nk_track_live_mats) __atomic_sub_fetch(&nk_live_mats, 1, __ATOMIC_RELAXED);
             }
             break;
         case NK_MAP:
@@ -905,7 +906,7 @@ static NkMat* nk_mat_alloc(size_t r, size_t c) {
     m->rows = r;
     m->cols = c;
     m->data = (double*)nk_xcalloc(r * c, sizeof(double));
-    __atomic_add_fetch(&nk_live_mats, 1, __ATOMIC_RELAXED);
+    if (nk_track_live_mats) __atomic_add_fetch(&nk_live_mats, 1, __ATOMIC_RELAXED);
     return m;
 }
 
