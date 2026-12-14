@@ -1789,7 +1789,10 @@ fn emit_general_fn(
             mangle_ident("arg", &p.name)
         );
     }
-    let _ = writeln!(code, "    NkCleanupFrame _cleanup_frame = {{ NULL, NULL }};");
+    let _ = writeln!(
+        code,
+        "    NkCleanupFrame _cleanup_frame = {{ NULL, NULL }};"
+    );
     let _ = writeln!(code, "    nk_cleanup_frame_push(&_cleanup_frame);");
     for loc in &all_locals {
         let slot = mangle_ident("_nk_cleanup_slot", loc);
