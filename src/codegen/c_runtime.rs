@@ -369,6 +369,30 @@ static void nk_cleanup_track(NkCleanupSlot* slot, NkVal* value) {
     if (nk_active_cleanup_frame != NULL) nk_active_cleanup_frame->slots = slot;
 }
 
+/* Move an owned temporary out of its cleanup slot before transferring it. */
+static inline NkVal nk_cleanup_take(NkCleanupSlot* slot) {
+    if (slot == NULL || slot->value == NULL) return nk_unit();
+    NkVal out = *slot->value;
+    *slot->value = nk_unit();
+    return out;
+}
+
+/* Release an owned temporary and clear its slot atomically from the emitter's perspective. */
+static inline void nk_cleanup_release(NkCleanupSlot* slot) {
+    nk_release(nk_cleanup_take(slot));
+}
+
+/* Normal function exit: release every tracked value except the returned value. */
+static void nk_cleanup_frame_release_except(NkCleanupFrame* frame, NkVal* except) {
+    for (NkCleanupSlot* slot = frame->slots; slot != NULL; slot = slot->next) {
+        if (slot->value != NULL && slot->value != except) {
+            NkVal owned = *slot->value;
+            *slot->value = nk_unit();
+            nk_release(owned);
+        }
+    }
+}
+
 static void nk_cleanup_frame_pop(void) {
     if (nk_active_cleanup_frame == NULL) return;
     NkCleanupFrame* frame = nk_active_cleanup_frame;
