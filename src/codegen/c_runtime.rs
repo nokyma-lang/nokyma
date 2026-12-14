@@ -110,6 +110,10 @@ struct NkMat {
     double* data;
 };
 
+/* Debug-only ownership probe used by AOT cleanup regression tests. */
+static uint64_t nk_live_mats = 0;
+
+
 typedef struct {
     uint8_t state; /* 0 = empty, 1 = occupied, 2 = tombstone */
     uint64_t hash;
@@ -308,6 +312,7 @@ static void nk_release(NkVal v) {
             if (NK_RC_DEC_ZERO(v.u.mat)) {
                 free(v.u.mat->data);
                 free(v.u.mat);
+                __atomic_sub_fetch(&nk_live_mats, 1, __ATOMIC_RELAXED);
             }
             break;
         case NK_MAP:
@@ -336,6 +341,55 @@ static void nk_release(NkVal v) {
             }
             break;
         default: break;
+    }
+}
+
+typedef struct NkCleanupSlot {
+    NkVal* value;
+    struct NkCleanupSlot* next;
+} NkCleanupSlot;
+
+typedef struct NkCleanupFrame {
+    NkCleanupSlot* slots;
+    struct NkCleanupFrame* prev;
+} NkCleanupFrame;
+
+static _Thread_local NkCleanupFrame* nk_active_cleanup_frame = NULL;
+
+static void nk_cleanup_frame_push(NkCleanupFrame* frame) {
+    frame->slots = NULL;
+    frame->prev = nk_active_cleanup_frame;
+    nk_active_cleanup_frame = frame;
+}
+
+static void nk_cleanup_track(NkCleanupSlot* slot, NkVal* value) {
+    slot->value = value;
+    slot->next = nk_active_cleanup_frame ? nk_active_cleanup_frame->slots : NULL;
+    if (nk_active_cleanup_frame != NULL) nk_active_cleanup_frame->slots = slot;
+}
+
+static void nk_cleanup_frame_pop(void) {
+    if (nk_active_cleanup_frame == NULL) return;
+    NkCleanupFrame* frame = nk_active_cleanup_frame;
+    nk_active_cleanup_frame = frame->prev;
+    frame->slots = NULL;
+    frame->prev = NULL;
+}
+
+/* Called before longjmp/exit while every registered C stack frame is still alive. */
+static void nk_cleanup_unwind_all(void) {
+    while (nk_active_cleanup_frame != NULL) {
+        NkCleanupFrame* frame = nk_active_cleanup_frame;
+        nk_active_cleanup_frame = frame->prev;
+        for (NkCleanupSlot* slot = frame->slots; slot != NULL; slot = slot->next) {
+            if (slot->value != NULL) {
+                NkVal owned = *slot->value;
+                *slot->value = nk_unit();
+                nk_release(owned);
+            }
+        }
+        frame->slots = NULL;
+        frame->prev = NULL;
     }
 }
 
@@ -532,6 +586,7 @@ static void nk_sync_abort_active(void) {
         char* child_err = nk_sync_join_collect(sc);
         free(child_err);
     }
+    nk_cleanup_unwind_all();
 }
 
 static void nk_sync_join_all(NkSyncScope* sc) {
@@ -850,6 +905,7 @@ static NkMat* nk_mat_alloc(size_t r, size_t c) {
     m->rows = r;
     m->cols = c;
     m->data = (double*)nk_xcalloc(r * c, sizeof(double));
+    __atomic_add_fetch(&nk_live_mats, 1, __ATOMIC_RELAXED);
     return m;
 }
 
