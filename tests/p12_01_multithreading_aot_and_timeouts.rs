@@ -461,10 +461,8 @@ fn main() -> Int {
     let mut ir = lower::LoweringContext::new().lower_program(&ast);
     perceus::PerceusPass::transform_module(&mut ir);
 
-    let tmp_bin = std::env::temp_dir().join(format!(
-        "nokyma_p12_01_task_cleanup_{}",
-        std::process::id()
-    ));
+    let tmp_bin =
+        std::env::temp_dir().join(format!("nokyma_p12_01_task_cleanup_{}", std::process::id()));
     codegen::compile_native_binary(&ir, &tmp_bin, None).expect("compile AOT");
     let out = Command::new(&tmp_bin)
         .env("NOKYMA_AOT_STATS", "1")
