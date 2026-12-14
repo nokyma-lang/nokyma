@@ -1478,7 +1478,8 @@ impl<'a> GeneralEmitter<'a> {
                 for a in args {
                     let v = self.emit_expr(a)?;
                     let t = self.fresh_tmp();
-                    let _ = writeln!(self.out, "    {} = {};", t, v);
+                    let owned = self.take_expr(&v);
+                    let _ = writeln!(self.out, "    {} = {};", t, owned);
                     evaled.push(t);
                 }
                 let target_c = if self.user_fns.contains(fname) {
