@@ -1335,6 +1335,10 @@ static inline bool nk_map_find_slot(const NkMap* m, NkVal key, uint64_t h, size_
 }
 
 static NkVal nk_std_map_set(NkVal mv, NkVal key, NkVal val) {
+    if (mv.tag != NK_MAP) {
+        nk_release(mv); nk_release(key); nk_release(val);
+        nk_trap_rt("Error de tipos en Map (esperaba Map)");
+    }
     NkMap* m = nk_map_ensure_unique(&mv);
     if (__builtin_expect((m->len + m->tombstones + 1) * 10 >= m->cap * 6, 0)) {
         size_t new_cap = (m->len * 2 >= m->cap) ? (m->cap * 2) : m->cap;
@@ -1402,7 +1406,10 @@ static NkVal nk_std_map_get(NkVal mv, NkVal key, NkVal def) {
 }
 
 static NkVal nk_std_map_has(NkVal mv, NkVal key) {
-    if (mv.tag != NK_MAP) nk_trap_rt("Error de tipos en map_has");
+    if (mv.tag != NK_MAP) {
+        nk_release(mv); nk_release(key);
+        nk_trap_rt("Error de tipos en map_has");
+    }
     uint64_t h = nk_hash_val(key);
     size_t slot = 0;
     bool found = nk_map_find_slot(mv.u.map, key, h, &slot);
@@ -1411,6 +1418,10 @@ static NkVal nk_std_map_has(NkVal mv, NkVal key) {
 }
 
 static NkVal nk_std_map_remove(NkVal mv, NkVal key) {
+    if (mv.tag != NK_MAP) {
+        nk_release(mv); nk_release(key);
+        nk_trap_rt("Error de tipos en Map (esperaba Map)");
+    }
     NkMap* m = nk_map_ensure_unique(&mv);
     uint64_t h = nk_hash_val(key);
     size_t slot = 0;
@@ -1426,7 +1437,10 @@ static NkVal nk_std_map_remove(NkVal mv, NkVal key) {
 }
 
 static NkVal nk_std_map_keys(NkVal mv) {
-    if (mv.tag != NK_MAP) nk_trap_rt("Error de tipos en map_keys");
+    if (mv.tag != NK_MAP) {
+        nk_release(mv);
+        nk_trap_rt("Error de tipos en map_keys");
+    }
     NkVal list = nk_list_new(0, NULL);
     for (size_t i = 0; i < mv.u.map->cap; i++) {
         if (mv.u.map->entries[i].state == 1) {
@@ -1438,7 +1452,10 @@ static NkVal nk_std_map_keys(NkVal mv) {
 }
 
 static NkVal nk_std_map_len(NkVal mv) {
-    if (mv.tag != NK_MAP) nk_trap_rt("Error de tipos en map_len");
+    if (mv.tag != NK_MAP) {
+        nk_release(mv);
+        nk_trap_rt("Error de tipos en map_len");
+    }
     int64_t n = (int64_t)mv.u.map->len;
     nk_release(mv);
     return nk_int(n);
