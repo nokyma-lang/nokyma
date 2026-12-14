@@ -1459,10 +1459,10 @@ impl<'a> GeneralEmitter<'a> {
                         arr_name,
                         evaled.len(),
                         evaled
-                        .iter()
-                        .map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t)))
-                        .collect::<Vec<_>>()
-                        .join(", ")
+            .iter()
+            .map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t)))
+            .collect::<Vec<_>>()
+            .join(", ")
                     );
                     let _ = writeln!(
                         self.out,
@@ -1547,10 +1547,10 @@ impl<'a> GeneralEmitter<'a> {
                         arr,
                         evaled.len(),
                         evaled
-                            .iter()
-                            .map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t)))
-                            .collect::<Vec<_>>()
-                            .join(", ")
+        .iter()
+        .map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t)))
+        .collect::<Vec<_>>()
+        .join(", ")
                     );
                     let _ = writeln!(
                         self.out,
