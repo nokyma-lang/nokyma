@@ -555,7 +555,8 @@ impl<'a> ScalarEmitter<'a> {
                     if *op == BinaryOp::And {
                         let _ = writeln!(self.out, "    if ({}) {{", l);
                         let r = self.emit_expr(right, vars);
-                        let _ = writeln!(self.out, "        {} = {};", res, r);
+                        let owned = self.take_expr(&r);
+                        let _ = writeln!(self.out, "        {} = {};", res, owned);
                         let _ = writeln!(self.out, "    }} else {{ {} = false; }}", res);
                     } else {
                         let _ = writeln!(self.out, "    if ({}) {{ {} = true; }} else {{", l, res);
@@ -913,6 +914,9 @@ struct GeneralEmitter<'a> {
     all_locals: &'a BTreeSet<String>,
     return_slot: Option<String>,
     tmp_seq: usize,
+    tmp_decls: &'a mut String,
+    tmp_tracks: &'a mut String,
+    tmp_names: HashSet<String>,
 }
 
 impl<'a> GeneralEmitter<'a> {
@@ -926,19 +930,33 @@ impl<'a> GeneralEmitter<'a> {
         format!("nk_str_immortal((NkStr*)&{})", sym)
     }
 
+    fn cleanup_slot_name(name: &str) -> String {
+        format!("_nk_cleanup_tmp_{}", name.trim_start_matches("_tmp_"))
+    }
+
     fn fresh_tmp(&mut self) -> String {
         let name = format!("_tmp_{}", self.tmp_seq);
         self.tmp_seq += 1;
-        let _ = writeln!(self.out, "    NkVal {} = nk_unit();", name);
+        let slot = Self::cleanup_slot_name(&name);
+        let _ = writeln!(self.tmp_decls, "    NkVal {} = nk_unit();", name);
+        let _ = writeln!(self.tmp_decls, "    NkCleanupSlot {} = {{ NULL, NULL }};", slot);
+        let _ = writeln!(self.tmp_tracks, "    nk_cleanup_track(&{}, &{});", slot, name);
+        self.tmp_names.insert(name.clone());
         name
     }
 
-    fn fresh_cleanup_tmp(&mut self) -> String {
-        let name = self.fresh_tmp();
-        let slot = mangle_ident("_nk_cleanup_ret", &name);
-        let _ = writeln!(self.out, "    NkCleanupSlot {} = {{ NULL, NULL }};", slot);
-        let _ = writeln!(self.out, "    nk_cleanup_track(&{}, &{});", slot, name);
-        name
+    fn fresh_cleanup_tmp(&mut self) -> String { self.fresh_tmp() }
+
+    fn take_expr(&self, value: &str) -> String {
+        if self.tmp_names.contains(value) {
+            format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(value))
+        } else { value.to_string() }
+    }
+
+    fn release_expr(&self, value: &str) -> String {
+        if self.tmp_names.contains(value) {
+            format!("nk_cleanup_release(&{})", Self::cleanup_slot_name(value))
+        } else { format!("nk_release({})", value) }
     }
 
     fn emit_join_scopes_from(&mut self, depth: usize) {
@@ -992,10 +1010,12 @@ impl<'a> GeneralEmitter<'a> {
             IrStmt::Let { name, value } => {
                 let val_c = self.emit_expr(value)?;
                 if name == "_" {
-                    let _ = writeln!(self.out, "    nk_release({});", val_c);
+                    let release = self.release_expr(&val_c);
+                    let _ = writeln!(self.out, "    {};", release);
                 } else {
                     let slot = mangle_ident("lv", name);
-                    let _ = writeln!(self.out, "    nk_assign(&{}, {});", slot, val_c);
+                    let owned = self.take_expr(&val_c);
+                    let _ = writeln!(self.out, "    nk_assign(&{}, {});", slot, owned);
                 }
                 if let Some(d) = dst {
                     let _ = writeln!(self.out, "    nk_assign(&{}, nk_unit());", d);
@@ -1004,7 +1024,8 @@ impl<'a> GeneralEmitter<'a> {
             IrStmt::Assign { target, value } => {
                 let val_c = self.emit_expr(value)?;
                 let slot = mangle_ident("lv", target);
-                let _ = writeln!(self.out, "    nk_assign(&{}, {});", slot, val_c);
+                let owned = self.take_expr(&val_c);
+                let _ = writeln!(self.out, "    nk_assign(&{}, {});", slot, owned);
                 if let Some(d) = dst {
                     let _ = writeln!(self.out, "    nk_assign(&{}, nk_unit());", d);
                 }
@@ -1012,7 +1033,8 @@ impl<'a> GeneralEmitter<'a> {
             IrStmt::ListPush { target, value } => {
                 let val_c = self.emit_expr(value)?;
                 let slot = mangle_ident("lv", target);
-                let _ = writeln!(self.out, "    nk_list_push(&{}, {});", slot, val_c);
+                let owned = self.take_expr(&val_c);
+                let _ = writeln!(self.out, "    nk_list_push(&{}, {});", slot, owned);
                 if let Some(d) = dst {
                     let _ = writeln!(self.out, "    nk_assign(&{}, nk_unit());", d);
                 }
@@ -1060,10 +1082,12 @@ impl<'a> GeneralEmitter<'a> {
                     .ok_or_else(|| "AOT emitter missing function return slot".to_string())?;
                 if let Some(e) = opt_e {
                     let v = self.emit_expr(e)?;
-                    let _ = writeln!(self.out, "    {} = {};", ret_tmp, v);
+                    let owned = self.take_expr(&v);
+                    let _ = writeln!(self.out, "    {} = {};", ret_tmp, owned);
                 }
                 self.emit_join_active_scopes();
                 self.emit_cleanup_locals(None);
+                let _ = writeln!(self.out, "    nk_cleanup_frame_release_except(&_cleanup_frame, &{});", ret_tmp);
                 let _ = writeln!(self.out, "    nk_cleanup_frame_pop();");
                 let _ = writeln!(self.out, "    nk_trace_pop();");
                 let _ = writeln!(self.out, "    return {};", ret_tmp);
@@ -1071,9 +1095,11 @@ impl<'a> GeneralEmitter<'a> {
             IrStmt::Expr(e) => {
                 let v = self.emit_expr(e)?;
                 if let Some(d) = dst {
-                    let _ = writeln!(self.out, "    nk_assign(&{}, {});", d, v);
+                    let owned = self.take_expr(&v);
+                    let _ = writeln!(self.out, "    nk_assign(&{}, {});", d, owned);
                 } else {
-                    let _ = writeln!(self.out, "    nk_release({});", v);
+                    let release = self.release_expr(&v);
+                    let _ = writeln!(self.out, "    {};", release);
                 }
             }
             IrStmt::Sync(body) => {
@@ -1171,7 +1197,8 @@ impl<'a> GeneralEmitter<'a> {
                     struct_ty, sp_var, struct_ty, struct_ty
                 );
                 for (i, t) in evaled.iter().enumerate() {
-                    let _ = writeln!(self.out, "    {}->a{} = {};", sp_var, i, t);
+                    let owned = self.take_expr(t);
+                    let _ = writeln!(self.out, "    {}->a{} = {};", sp_var, i, owned);
                 }
                 let _ = writeln!(self.out, "    pthread_t {};", pt_var);
                 let _ = writeln!(
@@ -1255,7 +1282,8 @@ impl<'a> GeneralEmitter<'a> {
             IrExpr::Unary { op, operand } => {
                 let sub = self.emit_expr(operand)?;
                 let tmp = self.fresh_tmp();
-                let _ = writeln!(self.out, "    {} = {};", tmp, sub);
+                let owned = self.take_expr(&sub);
+                let _ = writeln!(self.out, "    {} = {};", tmp, owned);
                 match op {
                     UnaryOp::Neg => Ok(format!(
                         "(({t}.tag == NK_FLOAT) ? nk_float(-{t}.u.f) : nk_int(-{t}.u.i))",
@@ -1289,17 +1317,19 @@ impl<'a> GeneralEmitter<'a> {
                 let r = self.emit_expr(right)?;
                 let lt = self.fresh_tmp();
                 let rt = self.fresh_tmp();
-                let _ = writeln!(self.out, "    {} = {}; {} = {};", lt, l, rt, r);
+                let left_owned = self.take_expr(&l);
+                let right_owned = self.take_expr(&r);
+                let _ = writeln!(self.out, "    {} = {}; {} = {};", lt, left_owned, rt, right_owned);
                 match op {
-                    BinaryOp::Add => Ok(format!("nk_add({}, {})", lt, rt)),
-                    BinaryOp::Sub => Ok(format!("nk_sub({}, {})", lt, rt)),
-                    BinaryOp::Mul => Ok(format!("nk_mul({}, {})", lt, rt)),
-                    BinaryOp::Div => Ok(format!("nk_div({}, {})", lt, rt)),
-                    BinaryOp::Mod => Ok(format!("nk_mod({}, {})", lt, rt)),
-                    BinaryOp::Gt => Ok(format!("nk_cmp_gt({}, {})", lt, rt)),
-                    BinaryOp::Lt => Ok(format!("nk_cmp_lt({}, {})", lt, rt)),
-                    BinaryOp::Gte => Ok(format!("nk_cmp_ge({}, {})", lt, rt)),
-                    BinaryOp::Lte => Ok(format!("nk_cmp_le({}, {})", lt, rt)),
+                    BinaryOp::Add => Ok(format!("nk_add(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
+                    BinaryOp::Sub => Ok(format!("nk_sub(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
+                    BinaryOp::Mul => Ok(format!("nk_mul(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
+                    BinaryOp::Div => Ok(format!("nk_div(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
+                    BinaryOp::Mod => Ok(format!("nk_mod(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
+                    BinaryOp::Gt => Ok(format!("nk_cmp_gt(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
+                    BinaryOp::Lt => Ok(format!("nk_cmp_lt(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
+                    BinaryOp::Gte => Ok(format!("nk_cmp_ge(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
+                    BinaryOp::Lte => Ok(format!("nk_cmp_le(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
                     BinaryOp::Eq | BinaryOp::Neq => {
                         let eq = self.fresh_tmp();
                         let inv = if *op == BinaryOp::Neq { "!" } else { "" };
@@ -1315,12 +1345,12 @@ impl<'a> GeneralEmitter<'a> {
             }
             IrExpr::FieldAccess { base, field } => {
                 let b = self.emit_expr(base)?;
-                Ok(format!("nk_field_get({}, {})", b, escape_c_str(field)))
+                Ok(format!("nk_field_get({}, {})", self.take_expr(&b), escape_c_str(field)))
             }
             IrExpr::Index { base, index } => {
                 let b = self.emit_expr(base)?;
                 let idx = self.emit_expr(index)?;
-                Ok(format!("nk_list_index({}, {})", b, idx))
+                Ok(format!("nk_list_index({}, {})", self.take_expr(&b), self.take_expr(&idx)))
             }
             IrExpr::ListLiteral(items) => {
                 let res = self.fresh_tmp();
@@ -1341,7 +1371,7 @@ impl<'a> GeneralEmitter<'a> {
                         "    NkVal {}[{}] = {{ {} }};",
                         arr_name,
                         evaled.len(),
-                        evaled.join(", ")
+                        evaled.iter().map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t))).collect::<Vec<_>>().join(", ")
                     );
                     let _ = writeln!(
                         self.out,
@@ -1368,7 +1398,7 @@ impl<'a> GeneralEmitter<'a> {
                         let v = self.emit_expr(fexpr)?;
                         let t = self.fresh_tmp();
                         let _ = writeln!(self.out, "    {} = {};", t, v);
-                        inits.push(format!("{{ {}, {} }}", escape_c_str(fname), t));
+                        inits.push(format!("{{ {}, nk_cleanup_take(&{}) }}", escape_c_str(fname), Self::cleanup_slot_name(&t)));
                     }
                     let arr = format!("_flds_{}", self.tmp_seq);
                     self.tmp_seq += 1;
@@ -1460,7 +1490,7 @@ impl<'a> GeneralEmitter<'a> {
                     "    {} = {}({});",
                     res,
                     target_c,
-                    evaled.join(", ")
+                    evaled.iter().map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t))).collect::<Vec<_>>().join(", ")
                 );
                 Ok(res)
             }
@@ -1488,7 +1518,8 @@ impl<'a> GeneralEmitter<'a> {
             IrExpr::Match { target, arms } => {
                 let scrut = self.fresh_tmp();
                 let tv = self.emit_expr(target)?;
-                let _ = writeln!(self.out, "    {} = {};", scrut, tv);
+                let owned = self.take_expr(&tv);
+                let _ = writeln!(self.out, "    {} = {};", scrut, owned);
                 let res = self.fresh_tmp();
 
                 for (idx, arm) in arms.iter().enumerate() {
@@ -1511,7 +1542,8 @@ impl<'a> GeneralEmitter<'a> {
                         "    }} else {{ fprintf(stderr, \"Match no exhaustivo\\n\"); exit(3); }}"
                     );
                 }
-                let _ = writeln!(self.out, "    nk_release({});", scrut);
+                let release = self.release_expr(&scrut);
+                let _ = writeln!(self.out, "    {};", release);
                 Ok(res)
             }
             IrExpr::Closure { fn_name, .. } => Err(format!(
@@ -1809,6 +1841,9 @@ fn emit_general_fn(
         );
     }
 
+    let tmp_insert_pos = code.len();
+    let mut tmp_decls = String::new();
+    let mut tmp_tracks = String::new();
     let mut emitter = GeneralEmitter {
         out: code,
         trampolines,
@@ -1822,12 +1857,19 @@ fn emit_general_fn(
         all_locals: &all_locals,
         return_slot: None,
         tmp_seq: 0,
+        tmp_decls: &mut tmp_decls,
+        tmp_tracks: &mut tmp_tracks,
+        tmp_names: HashSet::new(),
     };
     let ret_slot = emitter.fresh_cleanup_tmp();
     emitter.return_slot = Some(ret_slot.clone());
     emitter.emit_block(&f.body, Some(&ret_slot))?;
     emitter.emit_join_active_scopes();
     emitter.emit_cleanup_locals(None);
+    let _ = writeln!(emitter.out, "    nk_cleanup_frame_release_except(&_cleanup_frame, &{});", ret_slot);
+    drop(emitter);
+    tmp_decls.push_str(&tmp_tracks);
+    code.insert_str(tmp_insert_pos, &tmp_decls);
     let _ = writeln!(code, "    nk_cleanup_frame_pop();");
     let _ = writeln!(code, "    nk_trace_pop();");
     let _ = writeln!(code, "    return {};\n}}\n", ret_slot);
