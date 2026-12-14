@@ -944,18 +944,24 @@ impl<'a> GeneralEmitter<'a> {
         name
     }
 
-    fn fresh_cleanup_tmp(&mut self) -> String { self.fresh_tmp() }
+    fn fresh_cleanup_tmp(&mut self) -> String {
+        self.fresh_tmp()
+    }
 
     fn take_expr(&self, value: &str) -> String {
         if self.tmp_names.contains(value) {
             format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(value))
-        } else { value.to_string() }
+        } else {
+            value.to_string()
+        }
     }
 
     fn release_expr(&self, value: &str) -> String {
         if self.tmp_names.contains(value) {
             format!("nk_cleanup_release(&{})", Self::cleanup_slot_name(value))
-        } else { format!("nk_release({})", value) }
+        } else {
+            format!("nk_release({})", value)
+        }
     }
 
     fn emit_join_scopes_from(&mut self, depth: usize) {
@@ -1322,17 +1328,57 @@ impl<'a> GeneralEmitter<'a> {
                 let rt = self.fresh_tmp();
                 let left_owned = self.take_expr(&l);
                 let right_owned = self.take_expr(&r);
-                let _ = writeln!(self.out, "    {} = {}; {} = {};", lt, left_owned, rt, right_owned);
+                let _ = writeln!(
+                    self.out,
+                    "    {} = {}; {} = {};",
+                    lt, left_owned, rt, right_owned
+                );
                 match op {
-                    BinaryOp::Add => Ok(format!("nk_add(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
-                    BinaryOp::Sub => Ok(format!("nk_sub(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
-                    BinaryOp::Mul => Ok(format!("nk_mul(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
-                    BinaryOp::Div => Ok(format!("nk_div(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
-                    BinaryOp::Mod => Ok(format!("nk_mod(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
-                    BinaryOp::Gt => Ok(format!("nk_cmp_gt(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
-                    BinaryOp::Lt => Ok(format!("nk_cmp_lt(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
-                    BinaryOp::Gte => Ok(format!("nk_cmp_ge(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
-                    BinaryOp::Lte => Ok(format!("nk_cmp_le(nk_cleanup_take(&{}), nk_cleanup_take(&{}))", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt))),
+                    BinaryOp::Add => Ok(format!(
+                        "nk_add(nk_cleanup_take(&{}), nk_cleanup_take(&{}))",
+                        Self::cleanup_slot_name(&lt),
+                        Self::cleanup_slot_name(&rt)
+                    )),
+                    BinaryOp::Sub => Ok(format!(
+                        "nk_sub(nk_cleanup_take(&{}), nk_cleanup_take(&{}))",
+                        Self::cleanup_slot_name(&lt),
+                        Self::cleanup_slot_name(&rt)
+                    )),
+                    BinaryOp::Mul => Ok(format!(
+                        "nk_mul(nk_cleanup_take(&{}), nk_cleanup_take(&{}))",
+                        Self::cleanup_slot_name(&lt),
+                        Self::cleanup_slot_name(&rt)
+                    )),
+                    BinaryOp::Div => Ok(format!(
+                        "nk_div(nk_cleanup_take(&{}), nk_cleanup_take(&{}))",
+                        Self::cleanup_slot_name(&lt),
+                        Self::cleanup_slot_name(&rt)
+                    )),
+                    BinaryOp::Mod => Ok(format!(
+                        "nk_mod(nk_cleanup_take(&{}), nk_cleanup_take(&{}))",
+                        Self::cleanup_slot_name(&lt),
+                        Self::cleanup_slot_name(&rt)
+                    )),
+                    BinaryOp::Gt => Ok(format!(
+                        "nk_cmp_gt(nk_cleanup_take(&{}), nk_cleanup_take(&{}))",
+                        Self::cleanup_slot_name(&lt),
+                        Self::cleanup_slot_name(&rt)
+                    )),
+                    BinaryOp::Lt => Ok(format!(
+                        "nk_cmp_lt(nk_cleanup_take(&{}), nk_cleanup_take(&{}))",
+                        Self::cleanup_slot_name(&lt),
+                        Self::cleanup_slot_name(&rt)
+                    )),
+                    BinaryOp::Gte => Ok(format!(
+                        "nk_cmp_ge(nk_cleanup_take(&{}), nk_cleanup_take(&{}))",
+                        Self::cleanup_slot_name(&lt),
+                        Self::cleanup_slot_name(&rt)
+                    )),
+                    BinaryOp::Lte => Ok(format!(
+                        "nk_cmp_le(nk_cleanup_take(&{}), nk_cleanup_take(&{}))",
+                        Self::cleanup_slot_name(&lt),
+                        Self::cleanup_slot_name(&rt)
+                    )),
                     BinaryOp::Eq | BinaryOp::Neq => {
                         let eq = self.fresh_tmp();
                         let inv = if *op == BinaryOp::Neq { "!" } else { "" };
@@ -1341,7 +1387,12 @@ impl<'a> GeneralEmitter<'a> {
                             "    {} = nk_bool({}nk_val_eq({}, {}));",
                             eq, inv, lt, rt
                         );
-                        let _ = writeln!(self.out, "    nk_cleanup_release(&{}); nk_cleanup_release(&{});", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt));
+                        let _ = writeln!(
+                            self.out,
+                            "    nk_cleanup_release(&{}); nk_cleanup_release(&{});",
+                            Self::cleanup_slot_name(&lt),
+                            Self::cleanup_slot_name(&rt)
+                        );
                         Ok(eq)
                     }
                     _ => unreachable!(),
@@ -1849,6 +1900,8 @@ fn emit_general_fn(
         );
     }
 
+    // Generated temporaries must outlive nested C blocks: abort cleanup runs
+    // before longjmp while their owning function frame is still active.
     let tmp_insert_pos = code.len();
     let mut tmp_decls = String::new();
     let mut tmp_tracks = String::new();
@@ -1874,7 +1927,11 @@ fn emit_general_fn(
     emitter.emit_block(&f.body, Some(&ret_slot))?;
     emitter.emit_join_active_scopes();
     emitter.emit_cleanup_locals(None);
-    let _ = writeln!(emitter.out, "    nk_cleanup_frame_release_except(&_cleanup_frame, &{});", ret_slot);
+    let _ = writeln!(
+        emitter.out,
+        "    nk_cleanup_frame_release_except(&_cleanup_frame, &{});",
+        ret_slot
+    );
     drop(emitter);
     tmp_decls.push_str(&tmp_tracks);
     code.insert_str(tmp_insert_pos, &tmp_decls);
