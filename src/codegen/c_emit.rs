@@ -1140,7 +1140,7 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.trampolines, "    nk_task_jmp_active = false;");
                 let _ = writeln!(
                     self.trampolines,
-                    "    if (getenv(\\"NOKYMA_AOT_STATS\\") != NULL) fprintf(stderr, \\"[AOT-TASK-CLEANUP] live_mats=%llu\\\\n\\", (unsigned long long)__atomic_load_n(&nk_live_mats, __ATOMIC_RELAXED));"
+                    "    if (getenv(\"NOKYMA_AOT_STATS\") != NULL) fprintf(stderr, \"[AOT-TASK-CLEANUP] live_mats=%llu\\n\", (unsigned long long)__atomic_load_n(&nk_live_mats, __ATOMIC_RELAXED));"
                 );
                 let _ = writeln!(self.trampolines, "    const char* err = nk_task_err;");
                 let _ = writeln!(
