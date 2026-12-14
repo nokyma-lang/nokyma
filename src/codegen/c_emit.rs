@@ -1405,7 +1405,11 @@ impl<'a> GeneralEmitter<'a> {
             IrExpr::Index { base, index } => {
                 let b = self.emit_expr(base)?;
                 let idx = self.emit_expr(index)?;
-                Ok(format!("nk_list_index({}, {})", self.take_expr(&b), self.take_expr(&idx)))
+                Ok(format!(
+                    "nk_list_index({}, {})",
+                    self.take_expr(&b),
+                    self.take_expr(&idx)
+                ))
             }
             IrExpr::ListLiteral(items) => {
                 let res = self.fresh_tmp();
@@ -1427,7 +1431,11 @@ impl<'a> GeneralEmitter<'a> {
                         "    NkVal {}[{}] = {{ {} }};",
                         arr_name,
                         evaled.len(),
-                        evaled.iter().map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t))).collect::<Vec<_>>().join(", ")
+                        evaled
+                            .iter()
+                            .map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t)))
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     );
                     let _ = writeln!(
                         self.out,
@@ -1455,7 +1463,11 @@ impl<'a> GeneralEmitter<'a> {
                         let t = self.fresh_tmp();
                         let owned = self.take_expr(&v);
                         let _ = writeln!(self.out, "    {} = {};", t, owned);
-                        inits.push(format!("{{ {}, nk_cleanup_take(&{}) }}", escape_c_str(fname), Self::cleanup_slot_name(&t)));
+                        inits.push(format!(
+                            "{{ {}, nk_cleanup_take(&{}) }}",
+                            escape_c_str(fname),
+                            Self::cleanup_slot_name(&t)
+                        ));
                     }
                     let arr = format!("_flds_{}", self.tmp_seq);
                     self.tmp_seq += 1;
