@@ -938,8 +938,16 @@ impl<'a> GeneralEmitter<'a> {
         self.tmp_seq += 1;
         let slot = Self::cleanup_slot_name(&name);
         let _ = writeln!(self.tmp_decls, "    NkVal {} = nk_unit();", name);
-        let _ = writeln!(self.tmp_decls, "    NkCleanupSlot {} = {{ NULL, NULL }};", slot);
-        let _ = writeln!(self.tmp_tracks, "    nk_cleanup_track(&{}, &{});", slot, name);
+        let _ = writeln!(
+            self.tmp_decls,
+            "    NkCleanupSlot {} = {{ NULL, NULL }};",
+            slot
+        );
+        let _ = writeln!(
+            self.tmp_tracks,
+            "    nk_cleanup_track(&{}, &{});",
+            slot, name
+        );
         self.tmp_names.insert(name.clone());
         name
     }
@@ -1415,7 +1423,11 @@ impl<'a> GeneralEmitter<'a> {
             }
             IrExpr::FieldAccess { base, field } => {
                 let b = self.emit_expr(base)?;
-                Ok(format!("nk_field_get({}, {})", self.take_expr(&b), escape_c_str(field)))
+                Ok(format!(
+                    "nk_field_get({}, {})",
+                    self.take_expr(&b),
+                    escape_c_str(field)
+                ))
             }
             IrExpr::Index { base, index } => {
                 let b = self.emit_expr(base)?;
@@ -1447,10 +1459,10 @@ impl<'a> GeneralEmitter<'a> {
                         arr_name,
                         evaled.len(),
                         evaled
-                            .iter()
-                            .map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t)))
-                            .collect::<Vec<_>>()
-                            .join(", ")
+                        .iter()
+                        .map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                     );
                     let _ = writeln!(
                         self.out,
