@@ -932,6 +932,14 @@ impl<'a> GeneralEmitter<'a> {
         name
     }
 
+    fn fresh_cleanup_tmp(&mut self) -> String {
+        let name = self.fresh_tmp();
+        let slot = mangle_ident("_nk_cleanup_ret", &name);
+        let _ = writeln!(self.out, "    NkCleanupSlot {} = {{ NULL, NULL }};", slot);
+        let _ = writeln!(self.out, "    nk_cleanup_track(&{}, &{});", slot, name);
+        name
+    }
+
     fn emit_join_scopes_from(&mut self, depth: usize) {
         for scope in self.sync_stack[depth..].iter().rev() {
             let _ = writeln!(self.out, "    nk_sync_join_all(&{});", scope);
@@ -1045,7 +1053,7 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.out, "    continue;");
             }
             IrStmt::Return(opt_e) => {
-                let ret_tmp = self.fresh_tmp();
+                let ret_tmp = self.fresh_cleanup_tmp();
                 if let Some(e) = opt_e {
                     let v = self.emit_expr(e)?;
                     let _ = writeln!(self.out, "    {} = {};", ret_tmp, v);
@@ -1806,7 +1814,7 @@ fn emit_general_fn(
         all_locals: &all_locals,
         tmp_seq: 0,
     };
-    let ret_slot = emitter.fresh_tmp();
+    let ret_slot = emitter.fresh_cleanup_tmp();
     emitter.emit_block(&f.body, Some(&ret_slot))?;
     emitter.emit_join_active_scopes();
     emitter.emit_cleanup_locals(None);
