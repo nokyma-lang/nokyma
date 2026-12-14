@@ -1093,7 +1093,11 @@ impl<'a> GeneralEmitter<'a> {
                 }
                 self.emit_join_active_scopes();
                 self.emit_cleanup_locals(None);
-                let _ = writeln!(self.out, "    nk_cleanup_frame_release_except(&_cleanup_frame, &{});", ret_tmp);
+                let _ = writeln!(
+                    self.out,
+                    "    nk_cleanup_frame_release_except(&_cleanup_frame, &{});",
+                    ret_tmp
+                );
                 let _ = writeln!(self.out, "    nk_cleanup_frame_pop();");
                 let _ = writeln!(self.out, "    nk_trace_pop();");
                 let _ = writeln!(self.out, "    return {};", ret_tmp);
