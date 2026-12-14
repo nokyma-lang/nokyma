@@ -831,7 +831,10 @@ static NkVal nk_list_new(size_t count, const NkVal* elems) {
 }
 
 static void nk_list_push(NkVal* target, NkVal elem) {
-    if (target->tag != NK_LIST) nk_trap_rt("Error de tipos en nk_list_push (esperaba List)");
+    if (target->tag != NK_LIST) {
+        nk_release(elem);
+        nk_trap_rt("Error de tipos en nk_list_push (esperaba List)");
+    }
     NkList* l = target->u.list;
     if (__atomic_load_n(&l->rc, __ATOMIC_ACQUIRE) > 1) {
         size_t new_cap = (l->len + 1) * 2;
@@ -1372,8 +1375,11 @@ static NkVal nk_std_map_set(NkVal mv, NkVal key, NkVal val) {
         }
         idx = (idx + 1) & mask;
     }
+    nk_release(mv);
+    nk_release(key);
+    nk_release(val);
     nk_trap_rt("NkMap table full after rehash");
-    return mv;
+    return nk_unit();
 }
 
 static NkVal nk_std_map_get_checked(NkVal mv, NkVal key, bool* found_out) {
