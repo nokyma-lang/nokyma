@@ -911,6 +911,7 @@ struct GeneralEmitter<'a> {
     user_fns: &'a HashSet<String>,
     stdlib_map: &'a HashMap<&'static str, &'static str>,
     all_locals: &'a BTreeSet<String>,
+    return_slot: Option<String>,
     tmp_seq: usize,
 }
 
@@ -929,6 +930,14 @@ impl<'a> GeneralEmitter<'a> {
         let name = format!("_tmp_{}", self.tmp_seq);
         self.tmp_seq += 1;
         let _ = writeln!(self.out, "    NkVal {} = nk_unit();", name);
+        name
+    }
+
+    fn fresh_cleanup_tmp(&mut self) -> String {
+        let name = self.fresh_tmp();
+        let slot = mangle_ident("_nk_cleanup_ret", &name);
+        let _ = writeln!(self.out, "    NkCleanupSlot {} = {{ NULL, NULL }};", slot);
+        let _ = writeln!(self.out, "    nk_cleanup_track(&{}, &{});", slot, name);
         name
     }
 
@@ -1045,13 +1054,17 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.out, "    continue;");
             }
             IrStmt::Return(opt_e) => {
-                let ret_tmp = self.fresh_tmp();
+                let ret_tmp = self
+                    .return_slot
+                    .clone()
+                    .ok_or_else(|| "AOT emitter missing function return slot".to_string())?;
                 if let Some(e) = opt_e {
                     let v = self.emit_expr(e)?;
                     let _ = writeln!(self.out, "    {} = {};", ret_tmp, v);
                 }
                 self.emit_join_active_scopes();
                 self.emit_cleanup_locals(None);
+                let _ = writeln!(self.out, "    nk_cleanup_frame_pop();");
                 let _ = writeln!(self.out, "    nk_trace_pop();");
                 let _ = writeln!(self.out, "    return {};", ret_tmp);
             }
@@ -1137,6 +1150,10 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.trampolines, "        nk_release(r);");
                 let _ = writeln!(self.trampolines, "    }}");
                 let _ = writeln!(self.trampolines, "    nk_task_jmp_active = false;");
+                let _ = writeln!(
+                    self.trampolines,
+                    "    if (getenv(\"NOKYMA_AOT_STATS\") != NULL) fprintf(stderr, \"[AOT-TASK-CLEANUP] live_mats=%llu\\n\", (unsigned long long)__atomic_load_n(&nk_live_mats, __ATOMIC_RELAXED));"
+                );
                 let _ = writeln!(self.trampolines, "    const char* err = nk_task_err;");
                 let _ = writeln!(
                     self.trampolines,
@@ -1635,6 +1652,7 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
     // 3. Punto de entrada nativo C11 `int main(void)`
     code.push_str(
         r#"int main(void) {
+    nk_track_live_mats = getenv("NOKYMA_AOT_STATS") != NULL;
     NkVal res = nk_fn_main();
     if (getenv("NOKYMA_AOT_STATS") != NULL) {
         fprintf(stderr, "[AOT-PERCEUS] in_place_reuses=%llu\n", (unsigned long long)nk_in_place_reuses);
@@ -1775,6 +1793,21 @@ fn emit_general_fn(
             mangle_ident("arg", &p.name)
         );
     }
+    let _ = writeln!(
+        code,
+        "    NkCleanupFrame _cleanup_frame = {{ NULL, NULL }};"
+    );
+    let _ = writeln!(code, "    nk_cleanup_frame_push(&_cleanup_frame);");
+    for loc in &all_locals {
+        let slot = mangle_ident("_nk_cleanup_slot", loc);
+        let _ = writeln!(code, "    NkCleanupSlot {} = {{ NULL, NULL }};", slot);
+        let _ = writeln!(
+            code,
+            "    nk_cleanup_track(&{}, &{});",
+            slot,
+            mangle_ident("lv", loc)
+        );
+    }
 
     let mut emitter = GeneralEmitter {
         out: code,
@@ -1787,12 +1820,15 @@ fn emit_general_fn(
         user_fns,
         stdlib_map,
         all_locals: &all_locals,
+        return_slot: None,
         tmp_seq: 0,
     };
-    let ret_slot = emitter.fresh_tmp();
+    let ret_slot = emitter.fresh_cleanup_tmp();
+    emitter.return_slot = Some(ret_slot.clone());
     emitter.emit_block(&f.body, Some(&ret_slot))?;
     emitter.emit_join_active_scopes();
     emitter.emit_cleanup_locals(None);
+    let _ = writeln!(code, "    nk_cleanup_frame_pop();");
     let _ = writeln!(code, "    nk_trace_pop();");
     let _ = writeln!(code, "    return {};\n}}\n", ret_slot);
     Ok(())

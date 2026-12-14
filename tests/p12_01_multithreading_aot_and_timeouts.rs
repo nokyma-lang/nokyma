@@ -439,3 +439,51 @@ fn main() -> Int {{
         );
     }
 }
+
+#[test]
+fn p12_01_aot_releases_live_task_locals_before_propagating_assertion() {
+    let src = r#"
+task failing_worker() {
+    let matrix = matrix_zeros(32, 32)
+    assert(false, "TASK_LOCAL_CLEANUP_FAILURE")
+    let rows = matrix_rows(matrix)
+    print(to_string(rows))
+}
+
+fn main() -> Int {
+    spawn failing_worker()
+    return 0
+}
+"#;
+    let tokens = lexer::tokenize(src).expect("tokenize");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    TypeChecker::new().check_program(&ast).expect("typecheck");
+    let mut ir = lower::LoweringContext::new().lower_program(&ast);
+    perceus::PerceusPass::transform_module(&mut ir);
+
+    let tmp_bin =
+        std::env::temp_dir().join(format!("nokyma_p12_01_task_cleanup_{}", std::process::id()));
+    codegen::compile_native_binary(&ir, &tmp_bin, None).expect("compile AOT");
+    let out = Command::new(&tmp_bin)
+        .env("NOKYMA_AOT_STATS", "1")
+        .output()
+        .expect("run AOT");
+    let _ = std::fs::remove_file(&tmp_bin);
+
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "AOT should preserve the worker assertion failure: stdout={}, stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("TASK_LOCAL_CLEANUP_FAILURE"),
+        "AOT lost the original task failure: stderr={stderr}"
+    );
+    assert!(
+        stderr.contains("[AOT-TASK-CLEANUP] live_mats=0"),
+        "AOT leaked the matrix owned by the aborted task: stderr={stderr}"
+    );
+}
