@@ -1040,10 +1040,11 @@ impl<'a> GeneralEmitter<'a> {
             }
             IrStmt::Assert { condition, message } => {
                 let cond_c = self.emit_expr(condition)?;
+                let owned_cond = self.take_expr(&cond_c);
                 let _ = writeln!(
                     self.out,
                     "    nk_assert(({}).u.b, {});",
-                    cond_c,
+                    owned_cond,
                     escape_c_str(message)
                 );
                 if let Some(d) = dst {
