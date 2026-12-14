@@ -1052,6 +1052,7 @@ impl<'a> GeneralEmitter<'a> {
                 }
                 self.emit_join_active_scopes();
                 self.emit_cleanup_locals(None);
+                let _ = writeln!(self.out, "    nk_cleanup_frame_pop();");
                 let _ = writeln!(self.out, "    nk_trace_pop();");
                 let _ = writeln!(self.out, "    return {};", ret_tmp);
             }
@@ -1137,6 +1138,10 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.trampolines, "        nk_release(r);");
                 let _ = writeln!(self.trampolines, "    }}");
                 let _ = writeln!(self.trampolines, "    nk_task_jmp_active = false;");
+                let _ = writeln!(
+                    self.trampolines,
+                    "    if (getenv(\\"NOKYMA_AOT_STATS\\") != NULL) fprintf(stderr, \\"[AOT-TASK-CLEANUP] live_mats=%llu\\\\n\\", (unsigned long long)__atomic_load_n(&nk_live_mats, __ATOMIC_RELAXED));"
+                );
                 let _ = writeln!(self.trampolines, "    const char* err = nk_task_err;");
                 let _ = writeln!(
                     self.trampolines,
@@ -1775,6 +1780,18 @@ fn emit_general_fn(
             mangle_ident("arg", &p.name)
         );
     }
+    let _ = writeln!(code, "    NkCleanupFrame _cleanup_frame = {{ NULL, NULL }};");
+    let _ = writeln!(code, "    nk_cleanup_frame_push(&_cleanup_frame);");
+    for loc in &all_locals {
+        let slot = mangle_ident("_nk_cleanup_slot", loc);
+        let _ = writeln!(code, "    NkCleanupSlot {} = {{ NULL, NULL }};", slot);
+        let _ = writeln!(
+            code,
+            "    nk_cleanup_track(&{}, &{});",
+            slot,
+            mangle_ident("lv", loc)
+        );
+    }
 
     let mut emitter = GeneralEmitter {
         out: code,
@@ -1793,6 +1810,7 @@ fn emit_general_fn(
     emitter.emit_block(&f.body, Some(&ret_slot))?;
     emitter.emit_join_active_scopes();
     emitter.emit_cleanup_locals(None);
+    let _ = writeln!(code, "    nk_cleanup_frame_pop();");
     let _ = writeln!(code, "    nk_trace_pop();");
     let _ = writeln!(code, "    return {};\n}}\n", ret_slot);
     Ok(())
