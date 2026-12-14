@@ -1207,6 +1207,11 @@ impl<'a> GeneralEmitter<'a> {
                     "    {}* {} = ({}*)malloc(sizeof({}));",
                     struct_ty, sp_var, struct_ty, struct_ty
                 );
+                let _ = writeln!(
+                    self.out,
+                    "    if ({} == NULL) nk_trap_rt(\"Out of memory allocating task arguments\");",
+                    sp_var
+                );
                 for (i, t) in evaled.iter().enumerate() {
                     let owned = self.take_expr(t);
                     let _ = writeln!(self.out, "    {}->a{} = {};", sp_var, i, owned);
@@ -1214,9 +1219,15 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.out, "    pthread_t {};", pt_var);
                 let _ = writeln!(
                     self.out,
-                    "    if (pthread_create(&{}, NULL, {}, {}) != 0) {{ fprintf(stderr, \"pthread_create failed\\n\"); exit(3); }}",
+                    "    if (pthread_create(&{}, NULL, {}, {}) != 0) {{",
                     pt_var, tramp_fn, sp_var
                 );
+                for i in 0..evaled.len() {
+                    let _ = writeln!(self.out, "        nk_release({}->a{});", sp_var, i);
+                }
+                let _ = writeln!(self.out, "        free({});", sp_var);
+                let _ = writeln!(self.out, "        nk_trap_rt(\"pthread_create failed\");");
+                let _ = writeln!(self.out, "    }}");
                 if let Some(scope_var) = self.sync_stack.last() {
                     let _ = writeln!(self.out, "    nk_sync_push(&{}, {});", scope_var, pt_var);
                 } else {
