@@ -1519,7 +1519,11 @@ impl<'a> GeneralEmitter<'a> {
                         "    NkVal {}[{}] = {{ {} }};",
                         arr,
                         evaled.len(),
-                        evaled.iter().map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t))).collect::<Vec<_>>().join(", ")
+                        evaled
+                            .iter()
+                            .map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t)))
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     );
                     let _ = writeln!(
                         self.out,
@@ -1561,7 +1565,11 @@ impl<'a> GeneralEmitter<'a> {
                     "    {} = {}({});",
                     res,
                     target_c,
-                    evaled.iter().map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t))).collect::<Vec<_>>().join(", ")
+                    evaled
+                            .iter()
+                            .map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t)))
+                            .collect::<Vec<_>>()
+                            .join(", ")
                 );
                 Ok(res)
             }
