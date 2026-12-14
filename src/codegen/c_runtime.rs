@@ -756,6 +756,8 @@ static NkVal nk_add(NkVal a, NkVal b) {
         NkVal v; v.tag = NK_STR; v.u.s = s;
         return v;
     }
+    nk_release(a);
+    nk_release(b);
     nk_trap_rt("Error de tipos en nk_add");
 }
 
@@ -861,11 +863,15 @@ static NkVal nk_list_index(NkVal base, NkVal idx) {
         return res;
     }
     if (base.tag != NK_LIST || idx.tag != NK_INT) {
+        nk_release(base);
+        nk_release(idx);
         nk_trap_rt("Error de tipos en indexación (esperaba List[Int] o Map[String])");
     }
     if (idx.u.i < 0 || (size_t)idx.u.i >= base.u.list->len) {
         fprintf(stderr, "Índice de lista fuera de rango: %lld\n", (long long)idx.u.i);
-        exit(3);
+        nk_release(base);
+        nk_release(idx);
+        nk_trap_rt("Índice de lista fuera de rango");
     }
     NkVal item = nk_retain(base.u.list->items[idx.u.i]);
     nk_release(base);
@@ -900,7 +906,8 @@ static NkVal nk_field_get(NkVal base, const char* field) {
         }
     }
     fprintf(stderr, "Campo '%s' no encontrado\n", field);
-    exit(3);
+    nk_release(base);
+    nk_trap_rt("Campo no encontrado");
 }
 
 static inline NkVal nk_enum_new(const char* enum_name, const char* variant, size_t argc, const NkVal* args) {
@@ -1366,7 +1373,11 @@ static NkVal nk_std_map_set(NkVal mv, NkVal key, NkVal val) {
 }
 
 static NkVal nk_std_map_get_checked(NkVal mv, NkVal key, bool* found_out) {
-    if (__builtin_expect(mv.tag != NK_MAP, 0)) nk_trap_rt("Error de tipos en map_get");
+    if (__builtin_expect(mv.tag != NK_MAP, 0)) {
+        nk_release(mv);
+        nk_release(key);
+        nk_trap_rt("Error de tipos en map_get");
+    }
     uint64_t h = nk_hash_val(key);
     size_t slot = 0;
     if (nk_map_find_slot(mv.u.map, key, h, &slot)) {
