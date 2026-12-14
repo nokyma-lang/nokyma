@@ -911,6 +911,7 @@ struct GeneralEmitter<'a> {
     user_fns: &'a HashSet<String>,
     stdlib_map: &'a HashMap<&'static str, &'static str>,
     all_locals: &'a BTreeSet<String>,
+    return_slot: Option<String>,
     tmp_seq: usize,
 }
 
@@ -1053,7 +1054,10 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.out, "    continue;");
             }
             IrStmt::Return(opt_e) => {
-                let ret_tmp = self.fresh_cleanup_tmp();
+                let ret_tmp = self
+                    .return_slot
+                    .clone()
+                    .ok_or_else(|| "AOT emitter missing function return slot".to_string())?;
                 if let Some(e) = opt_e {
                     let v = self.emit_expr(e)?;
                     let _ = writeln!(self.out, "    {} = {};", ret_tmp, v);
@@ -1816,9 +1820,11 @@ fn emit_general_fn(
         user_fns,
         stdlib_map,
         all_locals: &all_locals,
+        return_slot: None,
         tmp_seq: 0,
     };
     let ret_slot = emitter.fresh_cleanup_tmp();
+    emitter.return_slot = Some(ret_slot.clone());
     emitter.emit_block(&f.body, Some(&ret_slot))?;
     emitter.emit_join_active_scopes();
     emitter.emit_cleanup_locals(None);
