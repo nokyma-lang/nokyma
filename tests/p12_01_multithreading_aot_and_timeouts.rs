@@ -493,7 +493,11 @@ fn p12_01_aot_releases_temporary_arguments_before_runtime_trap() {
     let src = r#"
 task failing_worker() {
     let result = matrix_add(
-        matrix_zeros(32, 32),
+        if true {
+            matrix_zeros(32, 32)
+        } else {
+            matrix_zeros(32, 32)
+        },
         matrix_zeros(1 / 0, 32)
     )
     print(to_string(result))
