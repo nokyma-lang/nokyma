@@ -555,8 +555,7 @@ impl<'a> ScalarEmitter<'a> {
                     if *op == BinaryOp::And {
                         let _ = writeln!(self.out, "    if ({}) {{", l);
                         let r = self.emit_expr(right, vars);
-                        let owned = self.take_expr(&r);
-                        let _ = writeln!(self.out, "        {} = {};", res, owned);
+                        let _ = writeln!(self.out, "        {} = {};", res, r);
                         let _ = writeln!(self.out, "    }} else {{ {} = false; }}", res);
                     } else {
                         let _ = writeln!(self.out, "    if ({}) {{ {} = true; }} else {{", l, res);
@@ -1138,7 +1137,8 @@ impl<'a> GeneralEmitter<'a> {
                 for a in args {
                     let v = self.emit_expr(a)?;
                     let t = self.fresh_tmp();
-                    let _ = writeln!(self.out, "    {} = {};", t, v);
+                    let owned = self.take_expr(&v);
+                    let _ = writeln!(self.out, "    {} = {};", t, owned);
                     evaled.push(t);
                 }
 
@@ -1241,9 +1241,11 @@ impl<'a> GeneralEmitter<'a> {
                     let cmp = self.fresh_tmp();
                     let _ = writeln!(
                         self.out,
-                        "    {} = nk_bool(nk_val_eq({}, {})); nk_release({});",
-                        cmp, scrutinee, tmp, tmp
+                        "    {} = nk_bool(nk_val_eq({}, {}));",
+                        cmp, scrutinee, tmp
                     );
+                    let release = self.release_expr(&tmp);
+                    let _ = writeln!(self.out, "    {};", release);
                     format!("({}).u.b", cmp)
                 } else {
                     format!("nk_val_eq({}, {})", scrutinee, lit_c)
@@ -1335,9 +1337,10 @@ impl<'a> GeneralEmitter<'a> {
                         let inv = if *op == BinaryOp::Neq { "!" } else { "" };
                         let _ = writeln!(
                             self.out,
-                            "    {} = nk_bool({}nk_val_eq({}, {})); nk_release({}); nk_release({});",
-                            eq, inv, lt, rt, lt, rt
+                            "    {} = nk_bool({}nk_val_eq({}, {}));",
+                            eq, inv, lt, rt
                         );
+                        let _ = writeln!(self.out, "    nk_cleanup_release(&{}); nk_cleanup_release(&{});", Self::cleanup_slot_name(&lt), Self::cleanup_slot_name(&rt));
                         Ok(eq)
                     }
                     _ => unreachable!(),
@@ -1361,7 +1364,8 @@ impl<'a> GeneralEmitter<'a> {
                     for it in items {
                         let v = self.emit_expr(it)?;
                         let t = self.fresh_tmp();
-                        let _ = writeln!(self.out, "    {} = {};", t, v);
+                        let owned = self.take_expr(&v);
+                        let _ = writeln!(self.out, "    {} = {};", t, owned);
                         evaled.push(t);
                     }
                     let arr_name = format!("_arr_{}", self.tmp_seq);
@@ -1397,7 +1401,8 @@ impl<'a> GeneralEmitter<'a> {
                     for (fname, fexpr) in fields {
                         let v = self.emit_expr(fexpr)?;
                         let t = self.fresh_tmp();
-                        let _ = writeln!(self.out, "    {} = {};", t, v);
+                        let owned = self.take_expr(&v);
+                        let _ = writeln!(self.out, "    {} = {};", t, owned);
                         inits.push(format!("{{ {}, nk_cleanup_take(&{}) }}", escape_c_str(fname), Self::cleanup_slot_name(&t)));
                     }
                     let arr = format!("_flds_{}", self.tmp_seq);
@@ -1439,7 +1444,8 @@ impl<'a> GeneralEmitter<'a> {
                     for a in args {
                         let v = self.emit_expr(a)?;
                         let t = self.fresh_tmp();
-                        let _ = writeln!(self.out, "    {} = {};", t, v);
+                        let owned = self.take_expr(&v);
+                        let _ = writeln!(self.out, "    {} = {};", t, owned);
                         evaled.push(t);
                     }
                     let arr = format!("_eargs_{}", self.tmp_seq);
@@ -1449,7 +1455,7 @@ impl<'a> GeneralEmitter<'a> {
                         "    NkVal {}[{}] = {{ {} }};",
                         arr,
                         evaled.len(),
-                        evaled.join(", ")
+                        evaled.iter().map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t))).collect::<Vec<_>>().join(", ")
                     );
                     let _ = writeln!(
                         self.out,
