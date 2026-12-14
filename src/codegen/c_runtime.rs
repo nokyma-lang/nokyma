@@ -369,6 +369,30 @@ static void nk_cleanup_track(NkCleanupSlot* slot, NkVal* value) {
     if (nk_active_cleanup_frame != NULL) nk_active_cleanup_frame->slots = slot;
 }
 
+/* Move an owned temporary out of its cleanup slot before transferring it. */
+static inline NkVal nk_cleanup_take(NkCleanupSlot* slot) {
+    if (slot == NULL || slot->value == NULL) return nk_unit();
+    NkVal out = *slot->value;
+    *slot->value = nk_unit();
+    return out;
+}
+
+/* Release an owned temporary and clear its slot atomically from the emitter's perspective. */
+static inline void nk_cleanup_release(NkCleanupSlot* slot) {
+    nk_release(nk_cleanup_take(slot));
+}
+
+/* Normal function exit: release every tracked value except the returned value. */
+static void nk_cleanup_frame_release_except(NkCleanupFrame* frame, NkVal* except) {
+    for (NkCleanupSlot* slot = frame->slots; slot != NULL; slot = slot->next) {
+        if (slot->value != NULL && slot->value != except) {
+            NkVal owned = *slot->value;
+            *slot->value = nk_unit();
+            nk_release(owned);
+        }
+    }
+}
+
 static void nk_cleanup_frame_pop(void) {
     if (nk_active_cleanup_frame == NULL) return;
     NkCleanupFrame* frame = nk_active_cleanup_frame;
@@ -732,6 +756,8 @@ static NkVal nk_add(NkVal a, NkVal b) {
         NkVal v; v.tag = NK_STR; v.u.s = s;
         return v;
     }
+    nk_release(a);
+    nk_release(b);
     nk_trap_rt("Error de tipos en nk_add");
 }
 
@@ -805,7 +831,10 @@ static NkVal nk_list_new(size_t count, const NkVal* elems) {
 }
 
 static void nk_list_push(NkVal* target, NkVal elem) {
-    if (target->tag != NK_LIST) nk_trap_rt("Error de tipos en nk_list_push (esperaba List)");
+    if (target->tag != NK_LIST) {
+        nk_release(elem);
+        nk_trap_rt("Error de tipos en nk_list_push (esperaba List)");
+    }
     NkList* l = target->u.list;
     if (__atomic_load_n(&l->rc, __ATOMIC_ACQUIRE) > 1) {
         size_t new_cap = (l->len + 1) * 2;
@@ -837,11 +866,15 @@ static NkVal nk_list_index(NkVal base, NkVal idx) {
         return res;
     }
     if (base.tag != NK_LIST || idx.tag != NK_INT) {
+        nk_release(base);
+        nk_release(idx);
         nk_trap_rt("Error de tipos en indexación (esperaba List[Int] o Map[String])");
     }
     if (idx.u.i < 0 || (size_t)idx.u.i >= base.u.list->len) {
         fprintf(stderr, "Índice de lista fuera de rango: %lld\n", (long long)idx.u.i);
-        exit(3);
+        nk_release(base);
+        nk_release(idx);
+        nk_trap_rt("Índice de lista fuera de rango");
     }
     NkVal item = nk_retain(base.u.list->items[idx.u.i]);
     nk_release(base);
@@ -876,7 +909,8 @@ static NkVal nk_field_get(NkVal base, const char* field) {
         }
     }
     fprintf(stderr, "Campo '%s' no encontrado\n", field);
-    exit(3);
+    nk_release(base);
+    nk_trap_rt("Campo no encontrado");
 }
 
 static inline NkVal nk_enum_new(const char* enum_name, const char* variant, size_t argc, const NkVal* args) {
@@ -1304,6 +1338,10 @@ static inline bool nk_map_find_slot(const NkMap* m, NkVal key, uint64_t h, size_
 }
 
 static NkVal nk_std_map_set(NkVal mv, NkVal key, NkVal val) {
+    if (mv.tag != NK_MAP) {
+        nk_release(mv); nk_release(key); nk_release(val);
+        nk_trap_rt("Error de tipos en Map (esperaba Map)");
+    }
     NkMap* m = nk_map_ensure_unique(&mv);
     if (__builtin_expect((m->len + m->tombstones + 1) * 10 >= m->cap * 6, 0)) {
         size_t new_cap = (m->len * 2 >= m->cap) ? (m->cap * 2) : m->cap;
@@ -1337,12 +1375,19 @@ static NkVal nk_std_map_set(NkVal mv, NkVal key, NkVal val) {
         }
         idx = (idx + 1) & mask;
     }
+    nk_release(mv);
+    nk_release(key);
+    nk_release(val);
     nk_trap_rt("NkMap table full after rehash");
-    return mv;
+    return nk_unit();
 }
 
 static NkVal nk_std_map_get_checked(NkVal mv, NkVal key, bool* found_out) {
-    if (__builtin_expect(mv.tag != NK_MAP, 0)) nk_trap_rt("Error de tipos en map_get");
+    if (__builtin_expect(mv.tag != NK_MAP, 0)) {
+        nk_release(mv);
+        nk_release(key);
+        nk_trap_rt("Error de tipos en map_get");
+    }
     uint64_t h = nk_hash_val(key);
     size_t slot = 0;
     if (nk_map_find_slot(mv.u.map, key, h, &slot)) {
@@ -1357,6 +1402,12 @@ static NkVal nk_std_map_get_checked(NkVal mv, NkVal key, bool* found_out) {
 }
 
 static NkVal nk_std_map_get(NkVal mv, NkVal key, NkVal def) {
+    if (mv.tag != NK_MAP) {
+        nk_release(mv);
+        nk_release(key);
+        nk_release(def);
+        nk_trap_rt("Error de tipos en map_get");
+    }
     bool found = false;
     NkVal res = nk_std_map_get_checked(mv, key, &found);
     if (found) {
@@ -1367,7 +1418,10 @@ static NkVal nk_std_map_get(NkVal mv, NkVal key, NkVal def) {
 }
 
 static NkVal nk_std_map_has(NkVal mv, NkVal key) {
-    if (mv.tag != NK_MAP) nk_trap_rt("Error de tipos en map_has");
+    if (mv.tag != NK_MAP) {
+        nk_release(mv); nk_release(key);
+        nk_trap_rt("Error de tipos en map_has");
+    }
     uint64_t h = nk_hash_val(key);
     size_t slot = 0;
     bool found = nk_map_find_slot(mv.u.map, key, h, &slot);
@@ -1376,6 +1430,10 @@ static NkVal nk_std_map_has(NkVal mv, NkVal key) {
 }
 
 static NkVal nk_std_map_remove(NkVal mv, NkVal key) {
+    if (mv.tag != NK_MAP) {
+        nk_release(mv); nk_release(key);
+        nk_trap_rt("Error de tipos en Map (esperaba Map)");
+    }
     NkMap* m = nk_map_ensure_unique(&mv);
     uint64_t h = nk_hash_val(key);
     size_t slot = 0;
@@ -1391,7 +1449,10 @@ static NkVal nk_std_map_remove(NkVal mv, NkVal key) {
 }
 
 static NkVal nk_std_map_keys(NkVal mv) {
-    if (mv.tag != NK_MAP) nk_trap_rt("Error de tipos en map_keys");
+    if (mv.tag != NK_MAP) {
+        nk_release(mv);
+        nk_trap_rt("Error de tipos en map_keys");
+    }
     NkVal list = nk_list_new(0, NULL);
     for (size_t i = 0; i < mv.u.map->cap; i++) {
         if (mv.u.map->entries[i].state == 1) {
@@ -1403,7 +1464,10 @@ static NkVal nk_std_map_keys(NkVal mv) {
 }
 
 static NkVal nk_std_map_len(NkVal mv) {
-    if (mv.tag != NK_MAP) nk_trap_rt("Error de tipos en map_len");
+    if (mv.tag != NK_MAP) {
+        nk_release(mv);
+        nk_trap_rt("Error de tipos en map_len");
+    }
     int64_t n = (int64_t)mv.u.map->len;
     nk_release(mv);
     return nk_int(n);

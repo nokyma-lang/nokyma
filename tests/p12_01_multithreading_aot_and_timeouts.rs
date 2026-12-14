@@ -487,3 +487,58 @@ fn main() -> Int {
         "AOT leaked the matrix owned by the aborted task: stderr={stderr}"
     );
 }
+
+#[test]
+fn p12_01_aot_releases_temporary_arguments_before_runtime_trap() {
+    let src = r#"
+task failing_worker() {
+    let result = matrix_add(
+        if true {
+            matrix_zeros(32, 32)
+        } else {
+            matrix_zeros(32, 32)
+        },
+        matrix_zeros(1 / 0, 32)
+    )
+    print(to_string(result))
+}
+
+fn main() -> Int {
+    spawn failing_worker()
+    return 0
+}
+"#;
+    let tokens = lexer::tokenize(src).expect("tokenize");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    TypeChecker::new().check_program(&ast).expect("typecheck");
+    let mut ir = lower::LoweringContext::new().lower_program(&ast);
+    perceus::PerceusPass::transform_module(&mut ir);
+
+    let tmp_bin = std::env::temp_dir().join(format!(
+        "nokyma_p12_01_temp_arg_trap_{}",
+        std::process::id()
+    ));
+    codegen::compile_native_binary(&ir, &tmp_bin, None).expect("compile AOT");
+    let out = Command::new(&tmp_bin)
+        .env("NOKYMA_AOT_STATS", "1")
+        .output()
+        .expect("run AOT");
+    let _ = std::fs::remove_file(&tmp_bin);
+
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "AOT should propagate the worker runtime trap: stdout={}, stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("División por cero"),
+        "AOT lost the original runtime trap: stderr={stderr}"
+    );
+    assert!(
+        stderr.contains("[AOT-TASK-CLEANUP] live_mats=0"),
+        "AOT leaked the first matrix temporary while evaluating the second argument: stderr={stderr}"
+    );
+}
