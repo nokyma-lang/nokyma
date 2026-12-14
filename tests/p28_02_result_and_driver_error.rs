@@ -97,8 +97,8 @@ fn main() -> Int {
     let mut ir = lower::LoweringContext::new().lower_program(&ast);
     perceus::PerceusPass::transform_module(&mut ir);
     let c = nokymac::codegen::emit_c11_program(&ir).expect("C11 emission");
-    assert!(c.contains("nk_enum_new(\\"ChannelRecvOutcome\\", \\"Received\\""));
-    assert!(c.contains("nk_enum_new(\\"ChannelSendOutcome\\", \\"Sent\\""));
+    assert!(c.contains("nk_enum_new(\"ChannelRecvOutcome\", \"Received\""));
+    assert!(c.contains("nk_enum_new(\"ChannelSendOutcome\", \"Sent\""));
 }
 
 #[test]
