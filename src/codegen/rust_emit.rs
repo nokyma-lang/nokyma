@@ -517,7 +517,7 @@ impl RustEmitter {
         self.line("");
     }
 
-    /// Emit the predeclared result ADTs required by std/result.nk.
+    /// Emit predeclared ADTs that must be available to generated Rust programs.
     /// User declarations shadow builtins, matching the semantic environment.
     fn emit_required_builtin_types(&mut self) {
         let generic_params: HashMap<String, Vec<String>> = crate::stdlib::builtin_enum_generics()
@@ -526,8 +526,14 @@ impl RustEmitter {
             .collect();
 
         for (name, variants) in crate::stdlib::builtin_enums() {
-            if !matches!(name, "Result" | "ErrorKind" | "DriverError")
-                || self.enum_names.contains(name)
+            if !matches!(
+                name,
+                "Result"
+                    | "ErrorKind"
+                    | "DriverError"
+                    | "ChannelSendOutcome"
+                    | "ChannelRecvOutcome"
+            ) || self.enum_names.contains(name)
             {
                 continue;
             }

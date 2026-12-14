@@ -53,6 +53,55 @@ fn expect_string(v: Value, expected: &str) {
 }
 
 #[test]
+fn builtin_channel_outcomes_are_generic_and_available_to_all_backends() {
+    let src = r#"
+fn receive(flag: Bool) -> ChannelRecvOutcome[Int] {
+    if flag {
+        return ChannelRecvOutcome::Received(42)
+    }
+    return ChannelRecvOutcome::Cancelled
+}
+
+fn send_outcome(flag: Bool) -> ChannelSendOutcome {
+    if flag {
+        return ChannelSendOutcome::Sent
+    }
+    return ChannelSendOutcome::Cancelled
+}
+
+fn main() -> Int {
+    let sent = match send_outcome(true) {
+        ChannelSendOutcome::Sent => 1,
+        ChannelSendOutcome::Cancelled => 0
+    }
+    let timed_out: ChannelRecvOutcome[Int] = ChannelRecvOutcome::TimedOut
+    let received = match receive(true) {
+        ChannelRecvOutcome::Received(value) => value + sent,
+        ChannelRecvOutcome::Cancelled => 0,
+        ChannelRecvOutcome::TimedOut => 0 - 1
+    }
+    return received
+}
+"#;
+    assert!(matches!(run_both_vms(src), Value::Int(43)));
+
+    let tokens = lexer::tokenize(src).expect("tokenize");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    TypeChecker::new().check_program(&ast).expect("typecheck");
+
+    let rust = nokymac::codegen::emit_rust_source(&ast).expect("Rust emission");
+    assert!(rust.contains("pub enum ChannelSendOutcome {"));
+    assert!(rust.contains("pub enum ChannelRecvOutcome<T> {"));
+    assert!(rust.contains("Received(T),"));
+
+    let mut ir = lower::LoweringContext::new().lower_program(&ast);
+    perceus::PerceusPass::transform_module(&mut ir);
+    let c = nokymac::codegen::emit_c11_program(&ir).expect("C11 emission");
+    assert!(c.contains("nk_enum_new(\"ChannelRecvOutcome\", \"Received\""));
+    assert!(c.contains("nk_enum_new(\"ChannelSendOutcome\", \"Sent\""));
+}
+
+#[test]
 fn builtin_generic_result_is_available_without_declaration() {
     let src = r#"
 fn parse(raw: String) -> Result[Int, String] {
