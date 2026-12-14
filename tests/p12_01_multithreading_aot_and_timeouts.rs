@@ -440,7 +440,6 @@ fn main() -> Int {{
     }
 }
 
-
 #[test]
 fn p12_01_aot_releases_live_task_locals_before_propagating_assertion() {
     let src = r#"
