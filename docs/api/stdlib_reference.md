@@ -31,6 +31,8 @@
 ## 2. Tipos Suma Predeclarados (ADTs sin Excepciones)
 
 - **`Result[T, E]`** = `Ok(T) | Err(E)`
+- **`ChannelSendOutcome`** = `Sent | Cancelled`
+- **`ChannelRecvOutcome[T]`** = `Received(T) | Cancelled | TimedOut`
 - **`ErrorKind`** = `Timeout | Unavailable | AuthFailed | PermissionDenied | NotFound | InvalidInput | Conflict | ResourceExhausted | Malformed | AmbiguousWrite | Internal`
 - **`DriverError`** = `Failure(ErrorKind, String)`
 - **`EnvelopeResult`** = `Verified(String, Int, String) | Rejected(String)`
