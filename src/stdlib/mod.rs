@@ -96,7 +96,10 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
 /// Un programa de usuario puede redeclarar cualquiera de estos tipos; su declaración
 /// ensombrece (shadowing) la predeclarada, incluidos sus parámetros genéricos.
 pub fn builtin_enum_generics() -> Vec<(&'static str, Vec<String>)> {
-    vec![("Result", vec!["T".into(), "E".into()])]
+    vec![
+        ("Result", vec!["T".into(), "E".into()]),
+        ("ChannelRecvOutcome", vec!["T".into()]),
+    ]
 }
 
 /// Tipos suma (ADTs) predeclarados en la plataforma Nokyma para manejo seguro sin excepciones.
@@ -113,6 +116,37 @@ pub fn builtin_enums() -> Vec<(&'static str, Vec<Variant>)> {
                 Variant {
                     name: "Err".into(),
                     parameters: vec![t_simple("E")],
+                },
+            ],
+        ),
+        // Fase 28 (#111): outcomes explícitos para operaciones cancelables de canal.
+        (
+            "ChannelSendOutcome",
+            vec![
+                Variant {
+                    name: "Sent".into(),
+                    parameters: vec![],
+                },
+                Variant {
+                    name: "Cancelled".into(),
+                    parameters: vec![],
+                },
+            ],
+        ),
+        (
+            "ChannelRecvOutcome",
+            vec![
+                Variant {
+                    name: "Received".into(),
+                    parameters: vec![t_simple("T")],
+                },
+                Variant {
+                    name: "Cancelled".into(),
+                    parameters: vec![],
+                },
+                Variant {
+                    name: "TimedOut".into(),
+                    parameters: vec![],
                 },
             ],
         ),
