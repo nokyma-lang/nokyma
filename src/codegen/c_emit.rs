@@ -1622,7 +1622,7 @@ impl<'a> GeneralEmitter<'a> {
                 if !arms.is_empty() {
                     let _ = writeln!(
                         self.out,
-                        "    }} else {{ fprintf(stderr, \"Match no exhaustivo\\n\"); exit(3); }}"
+                        "    }} else {{ nk_trap_rt(\"Match no exhaustivo\"); }}"
                     );
                 }
                 let release = self.release_expr(&scrut);
