@@ -1648,6 +1648,7 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
     // 3. Punto de entrada nativo C11 `int main(void)`
     code.push_str(
         r#"int main(void) {
+    nk_track_live_mats = getenv("NOKYMA_AOT_STATS") != NULL;
     NkVal res = nk_fn_main();
     if (getenv("NOKYMA_AOT_STATS") != NULL) {
         fprintf(stderr, "[AOT-PERCEUS] in_place_reuses=%llu\n", (unsigned long long)nk_in_place_reuses);
