@@ -1402,6 +1402,12 @@ static NkVal nk_std_map_get_checked(NkVal mv, NkVal key, bool* found_out) {
 }
 
 static NkVal nk_std_map_get(NkVal mv, NkVal key, NkVal def) {
+    if (mv.tag != NK_MAP) {
+        nk_release(mv);
+        nk_release(key);
+        nk_release(def);
+        nk_trap_rt("Error de tipos en map_get");
+    }
     bool found = false;
     NkVal res = nk_std_map_get_checked(mv, key, &found);
     if (found) {
