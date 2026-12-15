@@ -585,7 +585,10 @@ mod task_outcome_tests {
     fn task(outcome: TaskOutcome) -> TaskHandle {
         let cancellation = CancellationToken::new_root();
         let handle = thread::spawn(move || outcome);
-        TaskHandle { handle, cancellation }
+        TaskHandle {
+            handle,
+            cancellation,
+        }
     }
 
     #[test]
