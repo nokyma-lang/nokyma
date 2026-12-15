@@ -407,6 +407,36 @@ struct ChanInner {
     cap: Option<usize>,
 }
 
+struct ChannelWake {
+    inner: Arc<ChanInner>,
+}
+
+impl CancelWake for ChannelWake {
+    fn wake(&self) {
+        // Taking the resource mutex closes the check-to-wait race: a waiter
+        // either observes cancellation before sleeping or is notified after
+        // Condvar::wait atomically releases this mutex.
+        let _queue = self
+            .inner
+            .queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.inner.not_empty.notify_all();
+        self.inner.not_full.notify_all();
+    }
+}
+
+pub(crate) enum ChannelSendOutcome {
+    Sent,
+    Cancelled,
+}
+
+pub(crate) enum ChannelRecvOutcome {
+    Received(Value),
+    Cancelled,
+    TimedOut,
+}
+
 /// Canal Share-Nothing tipado y thread-safe (unbounded o bounded con backpressure y timeout).
 #[derive(Clone)]
 pub struct ChannelHandle {
@@ -433,6 +463,114 @@ impl ChannelHandle {
                 not_full: Condvar::new(),
                 cap: Some(cap.max(1)),
             }),
+        }
+    }
+
+    pub(crate) fn send_cancelable(
+        &self,
+        val: Value,
+        cancellation: &CancellationToken,
+    ) -> Result<ChannelSendOutcome, String> {
+        let wake = Arc::new(ChannelWake {
+            inner: Arc::clone(&self.inner),
+        });
+        let _registration = cancellation.register_wake(wake);
+        let mut queue = self
+            .inner
+            .queue
+            .lock()
+            .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+
+        if let Some(cap) = self.inner.cap {
+            while queue.len() >= cap {
+                if cancellation.is_cancelled() {
+                    return Ok(ChannelSendOutcome::Cancelled);
+                }
+                queue = self
+                    .inner
+                    .not_full
+                    .wait(queue)
+                    .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+            }
+        }
+
+        // This check is the send/cancel linearization point while holding the
+        // channel mutex. Once it passes, enqueue wins and returns Sent.
+        if cancellation.is_cancelled() {
+            return Ok(ChannelSendOutcome::Cancelled);
+        }
+        queue.push_back(val);
+        self.inner.not_empty.notify_one();
+        Ok(ChannelSendOutcome::Sent)
+    }
+
+    pub(crate) fn recv_cancelable(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<ChannelRecvOutcome, String> {
+        let wake = Arc::new(ChannelWake {
+            inner: Arc::clone(&self.inner),
+        });
+        let _registration = cancellation.register_wake(wake);
+        let mut queue = self
+            .inner
+            .queue
+            .lock()
+            .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+
+        loop {
+            if cancellation.is_cancelled() {
+                return Ok(ChannelRecvOutcome::Cancelled);
+            }
+            if let Some(value) = queue.pop_front() {
+                self.inner.not_full.notify_one();
+                return Ok(ChannelRecvOutcome::Received(value));
+            }
+            queue = self
+                .inner
+                .not_empty
+                .wait(queue)
+                .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+        }
+    }
+
+    pub(crate) fn recv_timeout_cancelable(
+        &self,
+        timeout_ms: u64,
+        cancellation: &CancellationToken,
+    ) -> Result<ChannelRecvOutcome, String> {
+        let wake = Arc::new(ChannelWake {
+            inner: Arc::clone(&self.inner),
+        });
+        let _registration = cancellation.register_wake(wake);
+        let mut queue = self
+            .inner
+            .queue
+            .lock()
+            .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+
+        loop {
+            if cancellation.is_cancelled() {
+                return Ok(ChannelRecvOutcome::Cancelled);
+            }
+            if let Some(value) = queue.pop_front() {
+                self.inner.not_full.notify_one();
+                return Ok(ChannelRecvOutcome::Received(value));
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return Ok(ChannelRecvOutcome::TimedOut);
+            }
+            let (guard, wait_result) = self
+                .inner
+                .not_empty
+                .wait_timeout(queue, deadline - now)
+                .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+            queue = guard;
+            if wait_result.timed_out() && queue.is_empty() && !cancellation.is_cancelled() {
+                return Ok(ChannelRecvOutcome::TimedOut);
+            }
         }
     }
 
@@ -713,6 +851,123 @@ pub(crate) fn join_all(handles: Vec<TaskHandle>) -> Result<JoinSummary, Executio
         Err(ExecutionError::Runtime(error))
     } else {
         Ok(summary)
+    }
+}
+
+#[cfg(test)]
+mod cancelable_channel_tests {
+    use super::{
+        CancellationToken, ChannelHandle, ChannelRecvOutcome, ChannelSendOutcome, Value,
+    };
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+    use std::time::Duration;
+
+    #[test]
+    fn cancelled_send_does_not_enqueue_or_consume_existing_queue_capacity() {
+        let channel = ChannelHandle::bounded(1);
+        channel.send(Value::Int(1)).unwrap();
+        let token = CancellationToken::new_root();
+        token.cancel();
+
+        let outcome = channel.send_cancelable(Value::Int(2), &token).unwrap();
+
+        assert!(matches!(outcome, ChannelSendOutcome::Cancelled));
+        assert!(matches!(channel.recv().unwrap(), Value::Int(1)));
+    }
+
+    #[test]
+    fn cancelled_receive_leaves_queued_message_untouched() {
+        let channel = ChannelHandle::new();
+        channel.send(Value::Int(7)).unwrap();
+        let token = CancellationToken::new_root();
+        token.cancel();
+
+        let outcome = channel.recv_cancelable(&token).unwrap();
+
+        assert!(matches!(outcome, ChannelRecvOutcome::Cancelled));
+        assert!(matches!(channel.recv().unwrap(), Value::Int(7)));
+    }
+
+    #[test]
+    fn cancellation_wakes_a_blocked_receiver() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        let child_token = token.child();
+        let started = Arc::new(Barrier::new(2));
+        let thread_started = Arc::clone(&started);
+        let worker_channel = channel.clone();
+        let worker = thread::spawn(move || {
+            thread_started.wait();
+            worker_channel.recv_cancelable(&child_token).unwrap()
+        });
+
+        started.wait();
+        thread::sleep(Duration::from_millis(10));
+        token.cancel();
+
+        assert!(matches!(
+            worker.join().unwrap(),
+            ChannelRecvOutcome::Cancelled
+        ));
+    }
+
+    #[test]
+    fn cancellation_wakes_a_sender_blocked_by_backpressure() {
+        let channel = ChannelHandle::bounded(1);
+        channel.send(Value::Int(1)).unwrap();
+        let token = CancellationToken::new_root();
+        let child_token = token.child();
+        let started = Arc::new(Barrier::new(2));
+        let thread_started = Arc::clone(&started);
+        let worker_channel = channel.clone();
+        let worker = thread::spawn(move || {
+            thread_started.wait();
+            worker_channel
+                .send_cancelable(Value::Int(2), &child_token)
+                .unwrap()
+        });
+
+        started.wait();
+        thread::sleep(Duration::from_millis(10));
+        token.cancel();
+
+        assert!(matches!(
+            worker.join().unwrap(),
+            ChannelSendOutcome::Cancelled
+        ));
+        assert!(matches!(channel.recv().unwrap(), Value::Int(1)));
+    }
+
+    #[test]
+    fn cancelable_receive_distinguishes_timeout_from_cancellation() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        assert!(matches!(
+            channel.recv_timeout_cancelable(1, &token).unwrap(),
+            ChannelRecvOutcome::TimedOut
+        ));
+
+        token.cancel();
+        assert!(matches!(
+            channel.recv_timeout_cancelable(100, &token).unwrap(),
+            ChannelRecvOutcome::Cancelled
+        ));
+    }
+
+    #[test]
+    fn message_arriving_before_timeout_is_received() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        let sender = channel.clone();
+        let worker = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(5));
+            sender.send(Value::Int(9)).unwrap();
+        });
+
+        let outcome = channel.recv_timeout_cancelable(500, &token).unwrap();
+        worker.join().unwrap();
+        assert!(matches!(outcome, ChannelRecvOutcome::Received(Value::Int(9))));
     }
 }
 
