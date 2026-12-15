@@ -86,10 +86,12 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         is_task: true,
         body: vec![
             IrStmt::Expr(call("send", vec![var("ready"), int(1)])),
-            IrStmt::Expr(if operation == "send_cancelable" {
-                call(operation, vec![var("channel"), int(2)])
-            } else {
-                call(operation, vec![var("channel")])
+            IrStmt::Expr(match operation {
+                "send_cancelable" => call(operation, vec![var("channel"), int(2)]),
+                "recv_timeout_cancelable" => {
+                    call(operation, vec![var("channel"), int(500)])
+                }
+                _ => call(operation, vec![var("channel")]),
             }),
             IrStmt::Expr(call("print", vec![string("cancelled-worker-continued")])),
         ],
@@ -177,4 +179,9 @@ fn aot_parent_failure_wakes_cancelable_bounded_sender() {
 #[test]
 fn aot_parent_failure_wakes_cancelable_receiver() {
     aot_cancelable_channel_waiter_is_woken("recv_cancelable", false);
+}
+
+#[test]
+fn aot_parent_failure_wakes_cancelable_timed_receiver() {
+    aot_cancelable_channel_waiter_is_woken("recv_timeout_cancelable", false);
 }
