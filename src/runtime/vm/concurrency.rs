@@ -501,27 +501,85 @@ fn collect_block_vars(stmts: &[IrStmt], out: &mut HashMap<String, bool>) {
     }
 }
 
-/// Espera a todos los hilos de un bloque `sync` (concurrencia estructurada) sin dejar huérfanos.
-pub(crate) fn join_all(handles: Vec<JoinHandle<Result<(), String>>>) -> Result<(), String> {
-    let mut first_err: Option<String> = None;
-    for handle in handles {
-        match handle.join() {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                if first_err.is_none() {
-                    first_err = Some(e);
+/// Internal execution control; cancellation is not encoded as a runtime string error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ExecutionError {
+    Runtime(String),
+    Cancelled,
+}
+
+impl From<String> for ExecutionError {
+    fn from(value: String) -> Self {
+        Self::Runtime(value)
+    }
+}
+
+impl From<&str> for ExecutionError {
+    fn from(value: &str) -> Self {
+        Self::Runtime(value.to_string())
+    }
+}
+
+impl ExecutionError {
+    pub(crate) fn into_public_result<T>(self) -> Result<T, String> {
+        match self {
+            Self::Runtime(message) => Err(message),
+            Self::Cancelled => Err("Ejecución cancelada".to_string()),
+        }
+    }
+}
+
+/// Internal outcome of a spawned task, distinct from a recoverable language Result.
+#[derive(Debug)]
+pub(crate) enum TaskOutcome {
+    Completed,
+    Failed(String),
+    Cancelled,
+}
+
+pub(crate) struct TaskHandle {
+    pub(crate) handle: JoinHandle<TaskOutcome>,
+    pub(crate) cancellation: CancellationToken,
+}
+
+impl TaskHandle {
+    pub(crate) fn cancel(&self) {
+        self.cancellation.cancel();
+    }
+}
+
+pub(crate) fn cancel_all(handles: &[TaskHandle]) {
+    for task in handles {
+        task.cancel();
+    }
+}
+
+/// Joins every task. A real failure takes precedence over secondary cancellation.
+pub(crate) fn join_all(handles: Vec<TaskHandle>) -> Result<(), ExecutionError> {
+    let mut first_failure: Option<String> = None;
+    let mut was_cancelled = false;
+    for task in handles {
+        match task.handle.join() {
+            Ok(TaskOutcome::Completed) => {}
+            Ok(TaskOutcome::Cancelled) => was_cancelled = true,
+            Ok(TaskOutcome::Failed(error)) => {
+                if first_failure.is_none() {
+                    first_failure = Some(error);
                 }
             }
             Err(_) => {
-                if first_err.is_none() {
-                    first_err = Some("Pánico inesperado en hilo concurrente (spawn)".into());
+                if first_failure.is_none() {
+                    first_failure = Some("Pánico inesperado en hilo concurrente (spawn)".into());
                 }
             }
         }
     }
-    match first_err {
-        Some(e) => Err(e),
-        None => Ok(()),
+    if let Some(error) = first_failure {
+        Err(ExecutionError::Runtime(error))
+    } else if was_cancelled {
+        Err(ExecutionError::Cancelled)
+    } else {
+        Ok(())
     }
 }
 
