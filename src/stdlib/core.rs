@@ -533,6 +533,26 @@ mod cancelable_dispatch_tests {
     }
 
     #[test]
+    fn cancelable_timeout_dispatch_forwards_cancelled_context() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        token.cancel();
+
+        let result = try_call_cancelable(
+            "recv_timeout_cancelable",
+            vec![Value::Channel(channel), Value::Int(100)],
+            &token,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert!(matches!(
+            result_variant(result, "ChannelRecvOutcome"),
+            Value::String(variant) if variant == "Cancelled"
+        ));
+    }
+
+    #[test]
     fn cancelable_timeout_dispatch_rejects_negative_timeout() {
         let channel = ChannelHandle::new();
         let token = CancellationToken::new_root();
