@@ -15,10 +15,21 @@ pub(crate) struct CancellationToken {
     node: Arc<CancellationNode>,
 }
 
+/// A cancellation wakeup synchronizes with its resource mutex before notifying.
+pub(crate) trait CancelWake: Send + Sync {
+    fn wake(&self);
+}
+
+/// Keeps a wake target alive only for the lifetime of one blocking wait.
+pub(crate) struct WakeRegistration {
+    _wake: Arc<dyn CancelWake>,
+}
+
 #[derive(Debug)]
 struct CancellationNode {
     cancelled: std::sync::atomic::AtomicBool,
     children: Mutex<Vec<std::sync::Weak<CancellationNode>>>,
+    waiters: Mutex<Vec<std::sync::Weak<dyn CancelWake>>>,
 }
 
 impl CancellationToken {
@@ -28,6 +39,7 @@ impl CancellationToken {
             node: Arc::new(CancellationNode {
                 cancelled: std::sync::atomic::AtomicBool::new(false),
                 children: Mutex::new(Vec::new()),
+                waiters: Mutex::new(Vec::new()),
             }),
         }
     }
@@ -38,6 +50,7 @@ impl CancellationToken {
         let child = Arc::new(CancellationNode {
             cancelled: std::sync::atomic::AtomicBool::new(false),
             children: Mutex::new(Vec::new()),
+            waiters: Mutex::new(Vec::new()),
         });
         let mut children = self
             .node
@@ -59,6 +72,23 @@ impl CancellationToken {
         Self { node: child }
     }
 
+    /// Register before acquiring the resource mutex. The caller must then
+    /// recheck cancellation and its wait predicate under that mutex before wait.
+    pub(crate) fn register_wake(&self, wake: Arc<dyn CancelWake>) -> WakeRegistration {
+        let mut waiters = self.node.waiters.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        waiters.retain(|entry| entry.strong_count() > 0);
+        let already_cancelled = self.node.cancelled.load(std::sync::atomic::Ordering::Acquire);
+        if !already_cancelled {
+            waiters.push(Arc::downgrade(&wake));
+        }
+        drop(waiters);
+        if already_cancelled {
+            wake.wake();
+        }
+        WakeRegistration { _wake: wake }
+    }
+
     #[allow(dead_code)]
     pub(crate) fn cancel(&self) {
         self.node.cancel_tree();
@@ -73,6 +103,19 @@ impl CancellationToken {
 }
 
 impl CancellationNode {
+    fn wake_waiters(&self) {
+        let targets = {
+            let mut waiters = self.waiters.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            waiters.retain(|entry| entry.strong_count() > 0);
+            waiters.iter().filter_map(std::sync::Weak::upgrade).collect::<Vec<_>>()
+        };
+        // Do not invoke wake targets while holding the token registry lock.
+        for target in targets {
+            target.wake();
+        }
+    }
+
     fn live_children(&self) -> Vec<Arc<CancellationNode>> {
         let mut children = self
             .children
@@ -91,12 +134,14 @@ impl CancellationNode {
         // its children; stopping here would let this traversal finish too early.
         self.cancelled
             .store(true, std::sync::atomic::Ordering::Release);
+        self.wake_waiters();
 
         // Walk iteratively: deeply nested task trees must not consume call stack.
         let mut pending = self.live_children();
         while let Some(node) = pending.pop() {
             node.cancelled
                 .store(true, std::sync::atomic::Ordering::Release);
+            node.wake_waiters();
             pending.extend(node.live_children());
         }
     }
@@ -107,6 +152,67 @@ mod cancellation_tests {
     use super::CancellationToken;
     use std::sync::{Arc, Barrier, Mutex};
     use std::thread;
+
+    struct CountingWake(std::sync::atomic::AtomicUsize);
+
+    impl super::CancelWake for CountingWake {
+        fn wake(&self) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        }
+    }
+
+    #[test]
+    fn cancellation_wakes_registered_waiters_once() {
+        let token = CancellationToken::new_root();
+        let wake = Arc::new(CountingWake(std::sync::atomic::AtomicUsize::new(0)));
+        let _registration = token.register_wake(wake.clone());
+        token.cancel();
+        assert_eq!(wake.0.load(std::sync::atomic::Ordering::Acquire), 1);
+    }
+
+    #[test]
+    fn registering_after_cancellation_wakes_immediately() {
+        let token = CancellationToken::new_root();
+        token.cancel();
+        let wake = Arc::new(CountingWake(std::sync::atomic::AtomicUsize::new(0)));
+        let _registration = token.register_wake(wake.clone());
+        assert_eq!(wake.0.load(std::sync::atomic::Ordering::Acquire), 1);
+    }
+
+    #[test]
+    fn parent_cancellation_wakes_descendant_waiters() {
+        let root = CancellationToken::new_root();
+        let child = root.child();
+        let root_wake = Arc::new(CountingWake(std::sync::atomic::AtomicUsize::new(0)));
+        let child_wake = Arc::new(CountingWake(std::sync::atomic::AtomicUsize::new(0)));
+        let _root_registration = root.register_wake(root_wake.clone());
+        let _child_registration = child.register_wake(child_wake.clone());
+        root.cancel();
+        assert_eq!(root_wake.0.load(std::sync::atomic::Ordering::Acquire), 1);
+        assert_eq!(child_wake.0.load(std::sync::atomic::Ordering::Acquire), 1);
+    }
+
+    #[test]
+    fn concurrent_registration_and_cancellation_never_lose_wakeup() {
+        use std::sync::Barrier;
+        for _ in 0..128 {
+            let token = CancellationToken::new_root();
+            let barrier = Arc::new(Barrier::new(2));
+            let register_token = token.clone();
+            let register_barrier = Arc::clone(&barrier);
+            let wake = Arc::new(CountingWake(std::sync::atomic::AtomicUsize::new(0)));
+            let register_wake = Arc::clone(&wake);
+            let register = thread::spawn(move || {
+                register_barrier.wait();
+                let _registration = register_token.register_wake(register_wake);
+                thread::yield_now();
+            });
+            barrier.wait();
+            token.cancel();
+            register.join().unwrap();
+            assert_eq!(wake.0.load(std::sync::atomic::Ordering::Acquire), 1);
+        }
+    }
 
     #[test]
     fn cancellation_propagates_only_to_descendants() {
