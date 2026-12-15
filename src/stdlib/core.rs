@@ -491,6 +491,48 @@ mod cancelable_dispatch_tests {
     }
 
     #[test]
+    fn cancelable_send_dispatch_forwards_cancelled_context() {
+        let channel = ChannelHandle::bounded(1);
+        channel.send(Value::Int(1)).unwrap();
+        let token = CancellationToken::new_root();
+        token.cancel();
+
+        let result = try_call_cancelable(
+            "send_cancelable",
+            vec![Value::Channel(channel.clone()), Value::Int(2)],
+            &token,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert!(matches!(
+            result_variant(result, "ChannelSendOutcome"),
+            Value::String(variant) if variant == "Cancelled"
+        ));
+        assert!(matches!(channel.recv().unwrap(), Value::Int(1)));
+    }
+
+    #[test]
+    fn cancelable_receive_dispatch_forwards_cancelled_context() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        token.cancel();
+
+        let result = try_call_cancelable(
+            "recv_cancelable",
+            vec![Value::Channel(channel)],
+            &token,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert!(matches!(
+            result_variant(result, "ChannelRecvOutcome"),
+            Value::String(variant) if variant == "Cancelled"
+        ));
+    }
+
+    #[test]
     fn cancelable_timeout_dispatch_rejects_negative_timeout() {
         let channel = ChannelHandle::new();
         let token = CancellationToken::new_root();
