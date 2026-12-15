@@ -59,7 +59,10 @@ fn cancelable_sender_module() -> IrModule {
                 value: call("channel", vec![]),
             },
             IrStmt::Expr(call("send", vec![var("channel"), int(1)])),
-            IrStmt::Spawn(call("cancelable_sender_worker", vec![var("channel"), var("ready")])),
+            IrStmt::Spawn(call(
+                "cancelable_sender_worker",
+                vec![var("channel"), var("ready")],
+            )),
             IrStmt::Expr(call("recv", vec![var("ready")])),
             IrStmt::Assert {
                 condition: IrExpr::Literal(nokymac::frontend::ast::Literal::Bool(false)),
