@@ -1,3 +1,4 @@
+use super::concurrency::CancellationToken;
 use super::{MemoryStats, Value, VmLimits};
 
 pub(crate) fn call_builtin(
@@ -5,6 +6,7 @@ pub(crate) fn call_builtin(
     eval_args: Vec<Value>,
     stats: &mut MemoryStats,
     limits: &VmLimits,
+    cancellation: &CancellationToken,
 ) -> Result<Value, String> {
-    crate::stdlib::call_stdlib(func_name, eval_args, stats, limits)
+    crate::stdlib::call_stdlib_with_cancellation(func_name, eval_args, stats, limits, cancellation)
 }

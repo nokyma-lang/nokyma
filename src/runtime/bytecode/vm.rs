@@ -760,6 +760,7 @@ impl BytecodeVm {
                                 eval_args,
                                 &mut self.stats,
                                 &self.limits,
+                                &self.cancellation,
                             )?;
                             stack.push(native_val);
                         }

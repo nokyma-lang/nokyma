@@ -68,6 +68,128 @@ pub fn format_value(val: &Value) -> String {
     }
 }
 
+pub(crate) fn try_call_cancelable(
+    func_name: &str,
+    eval_args: Vec<Value>,
+    cancellation: &crate::runtime::vm::concurrency::CancellationToken,
+) -> Option<Result<Value, String>> {
+    fn result(variant: &str, payload: Vec<Value>) -> Value {
+        Value::Enum {
+            enum_name: "Result".into(),
+            variant: variant.into(),
+            args: payload,
+        }
+    }
+
+    match func_name {
+        "send_cancelable" => {
+            let mut args = eval_args.into_iter();
+            let channel = args.next();
+            let value = args.next();
+            let has_extra = args.next().is_some();
+            Some(match (channel, value, has_extra) {
+                (Some(Value::Channel(channel)), Some(value), false) => {
+                    match channel.send_cancelable(value, cancellation) {
+                        Ok(crate::runtime::vm::concurrency::ChannelSendOutcome::Sent) => {
+                            Ok(result(
+                                "Ok",
+                                vec![Value::Enum {
+                                    enum_name: "ChannelSendOutcome".into(),
+                                    variant: "Sent".into(),
+                                    args: vec![],
+                                }],
+                            ))
+                        }
+                        Ok(crate::runtime::vm::concurrency::ChannelSendOutcome::Cancelled) => {
+                            Ok(result(
+                                "Ok",
+                                vec![Value::Enum {
+                                    enum_name: "ChannelSendOutcome".into(),
+                                    variant: "Cancelled".into(),
+                                    args: vec![],
+                                }],
+                            ))
+                        }
+                        Err(error) => Ok(result("Err", vec![Value::String(error)])),
+                    }
+                }
+                _ => Ok(result(
+                    "Err",
+                    vec![Value::String(
+                        "send_cancelable expects (Channel[T], T)".into(),
+                    )],
+                )),
+            })
+        }
+        "recv_cancelable" | "recv_timeout_cancelable" => {
+            let mut args = eval_args.into_iter();
+            let channel = args.next();
+            let timeout = if func_name == "recv_timeout_cancelable" {
+                match args.next() {
+                    Some(Value::Int(ms)) if ms >= 0 => Some(Ok(ms as u64)),
+                    Some(Value::Int(_)) => Some(Err(
+                        "recv_timeout_cancelable timeout must be non-negative".to_string(),
+                    )),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            let has_extra = args.next().is_some();
+            Some(match (channel, timeout, has_extra, func_name) {
+                (Some(Value::Channel(channel)), None, false, "recv_cancelable") => {
+                    match channel.recv_cancelable(cancellation) {
+                        Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
+                        Err(error) => Ok(result("Err", vec![Value::String(error)])),
+                    }
+                }
+                (
+                    Some(Value::Channel(channel)),
+                    Some(Ok(timeout)),
+                    false,
+                    "recv_timeout_cancelable",
+                ) => match channel.recv_timeout_cancelable(timeout, cancellation) {
+                    Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
+                    Err(error) => Ok(result("Err", vec![Value::String(error)])),
+                },
+                (Some(Value::Channel(_)), Some(Err(error)), false, "recv_timeout_cancelable") => {
+                    Ok(result("Err", vec![Value::String(error)]))
+                }
+                _ => Ok(result(
+                    "Err",
+                    vec![Value::String(if func_name == "recv_timeout_cancelable" {
+                        "recv_timeout_cancelable expects (Channel[T], Int)".into()
+                    } else {
+                        "recv_cancelable expects (Channel[T])".into()
+                    })],
+                )),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn recv_outcome_value(outcome: crate::runtime::vm::concurrency::ChannelRecvOutcome) -> Value {
+    use crate::runtime::vm::concurrency::ChannelRecvOutcome;
+    match outcome {
+        ChannelRecvOutcome::Received(value) => Value::Enum {
+            enum_name: "ChannelRecvOutcome".into(),
+            variant: "Received".into(),
+            args: vec![value],
+        },
+        ChannelRecvOutcome::Cancelled => Value::Enum {
+            enum_name: "ChannelRecvOutcome".into(),
+            variant: "Cancelled".into(),
+            args: vec![],
+        },
+        ChannelRecvOutcome::TimedOut => Value::Enum {
+            enum_name: "ChannelRecvOutcome".into(),
+            variant: "TimedOut".into(),
+            args: vec![],
+        },
+    }
+}
+
 pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, String>> {
     match func_name {
         "map_new" => Some(Ok(Value::Map(std::sync::Arc::new(
@@ -304,5 +426,164 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             _ => Err("str_split expects (String, String)".into()),
         }),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod cancelable_dispatch_tests {
+    use super::try_call_cancelable;
+    use crate::runtime::vm::{ChannelHandle, Value, concurrency::CancellationToken};
+
+    fn result_variant(value: Value, expected: &str) -> Value {
+        match value {
+            Value::Enum {
+                enum_name,
+                variant,
+                mut args,
+            } if enum_name == "Result" && variant == "Ok" => {
+                let outcome = args.remove(0);
+                match outcome {
+                    Value::Enum {
+                        enum_name, variant, ..
+                    } => {
+                        assert_eq!(enum_name, expected);
+                        Value::String(variant)
+                    }
+                    other => panic!("expected outcome ADT, got {other:?}"),
+                }
+            }
+            other => panic!("expected Result::Ok, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cancelable_send_dispatch_wraps_sent_outcome() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        let result = try_call_cancelable(
+            "send_cancelable",
+            vec![Value::Channel(channel.clone()), Value::Int(41)],
+            &token,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert!(matches!(
+            result_variant(result, "ChannelSendOutcome"),
+            Value::String(variant) if variant == "Sent"
+        ));
+        assert!(matches!(channel.recv().unwrap(), Value::Int(41)));
+    }
+
+    #[test]
+    fn cancelable_receive_dispatch_wraps_received_outcome() {
+        let channel = ChannelHandle::new();
+        channel.send(Value::Int(42)).unwrap();
+        let token = CancellationToken::new_root();
+        let result = try_call_cancelable("recv_cancelable", vec![Value::Channel(channel)], &token)
+            .unwrap()
+            .unwrap();
+
+        assert!(matches!(
+            result_variant(result, "ChannelRecvOutcome"),
+            Value::String(variant) if variant == "Received"
+        ));
+    }
+
+    #[test]
+    fn cancelable_send_dispatch_forwards_cancelled_context() {
+        let channel = ChannelHandle::bounded(1);
+        channel.send(Value::Int(1)).unwrap();
+        let token = CancellationToken::new_root();
+        token.cancel();
+
+        let result = try_call_cancelable(
+            "send_cancelable",
+            vec![Value::Channel(channel.clone()), Value::Int(2)],
+            &token,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert!(matches!(
+            result_variant(result, "ChannelSendOutcome"),
+            Value::String(variant) if variant == "Cancelled"
+        ));
+        assert!(matches!(channel.recv().unwrap(), Value::Int(1)));
+    }
+
+    #[test]
+    fn cancelable_receive_dispatch_forwards_cancelled_context() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        token.cancel();
+
+        let result = try_call_cancelable("recv_cancelable", vec![Value::Channel(channel)], &token)
+            .unwrap()
+            .unwrap();
+
+        assert!(matches!(
+            result_variant(result, "ChannelRecvOutcome"),
+            Value::String(variant) if variant == "Cancelled"
+        ));
+    }
+
+    #[test]
+    fn cancelable_timeout_dispatch_forwards_cancelled_context() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        token.cancel();
+
+        let result = try_call_cancelable(
+            "recv_timeout_cancelable",
+            vec![Value::Channel(channel), Value::Int(100)],
+            &token,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert!(matches!(
+            result_variant(result, "ChannelRecvOutcome"),
+            Value::String(variant) if variant == "Cancelled"
+        ));
+    }
+
+    #[test]
+    fn cancelable_timeout_dispatch_rejects_negative_timeout() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        let result = try_call_cancelable(
+            "recv_timeout_cancelable",
+            vec![Value::Channel(channel), Value::Int(-1)],
+            &token,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert!(matches!(
+            result,
+            Value::Enum { enum_name, variant, args }
+                if enum_name == "Result"
+                    && variant == "Err"
+                    && matches!(args.as_slice(), [Value::String(message)] if message.contains("non-negative"))
+        ));
+    }
+
+    #[test]
+    fn cancelable_timeout_dispatch_preserves_timeout_outcome() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        let result = try_call_cancelable(
+            "recv_timeout_cancelable",
+            vec![Value::Channel(channel), Value::Int(0)],
+            &token,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert!(matches!(
+            result_variant(result, "ChannelRecvOutcome"),
+            Value::String(variant) if variant == "TimedOut"
+        ));
     }
 }
