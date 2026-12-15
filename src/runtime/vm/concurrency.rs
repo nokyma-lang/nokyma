@@ -1069,6 +1069,27 @@ mod cancelable_channel_tests {
     }
 
     #[test]
+    fn cancellation_wakes_a_blocked_timed_receiver() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        let worker_channel = channel.clone();
+        let worker_token = token.clone();
+        let worker = thread::spawn(move || {
+            worker_channel
+                .recv_timeout_cancelable(30_000, &worker_token)
+                .unwrap()
+        });
+
+        wait_for_blocked_waiters(&channel, 1);
+        token.cancel();
+
+        assert!(matches!(
+            worker.join().unwrap(),
+            ChannelRecvOutcome::Cancelled
+        ));
+    }
+
+    #[test]
     fn message_arriving_before_timeout_is_received() {
         let channel = ChannelHandle::new();
         let token = CancellationToken::new_root();
