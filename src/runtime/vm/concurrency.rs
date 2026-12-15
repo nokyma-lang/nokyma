@@ -545,14 +545,19 @@ pub(crate) fn cancel_all(handles: &[TaskHandle]) {
     }
 }
 
-/// Joins every task. A real failure takes precedence over secondary cancellation.
-pub(crate) fn join_all(handles: Vec<TaskHandle>) -> Result<(), ExecutionError> {
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct JoinSummary {
+    pub(crate) cancelled_tasks: usize,
+}
+
+/// Joins every task. Child cancellation is reported but does not fail its parent scope.
+pub(crate) fn join_all(handles: Vec<TaskHandle>) -> Result<JoinSummary, ExecutionError> {
     let mut first_failure: Option<String> = None;
-    let mut was_cancelled = false;
+    let mut summary = JoinSummary::default();
     for task in handles {
         match task.handle.join() {
             Ok(TaskOutcome::Completed) => {}
-            Ok(TaskOutcome::Cancelled) => was_cancelled = true,
+            Ok(TaskOutcome::Cancelled) => summary.cancelled_tasks += 1,
             Ok(TaskOutcome::Failed(error)) => {
                 if first_failure.is_none() {
                     first_failure = Some(error);
@@ -567,10 +572,8 @@ pub(crate) fn join_all(handles: Vec<TaskHandle>) -> Result<(), ExecutionError> {
     }
     if let Some(error) = first_failure {
         Err(ExecutionError::Runtime(error))
-    } else if was_cancelled {
-        Err(ExecutionError::Cancelled)
     } else {
-        Ok(())
+        Ok(summary)
     }
 }
 
@@ -587,8 +590,8 @@ mod task_outcome_tests {
 
     #[test]
     fn join_reports_cancelled_as_distinct_internal_control_flow() {
-        let result = join_all(vec![task(TaskOutcome::Cancelled)]);
-        assert!(matches!(result, Err(ExecutionError::Cancelled)));
+        let result = join_all(vec![task(TaskOutcome::Cancelled)]).unwrap();
+        assert_eq!(result.cancelled_tasks, 1);
     }
 
     #[test]
