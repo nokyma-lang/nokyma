@@ -878,6 +878,9 @@ impl BytecodeVm {
             }
         }
 
+        if self.cancellation.is_cancelled() {
+            return Err(concurrency::ExecutionError::Cancelled);
+        }
         Ok(stack.pop().unwrap_or(Value::Unit))
     }
 }
