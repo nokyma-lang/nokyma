@@ -2,7 +2,7 @@
 
 use nokymac::codegen::{compile_native_binary, emit_c11_program};
 use nokymac::frontend::{ast::BinaryOp, lexer, parser};
-use nokymac::ir::{IrExpr, IrFunction, IrModule, IrParam, IrStmt, IrType, lower, perceus};
+use nokymac::ir::{IrExpr, IrFunction, IrMatchArm, IrModule, IrParam, IrPattern, IrStmt, IrType, lower, perceus};
 use std::process::Command;
 
 #[test]
@@ -241,13 +241,33 @@ fn aot_negative_cancelable_timeout_returns_result_error() {
                     name: "channel".into(),
                     value: call("channel", vec![]),
                 },
-                IrStmt::Expr(call(
-                    "print",
-                    vec![call(
+                IrStmt::Expr(IrExpr::Match {
+                    target: Box::new(call(
                         "recv_timeout_cancelable",
                         vec![var("channel"), int(-1)],
-                    )],
-                )),
+                    )),
+                    arms: vec![
+                        IrMatchArm {
+                            pattern: IrPattern::Variant {
+                                variant: "Ok".into(),
+                                subpatterns: vec![IrPattern::Wildcard],
+                            },
+                            body: vec![IrStmt::Expr(call(
+                                "print",
+                                vec![IrExpr::Literal(nokymac::frontend::ast::Literal::String(
+                                    "unexpected Ok".into(),
+                                ))],
+                            ))],
+                        },
+                        IrMatchArm {
+                            pattern: IrPattern::Variant {
+                                variant: "Err".into(),
+                                subpatterns: vec![IrPattern::Variable("message".into())],
+                            },
+                            body: vec![IrStmt::Expr(call("print", vec![var("message")]))],
+                        },
+                    ],
+                }),
             ],
         }],
         types: vec![],
