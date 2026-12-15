@@ -6,6 +6,131 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+
+/// Hierarchical cooperative cancellation state shared by one task context.
+///
+/// Parent nodes keep only weak references to live children, so completed task
+/// contexts are not retained by their ancestors. Cancellation is monotonic.
+#[derive(Clone, Debug)]
+pub(crate) struct CancellationToken {
+    node: Arc<CancellationNode>,
+}
+
+#[derive(Debug)]
+struct CancellationNode {
+    cancelled: std::sync::atomic::AtomicBool,
+    children: Mutex<Vec<std::sync::Weak<CancellationNode>>>,
+}
+
+impl CancellationToken {
+    #[allow(dead_code)]
+    pub(crate) fn new_root() -> Self {
+        Self {
+            node: Arc::new(CancellationNode {
+                cancelled: std::sync::atomic::AtomicBool::new(false),
+                children: Mutex::new(Vec::new()),
+            }),
+        }
+    }
+
+    /// Child cancellation is isolated; parent cancellation propagates down.
+    #[allow(dead_code)]
+    pub(crate) fn child(&self) -> Self {
+        let child = Arc::new(CancellationNode {
+            cancelled: std::sync::atomic::AtomicBool::new(false),
+            children: Mutex::new(Vec::new()),
+        });
+        let mut children = self.node.children.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.node.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            child.cancelled.store(true, std::sync::atomic::Ordering::Release);
+        }
+        children.retain(|entry| entry.strong_count() > 0);
+        children.push(Arc::downgrade(&child));
+        drop(children);
+        Self { node: child }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn cancel(&self) {
+        self.node.cancel_tree();
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.node.cancelled.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+impl CancellationNode {
+    fn cancel_tree(&self) {
+        if self.cancelled.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            return;
+        }
+        // Snapshot under the registry lock; recurse only after releasing it.
+        let descendants = {
+            let mut children = self.children.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            children.retain(|entry| entry.strong_count() > 0);
+            children.iter().filter_map(std::sync::Weak::upgrade).collect::<Vec<_>>()
+        };
+        for child in descendants {
+            child.cancel_tree();
+        }
+    }
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::CancellationToken;
+
+    #[test]
+    fn cancellation_propagates_only_to_descendants() {
+        let root = CancellationToken::new_root();
+        let left = root.child();
+        let right = root.child();
+        let grandchild = left.child();
+        left.cancel();
+        assert!(!root.is_cancelled());
+        assert!(left.is_cancelled());
+        assert!(grandchild.is_cancelled());
+        assert!(!right.is_cancelled());
+    }
+
+    #[test]
+    fn parent_cancellation_reaches_existing_and_future_children() {
+        let root = CancellationToken::new_root();
+        let existing = root.child();
+        root.cancel();
+        let future = root.child();
+        assert!(root.is_cancelled());
+        assert!(existing.is_cancelled());
+        assert!(future.is_cancelled());
+    }
+
+    #[test]
+    fn cancellation_is_idempotent_and_child_cannot_cancel_parent() {
+        let root = CancellationToken::new_root();
+        let child = root.child();
+        child.cancel();
+        child.cancel();
+        assert!(!root.is_cancelled());
+        assert!(child.is_cancelled());
+        assert!(!root.child().is_cancelled());
+    }
+
+    #[test]
+    fn dropped_children_are_not_kept_alive_by_parent() {
+        let root = CancellationToken::new_root();
+        {
+            let _child = root.child();
+        }
+        let next = root.child();
+        root.cancel();
+        assert!(next.is_cancelled());
+    }
+}
+
 struct ChanInner {
     queue: Mutex<VecDeque<Value>>,
     not_empty: Condvar,
