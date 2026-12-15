@@ -1386,6 +1386,21 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
     ]
 }
 
+/// Cancellation-aware dispatcher used by the Rust VMs. The legacy dispatcher
+/// remains unchanged for existing primitives and external callers.
+pub(crate) fn call_stdlib_with_cancellation(
+    func_name: &str,
+    eval_args: Vec<Value>,
+    stats: &mut MemoryStats,
+    limits: &VmLimits,
+    cancellation: &crate::runtime::vm::concurrency::CancellationToken,
+) -> Result<Value, String> {
+    if let Some(result) = core::try_call_cancelable(func_name, eval_args.clone(), cancellation) {
+        return result;
+    }
+    call_stdlib(func_name, eval_args, stats, limits)
+}
+
 /// Despachador central de llamadas nativas compartido por `BytecodeVm` y `VirtualMachine` (IR).
 /// Recibe `eval_args` por valor para preservar `Arc::strong_count == 1` en movimientos Perceus.
 pub fn call_stdlib(
