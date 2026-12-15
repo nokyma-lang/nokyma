@@ -149,7 +149,8 @@ impl BytecodeVm {
             }
             self.cancellation.cancel();
         }
-        let mut join_res: Result<concurrency::JoinSummary, concurrency::ExecutionError> = Ok(concurrency::JoinSummary::default());
+        let mut join_res: Result<concurrency::JoinSummary, concurrency::ExecutionError> =
+            Ok(concurrency::JoinSummary::default());
         while let Some(handles) = self.sync_stack.pop() {
             if let Err(e) = concurrency::join_all(handles)
                 && join_res.is_ok()
@@ -178,7 +179,11 @@ impl BytecodeVm {
         Ok(val)
     }
 
-    fn run_code(&mut self, code: &[OpCode], locals: &mut [Value]) -> Result<Value, concurrency::ExecutionError> {
+    fn run_code(
+        &mut self,
+        code: &[OpCode],
+        locals: &mut [Value],
+    ) -> Result<Value, concurrency::ExecutionError> {
         let mut stack: Vec<Value> = Vec::with_capacity(32);
         let mut ip: usize = 0;
 
@@ -420,9 +425,12 @@ impl BytecodeVm {
                             return Err(format!(
                                 "La variable '{}' no es una List para '.push()'",
                                 target
-                            ).into());
+                            )
+                            .into());
                         }
-                        None => return Err(format!("Variable no encontrada en VM: {}", target).into()),
+                        None => {
+                            return Err(format!("Variable no encontrada en VM: {}", target).into());
+                        }
                     }
                     ip += 1;
                 }
@@ -440,7 +448,8 @@ impl BytecodeVm {
                                     "Índice fuera de rango: {} (longitud {})",
                                     idx,
                                     items.len()
-                                ).into());
+                                )
+                                .into());
                             }
                             stack.push(items[idx as usize].clone());
                         }
@@ -803,7 +812,10 @@ impl BytecodeVm {
                     let handle = thread::spawn(move || {
                         let task_outcome = {
                             let mut child_vm = BytecodeVm::new_for_thread(
-                                module_arc, child_env, child_limits, child_cancellation,
+                                module_arc,
+                                child_env,
+                                child_limits,
+                                child_cancellation,
                             );
                             let res = child_vm.run_code(&chunk_clone, &mut []).map(|_| ());
                             if res.is_err() {
@@ -812,7 +824,10 @@ impl BytecodeVm {
                                 }
                                 child_vm.cancellation.cancel();
                             }
-                            let mut join_res: Result<concurrency::JoinSummary, concurrency::ExecutionError> = Ok(concurrency::JoinSummary::default());
+                            let mut join_res: Result<
+                                concurrency::JoinSummary,
+                                concurrency::ExecutionError,
+                            > = Ok(concurrency::JoinSummary::default());
                             while let Some(nested_handles) = child_vm.sync_stack.pop() {
                                 if let Err(e) = concurrency::join_all(nested_handles)
                                     && join_res.is_ok()
@@ -824,14 +839,12 @@ impl BytecodeVm {
                                 Err(concurrency::ExecutionError::Runtime(error)) => {
                                     concurrency::TaskOutcome::Failed(error)
                                 }
-                                Err(concurrency::ExecutionError::Cancelled) => {
-                                    match join_res {
-                                        Err(concurrency::ExecutionError::Runtime(error)) => {
-                                            concurrency::TaskOutcome::Failed(error)
-                                        }
-                                        _ => concurrency::TaskOutcome::Cancelled,
+                                Err(concurrency::ExecutionError::Cancelled) => match join_res {
+                                    Err(concurrency::ExecutionError::Runtime(error)) => {
+                                        concurrency::TaskOutcome::Failed(error)
                                     }
-                                }
+                                    _ => concurrency::TaskOutcome::Cancelled,
+                                },
                                 Ok(()) => match join_res {
                                     Err(concurrency::ExecutionError::Runtime(error)) => {
                                         concurrency::TaskOutcome::Failed(error)
@@ -846,7 +859,10 @@ impl BytecodeVm {
                         if is_http_worker {
                             match task_outcome {
                                 concurrency::TaskOutcome::Failed(msg) => {
-                                    eprintln!("[HTTP-WORKER] Contract/task failure isolated (Perceus Drop executed): {}", msg);
+                                    eprintln!(
+                                        "[HTTP-WORKER] Contract/task failure isolated (Perceus Drop executed): {}",
+                                        msg
+                                    );
                                     concurrency::TaskOutcome::Completed
                                 }
                                 other => other,
@@ -857,9 +873,15 @@ impl BytecodeVm {
                     });
 
                     if let Some(current_scope) = self.sync_stack.last_mut() {
-                        current_scope.push(concurrency::TaskHandle { handle, cancellation: task_token });
+                        current_scope.push(concurrency::TaskHandle {
+                            handle,
+                            cancellation: task_token,
+                        });
                     } else {
-                        self.sync_stack.push(vec![concurrency::TaskHandle { handle, cancellation: task_token }]);
+                        self.sync_stack.push(vec![concurrency::TaskHandle {
+                            handle,
+                            cancellation: task_token,
+                        }]);
                     }
                     ip += 1;
                 }
@@ -884,7 +906,6 @@ impl BytecodeVm {
         Ok(stack.pop().unwrap_or(Value::Unit))
     }
 }
-
 
 #[cfg(test)]
 mod cancellation_checkpoint_tests {
