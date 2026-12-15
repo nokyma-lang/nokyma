@@ -378,6 +378,9 @@ impl VirtualMachine {
                     let block_res = self.execute_block(inner);
                     let handles = self.sync_stack.pop().unwrap_or_default();
                     if block_res.is_err() {
+                        // This task's body is failing: cancel every descendant scope,
+                        // not only the handles created by this innermost sync block.
+                        self.cancellation.cancel();
                         concurrency::cancel_all(&handles);
                     }
                     let join_res = concurrency::join_all(handles);
