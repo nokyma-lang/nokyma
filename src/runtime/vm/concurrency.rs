@@ -86,22 +86,17 @@ impl CancellationNode {
     }
 
     fn cancel_tree(&self) {
-        if self
-            .cancelled
-            .swap(true, std::sync::atomic::Ordering::AcqRel)
-        {
-            return;
-        }
+        // Always walk descendants, even when this node was already cancelled.
+        // Another concurrent cancellation may have marked it but not yet visited
+        // its children; stopping here would let this traversal finish too early.
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::Release);
 
         // Walk iteratively: deeply nested task trees must not consume call stack.
         let mut pending = self.live_children();
         while let Some(node) = pending.pop() {
-            if node
-                .cancelled
-                .swap(true, std::sync::atomic::Ordering::AcqRel)
-            {
-                continue;
-            }
+            node.cancelled
+                .store(true, std::sync::atomic::Ordering::Release);
             pending.extend(node.live_children());
         }
     }
@@ -174,6 +169,29 @@ mod cancellation_tests {
         );
         root.cancel();
         assert!(next.is_cancelled());
+    }
+
+    #[test]
+    fn parent_cancellation_walks_descendants_of_already_cancelled_child() {
+        let root = CancellationToken::new_root();
+        let child = root.child();
+        let grandchild = child.child();
+
+        // Model the interleaving where the child has been marked cancelled,
+        // but its own cancellation traversal has not reached its descendants.
+        child
+            .node
+            .cancelled
+            .store(true, std::sync::atomic::Ordering::Release);
+
+        root.cancel();
+
+        assert!(root.is_cancelled());
+        assert!(child.is_cancelled());
+        assert!(
+            grandchild.is_cancelled(),
+            "parent cancellation must not skip descendants of an already-cancelled child"
+        );
     }
 
     #[test]
