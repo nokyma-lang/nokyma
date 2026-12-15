@@ -2,7 +2,9 @@
 
 use nokymac::codegen::{compile_native_binary, emit_c11_program};
 use nokymac::frontend::{ast::BinaryOp, lexer, parser};
-use nokymac::ir::{IrExpr, IrFunction, IrMatchArm, IrModule, IrParam, IrPattern, IrStmt, IrType, lower, perceus};
+use nokymac::ir::{
+    IrExpr, IrFunction, IrMatchArm, IrModule, IrParam, IrPattern, IrStmt, IrType, lower, perceus,
+};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -217,7 +219,11 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         .expect("run cancelable channel AOT");
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        if child.try_wait().expect("poll cancelable channel AOT").is_some() {
+        if child
+            .try_wait()
+            .expect("poll cancelable channel AOT")
+            .is_some()
+        {
             break;
         }
         if Instant::now() >= deadline {
