@@ -87,6 +87,13 @@ struct NkVal {
     } u;
 };
 
+static inline NkVal nk_enum_new(
+    const char* enum_name,
+    const char* variant,
+    size_t argc,
+    const NkVal* args
+);
+
 struct NkStr {
     uint32_t rc;
     size_t len;
