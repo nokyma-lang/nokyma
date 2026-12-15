@@ -1193,11 +1193,11 @@ impl<'a> GeneralEmitter<'a> {
                 );
                 let call_args: Vec<String> =
                     (0..evaled.len()).map(|i| format!("p->a{}", i)).collect();
+                let _ = writeln!(self.trampolines, "    NkCancelContext task_cancel;");
                 let _ = writeln!(
                     self.trampolines,
-                    "    NkCancelContext task_cancel;"
+                    "    nk_cancel_context_init(&task_cancel, p->parent_cancel);"
                 );
-                let _ = writeln!(self.trampolines, "    nk_cancel_context_init(&task_cancel, p->parent_cancel);");
                 let _ = writeln!(
                     self.trampolines,
                     "    NkCancelContext* previous_cancel = nk_current_cancel_context;"
@@ -1224,7 +1224,10 @@ impl<'a> GeneralEmitter<'a> {
                     self.trampolines,
                     "    nk_current_cancel_context = previous_cancel;"
                 );
-                let _ = writeln!(self.trampolines, "    nk_cancel_context_destroy(&task_cancel);");
+                let _ = writeln!(
+                    self.trampolines,
+                    "    nk_cancel_context_destroy(&task_cancel);"
+                );
                 let _ = writeln!(
                     self.trampolines,
                     "    if (getenv(\"NOKYMA_AOT_STATS\") != NULL) fprintf(stderr, \"[AOT-TASK-CLEANUP] live_mats=%llu\\n\", (unsigned long long)__atomic_load_n(&nk_live_mats, __ATOMIC_RELAXED));"
