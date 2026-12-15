@@ -352,7 +352,10 @@ fn main() -> Int {{
             std::process::id()
         ));
         codegen::compile_native_binary(&ir, &tmp_bin, None).expect("compile AOT");
-        let out = Command::new(&tmp_bin).output().expect("run AOT");
+        let out = Command::new(&tmp_bin)
+            .env("NOKYMA_AOT_STATS", "1")
+            .output()
+            .expect("run AOT");
         let _ = std::fs::remove_file(&tmp_bin);
         assert_eq!(
             out.status.code(),
@@ -363,14 +366,17 @@ fn main() -> Int {{
         );
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(
-            stdout.contains("SIBLING_FINISHED"),
-            "AOT {case} aborted before joining sibling: stdout={stdout}, stderr={}",
-            String::from_utf8_lossy(&out.stderr)
+            !stdout.contains("SIBLING_FINISHED"),
+            "AOT {case} continued the sibling past its cancellation checkpoint: stdout={stdout}"
         );
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
             stderr.contains("PARENT_FAILURE"),
             "AOT {case} replaced parent failure with child failure: stderr={stderr}"
+        );
+        assert!(
+            stderr.contains("[AOT-TASK-OUTCOME] cancelled"),
+            "AOT {case} did not join the cancelled sibling before exiting: stderr={stderr}"
         );
     }
 }
@@ -416,7 +422,10 @@ fn main() -> Int {{
             std::process::id()
         ));
         codegen::compile_native_binary(&ir, &tmp_bin, None).expect("compile AOT");
-        let out = Command::new(&tmp_bin).output().expect("run AOT");
+        let out = Command::new(&tmp_bin)
+            .env("NOKYMA_AOT_STATS", "1")
+            .output()
+            .expect("run AOT");
         let _ = std::fs::remove_file(&tmp_bin);
 
         assert_eq!(
@@ -428,14 +437,17 @@ fn main() -> Int {{
         );
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(
-            stdout.contains("SIBLING_FINISHED"),
-            "AOT {case} trapped before joining sibling: stdout={stdout}, stderr={}",
-            String::from_utf8_lossy(&out.stderr)
+            !stdout.contains("SIBLING_FINISHED"),
+            "AOT {case} continued the sibling past its cancellation checkpoint: stdout={stdout}"
         );
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
             stderr.contains("Desbordamiento de entero"),
             "AOT {case} lost the original runtime trap: stderr={stderr}"
+        );
+        assert!(
+            stderr.contains("[AOT-TASK-OUTCOME] cancelled"),
+            "AOT {case} did not join the cancelled sibling before exiting: stderr={stderr}"
         );
     }
 }
