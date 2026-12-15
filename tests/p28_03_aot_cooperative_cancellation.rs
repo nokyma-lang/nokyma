@@ -95,24 +95,7 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         ],
     };
 
-    let mut main_body = vec![
-        IrStmt::Let {
-            name: "channel".into(),
-            value: if fill_channel {
-                call("channel_bounded", vec![int(1)])
-            } else {
-                call("channel", vec![])
-            },
-        },
-        IrStmt::Let {
-            name: "ready".into(),
-            value: call("channel", vec![]),
-        },
-    ];
-    if fill_channel {
-        main_body.push(IrStmt::Expr(call("send", vec![var("channel"), int(1)])));
-    }
-    main_body.extend([
+    let mut parent_body = vec![
         IrStmt::Spawn(call("blocked_worker", vec![var("channel"), var("ready")])),
         IrStmt::Spawn(call("blocked_worker", vec![var("channel"), var("ready")])),
         IrStmt::Expr(call("recv", vec![var("ready")])),
@@ -157,13 +140,54 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         },
         IrStmt::Assert {
             condition: IrExpr::Literal(nokymac::frontend::ast::Literal::Bool(false)),
-            message: "cancel parent while worker waits".into(),
+            message: "cancel parent task while workers wait".into(),
         },
-    ]);
+    ];
+    let failing_parent = IrFunction {
+        name: "failing_parent".into(),
+        params: vec![
+            IrParam {
+                name: "channel".into(),
+                ty: IrType::Named("Channel[Int]".into()),
+                qualifier: None,
+            },
+            IrParam {
+                name: "ready".into(),
+                ty: IrType::Named("Channel[Int]".into()),
+                qualifier: None,
+            },
+        ],
+        return_type: IrType::Unit,
+        is_task: true,
+        body: parent_body,
+    };
+
+    let mut main_body = vec![
+        IrStmt::Let {
+            name: "channel".into(),
+            value: if fill_channel {
+                call("channel_bounded", vec![int(1)])
+            } else {
+                call("channel", vec![])
+            },
+        },
+        IrStmt::Let {
+            name: "ready".into(),
+            value: call("channel", vec![]),
+        },
+    ];
+    if fill_channel {
+        main_body.push(IrStmt::Expr(call("send", vec![var("channel"), int(1)])));
+    }
+    main_body.push(IrStmt::Spawn(call(
+        "failing_parent",
+        vec![var("channel"), var("ready")],
+    )));
 
     let module = IrModule {
         functions: vec![
             worker,
+            failing_parent,
             IrFunction {
                 name: "main".into(),
                 params: vec![],
