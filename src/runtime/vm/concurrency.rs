@@ -583,6 +583,61 @@ pub(crate) fn join_all(handles: Vec<TaskHandle>) -> Result<(), ExecutionError> {
     }
 }
 
+#[cfg(test)]
+mod task_outcome_tests {
+    use super::{CancellationToken, ExecutionError, TaskHandle, TaskOutcome, join_all};
+    use std::thread;
+
+    fn task(outcome: TaskOutcome) -> TaskHandle {
+        let cancellation = CancellationToken::new_root();
+        let handle = thread::spawn(move || outcome);
+        TaskHandle { handle, cancellation }
+    }
+
+    #[test]
+    fn join_reports_cancelled_as_distinct_internal_control_flow() {
+        let result = join_all(vec![task(TaskOutcome::Cancelled)]);
+        assert!(matches!(result, Err(ExecutionError::Cancelled)));
+    }
+
+    #[test]
+    fn real_task_failure_takes_precedence_over_cancellation() {
+        let result = join_all(vec![
+            task(TaskOutcome::Cancelled),
+            task(TaskOutcome::Failed("worker failed".to_string())),
+        ]);
+        assert!(matches!(
+            result,
+            Err(ExecutionError::Runtime(message)) if message == "worker failed"
+        ));
+    }
+
+    #[test]
+    fn join_waits_for_every_task_even_after_failure() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let finished = Arc::new(AtomicBool::new(false));
+        let finished_task = Arc::clone(&finished);
+        let slow = TaskHandle {
+            handle: thread::spawn(move || {
+                thread::sleep(std::time::Duration::from_millis(10));
+                finished_task.store(true, Ordering::Release);
+                TaskOutcome::Completed
+            }),
+            cancellation: CancellationToken::new_root(),
+        };
+
+        let result = join_all(vec![
+            task(TaskOutcome::Failed("first failure".to_string())),
+            slow,
+        ]);
+
+        assert!(matches!(result, Err(ExecutionError::Runtime(_))));
+        assert!(finished.load(Ordering::Acquire));
+    }
+}
+
 /// Returns `true` if `val` owns (directly or inside a struct/enum) an `HttpReply` handle,
 /// marking the spawned task as an HTTP request worker with task-scoped contract failure isolation.
 pub(crate) fn contains_http_reply(val: &Value) -> bool {
