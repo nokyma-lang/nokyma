@@ -516,8 +516,8 @@ impl ChannelHandle {
                 self.inner
                     .waiters
                     .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
-                queue = waited
-                    .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+                queue =
+                    waited.map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
             }
         }
 
@@ -562,8 +562,7 @@ impl ChannelHandle {
             self.inner
                 .waiters
                 .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
-            queue = waited
-                .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+            queue = waited.map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
         }
     }
 
@@ -601,16 +600,13 @@ impl ChannelHandle {
             self.inner
                 .waiters
                 .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-            let waited = self
-                .inner
-                .not_empty
-                .wait_timeout(queue, deadline - now);
+            let waited = self.inner.not_empty.wait_timeout(queue, deadline - now);
             #[cfg(test)]
             self.inner
                 .waiters
                 .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
-            let (guard, wait_result) = waited
-                .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
+            let (guard, wait_result) =
+                waited.map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
             queue = guard;
             if wait_result.timed_out() && queue.is_empty() && !cancellation.is_cancelled() {
                 return Ok(ChannelRecvOutcome::TimedOut);
