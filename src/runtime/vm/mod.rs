@@ -640,7 +640,13 @@ impl VirtualMachine {
                 }
 
                 let native_val =
-                    builtins::call_builtin(&func_name, eval_args, &mut self.stats, &self.limits)?;
+                    builtins::call_builtin(
+                        &func_name,
+                        eval_args,
+                        &mut self.stats,
+                        &self.limits,
+                        &self.cancellation,
+                    )?;
                 Ok(BlockFlow::Next(native_val))
             }
             IrExpr::Closure { fn_name, captures } => {
