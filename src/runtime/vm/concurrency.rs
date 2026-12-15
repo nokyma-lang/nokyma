@@ -420,6 +420,8 @@ struct ChanInner {
     not_empty: Condvar,
     not_full: Condvar,
     cap: Option<usize>,
+    #[cfg(test)]
+    waiters: std::sync::atomic::AtomicUsize,
 }
 
 struct ChannelWake {
@@ -466,6 +468,8 @@ impl ChannelHandle {
                 not_empty: Condvar::new(),
                 not_full: Condvar::new(),
                 cap: None,
+                #[cfg(test)]
+                waiters: std::sync::atomic::AtomicUsize::new(0),
             }),
         }
     }
@@ -477,6 +481,8 @@ impl ChannelHandle {
                 not_empty: Condvar::new(),
                 not_full: Condvar::new(),
                 cap: Some(cap.max(1)),
+                #[cfg(test)]
+                waiters: std::sync::atomic::AtomicUsize::new(0),
             }),
         }
     }
@@ -501,10 +507,16 @@ impl ChannelHandle {
                 if cancellation.is_cancelled() {
                     return Ok(ChannelSendOutcome::Cancelled);
                 }
-                queue = self
-                    .inner
-                    .not_full
-                    .wait(queue)
+                #[cfg(test)]
+                self.inner
+                    .waiters
+                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                let waited = self.inner.not_full.wait(queue);
+                #[cfg(test)]
+                self.inner
+                    .waiters
+                    .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                queue = waited
                     .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
             }
         }
@@ -541,10 +553,16 @@ impl ChannelHandle {
                 self.inner.not_full.notify_one();
                 return Ok(ChannelRecvOutcome::Received(value));
             }
-            queue = self
-                .inner
-                .not_empty
-                .wait(queue)
+            #[cfg(test)]
+            self.inner
+                .waiters
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            let waited = self.inner.not_empty.wait(queue);
+            #[cfg(test)]
+            self.inner
+                .waiters
+                .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+            queue = waited
                 .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
         }
     }
@@ -579,10 +597,19 @@ impl ChannelHandle {
             if now >= deadline {
                 return Ok(ChannelRecvOutcome::TimedOut);
             }
-            let (guard, wait_result) = self
+            #[cfg(test)]
+            self.inner
+                .waiters
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            let waited = self
                 .inner
                 .not_empty
-                .wait_timeout(queue, deadline - now)
+                .wait_timeout(queue, deadline - now);
+            #[cfg(test)]
+            self.inner
+                .waiters
+                .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+            let (guard, wait_result) = waited
                 .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
             queue = guard;
             if wait_result.timed_out() && queue.is_empty() && !cancellation.is_cancelled() {
