@@ -991,7 +991,7 @@ mod cancelable_channel_tests {
         });
 
         started.wait();
-        wait_for_registration(&child_token);
+        wait_for_blocked_waiters(&channel, 1);
         token.cancel();
 
         assert!(matches!(
