@@ -40,10 +40,15 @@ impl CancellationToken {
             cancelled: std::sync::atomic::AtomicBool::new(false),
             children: Mutex::new(Vec::new()),
         });
-        let mut children = self.node.children.lock()
+        let mut children = self
+            .node
+            .children
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if self.node.cancelled.load(std::sync::atomic::Ordering::Acquire) {
-            child.cancelled.store(true, std::sync::atomic::Ordering::Release);
+            child
+                .cancelled
+                .store(true, std::sync::atomic::Ordering::Release);
         }
         children.retain(|entry| entry.strong_count() > 0);
         children.push(Arc::downgrade(&child));
@@ -58,21 +63,31 @@ impl CancellationToken {
 
     #[allow(dead_code)]
     pub(crate) fn is_cancelled(&self) -> bool {
-        self.node.cancelled.load(std::sync::atomic::Ordering::Acquire)
+        self.node
+            .cancelled
+            .load(std::sync::atomic::Ordering::Acquire)
     }
 }
 
 impl CancellationNode {
     fn cancel_tree(&self) {
-        if self.cancelled.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        if self
+            .cancelled
+            .swap(true, std::sync::atomic::Ordering::AcqRel)
+        {
             return;
         }
         // Snapshot under the registry lock; recurse only after releasing it.
         let descendants = {
-            let mut children = self.children.lock()
+            let mut children = self
+                .children
+                .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             children.retain(|entry| entry.strong_count() > 0);
-            children.iter().filter_map(std::sync::Weak::upgrade).collect::<Vec<_>>()
+            children
+                .iter()
+                .filter_map(std::sync::Weak::upgrade)
+                .collect::<Vec<_>>()
         };
         for child in descendants {
             child.cancel_tree();
