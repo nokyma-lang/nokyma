@@ -727,6 +727,8 @@ static void nk_cancel_context_cancel_current(void) {
     }
 }
 
+static NkVal nk_cancelable_channel_error(NkVal ch, const char* message);
+
 static NkVal nk_std_send_cancelable(NkVal ch, NkVal msg) {
     NkChan* channel = ch.u.ch;
     NkCancelWaiterReg* registrations = nk_cancel_register_channel_waiter(channel);
@@ -734,8 +736,14 @@ static NkVal nk_std_send_cancelable(NkVal ch, NkVal msg) {
     while (channel->max_cap > 0 && channel->len >= channel->max_cap &&
            !nk_cancel_context_is_cancelled()) {
         channel->send_waiters++;
-        pthread_cond_wait(&channel->not_full, &channel->mu);
+        int wait_status = pthread_cond_wait(&channel->not_full, &channel->mu);
         channel->send_waiters--;
+        if (wait_status != 0) {
+            pthread_mutex_unlock(&channel->mu);
+            nk_cancel_unregister_channel_waiter(registrations);
+            nk_release(msg);
+            return nk_cancelable_channel_error(ch, "send_cancelable condition wait failed");
+        }
     }
     if (nk_cancel_context_is_cancelled()) {
         pthread_mutex_unlock(&channel->mu);
@@ -786,8 +794,13 @@ static NkVal nk_std_recv_cancelable(NkVal ch) {
     pthread_mutex_lock(&channel->mu);
     while (channel->len == 0 && !nk_cancel_context_is_cancelled()) {
         channel->recv_waiters++;
-        pthread_cond_wait(&channel->not_empty, &channel->mu);
+        int wait_status = pthread_cond_wait(&channel->not_empty, &channel->mu);
         channel->recv_waiters--;
+        if (wait_status != 0) {
+            pthread_mutex_unlock(&channel->mu);
+            nk_cancel_unregister_channel_waiter(registrations);
+            return nk_cancelable_channel_error(ch, "recv_cancelable condition wait failed");
+        }
     }
     if (nk_cancel_context_is_cancelled()) {
         pthread_mutex_unlock(&channel->mu);
