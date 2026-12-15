@@ -1,7 +1,7 @@
 //! Phase 28 — AOT cooperative cancellation parity.
 
 use nokymac::codegen::{compile_native_binary, emit_c11_program};
-use nokymac::frontend::{lexer, parser};
+use nokymac::frontend::{ast::BinaryOp, lexer, parser};
 use nokymac::ir::{IrExpr, IrFunction, IrModule, IrParam, IrStmt, IrType, lower, perceus};
 use std::process::Command;
 
@@ -119,7 +119,44 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         IrStmt::Spawn(call("blocked_worker", vec![var("channel"), var("ready")])),
         IrStmt::Expr(call("recv", vec![var("ready")])),
         IrStmt::Expr(call("recv", vec![var("ready")])),
-        IrStmt::Expr(call("sleep_ms", vec![int(100)])),
+        IrStmt::Let {
+            name: "attempts".into(),
+            value: int(0),
+        },
+        IrStmt::While {
+            condition: IrExpr::Binary {
+                op: BinaryOp::And,
+                left: Box::new(IrExpr::Binary {
+                    op: BinaryOp::Lt,
+                    left: Box::new(call("channel_waiter_count", vec![var("channel")])),
+                    right: Box::new(int(2)),
+                }),
+                right: Box::new(IrExpr::Binary {
+                    op: BinaryOp::Lt,
+                    left: Box::new(var("attempts")),
+                    right: Box::new(int(2000)),
+                }),
+            },
+            body: vec![
+                IrStmt::Expr(call("sleep_ms", vec![int(1)])),
+                IrStmt::Assign {
+                    target: "attempts".into(),
+                    value: IrExpr::Binary {
+                        op: BinaryOp::Add,
+                        left: Box::new(var("attempts")),
+                        right: Box::new(int(1)),
+                    },
+                },
+            ],
+        },
+        IrStmt::Assert {
+            condition: IrExpr::Binary {
+                op: BinaryOp::Gte,
+                left: Box::new(call("channel_waiter_count", vec![var("channel")])),
+                right: Box::new(int(2)),
+            },
+            message: "workers did not enter channel waits".into(),
+        },
         IrStmt::Assert {
             condition: IrExpr::Literal(nokymac::frontend::ast::Literal::Bool(false)),
             message: "cancel parent while worker waits".into(),
@@ -184,4 +221,52 @@ fn aot_parent_failure_wakes_cancelable_receiver() {
 #[test]
 fn aot_parent_failure_wakes_cancelable_timed_receiver() {
     aot_cancelable_channel_waiter_is_woken("recv_timeout_cancelable", false);
+}
+
+
+#[test]
+fn aot_negative_cancelable_timeout_returns_result_error() {
+    let call = |name: &str, args: Vec<IrExpr>| IrExpr::Call {
+        callee: Box::new(IrExpr::Var(name.to_string())),
+        args,
+    };
+    let int = |value| IrExpr::Literal(nokymac::frontend::ast::Literal::Int(value));
+    let var = |name: &str| IrExpr::Var(name.to_string());
+    let module = IrModule {
+        functions: vec![IrFunction {
+            name: "main".into(),
+            params: vec![],
+            return_type: IrType::Unit,
+            is_task: false,
+            body: vec![
+                IrStmt::Let {
+                    name: "channel".into(),
+                    value: call("channel", vec![]),
+                },
+                IrStmt::Expr(call(
+                    "print",
+                    vec![call(
+                        "recv_timeout_cancelable",
+                        vec![var("channel"), int(-1)],
+                    )],
+                )),
+            ],
+        }],
+        types: vec![],
+    };
+    let mut module = module;
+    perceus::PerceusPass::transform_module(&mut module);
+    let bin = std::env::temp_dir().join(format!(
+        "nokyma_p28_aot_negative_timeout_{}",
+        std::process::id()
+    ));
+    compile_native_binary(&module, &bin, None).expect("compile negative-timeout AOT");
+    let out = Command::new(&bin).output().expect("run negative-timeout AOT");
+    let _ = std::fs::remove_file(&bin);
+    assert!(out.status.success(), "invalid timeout should be a recoverable Result error");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("Err") && stdout.contains("non-negative"),
+        "expected Result::Err for negative timeout, got: {stdout}"
+    );
 }
