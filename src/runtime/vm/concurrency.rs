@@ -501,27 +501,137 @@ fn collect_block_vars(stmts: &[IrStmt], out: &mut HashMap<String, bool>) {
     }
 }
 
-/// Espera a todos los hilos de un bloque `sync` (concurrencia estructurada) sin dejar huérfanos.
-pub(crate) fn join_all(handles: Vec<JoinHandle<Result<(), String>>>) -> Result<(), String> {
-    let mut first_err: Option<String> = None;
-    for handle in handles {
-        match handle.join() {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                if first_err.is_none() {
-                    first_err = Some(e);
+/// Internal execution control; cancellation is not encoded as a runtime string error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ExecutionError {
+    Runtime(String),
+    Cancelled,
+}
+
+impl From<String> for ExecutionError {
+    fn from(value: String) -> Self {
+        Self::Runtime(value)
+    }
+}
+
+impl From<&str> for ExecutionError {
+    fn from(value: &str) -> Self {
+        Self::Runtime(value.to_string())
+    }
+}
+
+/// Internal outcome of a spawned task, distinct from a recoverable language Result.
+#[derive(Debug)]
+pub(crate) enum TaskOutcome {
+    Completed,
+    Failed(String),
+    Cancelled,
+}
+
+pub(crate) struct TaskHandle {
+    pub(crate) handle: JoinHandle<TaskOutcome>,
+    pub(crate) cancellation: CancellationToken,
+}
+
+impl TaskHandle {
+    pub(crate) fn cancel(&self) {
+        self.cancellation.cancel();
+    }
+}
+
+pub(crate) fn cancel_all(handles: &[TaskHandle]) {
+    for task in handles {
+        task.cancel();
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct JoinSummary {
+    pub(crate) cancelled_tasks: usize,
+}
+
+/// Joins every task. Child cancellation is reported but does not fail its parent scope.
+pub(crate) fn join_all(handles: Vec<TaskHandle>) -> Result<JoinSummary, ExecutionError> {
+    let mut first_failure: Option<String> = None;
+    let mut summary = JoinSummary::default();
+    for task in handles {
+        match task.handle.join() {
+            Ok(TaskOutcome::Completed) => {}
+            Ok(TaskOutcome::Cancelled) => summary.cancelled_tasks += 1,
+            Ok(TaskOutcome::Failed(error)) => {
+                if first_failure.is_none() {
+                    first_failure = Some(error);
                 }
             }
             Err(_) => {
-                if first_err.is_none() {
-                    first_err = Some("Pánico inesperado en hilo concurrente (spawn)".into());
+                if first_failure.is_none() {
+                    first_failure = Some("Pánico inesperado en hilo concurrente (spawn)".into());
                 }
             }
         }
     }
-    match first_err {
-        Some(e) => Err(e),
-        None => Ok(()),
+    if let Some(error) = first_failure {
+        Err(ExecutionError::Runtime(error))
+    } else {
+        Ok(summary)
+    }
+}
+
+#[cfg(test)]
+mod task_outcome_tests {
+    use super::{CancellationToken, ExecutionError, TaskHandle, TaskOutcome, join_all};
+    use std::thread;
+
+    fn task(outcome: TaskOutcome) -> TaskHandle {
+        let cancellation = CancellationToken::new_root();
+        let handle = thread::spawn(move || outcome);
+        TaskHandle {
+            handle,
+            cancellation,
+        }
+    }
+
+    #[test]
+    fn join_reports_cancelled_as_distinct_internal_control_flow() {
+        let result = join_all(vec![task(TaskOutcome::Cancelled)]).unwrap();
+        assert_eq!(result.cancelled_tasks, 1);
+    }
+
+    #[test]
+    fn real_task_failure_takes_precedence_over_cancellation() {
+        let result = join_all(vec![
+            task(TaskOutcome::Cancelled),
+            task(TaskOutcome::Failed("worker failed".to_string())),
+        ]);
+        assert!(matches!(
+            result,
+            Err(ExecutionError::Runtime(message)) if message == "worker failed"
+        ));
+    }
+
+    #[test]
+    fn join_waits_for_every_task_even_after_failure() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let finished = Arc::new(AtomicBool::new(false));
+        let finished_task = Arc::clone(&finished);
+        let slow = TaskHandle {
+            handle: thread::spawn(move || {
+                thread::sleep(std::time::Duration::from_millis(10));
+                finished_task.store(true, Ordering::Release);
+                TaskOutcome::Completed
+            }),
+            cancellation: CancellationToken::new_root(),
+        };
+
+        let result = join_all(vec![
+            task(TaskOutcome::Failed("first failure".to_string())),
+            slow,
+        ]);
+
+        assert!(matches!(result, Err(ExecutionError::Runtime(_))));
+        assert!(finished.load(Ordering::Acquire));
     }
 }
 
