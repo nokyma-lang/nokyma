@@ -16,7 +16,7 @@ use crate::ir::*;
 use crate::stdlib::caps::NativeHandle;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::thread::{self, JoinHandle};
+use std::thread;
 
 /// Representación dinámica unificada de valores en tiempo de ejecución.
 #[derive(Debug, Clone)]
@@ -201,7 +201,12 @@ impl VirtualMachine {
                 };
             }
         };
-        join_res.map_err(|error| error.into_public_result::<()>()).map_err(|e| e.err().unwrap_or_default())?;
+        if let Err(error) = join_res {
+            return Err(match error {
+                concurrency::ExecutionError::Runtime(message) => message,
+                concurrency::ExecutionError::Cancelled => "Ejecución cancelada".to_string(),
+            });
+        }
 
         match flow {
             BlockFlow::Next(v) | BlockFlow::Return(v) => Ok(v),
