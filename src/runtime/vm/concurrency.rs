@@ -115,11 +115,14 @@ impl CancellationNode {
                 .waiters
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            waiters.retain(|entry| entry.strong_count() > 0);
-            waiters
+            let targets = waiters
                 .iter()
                 .filter_map(std::sync::Weak::upgrade)
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            // Cancellation is monotonic: late registrations wake immediately,
+            // so the registry can release every weak entry after this snapshot.
+            waiters.clear();
+            targets
         };
         // Do not invoke wake targets while holding the token registry lock.
         for target in targets {
@@ -178,6 +181,18 @@ mod cancellation_tests {
         let wake = Arc::new(CountingWake(std::sync::atomic::AtomicUsize::new(0)));
         let _registration = token.register_wake(wake.clone());
         token.cancel();
+        assert_eq!(wake.0.load(std::sync::atomic::Ordering::Acquire), 1);
+    }
+
+    #[test]
+    fn cancellation_clears_the_wake_registry_after_snapshot() {
+        let token = CancellationToken::new_root();
+        let wake = Arc::new(CountingWake(std::sync::atomic::AtomicUsize::new(0)));
+        let _registration = token.register_wake(wake.clone());
+
+        token.cancel();
+
+        assert!(token.node.waiters.lock().unwrap().is_empty());
         assert_eq!(wake.0.load(std::sync::atomic::Ordering::Acquire), 1);
     }
 
