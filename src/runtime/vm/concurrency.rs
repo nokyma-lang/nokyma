@@ -856,9 +856,7 @@ pub(crate) fn join_all(handles: Vec<TaskHandle>) -> Result<JoinSummary, Executio
 
 #[cfg(test)]
 mod cancelable_channel_tests {
-    use super::{
-        CancellationToken, ChannelHandle, ChannelRecvOutcome, ChannelSendOutcome, Value,
-    };
+    use super::{CancellationToken, ChannelHandle, ChannelRecvOutcome, ChannelSendOutcome, Value};
     use std::sync::{Arc, Barrier};
     use std::thread;
     use std::time::{Duration, Instant};
@@ -876,7 +874,10 @@ mod cancelable_channel_tests {
             if registered {
                 return;
             }
-            assert!(Instant::now() < deadline, "waiter did not register its wake target");
+            assert!(
+                Instant::now() < deadline,
+                "waiter did not register its wake target"
+            );
             thread::yield_now();
         }
     }
@@ -987,7 +988,10 @@ mod cancelable_channel_tests {
 
         let outcome = channel.recv_timeout_cancelable(500, &token).unwrap();
         worker.join().unwrap();
-        assert!(matches!(outcome, ChannelRecvOutcome::Received(Value::Int(9))));
+        assert!(matches!(
+            outcome,
+            ChannelRecvOutcome::Received(Value::Int(9))
+        ));
     }
 }
 
