@@ -884,6 +884,28 @@ mod cancelable_channel_tests {
         }
     }
 
+    fn wait_for_registration_count(token: &CancellationToken, count: usize) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let registered = token
+                .node
+                .waiters
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|entry| entry.strong_count() > 0)
+                .count();
+            if registered >= count {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "expected {count} registered wake targets, found {registered}"
+            );
+            thread::yield_now();
+        }
+    }
+
     #[test]
     fn cancelled_send_does_not_enqueue_or_consume_existing_queue_capacity() {
         let channel = ChannelHandle::bounded(1);
@@ -960,6 +982,58 @@ mod cancelable_channel_tests {
             ChannelSendOutcome::Cancelled
         ));
         assert!(matches!(channel.recv().unwrap(), Value::Int(1)));
+    }
+
+    #[test]
+    fn cancellation_wakes_all_waiters_registered_on_one_context() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        let mut workers = Vec::new();
+        for _ in 0..2 {
+            let worker_channel = channel.clone();
+            let worker_token = token.clone();
+            workers.push(thread::spawn(move || {
+                worker_channel.recv_cancelable(&worker_token).unwrap()
+            }));
+        }
+
+        wait_for_registration_count(&token, 2);
+        token.cancel();
+
+        for worker in workers {
+            assert!(matches!(
+                worker.join().unwrap(),
+                ChannelRecvOutcome::Cancelled
+            ));
+        }
+    }
+
+    #[test]
+    fn child_cancellation_does_not_wake_sibling_waiter_as_cancelled() {
+        let channel = ChannelHandle::new();
+        let root = CancellationToken::new_root();
+        let child_a = root.child();
+        let child_b = root.child();
+        let channel_a = channel.clone();
+        let token_a = child_a.clone();
+        let worker_a = thread::spawn(move || channel_a.recv_cancelable(&token_a).unwrap());
+        let channel_b = channel.clone();
+        let token_b = child_b.clone();
+        let worker_b = thread::spawn(move || channel_b.recv_cancelable(&token_b).unwrap());
+
+        wait_for_registration_count(&child_a, 1);
+        wait_for_registration_count(&child_b, 1);
+        child_a.cancel();
+
+        assert!(matches!(
+            worker_a.join().unwrap(),
+            ChannelRecvOutcome::Cancelled
+        ));
+        channel.send(Value::Int(17)).unwrap();
+        assert!(matches!(
+            worker_b.join().unwrap(),
+            ChannelRecvOutcome::Received(Value::Int(17))
+        ));
     }
 
     #[test]
