@@ -205,10 +205,11 @@ mod cancellation_tests {
             let register = thread::spawn(move || {
                 register_barrier.wait();
                 let _registration = register_token.register_wake(register_wake);
-                thread::yield_now();
+                register_barrier.wait();
             });
             barrier.wait();
             token.cancel();
+            barrier.wait();
             register.join().unwrap();
             assert_eq!(wake.0.load(std::sync::atomic::Ordering::Acquire), 1);
         }
