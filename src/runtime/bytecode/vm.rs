@@ -17,7 +17,8 @@ pub struct BytecodeVm {
     env: HashMap<String, Value>,
     env_pool: Vec<HashMap<String, Value>>,
     locals_pool: Vec<Vec<Value>>,
-    sync_stack: Vec<Vec<JoinHandle<Result<(), String>>>>,
+    sync_stack: Vec<Vec<concurrency::TaskHandle>>,
+    cancellation: concurrency::CancellationToken,
     match_saved_stack: Vec<SavedBindings>,
     call_stack: Vec<String>,
     profiling_enabled: bool,
@@ -34,6 +35,7 @@ impl BytecodeVm {
             env_pool: Vec::with_capacity(16),
             locals_pool: Vec::with_capacity(16),
             sync_stack: Vec::new(),
+            cancellation: concurrency::CancellationToken::new_root(),
             match_saved_stack: Vec::new(),
             call_stack: Vec::new(),
             profiling_enabled: false,
@@ -57,6 +59,7 @@ impl BytecodeVm {
         module: Arc<CompiledModule>,
         env: HashMap<String, Value>,
         limits: VmLimits,
+        cancellation: concurrency::CancellationToken,
     ) -> Self {
         Self {
             module,
@@ -64,6 +67,7 @@ impl BytecodeVm {
             env_pool: Vec::with_capacity(8),
             locals_pool: Vec::with_capacity(8),
             sync_stack: vec![Vec::new()],
+            cancellation,
             match_saved_stack: Vec::new(),
             call_stack: Vec::new(),
             profiling_enabled: false,
@@ -104,6 +108,7 @@ impl BytecodeVm {
         self.env.clear();
         self.sync_stack.clear();
         self.sync_stack.push(Vec::new());
+        self.cancellation = concurrency::CancellationToken::new_root();
         self.match_saved_stack.clear();
         self.call_stack.clear();
         self.fn_profiles.clear();
@@ -138,6 +143,12 @@ impl BytecodeVm {
             entry.0 += 1;
             entry.1 += start.elapsed().as_nanos();
         }
+        if exec_res.is_err() {
+            for scope in &self.sync_stack {
+                concurrency::cancel_all(scope);
+            }
+            self.cancellation.cancel();
+        }
         let mut join_res = Ok(());
         while let Some(handles) = self.sync_stack.pop() {
             if let Err(e) = concurrency::join_all(handles)
@@ -147,17 +158,29 @@ impl BytecodeVm {
             }
         }
 
-        let val = exec_res?;
-        join_res?;
+        let val = match exec_res {
+            Ok(value) => value,
+            Err(concurrency::ExecutionError::Runtime(error)) => return Err(error),
+            Err(concurrency::ExecutionError::Cancelled) => {
+                return match join_res {
+                    Err(concurrency::ExecutionError::Runtime(error)) => Err(error),
+                    _ => Err("Ejecución cancelada".into()),
+                };
+            }
+        };
+        join_res.map_err(|error| error.into_public_result::<()>()).map_err(|e| e.err().unwrap_or_default())?;
         self.call_stack.pop();
         Ok(val)
     }
 
-    fn run_code(&mut self, code: &[OpCode], locals: &mut [Value]) -> Result<Value, String> {
+    fn run_code(&mut self, code: &[OpCode], locals: &mut [Value]) -> Result<Value, concurrency::ExecutionError> {
         let mut stack: Vec<Value> = Vec::with_capacity(32);
         let mut ip: usize = 0;
 
         while ip < code.len() {
+            if self.cancellation.is_cancelled() {
+                return Err(concurrency::ExecutionError::Cancelled);
+            }
             self.stats.steps += 1;
             if self.limits.max_steps.is_some() {
                 self.limits.check_steps(self.stats.steps)?;
@@ -767,14 +790,23 @@ impl BytecodeVm {
                     let module_arc = Arc::clone(&self.module);
                     let chunk_clone = chunk.clone();
                     let child_limits = self.limits;
+                    let child_cancellation = self.cancellation.child();
                     self.stats.spawns += 1;
 
                     let is_http_worker = child_env.values().any(concurrency::contains_http_reply);
+                    let task_token = child_cancellation.clone();
                     let handle = thread::spawn(move || {
                         let task_outcome = {
-                            let mut child_vm =
-                                BytecodeVm::new_for_thread(module_arc, child_env, child_limits);
+                            let mut child_vm = BytecodeVm::new_for_thread(
+                                module_arc, child_env, child_limits, child_cancellation,
+                            );
                             let res = child_vm.run_code(&chunk_clone, &mut []).map(|_| ());
+                            if res.is_err() {
+                                for scope in &child_vm.sync_stack {
+                                    concurrency::cancel_all(scope);
+                                }
+                                child_vm.cancellation.cancel();
+                            }
                             let mut join_res = Ok(());
                             while let Some(nested_handles) = child_vm.sync_stack.pop() {
                                 if let Err(e) = concurrency::join_all(nested_handles)
@@ -783,26 +815,39 @@ impl BytecodeVm {
                                     join_res = Err(e);
                                 }
                             }
-                            res.and(join_res)
-                            // `child_vm` drops here -> Perceus Drop rolls back PgTx & sends HTTP 500
+                            match (res, join_res) {
+                                (Err(concurrency::ExecutionError::Runtime(error)), _) => {
+                                    concurrency::TaskOutcome::Failed(error)
+                                }
+                                (Err(concurrency::ExecutionError::Cancelled), Err(concurrency::ExecutionError::Runtime(error))) => {
+                                    concurrency::TaskOutcome::Failed(error)
+                                }
+                                (Err(concurrency::ExecutionError::Cancelled), _) | (_, Err(concurrency::ExecutionError::Cancelled)) => {
+                                    concurrency::TaskOutcome::Cancelled
+                                }
+                                (_, Err(concurrency::ExecutionError::Runtime(error))) => {
+                                    concurrency::TaskOutcome::Failed(error)
+                                }
+                                _ => concurrency::TaskOutcome::Completed,
+                            }
                         };
                         if is_http_worker {
-                            if let Err(msg) = task_outcome {
-                                eprintln!(
-                                    "[HTTP-WORKER] Contract/task failure isolated (Perceus Drop executed): {}",
-                                    msg
-                                );
+                            match task_outcome {
+                                concurrency::TaskOutcome::Failed(msg) => {
+                                    eprintln!("[HTTP-WORKER] Contract/task failure isolated (Perceus Drop executed): {}", msg);
+                                    concurrency::TaskOutcome::Completed
+                                }
+                                other => other,
                             }
-                            Ok(())
                         } else {
                             task_outcome
                         }
                     });
 
                     if let Some(current_scope) = self.sync_stack.last_mut() {
-                        current_scope.push(handle);
+                        current_scope.push(concurrency::TaskHandle { handle, cancellation: task_token });
                     } else {
-                        self.sync_stack.push(vec![handle]);
+                        self.sync_stack.push(vec![concurrency::TaskHandle { handle, cancellation: task_token }]);
                     }
                     ip += 1;
                 }
