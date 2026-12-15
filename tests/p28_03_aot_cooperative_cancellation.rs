@@ -117,7 +117,7 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         IrStmt::Spawn(call("blocked_worker", vec![var("channel"), var("ready")])),
         IrStmt::Expr(call("recv", vec![var("ready")])),
         IrStmt::Expr(call("recv", vec![var("ready")])),
-        IrStmt::Expr(call("sleep_ms", vec![int(30)])),
+        IrStmt::Expr(call("sleep_ms", vec![int(100)])),
         IrStmt::Assert {
             condition: IrExpr::Literal(nokymac::frontend::ast::Literal::Bool(false)),
             message: "cancel parent while worker waits".into(),
