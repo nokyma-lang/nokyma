@@ -1185,8 +1185,14 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.trampolines, "    {}* p = ({}*)raw;", struct_ty, struct_ty);
                 let call_args: Vec<String> =
                     (0..evaled.len()).map(|i| format!("p->a{}", i)).collect();
-                let _ = writeln!(self.trampolines, "    NkCancelContext task_cancel = {{ ATOMIC_VAR_INIT(false), p->parent_cancel }};");
-                let _ = writeln!(self.trampolines, "    NkCancelContext* previous_cancel = nk_current_cancel_context;");
+                let _ = writeln!(
+                    self.trampolines,
+                    "    NkCancelContext task_cancel = {{ ATOMIC_VAR_INIT(false), p->parent_cancel }};"
+                );
+                let _ = writeln!(
+                    self.trampolines,
+                    "    NkCancelContext* previous_cancel = nk_current_cancel_context;"
+                );
                 let _ = writeln!(self.trampolines, "    nk_current_cancel_context = &task_cancel;");
                 let _ = writeln!(self.trampolines, "    nk_task_was_cancelled = false;");
                 let _ = writeln!(self.trampolines, "    nk_task_jmp_active = true;");
@@ -1208,9 +1214,18 @@ impl<'a> GeneralEmitter<'a> {
                     "    if (getenv(\"NOKYMA_AOT_STATS\") != NULL) fprintf(stderr, \"[AOT-TASK-CLEANUP] live_mats=%llu\\n\", (unsigned long long)__atomic_load_n(&nk_live_mats, __ATOMIC_RELAXED));"
                 );
                 let _ = writeln!(self.trampolines, "    NkTaskResult* task_result;");
-                let _ = writeln!(self.trampolines, "    if (task_jump == 4 || nk_task_was_cancelled) task_result = nk_task_result_new(NK_TASK_CANCELLED, NULL);");
-                let _ = writeln!(self.trampolines, "    else if (nk_task_err != NULL) task_result = nk_task_result_new(NK_TASK_FAILED, nk_task_error_copy(nk_task_err));");
-                let _ = writeln!(self.trampolines, "    else task_result = nk_task_result_new(NK_TASK_COMPLETED, NULL);");
+                let _ = writeln!(
+                    self.trampolines,
+                    "    if (task_jump == 4 || nk_task_was_cancelled) task_result = nk_task_result_new(NK_TASK_CANCELLED, NULL);"
+                );
+                let _ = writeln!(
+                    self.trampolines,
+                    "    else if (nk_task_err != NULL) task_result = nk_task_result_new(NK_TASK_FAILED, nk_task_error_copy(nk_task_err));"
+                );
+                let _ = writeln!(
+                    self.trampolines,
+                    "    else task_result = nk_task_result_new(NK_TASK_COMPLETED, NULL);"
+                );
                 let _ = writeln!(self.trampolines, "    free(p);");
                 let _ = writeln!(self.trampolines, "    return (void*)task_result;\n}}\n");
 
