@@ -6,7 +6,6 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-
 /// Hierarchical cooperative cancellation state shared by one task context.
 ///
 /// Parent nodes keep only weak references to live children, so completed task
@@ -45,7 +44,11 @@ impl CancellationToken {
             .children
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self.node.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        if self
+            .node
+            .cancelled
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
             child
                 .cancelled
                 .store(true, std::sync::atomic::Ordering::Release);
