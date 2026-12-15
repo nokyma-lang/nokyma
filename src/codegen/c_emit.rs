@@ -1185,8 +1185,7 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(
                     self.trampolines,
                     "    {}* p = ({}*)raw;",
-                    struct_ty,
-                    struct_ty
+                    struct_ty, struct_ty
                 );
                 let call_args: Vec<String> =
                     (0..evaled.len()).map(|i| format!("p->a{}", i)).collect();
