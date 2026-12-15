@@ -286,7 +286,6 @@ fn aot_parent_failure_wakes_cancelable_timed_receiver() {
     aot_cancelable_channel_waiter_is_woken("recv_timeout_cancelable", false);
 }
 
-
 #[test]
 fn aot_negative_cancelable_timeout_returns_result_error() {
     let call = |name: &str, args: Vec<IrExpr>| IrExpr::Call {
