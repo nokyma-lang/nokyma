@@ -111,7 +111,8 @@ pub struct MemoryStats {
 pub struct VirtualMachine {
     env: HashMap<String, Value>,
     functions: Arc<HashMap<String, IrFunction>>,
-    sync_stack: Vec<Vec<JoinHandle<Result<(), String>>>>,
+    sync_stack: Vec<Vec<concurrency::TaskHandle>>,
+    cancellation: concurrency::CancellationToken,
     stats: MemoryStats,
     limits: VmLimits,
 }
@@ -126,6 +127,7 @@ impl VirtualMachine {
             env: HashMap::new(),
             functions: Arc::new(functions),
             sync_stack: Vec::new(),
+            cancellation: concurrency::CancellationToken::new_root(),
             stats: MemoryStats::default(),
             limits: VmLimits::default(),
         }
@@ -140,11 +142,13 @@ impl VirtualMachine {
         functions: Arc<HashMap<String, IrFunction>>,
         env: HashMap<String, Value>,
         limits: VmLimits,
+        cancellation: concurrency::CancellationToken,
     ) -> Self {
         Self {
             env,
             functions,
             sync_stack: vec![Vec::new()],
+            cancellation,
             stats: MemoryStats::default(),
             limits,
         }
@@ -162,6 +166,7 @@ impl VirtualMachine {
         self.env.clear();
         self.sync_stack.clear();
         self.sync_stack.push(Vec::new());
+        self.cancellation = concurrency::CancellationToken::new_root();
         self.stats = MemoryStats::default();
 
         for (i, param) in func.params.iter().enumerate() {
@@ -171,6 +176,12 @@ impl VirtualMachine {
         }
 
         let exec_res = self.execute_block(&func.body);
+        if exec_res.is_err() {
+            for scope in &self.sync_stack {
+                concurrency::cancel_all(scope);
+            }
+            self.cancellation.cancel();
+        }
         let mut join_res = Ok(());
         while let Some(root_handles) = self.sync_stack.pop() {
             if let Err(e) = concurrency::join_all(root_handles)
@@ -180,8 +191,17 @@ impl VirtualMachine {
             }
         }
 
-        let flow = exec_res?;
-        join_res?;
+        let flow = match exec_res {
+            Ok(flow) => flow,
+            Err(concurrency::ExecutionError::Runtime(error)) => return Err(error),
+            Err(concurrency::ExecutionError::Cancelled) => {
+                return match join_res {
+                    Err(concurrency::ExecutionError::Runtime(error)) => Err(error),
+                    _ => Err("Ejecución cancelada".into()),
+                };
+            }
+        };
+        join_res.map_err(|error| error.into_public_result::<()>()).map_err(|e| e.err().unwrap_or_default())?;
 
         match flow {
             BlockFlow::Next(v) | BlockFlow::Return(v) => Ok(v),
@@ -192,9 +212,12 @@ impl VirtualMachine {
         }
     }
 
-    fn execute_block(&mut self, stmts: &[IrStmt]) -> Result<BlockFlow, String> {
+    fn execute_block(&mut self, stmts: &[IrStmt]) -> Result<BlockFlow, concurrency::ExecutionError> {
         let mut last_val = Value::Unit;
         for stmt in stmts {
+            if self.cancellation.is_cancelled() {
+                return Err(concurrency::ExecutionError::Cancelled);
+            }
             self.stats.steps += 1;
             self.limits.check_steps(self.stats.steps)?;
             match stmt {
@@ -227,6 +250,9 @@ impl VirtualMachine {
                 }
                 IrStmt::While { condition, body } => {
                     loop {
+                        if self.cancellation.is_cancelled() {
+                            return Err(concurrency::ExecutionError::Cancelled);
+                        }
                         self.stats.steps += 1;
                         self.limits.check_steps(self.stats.steps)?;
                         let cond_val = eval_val!(self, condition);
@@ -274,14 +300,23 @@ impl VirtualMachine {
                     let functions = Arc::clone(&self.functions);
                     let expr_clone = expr.clone();
                     let child_limits = self.limits;
+                    let child_cancellation = self.cancellation.child();
                     self.stats.spawns += 1;
 
                     let is_http_worker = child_env.values().any(concurrency::contains_http_reply);
+                    let task_token = child_cancellation.clone();
                     let handle = thread::spawn(move || {
                         let task_outcome = {
-                            let mut child_vm =
-                                VirtualMachine::new_for_thread(functions, child_env, child_limits);
+                            let mut child_vm = VirtualMachine::new_for_thread(
+                                functions, child_env, child_limits, child_cancellation,
+                            );
                             let res = child_vm.eval_expr(&expr_clone).map(|_| ());
+                            if res.is_err() {
+                                for scope in &child_vm.sync_stack {
+                                    concurrency::cancel_all(scope);
+                                }
+                                child_vm.cancellation.cancel();
+                            }
                             let mut join_res = Ok(());
                             while let Some(nested_handles) = child_vm.sync_stack.pop() {
                                 if let Err(e) = concurrency::join_all(nested_handles)
@@ -290,27 +325,39 @@ impl VirtualMachine {
                                     join_res = Err(e);
                                 }
                             }
-                            res.and(join_res)
-                            // `child_vm` (including `PgTx` and `HttpReply` in `child_vm.env`)
-                            // is dropped right here, triggering automatic ROLLBACK and HTTP 500.
+                            match (res, join_res) {
+                                (Err(concurrency::ExecutionError::Runtime(error)), _) => {
+                                    concurrency::TaskOutcome::Failed(error)
+                                }
+                                (Err(concurrency::ExecutionError::Cancelled), Err(concurrency::ExecutionError::Runtime(error))) => {
+                                    concurrency::TaskOutcome::Failed(error)
+                                }
+                                (Err(concurrency::ExecutionError::Cancelled), _) | (_, Err(concurrency::ExecutionError::Cancelled)) => {
+                                    concurrency::TaskOutcome::Cancelled
+                                }
+                                (_, Err(concurrency::ExecutionError::Runtime(error))) => {
+                                    concurrency::TaskOutcome::Failed(error)
+                                }
+                                _ => concurrency::TaskOutcome::Completed,
+                            }
                         };
                         if is_http_worker {
-                            if let Err(msg) = task_outcome {
-                                eprintln!(
-                                    "[HTTP-WORKER] Contract/task failure isolated (Perceus Drop executed): {}",
-                                    msg
-                                );
+                            match task_outcome {
+                                concurrency::TaskOutcome::Failed(msg) => {
+                                    eprintln!("[HTTP-WORKER] Contract/task failure isolated (Perceus Drop executed): {}", msg);
+                                    concurrency::TaskOutcome::Completed
+                                }
+                                other => other,
                             }
-                            Ok(())
                         } else {
                             task_outcome
                         }
                     });
 
                     if let Some(current_scope) = self.sync_stack.last_mut() {
-                        current_scope.push(handle);
+                        current_scope.push(concurrency::TaskHandle { handle, cancellation: task_token });
                     } else {
-                        self.sync_stack.push(vec![handle]);
+                        self.sync_stack.push(vec![concurrency::TaskHandle { handle, cancellation: task_token }]);
                     }
                     last_val = Value::Unit;
                 }
@@ -318,9 +365,16 @@ impl VirtualMachine {
                     self.sync_stack.push(Vec::new());
                     let block_res = self.execute_block(inner);
                     let handles = self.sync_stack.pop().unwrap_or_default();
+                    if block_res.is_err() {
+                        concurrency::cancel_all(&handles);
+                    }
                     let join_res = concurrency::join_all(handles);
 
-                    let flow = block_res?;
+                    let flow = match block_res {
+                        Ok(flow) => flow,
+                        Err(concurrency::ExecutionError::Runtime(error)) => return Err(error.into()),
+                        Err(concurrency::ExecutionError::Cancelled) => return Err(join_res.err().unwrap_or(concurrency::ExecutionError::Cancelled)),
+                    };
                     join_res?;
                     match flow {
                         BlockFlow::Next(v) => last_val = v,
@@ -345,7 +399,7 @@ impl VirtualMachine {
         Ok(BlockFlow::Next(last_val))
     }
 
-    fn eval_expr(&mut self, expr: &IrExpr) -> Result<BlockFlow, String> {
+    fn eval_expr(&mut self, expr: &IrExpr) -> Result<BlockFlow, concurrency::ExecutionError> {
         match expr {
             IrExpr::Literal(Literal::Int(v)) => Ok(BlockFlow::Next(Value::Int(*v))),
             IrExpr::Literal(Literal::Float(v)) => Ok(BlockFlow::Next(Value::Float(*v))),
