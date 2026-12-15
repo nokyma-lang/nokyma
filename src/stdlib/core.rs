@@ -423,7 +423,6 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
     }
 }
 
-
 #[cfg(test)]
 mod cancelable_dispatch_tests {
     use super::try_call_cancelable;
