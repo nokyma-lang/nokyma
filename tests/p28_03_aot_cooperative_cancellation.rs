@@ -96,7 +96,7 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         ],
     };
 
-    let mut parent_body = vec![
+    let parent_body = vec![
         IrStmt::Spawn(call("blocked_worker", vec![var("channel"), var("ready")])),
         IrStmt::Spawn(call("blocked_worker", vec![var("channel"), var("ready")])),
         IrStmt::Expr(call("recv", vec![var("ready")])),
