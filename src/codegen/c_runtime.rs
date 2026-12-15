@@ -836,14 +836,8 @@ static NkVal nk_std_recv_timeout_cancelable(NkVal ch, NkVal ms) {
         return nk_cancelable_channel_error(ch, "recv_timeout_cancelable timeout must be non-negative");
     }
 
-    NkChan* channel = ch.u.ch;
-    NkCancelWaiterReg* registrations = nk_cancel_register_channel_waiter(channel);
-    pthread_mutex_lock(&channel->mu);
-
     struct timespec deadline;
     if (clock_gettime(CLOCK_REALTIME, &deadline) != 0) {
-        pthread_mutex_unlock(&channel->mu);
-        nk_cancel_unregister_channel_waiter(registrations);
         return nk_cancelable_channel_error(ch, "recv_timeout_cancelable could not read clock");
     }
 
@@ -855,12 +849,14 @@ static NkVal nk_std_recv_timeout_cancelable(NkVal ch, NkVal ms) {
         deadline_nsec -= 1000000000L;
     }
     if ((time_t)deadline_sec != deadline_sec) {
-        pthread_mutex_unlock(&channel->mu);
-        nk_cancel_unregister_channel_waiter(registrations);
         return nk_cancelable_channel_error(ch, "recv_timeout_cancelable deadline is out of range");
     }
     deadline.tv_sec = (time_t)deadline_sec;
     deadline.tv_nsec = deadline_nsec;
+
+    NkChan* channel = ch.u.ch;
+    NkCancelWaiterReg* registrations = nk_cancel_register_channel_waiter(channel);
+    pthread_mutex_lock(&channel->mu);
 
     int wait_status = 0;
     while (channel->len == 0 && !nk_cancel_context_is_cancelled() && wait_status != ETIMEDOUT) {
