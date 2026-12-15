@@ -88,9 +88,7 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
             IrStmt::Expr(call("send", vec![var("ready"), int(1)])),
             IrStmt::Expr(match operation {
                 "send_cancelable" => call(operation, vec![var("channel"), int(2)]),
-                "recv_timeout_cancelable" => {
-                    call(operation, vec![var("channel"), int(500)])
-                }
+                "recv_timeout_cancelable" => call(operation, vec![var("channel"), int(500)]),
                 _ => call(operation, vec![var("channel")]),
             }),
             IrStmt::Expr(call("print", vec![string("cancelled-worker-continued")])),
@@ -261,9 +259,14 @@ fn aot_negative_cancelable_timeout_returns_result_error() {
         std::process::id()
     ));
     compile_native_binary(&module, &bin, None).expect("compile negative-timeout AOT");
-    let out = Command::new(&bin).output().expect("run negative-timeout AOT");
+    let out = Command::new(&bin)
+        .output()
+        .expect("run negative-timeout AOT");
     let _ = std::fs::remove_file(&bin);
-    assert!(out.status.success(), "invalid timeout should be a recoverable Result error");
+    assert!(
+        out.status.success(),
+        "invalid timeout should be a recoverable Result error"
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
         stdout.contains("Err") && stdout.contains("non-negative"),
