@@ -32,10 +32,7 @@ fn cancelable_sender_module() -> IrModule {
         is_task: true,
         body: vec![
             IrStmt::Expr(call("send", vec![var("ready"), int(1)])),
-            IrStmt::Expr(call(
-                "send_cancelable",
-                vec![var("channel"), int(2)],
-            )),
+            IrStmt::Expr(call("send_cancelable", vec![var("channel"), int(2)])),
             // The cancellation checkpoint before this statement must stop the worker.
             IrStmt::Assert {
                 condition: IrExpr::Literal(nokymac::frontend::ast::Literal::Bool(false)),
@@ -59,10 +56,7 @@ fn cancelable_sender_module() -> IrModule {
                 value: call("channel", vec![]),
             },
             IrStmt::Expr(call("send", vec![var("channel"), int(1)])),
-            IrStmt::Spawn(call(
-                "blocked_sender",
-                vec![var("channel"), var("ready")],
-            )),
+            IrStmt::Spawn(call("blocked_sender", vec![var("channel"), var("ready")])),
             IrStmt::Expr(call("recv", vec![var("ready")])),
             IrStmt::Expr(call("sleep_ms", vec![int(30)])),
             IrStmt::Assert {
@@ -98,7 +92,12 @@ fn assert_finishes_with_parent_failure(run: impl FnOnce() -> Result<(), String> 
 #[test]
 fn ir_vm_wakes_cancelable_sender_on_parent_failure() {
     let module = cancelable_sender_module();
-    let main = module.functions.iter().find(|f| f.name == "main").unwrap().clone();
+    let main = module
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .unwrap()
+        .clone();
     assert_finishes_with_parent_failure(move || {
         let mut vm = VirtualMachine::new(&module);
         vm.execute_function(&main, Vec::new()).map(|_| ())
