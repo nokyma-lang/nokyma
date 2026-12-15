@@ -36,7 +36,10 @@ fn main() -> Int {
     assert!(c_code.contains("NK_TASK_CANCELLED"));
     assert!(c_code.contains("parent_cancel = nk_current_cancel_context"));
 
-    let bin = std::env::temp_dir().join(format!("nokyma_p28_aot_cancel_{}", std::process::id()));
+    let bin = std::env::temp_dir().join(format!(
+        "nokyma_p28_aot_cancel_{}",
+        std::process::id()
+    ));
     compile_native_binary(&ir, &bin, None).expect("compile AOT");
     let out = Command::new(&bin).output().expect("run AOT");
     let _ = std::fs::remove_file(&bin);
