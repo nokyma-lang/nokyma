@@ -54,10 +54,22 @@ typedef struct NkMat NkMat;
 typedef struct NkMap NkMap;
 typedef struct NkChan NkChan;
 
-typedef struct NkCancelContext {
+typedef struct NkCancelContext NkCancelContext;
+typedef struct NkCancelWaiterReg NkCancelWaiterReg;
+
+struct NkCancelContext {
     atomic_bool cancelled;
-    struct NkCancelContext* parent;
-} NkCancelContext;
+    NkCancelContext* parent;
+    pthread_mutex_t waiters_mu;
+    NkCancelWaiterReg* waiters;
+};
+
+struct NkCancelWaiterReg {
+    NkCancelContext* context;
+    NkChan* channel;
+    NkCancelWaiterReg* context_next;
+    NkCancelWaiterReg* local_next;
+};
 
 struct NkVal {
     uint8_t tag;
@@ -74,6 +86,13 @@ struct NkVal {
         NkChan* ch;
     } u;
 };
+
+static inline NkVal nk_enum_new(
+    const char* enum_name,
+    const char* variant,
+    size_t argc,
+    const NkVal* args
+);
 
 struct NkStr {
     uint32_t rc;
@@ -589,10 +608,277 @@ static bool nk_cancel_context_is_cancelled(void) {
     return false;
 }
 
+static void nk_cancel_context_init(NkCancelContext* ctx, NkCancelContext* parent) {
+    atomic_init(&ctx->cancelled, false);
+    ctx->parent = parent;
+    ctx->waiters = NULL;
+    if (pthread_mutex_init(&ctx->waiters_mu, NULL) != 0) {
+        fprintf(stderr, "Failed to initialize cancellation waiter mutex\n");
+        exit(3);
+    }
+}
+
+static void nk_cancel_context_destroy(NkCancelContext* ctx) {
+    pthread_mutex_lock(&ctx->waiters_mu);
+    bool has_waiters = ctx->waiters != NULL;
+    pthread_mutex_unlock(&ctx->waiters_mu);
+    if (has_waiters) {
+        fprintf(stderr, "Cancellation context destroyed with active channel waiters\n");
+    }
+    pthread_mutex_destroy(&ctx->waiters_mu);
+}
+
+static void nk_cancel_wake_waiters(NkCancelContext* ctx) {
+    pthread_mutex_lock(&ctx->waiters_mu);
+    size_t count = 0;
+    for (NkCancelWaiterReg* reg = ctx->waiters; reg != NULL; reg = reg->context_next) {
+        count++;
+    }
+    NkChan** channels = count == 0 ? NULL : (NkChan**)malloc(sizeof(NkChan*) * count);
+    if (count > 0 && channels == NULL) {
+        pthread_mutex_unlock(&ctx->waiters_mu);
+        fprintf(stderr, "OOM snapshotting cancellation waiters\n");
+        exit(3);
+    }
+    size_t index = 0;
+    for (NkCancelWaiterReg* reg = ctx->waiters; reg != NULL; reg = reg->context_next) {
+        NkVal channel_value;
+        channel_value.tag = NK_CHAN;
+        channel_value.u.ch = reg->channel;
+        nk_retain(channel_value);
+        channels[index++] = reg->channel;
+    }
+    // Cancellation is monotonic; unregister still owns each local registration
+    // and will free it even though the context no longer retains the list.
+    ctx->waiters = NULL;
+    pthread_mutex_unlock(&ctx->waiters_mu);
+
+    for (size_t i = 0; i < count; i++) {
+        NkChan* channel = channels[i];
+        pthread_mutex_lock(&channel->mu);
+        pthread_cond_broadcast(&channel->not_empty);
+        pthread_cond_broadcast(&channel->not_full);
+        pthread_mutex_unlock(&channel->mu);
+        NkVal channel_value;
+        channel_value.tag = NK_CHAN;
+        channel_value.u.ch = channel;
+        nk_release(channel_value);
+    }
+    free(channels);
+}
+
+static NkCancelWaiterReg* nk_cancel_register_channel_waiter(NkChan* channel) {
+    NkCancelWaiterReg* local_head = NULL;
+    for (NkCancelContext* ctx = nk_current_cancel_context; ctx != NULL; ctx = ctx->parent) {
+        NkCancelWaiterReg* reg = (NkCancelWaiterReg*)malloc(sizeof(NkCancelWaiterReg));
+        if (reg == NULL) {
+            fprintf(stderr, "OOM registering cancellation waiter\n");
+            exit(3);
+        }
+        reg->context = ctx;
+        reg->channel = channel;
+        pthread_mutex_lock(&ctx->waiters_mu);
+        if (atomic_load_explicit(&ctx->cancelled, memory_order_acquire)) {
+            pthread_mutex_unlock(&ctx->waiters_mu);
+            free(reg);
+            break;
+        }
+        reg->context_next = ctx->waiters;
+        ctx->waiters = reg;
+        pthread_mutex_unlock(&ctx->waiters_mu);
+        reg->local_next = local_head;
+        local_head = reg;
+    }
+    return local_head;
+}
+
+static void nk_cancel_unregister_channel_waiter(NkCancelWaiterReg* local_head) {
+    while (local_head != NULL) {
+        NkCancelWaiterReg* reg = local_head;
+        local_head = reg->local_next;
+        NkCancelContext* ctx = reg->context;
+        pthread_mutex_lock(&ctx->waiters_mu);
+        NkCancelWaiterReg** cursor = &ctx->waiters;
+        while (*cursor != NULL && *cursor != reg) {
+            cursor = &(*cursor)->context_next;
+        }
+        if (*cursor == reg) {
+            *cursor = reg->context_next;
+        }
+        pthread_mutex_unlock(&ctx->waiters_mu);
+        free(reg);
+    }
+}
+
 static void nk_cancel_context_cancel_current(void) {
     if (nk_current_cancel_context != NULL) {
         atomic_store_explicit(&nk_current_cancel_context->cancelled, true, memory_order_release);
+        nk_cancel_wake_waiters(nk_current_cancel_context);
     }
+}
+
+static NkVal nk_std_send_cancelable(NkVal ch, NkVal msg) {
+    NkChan* channel = ch.u.ch;
+    NkCancelWaiterReg* registrations = nk_cancel_register_channel_waiter(channel);
+    pthread_mutex_lock(&channel->mu);
+    while (channel->max_cap > 0 && channel->len >= channel->max_cap &&
+           !nk_cancel_context_is_cancelled()) {
+        channel->send_waiters++;
+        pthread_cond_wait(&channel->not_full, &channel->mu);
+        channel->send_waiters--;
+    }
+    if (nk_cancel_context_is_cancelled()) {
+        pthread_mutex_unlock(&channel->mu);
+        nk_cancel_unregister_channel_waiter(registrations);
+        nk_release(ch);
+        nk_release(msg);
+        NkVal cancelled = nk_enum_new("ChannelSendOutcome", "Cancelled", 0, NULL);
+        NkVal result_args[1] = { cancelled };
+        return nk_enum_new("Result", "Ok", 1, result_args);
+    }
+
+    if (channel->max_cap == 0 && channel->len == channel->buf_cap) {
+        size_t new_cap = channel->buf_cap * 2;
+        NkVal* next = (NkVal*)malloc(sizeof(NkVal) * new_cap);
+        if (next == NULL) {
+            pthread_mutex_unlock(&channel->mu);
+            nk_cancel_unregister_channel_waiter(registrations);
+            nk_release(ch);
+            nk_release(msg);
+            NkVal error = nk_str_lit("Out of memory growing channel");
+            NkVal result_args[1] = { error };
+            return nk_enum_new("Result", "Err", 1, result_args);
+        }
+        for (size_t i = 0; i < channel->len; i++) {
+            next[i] = channel->buf[(channel->head + i) % channel->buf_cap];
+        }
+        free(channel->buf);
+        channel->buf = next;
+        channel->head = 0;
+        channel->buf_cap = new_cap;
+    }
+    size_t tail = (channel->head + channel->len) % channel->buf_cap;
+    channel->buf[tail] = msg;
+    channel->len++;
+    if (channel->recv_waiters > 0) pthread_cond_signal(&channel->not_empty);
+    pthread_mutex_unlock(&channel->mu);
+    nk_cancel_unregister_channel_waiter(registrations);
+    nk_release(ch);
+
+    NkVal sent = nk_enum_new("ChannelSendOutcome", "Sent", 0, NULL);
+    NkVal result_args[1] = { sent };
+    return nk_enum_new("Result", "Ok", 1, result_args);
+}
+
+static NkVal nk_std_recv_cancelable(NkVal ch) {
+    NkChan* channel = ch.u.ch;
+    NkCancelWaiterReg* registrations = nk_cancel_register_channel_waiter(channel);
+    pthread_mutex_lock(&channel->mu);
+    while (channel->len == 0 && !nk_cancel_context_is_cancelled()) {
+        channel->recv_waiters++;
+        pthread_cond_wait(&channel->not_empty, &channel->mu);
+        channel->recv_waiters--;
+    }
+    if (nk_cancel_context_is_cancelled()) {
+        pthread_mutex_unlock(&channel->mu);
+        nk_cancel_unregister_channel_waiter(registrations);
+        nk_release(ch);
+        NkVal cancelled = nk_enum_new("ChannelRecvOutcome", "Cancelled", 0, NULL);
+        NkVal result_args[1] = { cancelled };
+        return nk_enum_new("Result", "Ok", 1, result_args);
+    }
+
+    NkVal value = channel->buf[channel->head];
+    channel->head = (channel->head + 1) % channel->buf_cap;
+    channel->len--;
+    if (channel->send_waiters > 0) pthread_cond_signal(&channel->not_full);
+    pthread_mutex_unlock(&channel->mu);
+    nk_cancel_unregister_channel_waiter(registrations);
+    nk_release(ch);
+    NkVal received_args[1] = { value };
+    NkVal received = nk_enum_new("ChannelRecvOutcome", "Received", 1, received_args);
+    NkVal result_args[1] = { received };
+    return nk_enum_new("Result", "Ok", 1, result_args);
+}
+
+static NkVal nk_cancelable_channel_error(NkVal ch, const char* message) {
+    nk_release(ch);
+    NkVal error = nk_str_lit(message);
+    NkVal result_args[1] = { error };
+    return nk_enum_new("Result", "Err", 1, result_args);
+}
+
+static NkVal nk_std_recv_timeout_cancelable(NkVal ch, NkVal ms) {
+    if (ms.u.i < 0) {
+        return nk_cancelable_channel_error(ch, "recv_timeout_cancelable timeout must be non-negative");
+    }
+
+    NkChan* channel = ch.u.ch;
+    NkCancelWaiterReg* registrations = nk_cancel_register_channel_waiter(channel);
+    pthread_mutex_lock(&channel->mu);
+
+    struct timespec deadline;
+    if (clock_gettime(CLOCK_REALTIME, &deadline) != 0) {
+        pthread_mutex_unlock(&channel->mu);
+        nk_cancel_unregister_channel_waiter(registrations);
+        return nk_cancelable_channel_error(ch, "recv_timeout_cancelable could not read clock");
+    }
+
+    int64_t wait_ms = ms.u.i;
+    int64_t deadline_sec = (int64_t)deadline.tv_sec + wait_ms / 1000;
+    long deadline_nsec = deadline.tv_nsec + (long)(wait_ms % 1000) * 1000000L;
+    if (deadline_nsec >= 1000000000L) {
+        deadline_sec++;
+        deadline_nsec -= 1000000000L;
+    }
+    if ((time_t)deadline_sec != deadline_sec) {
+        pthread_mutex_unlock(&channel->mu);
+        nk_cancel_unregister_channel_waiter(registrations);
+        return nk_cancelable_channel_error(ch, "recv_timeout_cancelable deadline is out of range");
+    }
+    deadline.tv_sec = (time_t)deadline_sec;
+    deadline.tv_nsec = deadline_nsec;
+
+    int wait_status = 0;
+    while (channel->len == 0 && !nk_cancel_context_is_cancelled() && wait_status != ETIMEDOUT) {
+        channel->recv_waiters++;
+        wait_status = pthread_cond_timedwait(&channel->not_empty, &channel->mu, &deadline);
+        channel->recv_waiters--;
+        if (wait_status != 0 && wait_status != ETIMEDOUT) {
+            pthread_mutex_unlock(&channel->mu);
+            nk_cancel_unregister_channel_waiter(registrations);
+            return nk_cancelable_channel_error(ch, "recv_timeout_cancelable condition wait failed");
+        }
+    }
+
+    if (nk_cancel_context_is_cancelled()) {
+        pthread_mutex_unlock(&channel->mu);
+        nk_cancel_unregister_channel_waiter(registrations);
+        nk_release(ch);
+        NkVal cancelled = nk_enum_new("ChannelRecvOutcome", "Cancelled", 0, NULL);
+        NkVal result_args[1] = { cancelled };
+        return nk_enum_new("Result", "Ok", 1, result_args);
+    }
+    if (channel->len == 0) {
+        pthread_mutex_unlock(&channel->mu);
+        nk_cancel_unregister_channel_waiter(registrations);
+        nk_release(ch);
+        NkVal timed_out = nk_enum_new("ChannelRecvOutcome", "TimedOut", 0, NULL);
+        NkVal result_args[1] = { timed_out };
+        return nk_enum_new("Result", "Ok", 1, result_args);
+    }
+
+    NkVal value = channel->buf[channel->head];
+    channel->head = (channel->head + 1) % channel->buf_cap;
+    channel->len--;
+    if (channel->send_waiters > 0) pthread_cond_signal(&channel->not_full);
+    pthread_mutex_unlock(&channel->mu);
+    nk_cancel_unregister_channel_waiter(registrations);
+    nk_release(ch);
+    NkVal received_args[1] = { value };
+    NkVal received = nk_enum_new("ChannelRecvOutcome", "Received", 1, received_args);
+    NkVal result_args[1] = { received };
+    return nk_enum_new("Result", "Ok", 1, result_args);
 }
 
 static char* nk_task_error_copy(const char* err) {
