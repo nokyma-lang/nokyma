@@ -247,9 +247,9 @@ impl VirtualMachine {
                             return Err(format!(
                                 "La variable '{}' no es una List para '.push()'",
                                 target
-                            ));
+                            ).into());
                         }
-                        None => return Err(format!("Variable no encontrada en VM: {}", target)),
+                        None => return Err(format!("Variable no encontrada en VM: {}", target).into()),
                     }
                     last_val = Value::Unit;
                 }
@@ -403,7 +403,7 @@ impl VirtualMachine {
                     let val = eval_val!(self, condition);
                     if let Value::Bool(b) = val {
                         if !b {
-                            return Err(format!("VIOLACIÓN DE CONTRATO: {}", message));
+                            return Err(format!("VIOLACIÓN DE CONTRATO: {}", message).into());
                         }
                         println!("  [VM-CONTRACT] ✅ Contrato superado.");
                     } else {
@@ -472,15 +472,15 @@ impl VirtualMachine {
                                 "Índice fuera de rango: {} (longitud {})",
                                 idx,
                                 items.len()
-                            ));
+                            ).into());
                         }
                         Ok(BlockFlow::Next(items[idx as usize].clone()))
                     }
-                    (Value::Map(map), Value::String(key)) => map
+                    (Value::Map(map), Value::String(key)) => Ok(map
                         .get(&key)
                         .cloned()
                         .map(BlockFlow::Next)
-                        .ok_or_else(|| format!("Map key '{}' not found", key)),
+                        .ok_or_else(|| format!("Map key '{}' not found", key))?),
                     _ => Err("Indexing is only supported for List[Int] or Map[String]".into()),
                 }
             }
