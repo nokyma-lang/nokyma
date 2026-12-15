@@ -905,44 +905,19 @@ mod cancelable_channel_tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    fn wait_for_registration(token: &CancellationToken) {
+    fn wait_for_blocked_waiters(channel: &ChannelHandle, count: usize) {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            let registered = token
-                .node
+            let blocked = channel
+                .inner
                 .waiters
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|entry| entry.strong_count() > 0);
-            if registered {
+                .load(std::sync::atomic::Ordering::Acquire);
+            if blocked >= count {
                 return;
             }
             assert!(
                 Instant::now() < deadline,
-                "waiter did not register its wake target"
-            );
-            thread::yield_now();
-        }
-    }
-
-    fn wait_for_registration_count(token: &CancellationToken, count: usize) {
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            let registered = token
-                .node
-                .waiters
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|entry| entry.strong_count() > 0)
-                .count();
-            if registered >= count {
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "expected {count} registered wake targets, found {registered}"
+                "expected {count} blocked channel waiters, found {blocked}"
             );
             thread::yield_now();
         }
@@ -989,7 +964,7 @@ mod cancelable_channel_tests {
         });
 
         started.wait();
-        wait_for_registration(&child_token);
+        wait_for_blocked_waiters(&channel, 1);
         token.cancel();
 
         assert!(matches!(
@@ -1039,7 +1014,7 @@ mod cancelable_channel_tests {
             }));
         }
 
-        wait_for_registration_count(&token, 2);
+        wait_for_blocked_waiters(&channel, 2);
         token.cancel();
 
         for worker in workers {
@@ -1063,8 +1038,7 @@ mod cancelable_channel_tests {
         let token_b = child_b.clone();
         let worker_b = thread::spawn(move || channel_b.recv_cancelable(&token_b).unwrap());
 
-        wait_for_registration_count(&child_a, 1);
-        wait_for_registration_count(&child_b, 1);
+        wait_for_blocked_waiters(&channel, 2);
         child_a.cancel();
 
         assert!(matches!(
