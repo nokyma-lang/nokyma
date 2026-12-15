@@ -420,9 +420,9 @@ impl BytecodeVm {
                             return Err(format!(
                                 "La variable '{}' no es una List para '.push()'",
                                 target
-                            ));
+                            ).into());
                         }
-                        None => return Err(format!("Variable no encontrada en VM: {}", target)),
+                        None => return Err(format!("Variable no encontrada en VM: {}", target).into()),
                     }
                     ip += 1;
                 }
@@ -440,7 +440,7 @@ impl BytecodeVm {
                                     "Índice fuera de rango: {} (longitud {})",
                                     idx,
                                     items.len()
-                                ));
+                                ).into());
                             }
                             stack.push(items[idx as usize].clone());
                         }
@@ -543,7 +543,7 @@ impl BytecodeVm {
                 OpCode::Call { name, arg_count } => {
                     let n = *arg_count;
                     if stack.len() < n {
-                        return Err(format!("Underflow de pila al llamar '{}'", name));
+                        return Err(format!("Underflow de pila al llamar '{}'", name).into());
                     }
                     let eval_args = stack.split_off(stack.len() - n);
 
@@ -764,7 +764,7 @@ impl BytecodeVm {
                     match val {
                         Value::Bool(true) => {}
                         Value::Bool(false) => {
-                            return Err(format!("VIOLACIÓN DE CONTRATO: {}", message));
+                            return Err(format!("VIOLACIÓN DE CONTRATO: {}", message).into());
                         }
                         _ => {
                             return Err("La condición del contrato no evaluó a un booleano".into());
@@ -873,7 +873,7 @@ impl BytecodeVm {
                     ip += 1;
                 }
                 OpCode::Trap(msg) => {
-                    return Err(msg.clone());
+                    return Err(concurrency::ExecutionError::Runtime(msg.clone()));
                 }
             }
         }
