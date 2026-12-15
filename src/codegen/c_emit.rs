@@ -1228,7 +1228,7 @@ impl<'a> GeneralEmitter<'a> {
                 );
                 let _ = writeln!(
                     self.trampolines,
-                    "    if (getenv(\\\"NOKYMA_AOT_STATS\\\") != NULL && task_result->status == NK_TASK_CANCELLED) fprintf(stderr, \\\"[AOT-TASK-OUTCOME] cancelled\\\\n\\\");"
+                    "    if (getenv(\"NOKYMA_AOT_STATS\") != NULL && task_result->status == NK_TASK_CANCELLED) fprintf(stderr, \"[AOT-TASK-OUTCOME] cancelled\\n\");"
                 );
                 let _ = writeln!(self.trampolines, "    free(p);");
                 let _ = writeln!(self.trampolines, "    return (void*)task_result;\n}}\n");
