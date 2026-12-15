@@ -252,6 +252,10 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         "cancelled worker passed its next checkpoint: {stdout}"
     );
     assert!(
+        stderr.contains("Assertion failed: cancel parent task while workers wait"),
+        "both workers must be confirmed blocked before parent failure: {stderr}"
+    );
+    assert!(
         stderr.matches("[AOT-TASK-OUTCOME] cancelled").count() >= 2,
         "both blocked workers must be cancelled: {stderr}"
     );
