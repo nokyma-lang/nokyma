@@ -41,11 +41,18 @@ fn main() -> Int {
         std::process::id()
     ));
     compile_native_binary(&ir, &bin, None).expect("compile AOT");
-    let out = Command::new(&bin).output().expect("run AOT");
+    let out = Command::new(&bin)
+        .env("NOKYMA_AOT_STATS", "1")
+        .output()
+        .expect("run AOT");
     let _ = std::fs::remove_file(&bin);
 
     assert!(!out.status.success(), "parent task failure must propagate");
     let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("[AOT-TASK-OUTCOME] cancelled"),
+        "nested child was not observed as cancelled: {stderr}"
+    );
     assert!(
         stderr.contains("División por cero")
             && stderr.contains("Error propagado desde tarea AOT en sync"),
