@@ -869,3 +869,28 @@ impl BytecodeVm {
         Ok(stack.pop().unwrap_or(Value::Unit))
     }
 }
+
+
+#[cfg(test)]
+mod cancellation_checkpoint_tests {
+    use super::{BytecodeVm, concurrency};
+    use crate::runtime::bytecode::opcodes::{CompiledModule, OpCode};
+    use std::collections::HashMap;
+
+    #[test]
+    fn bytecode_vm_stops_at_the_next_opcode_checkpoint() {
+        let module = CompiledModule {
+            functions: HashMap::new(),
+            function_order: Vec::new(),
+        };
+        let mut vm = BytecodeVm::new(module);
+        vm.cancellation.cancel();
+
+        let result = vm.run_code(&[OpCode::PushUnit], &mut []);
+
+        assert!(matches!(
+            result,
+            Err(concurrency::ExecutionError::Cancelled)
+        ));
+    }
+}
