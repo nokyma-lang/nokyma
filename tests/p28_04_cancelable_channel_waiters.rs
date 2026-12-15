@@ -1,4 +1,7 @@
-//! Phase 28 — cancelable channel waiters in the shared Rust VMs.
+//! Phase 28 — cancellation propagation through the shared Rust VMs.
+//!
+//! Blocking wakeup itself is covered by the ChannelHandle tests in
+//! `runtime::vm::concurrency`; these tests cover parent-to-child propagation.
 
 use nokymac::ir::{IrExpr, IrFunction, IrModule, IrParam, IrStmt, IrType};
 use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
@@ -15,7 +18,7 @@ fn cancelable_sender_module() -> IrModule {
     let var = |name: &str| IrExpr::Var(name.to_string());
 
     let worker = IrFunction {
-        name: "blocked_sender".into(),
+        name: "cancelable_sender_worker".into(),
         params: vec![
             IrParam {
                 name: "channel".into(),
@@ -56,7 +59,7 @@ fn cancelable_sender_module() -> IrModule {
                 value: call("channel", vec![]),
             },
             IrStmt::Expr(call("send", vec![var("channel"), int(1)])),
-            IrStmt::Spawn(call("blocked_sender", vec![var("channel"), var("ready")])),
+            IrStmt::Spawn(call("cancelable_sender_worker", vec![var("channel"), var("ready")])),
             IrStmt::Expr(call("recv", vec![var("ready")])),
             IrStmt::Assert {
                 condition: IrExpr::Literal(nokymac::frontend::ast::Literal::Bool(false)),
@@ -81,7 +84,7 @@ fn assert_finishes_with_parent_failure(run: impl FnOnce() -> Result<(), String> 
 
     let result = rx
         .recv_timeout(Duration::from_secs(3))
-        .expect("cancelable channel wait did not wake after parent failure");
+        .expect("VM execution did not finish after parent failure");
     assert!(
         result.is_err(),
         "the parent assertion must remain the observable failure"
