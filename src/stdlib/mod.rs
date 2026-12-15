@@ -1395,8 +1395,12 @@ pub(crate) fn call_stdlib_with_cancellation(
     limits: &VmLimits,
     cancellation: &crate::runtime::vm::concurrency::CancellationToken,
 ) -> Result<Value, String> {
-    if let Some(result) = core::try_call_cancelable(func_name, eval_args.clone(), cancellation) {
-        return result;
+    if matches!(
+        func_name,
+        "send_cancelable" | "recv_cancelable" | "recv_timeout_cancelable"
+    ) {
+        return core::try_call_cancelable(func_name, eval_args, cancellation)
+            .expect("cancelable channel dispatcher must handle its registered names");
     }
     call_stdlib(func_name, eval_args, stats, limits)
 }
