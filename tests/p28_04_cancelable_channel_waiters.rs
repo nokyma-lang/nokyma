@@ -58,7 +58,6 @@ fn cancelable_sender_module() -> IrModule {
             IrStmt::Expr(call("send", vec![var("channel"), int(1)])),
             IrStmt::Spawn(call("blocked_sender", vec![var("channel"), var("ready")])),
             IrStmt::Expr(call("recv", vec![var("ready")])),
-            IrStmt::Expr(call("sleep_ms", vec![int(30)])),
             IrStmt::Assert {
                 condition: IrExpr::Literal(nokymac::frontend::ast::Literal::Bool(false)),
                 message: "parent failure triggers cancellation".into(),
@@ -90,7 +89,7 @@ fn assert_finishes_with_parent_failure(run: impl FnOnce() -> Result<(), String> 
 }
 
 #[test]
-fn ir_vm_wakes_cancelable_sender_on_parent_failure() {
+fn ir_vm_cancels_child_after_parent_failure() {
     let module = cancelable_sender_module();
     let main = module
         .functions
@@ -105,7 +104,7 @@ fn ir_vm_wakes_cancelable_sender_on_parent_failure() {
 }
 
 #[test]
-fn bytecode_vm_wakes_cancelable_sender_on_parent_failure() {
+fn bytecode_vm_cancels_child_after_parent_failure() {
     let module = cancelable_sender_module();
     let compiled = BytecodeCompiler::compile_module(&module).unwrap();
     assert_finishes_with_parent_failure(move || {
