@@ -729,7 +729,7 @@ static NkVal nk_std_send_cancelable(NkVal ch, NkVal msg) {
 
     if (channel->max_cap == 0 && channel->len == channel->buf_cap) {
         size_t new_cap = channel->buf_cap * 2;
-        NkVal* next = (NkVal*)realloc(channel->buf, sizeof(NkVal) * new_cap);
+        NkVal* next = (NkVal*)malloc(sizeof(NkVal) * new_cap);
         if (next == NULL) {
             pthread_mutex_unlock(&channel->mu);
             nk_cancel_unregister_channel_waiter(registrations);
@@ -739,7 +739,12 @@ static NkVal nk_std_send_cancelable(NkVal ch, NkVal msg) {
             NkVal result_args[1] = { error };
             return nk_enum_new("Result", "Err", 1, result_args);
         }
+        for (size_t i = 0; i < channel->len; i++) {
+            next[i] = channel->buf[(channel->head + i) % channel->buf_cap];
+        }
+        free(channel->buf);
         channel->buf = next;
+        channel->head = 0;
         channel->buf_cap = new_cap;
     }
     size_t tail = (channel->head + channel->len) % channel->buf_cap;
