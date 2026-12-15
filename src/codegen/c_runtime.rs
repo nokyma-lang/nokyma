@@ -648,6 +648,9 @@ static void nk_cancel_wake_waiters(NkCancelContext* ctx) {
         nk_retain(channel_value);
         channels[index++] = reg->channel;
     }
+    // Cancellation is monotonic; unregister still owns each local registration
+    // and will free it even though the context no longer retains the list.
+    ctx->waiters = NULL;
     pthread_mutex_unlock(&ctx->waiters_mu);
 
     for (size_t i = 0; i < count; i++) {
