@@ -75,10 +75,16 @@ impl CancellationToken {
     /// Register before acquiring the resource mutex. The caller must then
     /// recheck cancellation and its wait predicate under that mutex before wait.
     pub(crate) fn register_wake(&self, wake: Arc<dyn CancelWake>) -> WakeRegistration {
-        let mut waiters = self.node.waiters.lock()
+        let mut waiters = self
+            .node
+            .waiters
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         waiters.retain(|entry| entry.strong_count() > 0);
-        let already_cancelled = self.node.cancelled.load(std::sync::atomic::Ordering::Acquire);
+        let already_cancelled = self
+            .node
+            .cancelled
+            .load(std::sync::atomic::Ordering::Acquire);
         if !already_cancelled {
             waiters.push(Arc::downgrade(&wake));
         }
@@ -105,10 +111,15 @@ impl CancellationToken {
 impl CancellationNode {
     fn wake_waiters(&self) {
         let targets = {
-            let mut waiters = self.waiters.lock()
+            let mut waiters = self
+                .waiters
+                .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             waiters.retain(|entry| entry.strong_count() > 0);
-            waiters.iter().filter_map(std::sync::Weak::upgrade).collect::<Vec<_>>()
+            waiters
+                .iter()
+                .filter_map(std::sync::Weak::upgrade)
+                .collect::<Vec<_>>()
         };
         // Do not invoke wake targets while holding the token registry lock.
         for target in targets {
@@ -213,6 +224,27 @@ mod cancellation_tests {
             register.join().unwrap();
             assert_eq!(wake.0.load(std::sync::atomic::Ordering::Acquire), 1);
         }
+    }
+
+    #[test]
+    fn dropped_wake_registrations_do_not_retain_wait_targets() {
+        let token = CancellationToken::new_root();
+        let wake = Arc::new(CountingWake(std::sync::atomic::AtomicUsize::new(0)));
+        let weak = Arc::downgrade(&wake);
+        let registration = token.register_wake(wake.clone());
+
+        drop(registration);
+        drop(wake);
+
+        assert!(weak.upgrade().is_none());
+
+        let next_wake = Arc::new(CountingWake(std::sync::atomic::AtomicUsize::new(0)));
+        let _next_registration = token.register_wake(next_wake.clone());
+        assert_eq!(
+            token.node.waiters.lock().unwrap().len(),
+            1,
+            "registering a new waiter should prune the stale weak entry"
+        );
     }
 
     #[test]
