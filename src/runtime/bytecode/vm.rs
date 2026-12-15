@@ -149,7 +149,7 @@ impl BytecodeVm {
             }
             self.cancellation.cancel();
         }
-        let mut join_res = Ok(());
+        let mut join_res: Result<concurrency::JoinSummary, concurrency::ExecutionError> = Ok(concurrency::JoinSummary::default());
         while let Some(handles) = self.sync_stack.pop() {
             if let Err(e) = concurrency::join_all(handles)
                 && join_res.is_ok()
@@ -168,11 +168,11 @@ impl BytecodeVm {
                 };
             }
         };
-        if let Err(error) = join_res {
-            return Err(match error {
-                concurrency::ExecutionError::Runtime(message) => message,
-                concurrency::ExecutionError::Cancelled => "Ejecución cancelada".to_string(),
-            });
+        if let Err(concurrency::ExecutionError::Runtime(error)) = join_res {
+            return Err(error);
+        }
+        if self.cancellation.is_cancelled() {
+            return Err("Ejecución cancelada".into());
         }
         self.call_stack.pop();
         Ok(val)
@@ -812,7 +812,7 @@ impl BytecodeVm {
                                 }
                                 child_vm.cancellation.cancel();
                             }
-                            let mut join_res = Ok(());
+                            let mut join_res: Result<concurrency::JoinSummary, concurrency::ExecutionError> = Ok(concurrency::JoinSummary::default());
                             while let Some(nested_handles) = child_vm.sync_stack.pop() {
                                 if let Err(e) = concurrency::join_all(nested_handles)
                                     && join_res.is_ok()
@@ -820,20 +820,27 @@ impl BytecodeVm {
                                     join_res = Err(e);
                                 }
                             }
-                            match (res, join_res) {
-                                (Err(concurrency::ExecutionError::Runtime(error)), _) => {
+                            match res {
+                                Err(concurrency::ExecutionError::Runtime(error)) => {
                                     concurrency::TaskOutcome::Failed(error)
                                 }
-                                (Err(concurrency::ExecutionError::Cancelled), Err(concurrency::ExecutionError::Runtime(error))) => {
-                                    concurrency::TaskOutcome::Failed(error)
+                                Err(concurrency::ExecutionError::Cancelled) => {
+                                    match join_res {
+                                        Err(concurrency::ExecutionError::Runtime(error)) => {
+                                            concurrency::TaskOutcome::Failed(error)
+                                        }
+                                        _ => concurrency::TaskOutcome::Cancelled,
+                                    }
                                 }
-                                (Err(concurrency::ExecutionError::Cancelled), _) | (_, Err(concurrency::ExecutionError::Cancelled)) => {
-                                    concurrency::TaskOutcome::Cancelled
-                                }
-                                (_, Err(concurrency::ExecutionError::Runtime(error))) => {
-                                    concurrency::TaskOutcome::Failed(error)
-                                }
-                                _ => concurrency::TaskOutcome::Completed,
+                                Ok(()) => match join_res {
+                                    Err(concurrency::ExecutionError::Runtime(error)) => {
+                                        concurrency::TaskOutcome::Failed(error)
+                                    }
+                                    Ok(_) if child_vm.cancellation.is_cancelled() => {
+                                        concurrency::TaskOutcome::Cancelled
+                                    }
+                                    _ => concurrency::TaskOutcome::Completed,
+                                },
                             }
                         };
                         if is_http_worker {
