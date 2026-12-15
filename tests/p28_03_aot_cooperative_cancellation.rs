@@ -3,7 +3,8 @@
 use nokymac::codegen::{compile_native_binary, emit_c11_program};
 use nokymac::frontend::{ast::BinaryOp, lexer, parser};
 use nokymac::ir::{IrExpr, IrFunction, IrMatchArm, IrModule, IrParam, IrPattern, IrStmt, IrType, lower, perceus};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 #[test]
 fn aot_parent_failure_cancels_nested_descendant_loop() {
@@ -88,7 +89,7 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
             IrStmt::Expr(call("send", vec![var("ready"), int(1)])),
             IrStmt::Expr(match operation {
                 "send_cancelable" => call(operation, vec![var("channel"), int(2)]),
-                "recv_timeout_cancelable" => call(operation, vec![var("channel"), int(500)]),
+                "recv_timeout_cancelable" => call(operation, vec![var("channel"), int(10_000)]),
                 _ => call(operation, vec![var("channel")]),
             }),
             IrStmt::Expr(call("print", vec![string("cancelled-worker-continued")])),
@@ -207,12 +208,42 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         operation
     ));
     compile_native_binary(&module, &bin, None).expect("compile cancelable channel AOT");
-    let out = Command::new(&bin)
+    let started = Instant::now();
+    let mut child = Command::new(&bin)
         .env("NOKYMA_AOT_STATS", "1")
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .expect("run cancelable channel AOT");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if child.try_wait().expect("poll cancelable channel AOT").is_some() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let timed_out = child
+                .wait_with_output()
+                .expect("collect timed-out cancelable channel AOT");
+            let _ = std::fs::remove_file(&bin);
+            panic!(
+                "AOT cancellation did not wake blocked channel waiters within 5s; stdout: {}; stderr: {}",
+                String::from_utf8_lossy(&timed_out.stdout),
+                String::from_utf8_lossy(&timed_out.stderr)
+            );
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let out = child
+        .wait_with_output()
+        .expect("collect cancelable channel AOT output");
+    let elapsed = started.elapsed();
     let _ = std::fs::remove_file(&bin);
 
+    assert!(
+        elapsed < Duration::from_secs(4),
+        "AOT cancellation waited for a timeout instead of waking the channel: {elapsed:?}"
+    );
     assert!(!out.status.success(), "parent assertion must fail");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
