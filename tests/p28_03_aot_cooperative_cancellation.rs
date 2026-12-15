@@ -2,9 +2,7 @@
 
 use nokymac::codegen::{compile_native_binary, emit_c11_program};
 use nokymac::frontend::{lexer, parser};
-use nokymac::ir::{
-    IrExpr, IrFunction, IrModule, IrParam, IrStmt, IrType, lower, perceus,
-};
+use nokymac::ir::{IrExpr, IrFunction, IrModule, IrParam, IrStmt, IrType, lower, perceus};
 use std::process::Command;
 
 #[test]
@@ -60,16 +58,14 @@ fn main() -> Int {
     );
 }
 
-
 fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
     let call = |name: &str, args: Vec<IrExpr>| IrExpr::Call {
         callee: Box::new(IrExpr::Var(name.to_string())),
         args,
     };
     let int = |value| IrExpr::Literal(nokymac::frontend::ast::Literal::Int(value));
-    let string = |value: &str| {
-        IrExpr::Literal(nokymac::frontend::ast::Literal::String(value.to_string()))
-    };
+    let string =
+        |value: &str| IrExpr::Literal(nokymac::frontend::ast::Literal::String(value.to_string()));
     let var = |name: &str| IrExpr::Var(name.to_string());
 
     let worker = IrFunction {
@@ -114,16 +110,10 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         },
     ];
     if fill_channel {
-        main_body.push(IrStmt::Expr(call(
-            "send",
-            vec![var("channel"), int(1)],
-        )));
+        main_body.push(IrStmt::Expr(call("send", vec![var("channel"), int(1)])));
     }
     main_body.extend([
-        IrStmt::Spawn(call(
-            "blocked_worker",
-            vec![var("channel"), var("ready")],
-        )),
+        IrStmt::Spawn(call("blocked_worker", vec![var("channel"), var("ready")])),
         IrStmt::Expr(call("recv", vec![var("ready")])),
         IrStmt::Expr(call("sleep_ms", vec![int(30)])),
         IrStmt::Assert {
