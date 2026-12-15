@@ -861,7 +861,25 @@ mod cancelable_channel_tests {
     };
     use std::sync::{Arc, Barrier};
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+
+    fn wait_for_registration(token: &CancellationToken) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let registered = token
+                .node
+                .waiters
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|entry| entry.strong_count() > 0);
+            if registered {
+                return;
+            }
+            assert!(Instant::now() < deadline, "waiter did not register its wake target");
+            thread::yield_now();
+        }
+    }
 
     #[test]
     fn cancelled_send_does_not_enqueue_or_consume_existing_queue_capacity() {
@@ -894,16 +912,17 @@ mod cancelable_channel_tests {
         let channel = ChannelHandle::new();
         let token = CancellationToken::new_root();
         let child_token = token.child();
+        let worker_token = child_token.clone();
         let started = Arc::new(Barrier::new(2));
         let thread_started = Arc::clone(&started);
         let worker_channel = channel.clone();
         let worker = thread::spawn(move || {
             thread_started.wait();
-            worker_channel.recv_cancelable(&child_token).unwrap()
+            worker_channel.recv_cancelable(&worker_token).unwrap()
         });
 
         started.wait();
-        thread::sleep(Duration::from_millis(10));
+        wait_for_registration(&child_token);
         token.cancel();
 
         assert!(matches!(
@@ -918,18 +937,19 @@ mod cancelable_channel_tests {
         channel.send(Value::Int(1)).unwrap();
         let token = CancellationToken::new_root();
         let child_token = token.child();
+        let worker_token = child_token.clone();
         let started = Arc::new(Barrier::new(2));
         let thread_started = Arc::clone(&started);
         let worker_channel = channel.clone();
         let worker = thread::spawn(move || {
             thread_started.wait();
             worker_channel
-                .send_cancelable(Value::Int(2), &child_token)
+                .send_cancelable(Value::Int(2), &worker_token)
                 .unwrap()
         });
 
         started.wait();
-        thread::sleep(Duration::from_millis(10));
+        wait_for_registration(&child_token);
         token.cancel();
 
         assert!(matches!(
