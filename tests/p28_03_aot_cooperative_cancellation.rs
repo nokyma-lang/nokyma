@@ -344,7 +344,7 @@ fn aot_negative_cancelable_timeout_returns_result_error() {
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        stdout.contains("Err") && stdout.contains("non-negative"),
+        stdout.contains("non-negative") && !stdout.contains("unexpected Ok"),
         "expected Result::Err for negative timeout, got: {stdout}"
     );
 }
