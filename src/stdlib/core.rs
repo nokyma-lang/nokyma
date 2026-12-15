@@ -518,13 +518,9 @@ mod cancelable_dispatch_tests {
         let token = CancellationToken::new_root();
         token.cancel();
 
-        let result = try_call_cancelable(
-            "recv_cancelable",
-            vec![Value::Channel(channel)],
-            &token,
-        )
-        .unwrap()
-        .unwrap();
+        let result = try_call_cancelable("recv_cancelable", vec![Value::Channel(channel)], &token)
+            .unwrap()
+            .unwrap();
 
         assert!(matches!(
             result_variant(result, "ChannelRecvOutcome"),
