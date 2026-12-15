@@ -613,7 +613,7 @@ static void nk_cancel_context_init(NkCancelContext* ctx, NkCancelContext* parent
     ctx->parent = parent;
     ctx->waiters = NULL;
     if (pthread_mutex_init(&ctx->waiters_mu, NULL) != 0) {
-        fprintf(stderr, "Failed to initialize cancellation waiter mutex\\n");
+        fprintf(stderr, "Failed to initialize cancellation waiter mutex\n");
         exit(3);
     }
 }
@@ -623,7 +623,7 @@ static void nk_cancel_context_destroy(NkCancelContext* ctx) {
     bool has_waiters = ctx->waiters != NULL;
     pthread_mutex_unlock(&ctx->waiters_mu);
     if (has_waiters) {
-        fprintf(stderr, "Cancellation context destroyed with active channel waiters\\n");
+        fprintf(stderr, "Cancellation context destroyed with active channel waiters\n");
     }
     pthread_mutex_destroy(&ctx->waiters_mu);
 }
@@ -637,7 +637,7 @@ static void nk_cancel_wake_waiters(NkCancelContext* ctx) {
     NkChan** channels = count == 0 ? NULL : (NkChan**)malloc(sizeof(NkChan*) * count);
     if (count > 0 && channels == NULL) {
         pthread_mutex_unlock(&ctx->waiters_mu);
-        fprintf(stderr, "OOM snapshotting cancellation waiters\\n");
+        fprintf(stderr, "OOM snapshotting cancellation waiters\n");
         exit(3);
     }
     size_t index = 0;
@@ -672,7 +672,7 @@ static NkCancelWaiterReg* nk_cancel_register_channel_waiter(NkChan* channel) {
     for (NkCancelContext* ctx = nk_current_cancel_context; ctx != NULL; ctx = ctx->parent) {
         NkCancelWaiterReg* reg = (NkCancelWaiterReg*)malloc(sizeof(NkCancelWaiterReg));
         if (reg == NULL) {
-            fprintf(stderr, "OOM registering cancellation waiter\\n");
+            fprintf(stderr, "OOM registering cancellation waiter\n");
             exit(3);
         }
         reg->context = ctx;
