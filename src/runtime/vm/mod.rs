@@ -640,3 +640,27 @@ impl VirtualMachine {
         }
     }
 }
+
+
+#[cfg(test)]
+mod cancellation_checkpoint_tests {
+    use super::{VirtualMachine, concurrency};
+    use crate::ir::{IrModule, IrStmt};
+
+    #[test]
+    fn ir_vm_stops_at_the_next_statement_checkpoint() {
+        let module = IrModule {
+            functions: Vec::new(),
+            types: Vec::new(),
+        };
+        let mut vm = VirtualMachine::new(&module);
+        vm.cancellation.cancel();
+
+        let result = vm.execute_block(&[IrStmt::Drop("unused".to_string())]);
+
+        assert!(matches!(
+            result,
+            Err(concurrency::ExecutionError::Cancelled)
+        ));
+    }
+}
