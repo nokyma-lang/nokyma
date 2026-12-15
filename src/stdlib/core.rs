@@ -127,9 +127,9 @@ pub(crate) fn try_call_cancelable(
             let timeout = if func_name == "recv_timeout_cancelable" {
                 match args.next() {
                     Some(Value::Int(ms)) if ms >= 0 => Some(Ok(ms as u64)),
-                    Some(Value::Int(_)) => {
-                        Some(Err("recv_timeout_cancelable timeout must be non-negative".to_string()))
-                    }
+                    Some(Value::Int(_)) => Some(Err(
+                        "recv_timeout_cancelable timeout must be non-negative".to_string(),
+                    )),
                     _ => None,
                 }
             } else {
