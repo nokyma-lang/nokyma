@@ -908,4 +908,39 @@ mod cancellation_checkpoint_tests {
             Err(concurrency::ExecutionError::Cancelled)
         ));
     }
+
+    #[test]
+    fn parent_failure_cancels_and_joins_bytecode_descendants() {
+        use super::super::opcodes::CompiledFunction;
+        use crate::frontend::ast::Literal;
+
+        let parent = CompiledFunction {
+            name: "parent".to_string(),
+            params: Vec::new(),
+            is_task: false,
+            local_count: 0,
+            code: vec![
+                OpCode::Spawn {
+                    chunk: vec![OpCode::Jump(0)],
+                    captures: Vec::new(),
+                },
+                OpCode::PushConst(Literal::Bool(false)),
+                OpCode::Assert("parent failure".to_string()),
+            ],
+        };
+        let mut functions = HashMap::new();
+        functions.insert(parent.name.clone(), parent);
+        let module = CompiledModule {
+            functions,
+            function_order: vec!["parent".to_string()],
+        };
+        let mut vm = BytecodeVm::new(module);
+
+        let result = vm.execute_function("parent", Vec::new());
+
+        assert!(matches!(
+            result,
+            Err(message) if message == "VIOLACIÓN DE CONTRATO: parent failure"
+        ));
+    }
 }
