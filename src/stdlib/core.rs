@@ -126,7 +126,10 @@ pub(crate) fn try_call_cancelable(
             let channel = args.next();
             let timeout = if func_name == "recv_timeout_cancelable" {
                 match args.next() {
-                    Some(Value::Int(ms)) => Some(ms.max(0) as u64),
+                    Some(Value::Int(ms)) if ms >= 0 => Some(Ok(ms as u64)),
+                    Some(Value::Int(_)) => {
+                        Some(Err("recv_timeout_cancelable timeout must be non-negative".to_string()))
+                    }
                     _ => None,
                 }
             } else {
@@ -142,13 +145,16 @@ pub(crate) fn try_call_cancelable(
                 }
                 (
                     Some(Value::Channel(channel)),
-                    Some(timeout),
+                    Some(Ok(timeout)),
                     false,
                     "recv_timeout_cancelable",
                 ) => match channel.recv_timeout_cancelable(timeout, cancellation) {
                     Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
                     Err(error) => Ok(result("Err", vec![Value::String(error)])),
                 },
+                (Some(Value::Channel(_)), Some(Err(error)), false, "recv_timeout_cancelable") => {
+                    Ok(result("Err", vec![Value::String(error)]))
+                }
                 _ => Ok(result(
                     "Err",
                     vec![Value::String(if func_name == "recv_timeout_cancelable" {
@@ -481,6 +487,27 @@ mod cancelable_dispatch_tests {
         assert!(matches!(
             result_variant(result, "ChannelRecvOutcome"),
             Value::String(variant) if variant == "Received"
+        ));
+    }
+
+    #[test]
+    fn cancelable_timeout_dispatch_rejects_negative_timeout() {
+        let channel = ChannelHandle::new();
+        let token = CancellationToken::new_root();
+        let result = try_call_cancelable(
+            "recv_timeout_cancelable",
+            vec![Value::Channel(channel), Value::Int(-1)],
+            &token,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert!(matches!(
+            result,
+            Value::Enum { enum_name, variant, args }
+                if enum_name == "Result"
+                    && variant == "Err"
+                    && matches!(args.as_slice(), [Value::String(message)] if message.contains("non-negative"))
         ));
     }
 
