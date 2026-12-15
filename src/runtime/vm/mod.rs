@@ -686,4 +686,48 @@ mod cancellation_checkpoint_tests {
             Err(concurrency::ExecutionError::Cancelled)
         ));
     }
+
+    #[test]
+    fn parent_failure_cancels_and_joins_ir_vm_descendants() {
+        use crate::ir::{IrExpr, IrFunction, IrType};
+
+        let child = IrFunction {
+            name: "child".to_string(),
+            params: Vec::new(),
+            return_type: IrType::Unit,
+            is_task: true,
+            body: vec![IrStmt::While {
+                condition: IrExpr::Literal(crate::frontend::ast::Literal::Bool(true)),
+                body: Vec::new(),
+            }],
+        };
+        let parent = IrFunction {
+            name: "parent".to_string(),
+            params: Vec::new(),
+            return_type: IrType::Unit,
+            is_task: false,
+            body: vec![
+                IrStmt::Spawn(IrExpr::Call {
+                    callee: Box::new(IrExpr::Var("child".to_string())),
+                    args: Vec::new(),
+                }),
+                IrStmt::Assert {
+                    condition: IrExpr::Literal(crate::frontend::ast::Literal::Bool(false)),
+                    message: "parent failure".to_string(),
+                },
+            ],
+        };
+        let module = IrModule {
+            functions: vec![child, parent],
+            types: Vec::new(),
+        };
+        let mut vm = VirtualMachine::new(&module);
+
+        let result = vm.execute_function(&module.functions[1], Vec::new());
+
+        assert!(matches!(
+            result,
+            Err(message) if message == "VIOLACIÓN DE CONTRATO: parent failure"
+        ));
+    }
 }
