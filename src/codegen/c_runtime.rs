@@ -471,6 +471,16 @@ static NkVal nk_std_channel_bounded(NkVal cap) {
     return nk_chan_create(c);
 }
 
+/* Internal AOT test probe: number of threads currently blocked on this channel. */
+static NkVal nk_std_channel_waiter_count(NkVal ch) {
+    NkChan* channel = ch.u.ch;
+    pthread_mutex_lock(&channel->mu);
+    size_t count = channel->send_waiters + channel->recv_waiters;
+    pthread_mutex_unlock(&channel->mu);
+    nk_release(ch);
+    return nk_int((int64_t)count);
+}
+
 static NkVal nk_std_send(NkVal ch, NkVal msg) {
     NkChan* c = ch.u.ch;
     pthread_mutex_lock(&c->mu);
