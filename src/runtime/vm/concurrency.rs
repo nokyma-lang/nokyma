@@ -520,15 +520,6 @@ impl From<&str> for ExecutionError {
     }
 }
 
-impl ExecutionError {
-    pub(crate) fn into_public_result<T>(self) -> Result<T, String> {
-        match self {
-            Self::Runtime(message) => Err(message),
-            Self::Cancelled => Err("Ejecución cancelada".to_string()),
-        }
-    }
-}
-
 /// Internal outcome of a spawned task, distinct from a recoverable language Result.
 #[derive(Debug)]
 pub(crate) enum TaskOutcome {
