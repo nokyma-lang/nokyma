@@ -413,10 +413,16 @@ impl VirtualMachine {
                 }
             }
         }
+        if self.cancellation.is_cancelled() {
+            return Err(concurrency::ExecutionError::Cancelled);
+        }
         Ok(BlockFlow::Next(last_val))
     }
 
     fn eval_expr(&mut self, expr: &IrExpr) -> Result<BlockFlow, concurrency::ExecutionError> {
+        if self.cancellation.is_cancelled() {
+            return Err(concurrency::ExecutionError::Cancelled);
+        }
         match expr {
             IrExpr::Literal(Literal::Int(v)) => Ok(BlockFlow::Next(Value::Int(*v))),
             IrExpr::Literal(Literal::Float(v)) => Ok(BlockFlow::Next(Value::Float(*v))),
