@@ -73,6 +73,18 @@ impl CancellationToken {
 }
 
 impl CancellationNode {
+    fn live_children(&self) -> Vec<Arc<CancellationNode>> {
+        let mut children = self
+            .children
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        children.retain(|entry| entry.strong_count() > 0);
+        children
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .collect()
+    }
+
     fn cancel_tree(&self) {
         if self
             .cancelled
@@ -80,20 +92,17 @@ impl CancellationNode {
         {
             return;
         }
-        // Snapshot under the registry lock; recurse only after releasing it.
-        let descendants = {
-            let mut children = self
-                .children
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            children.retain(|entry| entry.strong_count() > 0);
-            children
-                .iter()
-                .filter_map(std::sync::Weak::upgrade)
-                .collect::<Vec<_>>()
-        };
-        for child in descendants {
-            child.cancel_tree();
+
+        // Walk iteratively: deeply nested task trees must not consume call stack.
+        let mut pending = self.live_children();
+        while let Some(node) = pending.pop() {
+            if node
+                .cancelled
+                .swap(true, std::sync::atomic::Ordering::AcqRel)
+            {
+                continue;
+            }
+            pending.extend(node.live_children());
         }
     }
 }
@@ -101,6 +110,8 @@ impl CancellationNode {
 #[cfg(test)]
 mod cancellation_tests {
     use super::CancellationToken;
+    use std::sync::{Arc, Barrier, Mutex};
+    use std::thread;
 
     #[test]
     fn cancellation_propagates_only_to_descendants() {
@@ -138,14 +149,74 @@ mod cancellation_tests {
     }
 
     #[test]
-    fn dropped_children_are_not_kept_alive_by_parent() {
+    fn dropped_children_are_released_and_weak_entries_are_pruned() {
         let root = CancellationToken::new_root();
-        {
-            let _child = root.child();
-        }
+        let child = root.child();
+        let weak_child = Arc::downgrade(&child.node);
+        assert_eq!(
+            root.node.children.lock().unwrap().len(),
+            1,
+            "parent should register the live child"
+        );
+
+        drop(child);
+
+        assert!(
+            weak_child.upgrade().is_none(),
+            "parent must not keep the child alive"
+        );
+
         let next = root.child();
+        assert_eq!(
+            root.node.children.lock().unwrap().len(),
+            1,
+            "registering another child should prune the stale weak entry"
+        );
         root.cancel();
         assert!(next.is_cancelled());
+    }
+
+    #[test]
+    fn concurrent_child_registration_and_parent_cancellation_do_not_lose_cancellation() {
+        const CHILDREN: usize = 256;
+
+        for _ in 0..32 {
+            let root = CancellationToken::new_root();
+            let barrier = Arc::new(Barrier::new(2));
+            let created = Arc::new(Mutex::new(Vec::with_capacity(CHILDREN * 2)));
+
+            let creator_root = root.clone();
+            let creator_barrier = Arc::clone(&barrier);
+            let creator_created = Arc::clone(&created);
+            let creator = thread::spawn(move || {
+                creator_barrier.wait();
+                for _ in 0..CHILDREN {
+                    let child = creator_root.child();
+                    let grandchild = child.child();
+                    let mut tokens = creator_created.lock().unwrap();
+                    tokens.push(child);
+                    tokens.push(grandchild);
+                }
+            });
+
+            let cancel_root = root.clone();
+            let cancel_barrier = Arc::clone(&barrier);
+            let canceller = thread::spawn(move || {
+                cancel_barrier.wait();
+                cancel_root.cancel();
+            });
+
+            creator.join().unwrap();
+            canceller.join().unwrap();
+
+            assert!(root.is_cancelled());
+            let tokens = created.lock().unwrap();
+            assert_eq!(tokens.len(), CHILDREN * 2);
+            assert!(
+                tokens.iter().all(CancellationToken::is_cancelled),
+                "every child and grandchild created during cancellation must observe it"
+            );
+        }
     }
 }
 
