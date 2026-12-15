@@ -86,8 +86,9 @@ pub(crate) fn try_call_cancelable(
             let mut args = eval_args.into_iter();
             let channel = args.next();
             let value = args.next();
-            Some(match (channel, value) {
-                (Some(Value::Channel(channel)), Some(value)) => {
+            let has_extra = args.next().is_some();
+            Some(match (channel, value, has_extra) {
+                (Some(Value::Channel(channel)), Some(value), false) => {
                     match channel.send_cancelable(value, cancellation) {
                         Ok(crate::runtime::vm::concurrency::ChannelSendOutcome::Sent) => {
                             Ok(result("Ok", vec![Value::Enum {
@@ -122,14 +123,15 @@ pub(crate) fn try_call_cancelable(
             } else {
                 None
             };
-            Some(match (channel, timeout, func_name) {
-                (Some(Value::Channel(channel)), None, "recv_cancelable") => {
+            let has_extra = args.next().is_some();
+            Some(match (channel, timeout, has_extra, func_name) {
+                (Some(Value::Channel(channel)), None, false, "recv_cancelable") => {
                     match channel.recv_cancelable(cancellation) {
                         Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
                         Err(error) => Ok(result("Err", vec![Value::String(error)])),
                     }
                 }
-                (Some(Value::Channel(channel)), Some(timeout), "recv_timeout_cancelable") => {
+                (Some(Value::Channel(channel)), Some(timeout), false, "recv_timeout_cancelable") => {
                     match channel.recv_timeout_cancelable(timeout, cancellation) {
                         Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
                         Err(error) => Ok(result("Err", vec![Value::String(error)])),
