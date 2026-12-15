@@ -182,7 +182,8 @@ impl VirtualMachine {
             }
             self.cancellation.cancel();
         }
-        let mut join_res: Result<concurrency::JoinSummary, concurrency::ExecutionError> = Ok(concurrency::JoinSummary::default());
+        let mut join_res: Result<concurrency::JoinSummary, concurrency::ExecutionError> =
+            Ok(concurrency::JoinSummary::default());
         while let Some(root_handles) = self.sync_stack.pop() {
             if let Err(e) = concurrency::join_all(root_handles)
                 && join_res.is_ok()
@@ -217,7 +218,10 @@ impl VirtualMachine {
         }
     }
 
-    fn execute_block(&mut self, stmts: &[IrStmt]) -> Result<BlockFlow, concurrency::ExecutionError> {
+    fn execute_block(
+        &mut self,
+        stmts: &[IrStmt],
+    ) -> Result<BlockFlow, concurrency::ExecutionError> {
         let mut last_val = Value::Unit;
         for stmt in stmts {
             if self.cancellation.is_cancelled() {
@@ -247,9 +251,12 @@ impl VirtualMachine {
                             return Err(format!(
                                 "La variable '{}' no es una List para '.push()'",
                                 target
-                            ).into());
+                            )
+                            .into());
                         }
-                        None => return Err(format!("Variable no encontrada en VM: {}", target).into()),
+                        None => {
+                            return Err(format!("Variable no encontrada en VM: {}", target).into());
+                        }
                     }
                     last_val = Value::Unit;
                 }
@@ -313,7 +320,10 @@ impl VirtualMachine {
                     let handle = thread::spawn(move || {
                         let task_outcome = {
                             let mut child_vm = VirtualMachine::new_for_thread(
-                                functions, child_env, child_limits, child_cancellation,
+                                functions,
+                                child_env,
+                                child_limits,
+                                child_cancellation,
                             );
                             let res = child_vm.eval_expr(&expr_clone).map(|_| ());
                             if res.is_err() {
@@ -322,7 +332,10 @@ impl VirtualMachine {
                                 }
                                 child_vm.cancellation.cancel();
                             }
-                            let mut join_res: Result<concurrency::JoinSummary, concurrency::ExecutionError> = Ok(concurrency::JoinSummary::default());
+                            let mut join_res: Result<
+                                concurrency::JoinSummary,
+                                concurrency::ExecutionError,
+                            > = Ok(concurrency::JoinSummary::default());
                             while let Some(nested_handles) = child_vm.sync_stack.pop() {
                                 if let Err(e) = concurrency::join_all(nested_handles)
                                     && join_res.is_ok()
@@ -334,14 +347,12 @@ impl VirtualMachine {
                                 Err(concurrency::ExecutionError::Runtime(error)) => {
                                     concurrency::TaskOutcome::Failed(error)
                                 }
-                                Err(concurrency::ExecutionError::Cancelled) => {
-                                    match join_res {
-                                        Err(concurrency::ExecutionError::Runtime(error)) => {
-                                            concurrency::TaskOutcome::Failed(error)
-                                        }
-                                        _ => concurrency::TaskOutcome::Cancelled,
+                                Err(concurrency::ExecutionError::Cancelled) => match join_res {
+                                    Err(concurrency::ExecutionError::Runtime(error)) => {
+                                        concurrency::TaskOutcome::Failed(error)
                                     }
-                                }
+                                    _ => concurrency::TaskOutcome::Cancelled,
+                                },
                                 Ok(()) => match join_res {
                                     Err(concurrency::ExecutionError::Runtime(error)) => {
                                         concurrency::TaskOutcome::Failed(error)
@@ -356,7 +367,10 @@ impl VirtualMachine {
                         if is_http_worker {
                             match task_outcome {
                                 concurrency::TaskOutcome::Failed(msg) => {
-                                    eprintln!("[HTTP-WORKER] Contract/task failure isolated (Perceus Drop executed): {}", msg);
+                                    eprintln!(
+                                        "[HTTP-WORKER] Contract/task failure isolated (Perceus Drop executed): {}",
+                                        msg
+                                    );
                                     concurrency::TaskOutcome::Completed
                                 }
                                 other => other,
@@ -367,9 +381,15 @@ impl VirtualMachine {
                     });
 
                     if let Some(current_scope) = self.sync_stack.last_mut() {
-                        current_scope.push(concurrency::TaskHandle { handle, cancellation: task_token });
+                        current_scope.push(concurrency::TaskHandle {
+                            handle,
+                            cancellation: task_token,
+                        });
                     } else {
-                        self.sync_stack.push(vec![concurrency::TaskHandle { handle, cancellation: task_token }]);
+                        self.sync_stack.push(vec![concurrency::TaskHandle {
+                            handle,
+                            cancellation: task_token,
+                        }]);
                     }
                     last_val = Value::Unit;
                 }
@@ -387,8 +407,14 @@ impl VirtualMachine {
 
                     let flow = match block_res {
                         Ok(flow) => flow,
-                        Err(concurrency::ExecutionError::Runtime(error)) => return Err(error.into()),
-                        Err(concurrency::ExecutionError::Cancelled) => return Err(join_res.err().unwrap_or(concurrency::ExecutionError::Cancelled)),
+                        Err(concurrency::ExecutionError::Runtime(error)) => {
+                            return Err(error.into());
+                        }
+                        Err(concurrency::ExecutionError::Cancelled) => {
+                            return Err(join_res
+                                .err()
+                                .unwrap_or(concurrency::ExecutionError::Cancelled));
+                        }
                     };
                     if let Err(concurrency::ExecutionError::Runtime(error)) = join_res {
                         return Err(error.into());
@@ -481,7 +507,8 @@ impl VirtualMachine {
                                 "Índice fuera de rango: {} (longitud {})",
                                 idx,
                                 items.len()
-                            ).into());
+                            )
+                            .into());
                         }
                         Ok(BlockFlow::Next(items[idx as usize].clone()))
                     }
@@ -666,7 +693,6 @@ impl VirtualMachine {
         }
     }
 }
-
 
 #[cfg(test)]
 mod cancellation_checkpoint_tests {
