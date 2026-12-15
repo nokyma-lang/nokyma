@@ -114,6 +114,8 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
     }
     main_body.extend([
         IrStmt::Spawn(call("blocked_worker", vec![var("channel"), var("ready")])),
+        IrStmt::Spawn(call("blocked_worker", vec![var("channel"), var("ready")])),
+        IrStmt::Expr(call("recv", vec![var("ready")])),
         IrStmt::Expr(call("recv", vec![var("ready")])),
         IrStmt::Expr(call("sleep_ms", vec![int(30)])),
         IrStmt::Assert {
@@ -158,8 +160,8 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         "cancelled worker passed its next checkpoint: {stdout}"
     );
     assert!(
-        stderr.contains("[AOT-TASK-OUTCOME] cancelled"),
-        "blocked worker was not cancelled: {stderr}"
+        stderr.matches("[AOT-TASK-OUTCOME] cancelled").count() >= 2,
+        "both blocked workers must be cancelled: {stderr}"
     );
 }
 
