@@ -182,7 +182,7 @@ impl VirtualMachine {
             }
             self.cancellation.cancel();
         }
-        let mut join_res = Ok(());
+        let mut join_res: Result<concurrency::JoinSummary, concurrency::ExecutionError> = Ok(concurrency::JoinSummary::default());
         while let Some(root_handles) = self.sync_stack.pop() {
             if let Err(e) = concurrency::join_all(root_handles)
                 && join_res.is_ok()
@@ -201,11 +201,11 @@ impl VirtualMachine {
                 };
             }
         };
-        if let Err(error) = join_res {
-            return Err(match error {
-                concurrency::ExecutionError::Runtime(message) => message,
-                concurrency::ExecutionError::Cancelled => "Ejecución cancelada".to_string(),
-            });
+        if let Err(concurrency::ExecutionError::Runtime(error)) = join_res {
+            return Err(error);
+        }
+        if self.cancellation.is_cancelled() {
+            return Err("Ejecución cancelada".into());
         }
 
         match flow {
@@ -322,7 +322,7 @@ impl VirtualMachine {
                                 }
                                 child_vm.cancellation.cancel();
                             }
-                            let mut join_res = Ok(());
+                            let mut join_res: Result<concurrency::JoinSummary, concurrency::ExecutionError> = Ok(concurrency::JoinSummary::default());
                             while let Some(nested_handles) = child_vm.sync_stack.pop() {
                                 if let Err(e) = concurrency::join_all(nested_handles)
                                     && join_res.is_ok()
@@ -330,20 +330,27 @@ impl VirtualMachine {
                                     join_res = Err(e);
                                 }
                             }
-                            match (res, join_res) {
-                                (Err(concurrency::ExecutionError::Runtime(error)), _) => {
+                            match res {
+                                Err(concurrency::ExecutionError::Runtime(error)) => {
                                     concurrency::TaskOutcome::Failed(error)
                                 }
-                                (Err(concurrency::ExecutionError::Cancelled), Err(concurrency::ExecutionError::Runtime(error))) => {
-                                    concurrency::TaskOutcome::Failed(error)
+                                Err(concurrency::ExecutionError::Cancelled) => {
+                                    match join_res {
+                                        Err(concurrency::ExecutionError::Runtime(error)) => {
+                                            concurrency::TaskOutcome::Failed(error)
+                                        }
+                                        _ => concurrency::TaskOutcome::Cancelled,
+                                    }
                                 }
-                                (Err(concurrency::ExecutionError::Cancelled), _) | (_, Err(concurrency::ExecutionError::Cancelled)) => {
-                                    concurrency::TaskOutcome::Cancelled
-                                }
-                                (_, Err(concurrency::ExecutionError::Runtime(error))) => {
-                                    concurrency::TaskOutcome::Failed(error)
-                                }
-                                _ => concurrency::TaskOutcome::Completed,
+                                Ok(()) => match join_res {
+                                    Err(concurrency::ExecutionError::Runtime(error)) => {
+                                        concurrency::TaskOutcome::Failed(error)
+                                    }
+                                    Ok(_) if child_vm.cancellation.is_cancelled() => {
+                                        concurrency::TaskOutcome::Cancelled
+                                    }
+                                    _ => concurrency::TaskOutcome::Completed,
+                                },
                             }
                         };
                         if is_http_worker {
@@ -380,7 +387,12 @@ impl VirtualMachine {
                         Err(concurrency::ExecutionError::Runtime(error)) => return Err(error.into()),
                         Err(concurrency::ExecutionError::Cancelled) => return Err(join_res.err().unwrap_or(concurrency::ExecutionError::Cancelled)),
                     };
-                    join_res?;
+                    if let Err(concurrency::ExecutionError::Runtime(error)) = join_res {
+                        return Err(error.into());
+                    }
+                    if self.cancellation.is_cancelled() {
+                        return Err(concurrency::ExecutionError::Cancelled);
+                    }
                     match flow {
                         BlockFlow::Next(v) => last_val = v,
                         other => return Ok(other),
