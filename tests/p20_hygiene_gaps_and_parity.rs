@@ -183,3 +183,50 @@ fn test_p20_6_nk0203_confinement_suggested_fix_and_emit_rust_match() {
         String::from_utf8_lossy(&check.stderr)
     );
 }
+
+
+#[test]
+fn test_p28_aot_parent_failure_cancels_nested_descendant_loop() {
+    let src = r#"
+task spinning_child() {
+    while true {
+    }
+}
+
+task failing_parent() {
+    spawn spinning_child()
+    let _ = 1 / 0
+}
+
+fn main() -> Int {
+    sync {
+        spawn failing_parent()
+    }
+    return 0
+}
+"#;
+    let tokens = lexer::tokenize(src).expect("lex");
+    let program = parser::Parser::new(tokens).parse_program().expect("parse");
+    let mut lowerer = lower::LoweringContext::new();
+    let mut ir = lowerer.lower_program(&program);
+    perceus::PerceusPass::transform_module(&mut ir);
+
+    let c_code = emit_c11_program(&ir).expect("emit C11");
+    assert!(c_code.contains("nk_cancel_checkpoint();"));
+    assert!(c_code.contains("NK_TASK_CANCELLED"));
+    assert!(c_code.contains("parent_cancel = nk_current_cancel_context"));
+
+    let bin = std::env::temp_dir().join(format!("nokyma_p28_aot_cancel_{}", std::process::id()));
+    compile_native_binary(&ir, &bin, None).expect("compile AOT");
+    let out = Command::new(&bin).output().expect("run AOT");
+    let _ = std::fs::remove_file(&bin);
+
+    assert!(!out.status.success(), "parent task failure must propagate");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("División por cero")
+            && stderr.contains("Error propagado desde tarea AOT en sync"),
+        "expected original parent failure after descendant cancellation, got: {}",
+        stderr
+    );
+}
