@@ -91,25 +91,34 @@ pub(crate) fn try_call_cancelable(
                 (Some(Value::Channel(channel)), Some(value), false) => {
                     match channel.send_cancelable(value, cancellation) {
                         Ok(crate::runtime::vm::concurrency::ChannelSendOutcome::Sent) => {
-                            Ok(result("Ok", vec![Value::Enum {
-                                enum_name: "ChannelSendOutcome".into(),
-                                variant: "Sent".into(),
-                                args: vec![],
-                            }]))
+                            Ok(result(
+                                "Ok",
+                                vec![Value::Enum {
+                                    enum_name: "ChannelSendOutcome".into(),
+                                    variant: "Sent".into(),
+                                    args: vec![],
+                                }],
+                            ))
                         }
                         Ok(crate::runtime::vm::concurrency::ChannelSendOutcome::Cancelled) => {
-                            Ok(result("Ok", vec![Value::Enum {
-                                enum_name: "ChannelSendOutcome".into(),
-                                variant: "Cancelled".into(),
-                                args: vec![],
-                            }]))
+                            Ok(result(
+                                "Ok",
+                                vec![Value::Enum {
+                                    enum_name: "ChannelSendOutcome".into(),
+                                    variant: "Cancelled".into(),
+                                    args: vec![],
+                                }],
+                            ))
                         }
                         Err(error) => Ok(result("Err", vec![Value::String(error)])),
                     }
                 }
-                _ => Ok(result("Err", vec![Value::String(
-                    "send_cancelable expects (Channel[T], T)".into(),
-                )])),
+                _ => Ok(result(
+                    "Err",
+                    vec![Value::String(
+                        "send_cancelable expects (Channel[T], T)".into(),
+                    )],
+                )),
             })
         }
         "recv_cancelable" | "recv_timeout_cancelable" => {
@@ -131,28 +140,30 @@ pub(crate) fn try_call_cancelable(
                         Err(error) => Ok(result("Err", vec![Value::String(error)])),
                     }
                 }
-                (Some(Value::Channel(channel)), Some(timeout), false, "recv_timeout_cancelable") => {
-                    match channel.recv_timeout_cancelable(timeout, cancellation) {
-                        Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
-                        Err(error) => Ok(result("Err", vec![Value::String(error)])),
-                    }
-                }
-                _ => Ok(result("Err", vec![Value::String(
-                    if func_name == "recv_timeout_cancelable" {
+                (
+                    Some(Value::Channel(channel)),
+                    Some(timeout),
+                    false,
+                    "recv_timeout_cancelable",
+                ) => match channel.recv_timeout_cancelable(timeout, cancellation) {
+                    Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
+                    Err(error) => Ok(result("Err", vec![Value::String(error)])),
+                },
+                _ => Ok(result(
+                    "Err",
+                    vec![Value::String(if func_name == "recv_timeout_cancelable" {
                         "recv_timeout_cancelable expects (Channel[T], Int)".into()
                     } else {
                         "recv_cancelable expects (Channel[T])".into()
-                    },
-                )])),
+                    })],
+                )),
             })
         }
         _ => None,
     }
 }
 
-fn recv_outcome_value(
-    outcome: crate::runtime::vm::concurrency::ChannelRecvOutcome,
-) -> Value {
+fn recv_outcome_value(outcome: crate::runtime::vm::concurrency::ChannelRecvOutcome) -> Value {
     use crate::runtime::vm::concurrency::ChannelRecvOutcome;
     match outcome {
         ChannelRecvOutcome::Received(value) => Value::Enum {
