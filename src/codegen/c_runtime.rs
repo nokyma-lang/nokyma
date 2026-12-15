@@ -13,6 +13,7 @@ pub const C11_PERCEUS_RUNTIME: &str = r#"#define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <limits.h>
 #include <setjmp.h>
+#include <stdatomic.h>
 
 static void* nk_xmalloc(size_t n) {
     void* p = malloc(n > 0 ? n : 1);
@@ -52,6 +53,11 @@ typedef struct NkEnum NkEnum;
 typedef struct NkMat NkMat;
 typedef struct NkMap NkMap;
 typedef struct NkChan NkChan;
+
+typedef struct NkCancelContext {
+    atomic_bool cancelled;
+    struct NkCancelContext* parent;
+} NkCancelContext;
 
 struct NkVal {
     uint8_t tag;
@@ -573,6 +579,21 @@ static _Thread_local jmp_buf nk_task_jmp;
 static _Thread_local bool nk_task_jmp_active = false;
 static _Thread_local const char* nk_task_err = NULL;
 static _Thread_local char nk_task_err_buf[1024];
+static _Thread_local bool nk_task_was_cancelled = false;
+static _Thread_local NkCancelContext* nk_current_cancel_context = NULL;
+
+static bool nk_cancel_context_is_cancelled(void) {
+    for (NkCancelContext* ctx = nk_current_cancel_context; ctx != NULL; ctx = ctx->parent) {
+        if (atomic_load_explicit(&ctx->cancelled, memory_order_acquire)) return true;
+    }
+    return false;
+}
+
+static void nk_cancel_context_cancel_current(void) {
+    if (nk_current_cancel_context != NULL) {
+        atomic_store_explicit(&nk_current_cancel_context->cancelled, true, memory_order_release);
+    }
+}
 
 static char* nk_task_error_copy(const char* err) {
     if (err == NULL) return NULL;
@@ -586,14 +607,41 @@ static char* nk_task_error_copy(const char* err) {
     return copy;
 }
 
+typedef enum {
+    NK_TASK_COMPLETED = 0,
+    NK_TASK_FAILED = 1,
+    NK_TASK_CANCELLED = 2
+} NkTaskStatus;
+
+typedef struct {
+    NkTaskStatus status;
+    char* error;
+} NkTaskResult;
+
+static NkTaskResult* nk_task_result_new(NkTaskStatus status, char* error) {
+    NkTaskResult* result = (NkTaskResult*)malloc(sizeof(NkTaskResult));
+    if (result == NULL) {
+        fprintf(stderr, "OOM allocating task result\n");
+        exit(3);
+    }
+    result->status = status;
+    result->error = error;
+    return result;
+}
+
 static char* nk_sync_join_collect(NkSyncScope* sc) {
     char* first_err = NULL;
     for (size_t i = 0; i < sc->len; i++) {
         void* ret = NULL;
         pthread_join(sc->threads[i], &ret);
-        char* task_err = (char*)ret;
-        if (task_err != NULL && first_err == NULL) first_err = task_err;
-        else free(task_err);
+        NkTaskResult* task_result = (NkTaskResult*)ret;
+        if (task_result == NULL) continue;
+        if (task_result->status == NK_TASK_FAILED && task_result->error != NULL && first_err == NULL) {
+            first_err = task_result->error;
+            task_result->error = NULL;
+        }
+        free(task_result->error);
+        free(task_result);
     }
     free(sc->threads);
     sc->threads = NULL;
@@ -603,15 +651,42 @@ static char* nk_sync_join_collect(NkSyncScope* sc) {
 }
 
 /* Join all scopes owned by this thread without replacing its active failure. */
-static void nk_sync_abort_active(void) {
+static char* nk_sync_abort_active_collect(void) {
+    /* A failing/cancelled task cancels its own subtree before joining descendants. */
+    nk_cancel_context_cancel_current();
+    char* first_err = NULL;
     while (nk_active_sync_scope != NULL) {
         NkSyncScope* sc = nk_active_sync_scope;
         nk_active_sync_scope = sc->prev;
         sc->prev = NULL;
         char* child_err = nk_sync_join_collect(sc);
-        free(child_err);
+        if (child_err != NULL && first_err == NULL) first_err = child_err;
+        else free(child_err);
     }
     nk_cleanup_unwind_all();
+    return first_err;
+}
+
+static void nk_sync_abort_active(void) {
+    free(nk_sync_abort_active_collect());
+}
+
+static void nk_cancel_checkpoint(void) {
+    if (!nk_cancel_context_is_cancelled()) return;
+    char* descendant_err = nk_sync_abort_active_collect();
+    if (descendant_err != NULL) {
+        snprintf(nk_task_err_buf, sizeof(nk_task_err_buf), "%s", descendant_err);
+        free(descendant_err);
+        nk_task_err = nk_task_err_buf;
+        nk_task_was_cancelled = false;
+        if (nk_task_jmp_active) longjmp(nk_task_jmp, 2);
+        fprintf(stderr, "Error de tarea AOT durante cancelación: %s\n", nk_task_err);
+        exit(2);
+    }
+    nk_task_was_cancelled = true;
+    if (nk_task_jmp_active) longjmp(nk_task_jmp, 4);
+    fprintf(stderr, "Ejecución AOT cancelada fuera de un contexto de tarea\n");
+    exit(4);
 }
 
 static void nk_sync_join_all(NkSyncScope* sc) {

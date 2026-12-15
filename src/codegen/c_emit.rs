@@ -714,6 +714,7 @@ impl<'a> ScalarEmitter<'a> {
     }
 
     fn emit_stmt(&mut self, st: &IrStmt, vars: &BTreeMap<String, RawScalar>, ret_last: bool) {
+        let _ = writeln!(self.out, "    nk_cancel_checkpoint();");
         match st {
             IrStmt::Dup(_) | IrStmt::Drop(_) => {}
             IrStmt::Let { name, value } => {
@@ -751,6 +752,7 @@ impl<'a> ScalarEmitter<'a> {
                     }
                 }
                 let _ = writeln!(self.out, "    while (1) {{");
+                let _ = writeln!(self.out, "        nk_cancel_checkpoint();");
                 let c = self.emit_expr(condition, vars);
                 let _ = writeln!(self.out, "        if (!({})) break;", c);
                 for b in body {
@@ -1007,6 +1009,7 @@ impl<'a> GeneralEmitter<'a> {
     }
 
     fn emit_stmt(&mut self, st: &IrStmt, dst: Option<&str>) -> Result<(), String> {
+        let _ = writeln!(self.out, "    nk_cancel_checkpoint();");
         match st {
             IrStmt::Dup(_) => {
                 if let Some(d) = dst {
@@ -1067,6 +1070,7 @@ impl<'a> GeneralEmitter<'a> {
             }
             IrStmt::While { condition, body } => {
                 let _ = writeln!(self.out, "    while (1) {{");
+                let _ = writeln!(self.out, "        nk_cancel_checkpoint();");
                 self.loop_sync_depths.push(self.sync_stack.len());
                 let cond_c = self.emit_expr(condition)?;
                 let _ = writeln!(self.out, "        if (!({}).u.b) break;", cond_c);
@@ -1100,6 +1104,7 @@ impl<'a> GeneralEmitter<'a> {
                     let _ = writeln!(self.out, "    {} = {};", ret_tmp, owned);
                 }
                 self.emit_join_active_scopes();
+                let _ = writeln!(self.out, "    nk_cancel_checkpoint();");
                 self.emit_cleanup_locals(None);
                 let _ = writeln!(
                     self.out,
@@ -1167,6 +1172,7 @@ impl<'a> GeneralEmitter<'a> {
                 let tramp_fn = format!("_nk_sp_tramp_{}", tid);
 
                 let _ = writeln!(self.trampolines, "typedef struct {{");
+                let _ = writeln!(self.trampolines, "    NkCancelContext* parent_cancel;");
                 if evaled.is_empty() {
                     let _ = writeln!(self.trampolines, "    int _dummy;");
                 } else {
@@ -1183,9 +1189,23 @@ impl<'a> GeneralEmitter<'a> {
                 );
                 let call_args: Vec<String> =
                     (0..evaled.len()).map(|i| format!("p->a{}", i)).collect();
+                let _ = writeln!(
+                    self.trampolines,
+                    "    NkCancelContext task_cancel = {{ ATOMIC_VAR_INIT(false), p->parent_cancel }};"
+                );
+                let _ = writeln!(
+                    self.trampolines,
+                    "    NkCancelContext* previous_cancel = nk_current_cancel_context;"
+                );
+                let _ = writeln!(
+                    self.trampolines,
+                    "    nk_current_cancel_context = &task_cancel;"
+                );
+                let _ = writeln!(self.trampolines, "    nk_task_was_cancelled = false;");
                 let _ = writeln!(self.trampolines, "    nk_task_jmp_active = true;");
                 let _ = writeln!(self.trampolines, "    nk_task_err = NULL;");
-                let _ = writeln!(self.trampolines, "    if (setjmp(nk_task_jmp) == 0) {{");
+                let _ = writeln!(self.trampolines, "    int task_jump = setjmp(nk_task_jmp);");
+                let _ = writeln!(self.trampolines, "    if (task_jump == 0) {{");
                 let _ = writeln!(
                     self.trampolines,
                     "        NkVal r = {}({});",
@@ -1197,15 +1217,31 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.trampolines, "    nk_task_jmp_active = false;");
                 let _ = writeln!(
                     self.trampolines,
-                    "    if (getenv(\"NOKYMA_AOT_STATS\") != NULL) fprintf(stderr, \"[AOT-TASK-CLEANUP] live_mats=%llu\\n\", (unsigned long long)__atomic_load_n(&nk_live_mats, __ATOMIC_RELAXED));"
+                    "    nk_current_cancel_context = previous_cancel;"
                 );
-                let _ = writeln!(self.trampolines, "    const char* err = nk_task_err;");
                 let _ = writeln!(
                     self.trampolines,
-                    "    char* err_copy = nk_task_error_copy(err);"
+                    "    if (getenv(\"NOKYMA_AOT_STATS\") != NULL) fprintf(stderr, \"[AOT-TASK-CLEANUP] live_mats=%llu\\n\", (unsigned long long)__atomic_load_n(&nk_live_mats, __ATOMIC_RELAXED));"
+                );
+                let _ = writeln!(self.trampolines, "    NkTaskResult* task_result;");
+                let _ = writeln!(
+                    self.trampolines,
+                    "    if (task_jump == 4 || nk_task_was_cancelled) task_result = nk_task_result_new(NK_TASK_CANCELLED, NULL);"
+                );
+                let _ = writeln!(
+                    self.trampolines,
+                    "    else if (nk_task_err != NULL) task_result = nk_task_result_new(NK_TASK_FAILED, nk_task_error_copy(nk_task_err));"
+                );
+                let _ = writeln!(
+                    self.trampolines,
+                    "    else task_result = nk_task_result_new(NK_TASK_COMPLETED, NULL);"
+                );
+                let _ = writeln!(
+                    self.trampolines,
+                    "    if (getenv(\"NOKYMA_AOT_STATS\") != NULL && task_result->status == NK_TASK_CANCELLED) fprintf(stderr, \"[AOT-TASK-OUTCOME] cancelled\\n\");"
                 );
                 let _ = writeln!(self.trampolines, "    free(p);");
-                let _ = writeln!(self.trampolines, "    return (void*)err_copy;\n}}\n");
+                let _ = writeln!(self.trampolines, "    return (void*)task_result;\n}}\n");
 
                 let sp_var = format!("_sp_{}", self.tmp_seq);
                 let pt_var = format!("_pt_{}", self.tmp_seq);
@@ -1218,6 +1254,11 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(
                     self.out,
                     "    if ({} == NULL) nk_trap_rt(\"Out of memory allocating task arguments\");",
+                    sp_var
+                );
+                let _ = writeln!(
+                    self.out,
+                    "    {}->parent_cancel = nk_current_cancel_context;",
                     sp_var
                 );
                 for (i, t) in evaled.iter().enumerate() {
@@ -1791,7 +1832,10 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
     code.push_str(
         r#"int main(void) {
     nk_track_live_mats = getenv("NOKYMA_AOT_STATS") != NULL;
+    NkCancelContext root_cancel = { ATOMIC_VAR_INIT(false), NULL };
+    nk_current_cancel_context = &root_cancel;
     NkVal res = nk_fn_main();
+    nk_current_cancel_context = NULL;
     if (getenv("NOKYMA_AOT_STATS") != NULL) {
         fprintf(stderr, "[AOT-PERCEUS] in_place_reuses=%llu\n", (unsigned long long)nk_in_place_reuses);
     }
@@ -1842,6 +1886,7 @@ fn emit_scalar_fn(
             );
         }
     }
+    let _ = writeln!(code, "    nk_cancel_checkpoint();");
     let mut emitter = ScalarEmitter {
         out: code,
         tmp_seq: 0,
@@ -1971,8 +2016,10 @@ fn emit_general_fn(
     };
     let ret_slot = emitter.fresh_cleanup_tmp();
     emitter.return_slot = Some(ret_slot.clone());
+    let _ = writeln!(emitter.out, "    nk_cancel_checkpoint();");
     emitter.emit_block(&f.body, Some(&ret_slot))?;
     emitter.emit_join_active_scopes();
+    let _ = writeln!(emitter.out, "    nk_cancel_checkpoint();");
     emitter.emit_cleanup_locals(None);
     let _ = writeln!(
         emitter.out,
