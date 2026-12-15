@@ -163,6 +163,10 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         stderr.matches("[AOT-TASK-OUTCOME] cancelled").count() >= 2,
         "both blocked workers must be cancelled: {stderr}"
     );
+    assert!(
+        !stderr.contains("destroyed with active channel waiters"),
+        "channel waiter registrations leaked past task completion: {stderr}"
+    );
 }
 
 #[test]
