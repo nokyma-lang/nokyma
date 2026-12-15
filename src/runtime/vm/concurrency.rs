@@ -177,6 +177,29 @@ mod cancellation_tests {
     }
 
     #[test]
+    fn cancellation_handles_deeply_nested_task_trees_without_stack_overflow() {
+        const DEPTH: usize = 10_000;
+
+        let root = CancellationToken::new_root();
+        let mut current = root.clone();
+        let mut chain = Vec::with_capacity(DEPTH);
+
+        for _ in 0..DEPTH {
+            current = current.child();
+            chain.push(current.clone());
+        }
+
+        root.cancel();
+
+        assert!(root.is_cancelled());
+        assert_eq!(chain.len(), DEPTH);
+        assert!(
+            chain.iter().all(CancellationToken::is_cancelled),
+            "cancellation must reach every descendant in a deeply nested task tree"
+        );
+    }
+
+    #[test]
     fn concurrent_child_registration_and_parent_cancellation_do_not_lose_cancellation() {
         const CHILDREN: usize = 256;
 
