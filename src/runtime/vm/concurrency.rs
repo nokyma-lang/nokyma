@@ -548,7 +548,9 @@ impl ChannelHandle {
             .queue
             .lock()
             .map_err(|_| "Error interno: mutex de Channel envenenado".to_string())?;
-        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        let deadline = Instant::now()
+            .checked_add(Duration::from_millis(timeout_ms))
+            .ok_or_else(|| "timeout demasiado grande para recv_timeout_cancelable".to_string())?;
 
         loop {
             if cancellation.is_cancelled() {
