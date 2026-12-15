@@ -438,7 +438,9 @@ mod cancelable_dispatch_tests {
             } if enum_name == "Result" && variant == "Ok" => {
                 let outcome = args.remove(0);
                 match outcome {
-                    Value::Enum { enum_name, variant, .. } => {
+                    Value::Enum {
+                        enum_name, variant, ..
+                    } => {
                         assert_eq!(enum_name, expected);
                         Value::String(variant)
                     }
@@ -473,13 +475,9 @@ mod cancelable_dispatch_tests {
         let channel = ChannelHandle::new();
         channel.send(Value::Int(42)).unwrap();
         let token = CancellationToken::new_root();
-        let result = try_call_cancelable(
-            "recv_cancelable",
-            vec![Value::Channel(channel)],
-            &token,
-        )
-        .unwrap()
-        .unwrap();
+        let result = try_call_cancelable("recv_cancelable", vec![Value::Channel(channel)], &token)
+            .unwrap()
+            .unwrap();
 
         assert!(matches!(
             result_variant(result, "ChannelRecvOutcome"),
