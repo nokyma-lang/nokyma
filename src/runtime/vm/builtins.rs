@@ -8,11 +8,5 @@ pub(crate) fn call_builtin(
     limits: &VmLimits,
     cancellation: &CancellationToken,
 ) -> Result<Value, String> {
-    crate::stdlib::call_stdlib_with_cancellation(
-        func_name,
-        eval_args,
-        stats,
-        limits,
-        cancellation,
-    )
+    crate::stdlib::call_stdlib_with_cancellation(func_name, eval_args, stats, limits, cancellation)
 }
