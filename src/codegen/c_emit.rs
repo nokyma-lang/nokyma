@@ -1182,7 +1182,12 @@ impl<'a> GeneralEmitter<'a> {
                 }
                 let _ = writeln!(self.trampolines, "}} {};", struct_ty);
                 let _ = writeln!(self.trampolines, "static void* {}(void* raw) {{", tramp_fn);
-                let _ = writeln!(self.trampolines, "    {}* p = ({}*)raw;", struct_ty, struct_ty);
+                let _ = writeln!(
+                    self.trampolines,
+                    "    {}* p = ({}*)raw;",
+                    struct_ty,
+                    struct_ty
+                );
                 let call_args: Vec<String> =
                     (0..evaled.len()).map(|i| format!("p->a{}", i)).collect();
                 let _ = writeln!(
@@ -1193,7 +1198,10 @@ impl<'a> GeneralEmitter<'a> {
                     self.trampolines,
                     "    NkCancelContext* previous_cancel = nk_current_cancel_context;"
                 );
-                let _ = writeln!(self.trampolines, "    nk_current_cancel_context = &task_cancel;");
+                let _ = writeln!(
+                    self.trampolines,
+                    "    nk_current_cancel_context = &task_cancel;"
+                );
                 let _ = writeln!(self.trampolines, "    nk_task_was_cancelled = false;");
                 let _ = writeln!(self.trampolines, "    nk_task_jmp_active = true;");
                 let _ = writeln!(self.trampolines, "    nk_task_err = NULL;");
@@ -1208,7 +1216,10 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.trampolines, "        nk_release(r);");
                 let _ = writeln!(self.trampolines, "    }}");
                 let _ = writeln!(self.trampolines, "    nk_task_jmp_active = false;");
-                let _ = writeln!(self.trampolines, "    nk_current_cancel_context = previous_cancel;");
+                let _ = writeln!(
+                    self.trampolines,
+                    "    nk_current_cancel_context = previous_cancel;"
+                );
                 let _ = writeln!(
                     self.trampolines,
                     "    if (getenv(\"NOKYMA_AOT_STATS\") != NULL) fprintf(stderr, \"[AOT-TASK-CLEANUP] live_mats=%llu\\n\", (unsigned long long)__atomic_load_n(&nk_live_mats, __ATOMIC_RELAXED));"
@@ -1246,7 +1257,11 @@ impl<'a> GeneralEmitter<'a> {
                     "    if ({} == NULL) nk_trap_rt(\"Out of memory allocating task arguments\");",
                     sp_var
                 );
-                let _ = writeln!(self.out, "    {}->parent_cancel = nk_current_cancel_context;", sp_var);
+                let _ = writeln!(
+                    self.out,
+                    "    {}->parent_cancel = nk_current_cancel_context;",
+                    sp_var
+                );
                 for (i, t) in evaled.iter().enumerate() {
                     let owned = self.take_expr(t);
                     let _ = writeln!(self.out, "    {}->a{} = {};", sp_var, i, owned);
