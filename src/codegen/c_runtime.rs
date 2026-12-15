@@ -651,23 +651,39 @@ static char* nk_sync_join_collect(NkSyncScope* sc) {
 }
 
 /* Join all scopes owned by this thread without replacing its active failure. */
-static void nk_sync_abort_active(void) {
+static char* nk_sync_abort_active_collect(void) {
     /* A failing/cancelled task cancels its own subtree before joining descendants. */
     nk_cancel_context_cancel_current();
+    char* first_err = NULL;
     while (nk_active_sync_scope != NULL) {
         NkSyncScope* sc = nk_active_sync_scope;
         nk_active_sync_scope = sc->prev;
         sc->prev = NULL;
         char* child_err = nk_sync_join_collect(sc);
-        free(child_err);
+        if (child_err != NULL && first_err == NULL) first_err = child_err;
+        else free(child_err);
     }
     nk_cleanup_unwind_all();
+    return first_err;
+}
+
+static void nk_sync_abort_active(void) {
+    free(nk_sync_abort_active_collect());
 }
 
 static void nk_cancel_checkpoint(void) {
     if (!nk_cancel_context_is_cancelled()) return;
+    char* descendant_err = nk_sync_abort_active_collect();
+    if (descendant_err != NULL) {
+        snprintf(nk_task_err_buf, sizeof(nk_task_err_buf), "%s", descendant_err);
+        free(descendant_err);
+        nk_task_err = nk_task_err_buf;
+        nk_task_was_cancelled = false;
+        if (nk_task_jmp_active) longjmp(nk_task_jmp, 2);
+        fprintf(stderr, "Error de tarea AOT durante cancelación: %s\n", nk_task_err);
+        exit(2);
+    }
     nk_task_was_cancelled = true;
-    nk_sync_abort_active();
     if (nk_task_jmp_active) longjmp(nk_task_jmp, 4);
     fprintf(stderr, "Ejecución AOT cancelada fuera de un contexto de tarea\n");
     exit(4);
