@@ -301,10 +301,6 @@ pub fn all_builtin_names() -> Vec<&'static str> {
 
 /// Firmas estáticas exactas de las primitivas de stdlib.
 pub fn fixed_signatures() -> Vec<StdlibSignature> {
-    fn applied(name: &str, generics: Vec<TypeExpr>) -> TypeExpr {
-        TypeExpr::Simple { qualifier: None, name: name.into(), generics }
-    }
-
     vec![
         StdlibSignature { name: "current_cancel_token", params: vec![], return_type: t_simple("CancellationToken") },
         StdlibSignature { name: "is_cancelled", params: vec![t_simple("CancellationToken")], return_type: t_simple("Bool") },
