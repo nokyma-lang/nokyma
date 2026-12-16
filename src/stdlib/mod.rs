@@ -289,6 +289,9 @@ pub fn all_builtin_names() -> Vec<&'static str> {
         "send",
         "recv",
         "recv_timeout_or",
+        "send_cancelable",
+        "recv_cancelable",
+        "recv_timeout_cancelable",
     ];
     for sig in fixed_signatures() {
         names.push(sig.name);
@@ -306,21 +309,6 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
         StdlibSignature { name: "current_cancel_token", params: vec![], return_type: t_simple("CancellationToken") },
         StdlibSignature { name: "is_cancelled", params: vec![t_simple("CancellationToken")], return_type: t_simple("Bool") },
         StdlibSignature { name: "cancel_token", params: vec![t_simple("CancellationToken")], return_type: t_simple("Unit") },
-        StdlibSignature {
-            name: "send_cancelable",
-            params: vec![applied("Channel", vec![t_simple("T")]), t_simple("T"), t_simple("CancellationToken")],
-            return_type: applied("Result", vec![t_simple("ChannelSendOutcome"), t_simple("String")]),
-        },
-        StdlibSignature {
-            name: "recv_cancelable",
-            params: vec![applied("Channel", vec![t_simple("T")]), t_simple("CancellationToken")],
-            return_type: applied("Result", vec![applied("ChannelRecvOutcome", vec![t_simple("T")]), t_simple("String")]),
-        },
-        StdlibSignature {
-            name: "recv_timeout_cancelable",
-            params: vec![applied("Channel", vec![t_simple("T")]), t_simple("Int"), t_simple("CancellationToken")],
-            return_type: applied("Result", vec![applied("ChannelRecvOutcome", vec![t_simple("T")]), t_simple("String")]),
-        },
         StdlibSignature {
             name: "sleep_ms",
             params: vec![t_simple("Int")],
