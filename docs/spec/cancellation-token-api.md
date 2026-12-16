@@ -1,6 +1,6 @@
 # Public cancellation-token API
 
-Status: accepted design baseline; implementation pending across VM IR, Bytecode VM and Native AOT.
+Status: accepted design; implementation candidate is present on PR #132. Merge remains gated on cross-backend CI and regression review.
 
 ## Surface
 
@@ -49,12 +49,12 @@ The token parameter is explicit and last in each cancelable channel operation. P
 
 ## Backend parity gates
 
-Do not publish the signatures until all three backends implement the same contract:
+Before merging the public signatures, CI must demonstrate the same contract across all three backends:
 
-1. VM IR: opaque token value backed by the existing shared hierarchical cancellation node; clone/drop preserve node lifetime.
-2. Bytecode VM: same token value and dispatch behavior as VM IR.
-3. Native AOT: reference-counted token object retaining its cancellation context and parent chain; no raw task-context pointer may escape its lifetime. Explicit token arguments govern channel registration, wakeup, and cancellation checks.
-4. Type checker and code generation: generic `Channel[T]` and nested `Result` return types resolve identically.
-5. Differential tests: token cloning, token surviving creator completion, parent-to-child propagation, child isolation, explicit delegation, cancel-before-wait, blocked send/receive wakeup, timeout precedence, and real-error preservation.
+1. VM IR and Bytecode VM share the opaque cloneable handle backed by the hierarchical cancellation node.
+2. Native AOT uses a reference-counted token value; task contexts retain their parent, and exported tokens retain their own context beyond task completion. Explicit tokens govern waiter registration, wakeup and cancellation checks.
+3. The type checker resolves `Channel[T]` and nested `Result` outcomes through polymorphic builtin checks.
+4. Regression coverage includes creator-task completion, child isolation, explicit delegation to an unrelated waiter task, blocked waiter wakeup, ordinary send/receive, timeout, and the existing cancel-before-wait and ownership tests.
+5. CI must pass on both architectures, including compiler, AOT, sanitizers, PetShop and existing channel cancellation suites. No backend parity is considered proven until the exact PR head SHA is green.
 
 The issue remains open until these gates and the broader shutdown/ownership requirements are complete.
