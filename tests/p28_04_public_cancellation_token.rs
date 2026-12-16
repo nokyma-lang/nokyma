@@ -224,3 +224,82 @@ fn main() -> Int {
     assert!(output.status.success(), "AOT failed: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "108");
 }
+
+
+#[test]
+fn explicit_token_wakes_waiter_in_an_unrelated_task_context() {
+    let src = r#"
+task publish_token(out: Channel[CancellationToken]) {
+    send(out, current_cancel_token())
+}
+
+task wait_with_delegated_token(token: CancellationToken, ch: Channel[Int], ready: Channel[Int], out: Channel[Int]) {
+    send(ready, 1)
+    let outcome = recv_cancelable(ch, token)
+    let code = match outcome {
+        Result::Ok(ChannelRecvOutcome::Cancelled) => 42,
+        Result::Ok(ChannelRecvOutcome::Received(value)) => value,
+        Result::Ok(ChannelRecvOutcome::TimedOut) => 0 - 1,
+        Result::Err(_) => 0 - 2
+    }
+    send(out, code)
+}
+
+fn main() -> Int {
+    let tokens: Channel[CancellationToken] = channel()
+    let ch: Channel[Int] = channel()
+    let ready: Channel[Int] = channel()
+    let out: Channel[Int] = channel()
+    sync {
+        spawn publish_token(tokens)
+        let delegated = recv(tokens)
+        spawn wait_with_delegated_token(delegated, ch, ready, out)
+        let _started = recv(ready)
+        cancel_token(delegated)
+    }
+    return recv(out)
+}
+"#;
+    let (tree, bytecode) = run_both_vms(src);
+    assert!(matches!(tree, Value::Int(42)));
+    assert!(matches!(bytecode, Value::Int(42)));
+}
+
+#[test]
+fn aot_explicit_token_wakes_waiter_in_an_unrelated_task_context() {
+    let src = r#"
+task publish_token(out: Channel[CancellationToken]) {
+    send(out, current_cancel_token())
+}
+
+task wait_with_delegated_token(token: CancellationToken, ch: Channel[Int], ready: Channel[Int], out: Channel[Int]) {
+    send(ready, 1)
+    let outcome = recv_cancelable(ch, token)
+    let code = match outcome {
+        Result::Ok(ChannelRecvOutcome::Cancelled) => 42,
+        Result::Ok(ChannelRecvOutcome::Received(value)) => value,
+        Result::Ok(ChannelRecvOutcome::TimedOut) => 0 - 1,
+        Result::Err(_) => 0 - 2
+    }
+    send(out, code)
+}
+
+fn main() -> Int {
+    let tokens: Channel[CancellationToken] = channel()
+    let ch: Channel[Int] = channel()
+    let ready: Channel[Int] = channel()
+    let out: Channel[Int] = channel()
+    sync {
+        spawn publish_token(tokens)
+        let delegated = recv(tokens)
+        spawn wait_with_delegated_token(delegated, ch, ready, out)
+        let _started = recv(ready)
+        cancel_token(delegated)
+    }
+    return recv(out)
+}
+"#;
+    let output = run_aot(src);
+    assert!(output.status.success(), "AOT failed: {}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
+}
