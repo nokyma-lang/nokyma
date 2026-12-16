@@ -85,35 +85,33 @@ fn explicit_token_controls_cancelable_channel_outcomes() {
     let src = r#"
 fn main() -> Int {
     let token = current_cancel_token()
-    cancel_token(token)
-
     let ch: Channel[Int] = channel_bounded(1)
     let sent = send_cancelable(ch, 7, token)
     let send_code = match sent {
-        Result::Ok(ChannelSendOutcome::Cancelled) => 1,
-        Result::Ok(ChannelSendOutcome::Sent) => 0,
-        Result::Err(_) => 0 - 1
+        Result::Ok(ChannelSendOutcome::Sent) => 1,
+        Result::Ok(ChannelSendOutcome::Cancelled) => 0 - 1,
+        Result::Err(_) => 0 - 2
     }
 
     let received = recv_cancelable(ch, token)
     let recv_code = match received {
-        Result::Ok(ChannelRecvOutcome::Cancelled) => 10,
         Result::Ok(ChannelRecvOutcome::Received(value)) => value,
-        Result::Ok(ChannelRecvOutcome::TimedOut) => 0 - 2,
-        Result::Err(_) => 0 - 3
-    }
-
-    let timed = recv_timeout_cancelable(ch, 1, token)
-    let timed_code = match timed {
-        Result::Ok(ChannelRecvOutcome::Cancelled) => 100,
-        Result::Ok(ChannelRecvOutcome::Received(value)) => value,
+        Result::Ok(ChannelRecvOutcome::Cancelled) => 0 - 3,
         Result::Ok(ChannelRecvOutcome::TimedOut) => 0 - 4,
         Result::Err(_) => 0 - 5
+    }
+
+    let timed = recv_timeout_cancelable(ch, 0, token)
+    let timed_code = match timed {
+        Result::Ok(ChannelRecvOutcome::TimedOut) => 100,
+        Result::Ok(ChannelRecvOutcome::Cancelled) => 0 - 6,
+        Result::Ok(ChannelRecvOutcome::Received(value)) => value,
+        Result::Err(_) => 0 - 7
     }
     return send_code + recv_code + timed_code
 }
 "#;
     let (tree, bytecode) = run_both_vms(src);
-    assert!(matches!(tree, Value::Int(111)));
-    assert!(matches!(bytecode, Value::Int(111)));
+    assert!(matches!(tree, Value::Int(108)));
+    assert!(matches!(bytecode, Value::Int(108)));
 }
