@@ -87,6 +87,7 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
         "PgTx",
         "MongoCap",
         "TcpConn",
+        "CancellationToken",
         "Fn",
     ]
 }
@@ -297,7 +298,29 @@ pub fn all_builtin_names() -> Vec<&'static str> {
 
 /// Firmas estáticas exactas de las primitivas de stdlib.
 pub fn fixed_signatures() -> Vec<StdlibSignature> {
+    fn applied(name: &str, generics: Vec<TypeExpr>) -> TypeExpr {
+        TypeExpr::Simple { qualifier: None, name: name.into(), generics }
+    }
+
     vec![
+        StdlibSignature { name: "current_cancel_token", params: vec![], return_type: t_simple("CancellationToken") },
+        StdlibSignature { name: "is_cancelled", params: vec![t_simple("CancellationToken")], return_type: t_simple("Bool") },
+        StdlibSignature { name: "cancel_token", params: vec![t_simple("CancellationToken")], return_type: t_simple("Unit") },
+        StdlibSignature {
+            name: "send_cancelable",
+            params: vec![applied("Channel", vec![t_simple("T")]), t_simple("T"), t_simple("CancellationToken")],
+            return_type: applied("Result", vec![t_simple("ChannelSendOutcome"), t_simple("String")]),
+        },
+        StdlibSignature {
+            name: "recv_cancelable",
+            params: vec![applied("Channel", vec![t_simple("T")]), t_simple("CancellationToken")],
+            return_type: applied("Result", vec![applied("ChannelRecvOutcome", vec![t_simple("T")]), t_simple("String")]),
+        },
+        StdlibSignature {
+            name: "recv_timeout_cancelable",
+            params: vec![applied("Channel", vec![t_simple("T")]), t_simple("Int"), t_simple("CancellationToken")],
+            return_type: applied("Result", vec![applied("ChannelRecvOutcome", vec![t_simple("T")]), t_simple("String")]),
+        },
         StdlibSignature {
             name: "sleep_ms",
             params: vec![t_simple("Int")],
@@ -1397,7 +1420,7 @@ pub(crate) fn call_stdlib_with_cancellation(
 ) -> Result<Value, String> {
     if matches!(
         func_name,
-        "send_cancelable" | "recv_cancelable" | "recv_timeout_cancelable"
+        "current_cancel_token" | "cancel_token" | "is_cancelled" | "send_cancelable" | "recv_cancelable" | "recv_timeout_cancelable"
     ) {
         return core::try_call_cancelable(func_name, eval_args, cancellation)
             .expect("cancelable channel dispatcher must handle its registered names");
