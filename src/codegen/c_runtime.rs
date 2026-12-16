@@ -42,7 +42,8 @@ typedef enum {
     NK_ENUM = 7,
     NK_MAT = 8,
     NK_MAP = 9,
-    NK_CHAN = 10
+    NK_CHAN = 10,
+    NK_CANCEL_TOKEN = 11
 } NkTag;
 
 typedef struct NkVal NkVal;
@@ -58,11 +59,15 @@ typedef struct NkCancelContext NkCancelContext;
 typedef struct NkCancelWaiterReg NkCancelWaiterReg;
 
 struct NkCancelContext {
+    atomic_uint rc;
     atomic_bool cancelled;
     NkCancelContext* parent;
     pthread_mutex_t waiters_mu;
     NkCancelWaiterReg* waiters;
 };
+
+static void nk_cancel_context_retain(NkCancelContext* ctx);
+static void nk_cancel_context_destroy(NkCancelContext* ctx);
 
 struct NkCancelWaiterReg {
     NkCancelContext* context;
@@ -84,6 +89,7 @@ struct NkVal {
         NkMat* mat;
         NkMap* map;
         NkChan* ch;
+        NkCancelContext* cancel;
     } u;
 };
 
@@ -299,6 +305,7 @@ static inline NkVal nk_retain(NkVal v) {
         case NK_MAT: NK_RC_INC(v.u.mat); break;
         case NK_MAP: NK_RC_INC(v.u.map); break;
         case NK_CHAN: NK_RC_INC(v.u.ch); break;
+        case NK_CANCEL_TOKEN: nk_cancel_context_retain(v.u.cancel); break;
         default: break;
     }
     return v;
@@ -352,6 +359,9 @@ static void nk_release(NkVal v) {
                 free(v.u.map->entries);
                 free(v.u.map);
             }
+            break;
+        case NK_CANCEL_TOKEN:
+            nk_cancel_context_destroy(v.u.cancel);
             break;
         case NK_CHAN:
             if (NK_RC_DEC_ZERO(v.u.ch)) {
