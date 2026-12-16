@@ -28,6 +28,7 @@ pub enum NativeHandle {
     ClockCap(Option<i64>),
     Money(nokyma_i18n::money::Money),
     TcpConn(Arc<std::sync::Mutex<Option<std::net::TcpStream>>>),
+    CancellationToken(crate::runtime::vm::concurrency::CancellationToken),
 }
 
 impl fmt::Debug for NativeHandle {
@@ -61,6 +62,7 @@ impl fmt::Debug for NativeHandle {
                 m.currency_code()
             ),
             NativeHandle::TcpConn(_) => write!(f, "TcpConn(<socket>)"),
+            NativeHandle::CancellationToken(_) => write!(f, "CancellationToken(<opaque>)"),
         }
     }
 }
