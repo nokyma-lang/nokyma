@@ -621,31 +621,45 @@ static _Thread_local char nk_task_err_buf[1024];
 static _Thread_local bool nk_task_was_cancelled = false;
 static _Thread_local NkCancelContext* nk_current_cancel_context = NULL;
 
-static bool nk_cancel_context_is_cancelled(void) {
-    for (NkCancelContext* ctx = nk_current_cancel_context; ctx != NULL; ctx = ctx->parent) {
+static bool nk_cancel_context_is_cancelled_from(NkCancelContext* base) {
+    for (NkCancelContext* ctx = base; ctx != NULL; ctx = ctx->parent) {
         if (atomic_load_explicit(&ctx->cancelled, memory_order_acquire)) return true;
     }
     return false;
 }
 
+static bool nk_cancel_context_is_cancelled(void) {
+    return nk_cancel_context_is_cancelled_from(nk_current_cancel_context);
+}
+
 static void nk_cancel_context_init(NkCancelContext* ctx, NkCancelContext* parent) {
+    atomic_init(&ctx->rc, 1);
     atomic_init(&ctx->cancelled, false);
     ctx->parent = parent;
+    if (parent != NULL) nk_cancel_context_retain(parent);
     ctx->waiters = NULL;
     if (pthread_mutex_init(&ctx->waiters_mu, NULL) != 0) {
-        fprintf(stderr, "Failed to initialize cancellation waiter mutex\n");
+        fprintf(stderr, "Failed to initialize cancellation waiter mutex\\n");
         exit(3);
     }
 }
 
+static void nk_cancel_context_retain(NkCancelContext* ctx) {
+    if (ctx != NULL) atomic_fetch_add_explicit(&ctx->rc, 1, memory_order_relaxed);
+}
+
 static void nk_cancel_context_destroy(NkCancelContext* ctx) {
+    if (ctx == NULL || atomic_fetch_sub_explicit(&ctx->rc, 1, memory_order_acq_rel) != 1) return;
     pthread_mutex_lock(&ctx->waiters_mu);
     bool has_waiters = ctx->waiters != NULL;
     pthread_mutex_unlock(&ctx->waiters_mu);
     if (has_waiters) {
-        fprintf(stderr, "Cancellation context destroyed with active channel waiters\n");
+        fprintf(stderr, "Cancellation context destroyed with active channel waiters\\n");
     }
+    NkCancelContext* parent = ctx->parent;
     pthread_mutex_destroy(&ctx->waiters_mu);
+    free(ctx);
+    if (parent != NULL) nk_cancel_context_destroy(parent);
 }
 
 static void nk_cancel_wake_waiters(NkCancelContext* ctx) {
@@ -687,9 +701,9 @@ static void nk_cancel_wake_waiters(NkCancelContext* ctx) {
     free(channels);
 }
 
-static NkCancelWaiterReg* nk_cancel_register_channel_waiter(NkChan* channel) {
+static NkCancelWaiterReg* nk_cancel_register_channel_waiter(NkChan* channel, NkCancelContext* base_context) {
     NkCancelWaiterReg* local_head = NULL;
-    for (NkCancelContext* ctx = nk_current_cancel_context; ctx != NULL; ctx = ctx->parent) {
+    for (NkCancelContext* ctx = base_context; ctx != NULL; ctx = ctx->parent) {
         NkCancelWaiterReg* reg = (NkCancelWaiterReg*)malloc(sizeof(NkCancelWaiterReg));
         if (reg == NULL) {
             fprintf(stderr, "OOM registering cancellation waiter\n");
@@ -730,11 +744,15 @@ static void nk_cancel_unregister_channel_waiter(NkCancelWaiterReg* local_head) {
     }
 }
 
-static void nk_cancel_context_cancel_current(void) {
-    if (nk_current_cancel_context != NULL) {
-        atomic_store_explicit(&nk_current_cancel_context->cancelled, true, memory_order_release);
-        nk_cancel_wake_waiters(nk_current_cancel_context);
+static void nk_cancel_context_cancel(NkCancelContext* context) {
+    if (context != NULL) {
+        atomic_store_explicit(&context->cancelled, true, memory_order_release);
+        nk_cancel_wake_waiters(context);
     }
+}
+
+static void nk_cancel_context_cancel_current(void) {
+    nk_cancel_context_cancel(nk_current_cancel_context);
 }
 
 static NkVal nk_cancelable_channel_error(NkVal ch, const char* message);
