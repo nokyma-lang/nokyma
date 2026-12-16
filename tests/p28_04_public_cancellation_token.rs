@@ -27,14 +27,19 @@ fn run_both_vms(src: &str) -> (Value, Value) {
 }
 
 #[test]
-fn cancellation_token_is_opaque_cloneable_and_survives_creator_frame() {
+fn cancellation_token_is_opaque_cloneable_and_survives_creator_task() {
     let src = r#"
-fn make_token() -> CancellationToken {
-    return current_cancel_token()
+task publish_token(out: Channel[CancellationToken]) {
+    let token = current_cancel_token()
+    send(out, token)
 }
 
 fn main() -> Int {
-    let token = make_token()
+    let out: Channel[CancellationToken] = channel()
+    sync {
+        spawn publish_token(out)
+    }
+    let token = recv(out)
     let cloned = token
     if is_cancelled(cloned) {
         return 0
