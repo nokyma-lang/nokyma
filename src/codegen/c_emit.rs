@@ -25,6 +25,9 @@ const AOT_STDLIB_MAP: &[(&str, &str)] = &[
     ("send", "nk_std_send"),
     ("recv", "nk_std_recv"),
     ("recv_timeout_or", "nk_std_recv_timeout_or"),
+    ("current_cancel_token", "nk_std_current_cancel_token"),
+    ("is_cancelled", "nk_std_is_cancelled"),
+    ("cancel_token", "nk_std_cancel_token"),
     ("send_cancelable", "nk_std_send_cancelable"),
     ("recv_cancelable", "nk_std_recv_cancelable"),
     ("recv_timeout_cancelable", "nk_std_recv_timeout_cancelable"),
@@ -1231,7 +1234,6 @@ impl<'a> GeneralEmitter<'a> {
                     self.trampolines,
                     "    nk_cancel_context_destroy(task_cancel);"
                 );
-                let _ = writeln!(self.trampolines, "    free(task_cancel);");
                 let _ = writeln!(
                     self.trampolines,
                     "    if (getenv(\"NOKYMA_AOT_STATS\") != NULL) fprintf(stderr, \"[AOT-TASK-CLEANUP] live_mats=%llu\\n\", (unsigned long long)__atomic_load_n(&nk_live_mats, __ATOMIC_RELAXED));"
@@ -1845,12 +1847,12 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
     code.push_str(
         r#"int main(void) {
     nk_track_live_mats = getenv("NOKYMA_AOT_STATS") != NULL;
-    NkCancelContext root_cancel;
-    nk_cancel_context_init(&root_cancel, NULL);
-    nk_current_cancel_context = &root_cancel;
+    NkCancelContext* root_cancel = (NkCancelContext*)nk_xmalloc(sizeof(NkCancelContext));
+    nk_cancel_context_init(root_cancel, NULL);
+    nk_current_cancel_context = root_cancel;
     NkVal res = nk_fn_main();
     nk_current_cancel_context = NULL;
-    nk_cancel_context_destroy(&root_cancel);
+    nk_cancel_context_destroy(root_cancel);
     if (getenv("NOKYMA_AOT_STATS") != NULL) {
         fprintf(stderr, "[AOT-PERCEUS] in_place_reuses=%llu\n", (unsigned long long)nk_in_place_reuses);
     }
