@@ -649,17 +649,21 @@ static void nk_cancel_context_retain(NkCancelContext* ctx) {
 }
 
 static void nk_cancel_context_destroy(NkCancelContext* ctx) {
-    if (ctx == NULL || atomic_fetch_sub_explicit(&ctx->rc, 1, memory_order_acq_rel) != 1) return;
-    pthread_mutex_lock(&ctx->waiters_mu);
-    bool has_waiters = ctx->waiters != NULL;
-    pthread_mutex_unlock(&ctx->waiters_mu);
-    if (has_waiters) {
-        fprintf(stderr, "Cancellation context destroyed with active channel waiters");
+    NkCancelContext* current = ctx;
+    while (current != NULL) {
+        if (atomic_fetch_sub_explicit(&current->rc, 1, memory_order_acq_rel) != 1) return;
+        pthread_mutex_lock(&current->waiters_mu);
+        bool has_waiters = current->waiters != NULL;
+        pthread_mutex_unlock(&current->waiters_mu);
+        if (has_waiters) {
+            fprintf(stderr, "Cancellation context destroyed with active channel waiters");
+            fputc(10, stderr);
+        }
+        NkCancelContext* parent = current->parent;
+        pthread_mutex_destroy(&current->waiters_mu);
+        free(current);
+        current = parent;
     }
-    NkCancelContext* parent = ctx->parent;
-    pthread_mutex_destroy(&ctx->waiters_mu);
-    free(ctx);
-    if (parent != NULL) nk_cancel_context_destroy(parent);
 }
 
 static void nk_cancel_wake_waiters(NkCancelContext* ctx) {
