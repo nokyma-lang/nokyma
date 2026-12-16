@@ -340,6 +340,42 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         example: "fn demo_recv_timeout() -> Int {\n    let ch: Channel[Int] = channel()\n    return recv_timeout_or(ch, 5, -1)\n}",
     },
     PrimitiveDocMeta {
+        name: "current_cancel_token",
+        param_names: &[],
+        summary: "Returns an opaque cloneable handle to the current task's hierarchical cancellation context.",
+        example: "fn demo_current_cancel_token() -> Bool {\n    let token = current_cancel_token()\n    return is_cancelled(token)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "is_cancelled",
+        param_names: &["token"],
+        summary: "Checks whether the supplied cancellation context or one of its ancestors has been cancelled.",
+        example: "fn demo_is_cancelled(token: CancellationToken) -> Bool {\n    return is_cancelled(token)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "cancel_token",
+        param_names: &["token"],
+        summary: "Requests monotonic cooperative cancellation of the supplied context and its descendants, never its parent or siblings.",
+        example: "fn demo_cancel_token(token: CancellationToken) {\n    cancel_token(token)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "send_cancelable",
+        param_names: &["canal", "mensaje", "token"],
+        summary: "Sends using an explicit cancellation context and returns Sent or Cancelled without enqueueing after cancellation.",
+        example: "fn demo_send_cancelable(ch: Channel[Int], token: CancellationToken) -> Result[ChannelSendOutcome, String] {\n    return send_cancelable(ch, 7, token)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "recv_cancelable",
+        param_names: &["canal", "token"],
+        summary: "Waits for a channel value using an explicit cancellation context; cancellation leaves the queue unchanged.",
+        example: "fn demo_recv_cancelable(ch: Channel[Int], token: CancellationToken) -> Result[ChannelRecvOutcome[Int], String] {\n    return recv_cancelable(ch, token)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "recv_timeout_cancelable",
+        param_names: &["canal", "timeout_ms", "token"],
+        summary: "Waits until a deadline using an explicit cancellation context and distinguishes Received, Cancelled and TimedOut.",
+        example: "fn demo_recv_timeout_cancelable(ch: Channel[Int], token: CancellationToken) -> Result[ChannelRecvOutcome[Int], String] {\n    return recv_timeout_cancelable(ch, 10, token)\n}",
+    },
+    PrimitiveDocMeta {
         name: "sleep_ms",
         param_names: &["ms"],
         summary: "Suspends the current thread/task for `ms` milliseconds.",
