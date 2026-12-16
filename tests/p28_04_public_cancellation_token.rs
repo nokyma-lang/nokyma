@@ -233,7 +233,12 @@ task publish_token(out: Channel[CancellationToken]) {
     send(out, current_cancel_token())
 }
 
-task wait_with_delegated_token(token: CancellationToken, ch: Channel[Int], ready: Channel[Int], out: Channel[Int]) {
+task wait_with_delegated_token(
+    token: CancellationToken,
+    ch: Channel[Int],
+    ready: Channel[Int],
+    out: Channel[Int]
+) {
     send(ready, 1)
     let outcome = recv_cancelable(ch, token)
     let code = match outcome {
@@ -272,7 +277,12 @@ task publish_token(out: Channel[CancellationToken]) {
     send(out, current_cancel_token())
 }
 
-task wait_with_delegated_token(token: CancellationToken, ch: Channel[Int], ready: Channel[Int], out: Channel[Int]) {
+task wait_with_delegated_token(
+    token: CancellationToken,
+    ch: Channel[Int],
+    ready: Channel[Int],
+    out: Channel[Int]
+) {
     send(ready, 1)
     let outcome = recv_cancelable(ch, token)
     let code = match outcome {
