@@ -161,19 +161,37 @@ pub(crate) fn try_call_cancelable(
             let cancellation = token(args.next());
             let has_extra = args.next().is_some();
             Some(match (channel, timeout, cancellation, has_extra, func_name) {
-                (Some(Value::Channel(channel)), None, Ok(cancellation), false, "recv_cancelable") => {
+                (
+                    Some(Value::Channel(channel)),
+                    None,
+                    Ok(cancellation),
+                    false,
+                    "recv_cancelable",
+                ) => {
                     match channel.recv_cancelable(&cancellation) {
                         Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
                         Err(error) => Ok(result("Err", vec![Value::String(error)])),
                     }
                 }
-                (Some(Value::Channel(channel)), Some(Ok(timeout)), Ok(cancellation), false, "recv_timeout_cancelable") => {
+                (
+                    Some(Value::Channel(channel)),
+                    Some(Ok(timeout)),
+                    Ok(cancellation),
+                    false,
+                    "recv_timeout_cancelable",
+                ) => {
                     match channel.recv_timeout_cancelable(timeout, &cancellation) {
                         Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
                         Err(error) => Ok(result("Err", vec![Value::String(error)])),
                     }
                 }
-                (Some(Value::Channel(_)), Some(Err(error)), Ok(_), false, "recv_timeout_cancelable") => {
+                (
+                    Some(Value::Channel(_)),
+                    Some(Err(error)),
+                    Ok(_),
+                    false,
+                    "recv_timeout_cancelable",
+                ) => {
                     Ok(result("Err", vec![Value::String(error)]))
                 }
                 (_, _, Err(error), _, _) => Ok(result("Err", vec![Value::String(error)])),
