@@ -126,9 +126,14 @@ fn run_aot(src: &str) -> std::process::Output {
     let mut ir = lower::LoweringContext::new().lower_program(&ast);
     perceus::PerceusPass::transform_module(&mut ir);
     let c = emit_c11_program(&ir).expect("emit C11");
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock")
+        .as_nanos();
     let bin = std::env::temp_dir().join(format!(
-        "nokyma_p28_public_cancel_{}",
-        std::process::id()
+        "nokyma_p28_public_cancel_{}_{}",
+        std::process::id(),
+        nonce
     ));
     compile_native_binary(&ir, &bin, None).expect("compile AOT");
     let output = Command::new(&bin).output().expect("run AOT");
