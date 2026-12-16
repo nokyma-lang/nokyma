@@ -755,6 +755,7 @@ static void nk_cancel_context_cancel_current(void) {
     nk_cancel_context_cancel(nk_current_cancel_context);
 }
 
+static void nk_trap_rt(const char* msg);
 static NkVal nk_cancelable_channel_error(NkVal ch, NkVal token, const char* message);
 
 static NkVal nk_cancelable_channel_error(NkVal ch, NkVal token, const char* message) {
