@@ -5,6 +5,12 @@ use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 
+/// Opaque cloneable language-level handle to a task cancellation context.
+#[derive(Clone)]
+pub struct CancellationTokenHandle {
+    pub(crate) token: crate::runtime::vm::concurrency::CancellationToken,
+}
+
 /// Contenedor extensible de capacidades y recursos nativos compartidos entre hilos y crates oficiales.
 #[derive(Clone)]
 pub enum NativeHandle {
@@ -28,7 +34,7 @@ pub enum NativeHandle {
     ClockCap(Option<i64>),
     Money(nokyma_i18n::money::Money),
     TcpConn(Arc<std::sync::Mutex<Option<std::net::TcpStream>>>),
-    CancellationToken(crate::runtime::vm::concurrency::CancellationToken),
+    CancellationToken(CancellationTokenHandle),
 }
 
 impl fmt::Debug for NativeHandle {
