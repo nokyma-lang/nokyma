@@ -97,9 +97,15 @@ impl TypeChecker {
                 }
                 Some(Ok(def_ty))
             }
-            "send_cancelable" => Some(self.check_builtin_send_cancelable(args, env, fn_return_type, loop_depth, span)),
-            "recv_cancelable" => Some(self.check_builtin_recv_cancelable(args, false, env, fn_return_type, loop_depth, span)),
-            "recv_timeout_cancelable" => Some(self.check_builtin_recv_cancelable(args, true, env, fn_return_type, loop_depth, span)),
+            "send_cancelable" => Some(self.check_builtin_send_cancelable(
+                args, env, fn_return_type, loop_depth, span,
+            )),
+            "recv_cancelable" => Some(self.check_builtin_recv_cancelable(
+                args, false, env, fn_return_type, loop_depth, span,
+            )),
+            "recv_timeout_cancelable" => Some(self.check_builtin_recv_cancelable(
+                args, true, env, fn_return_type, loop_depth, span,
+            )),
             "map_new" => {
                 if !args.is_empty() {
                     return Some(Err(TypeError {
@@ -534,7 +540,10 @@ impl TypeChecker {
     ) -> Result<TypeExpr, TypeError> {
         if args.len() != 3 {
             return Err(TypeError {
-                message: format!("'send_cancelable(ch, value, token)' expects 3 arguments, got {}", args.len()),
+                message: format!(
+                    "'send_cancelable(ch, value, token)' expects 3 arguments, got {}",
+                    args.len()
+                ),
                 span: span.clone(),
             });
         }
@@ -542,14 +551,18 @@ impl TypeChecker {
         let inner_ty = match self.resolve_base_type(&channel_ty) {
             TypeExpr::Channel(inner) => *inner,
             other => return Err(TypeError {
-                message: format!("'send_cancelable' requires Channel[T] as 1st argument, found {:?}", other),
+                message: format!(
+                    "'send_cancelable' requires Channel[T] as 1st argument, found {:?}",
+                    other
+                ),
                 span: span.clone(),
             }),
         };
         let value_ty = self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)?;
         if matches!(value_ty, TypeExpr::Simple { qualifier: Some(LinearQualifier::Borrow), .. }) {
             return Err(TypeError {
-                message: "Concurrencia Share-Nothing violada: no se puede enviar una referencia prestada ('borrow') a través de send_cancelable.".into(),
+                message: "Concurrencia Share-Nothing violada: no se puede enviar una referencia prestada ('borrow') a través de send_cancelable."
+                    .into(),
                 span: span.clone(),
             });
         }
@@ -576,7 +589,12 @@ impl TypeChecker {
         let expected = if timed { 3 } else { 2 };
         if args.len() != expected {
             return Err(TypeError {
-                message: format!("'{}' expects {} arguments, got {}", if timed { "recv_timeout_cancelable" } else { "recv_cancelable" }, expected, args.len()),
+                message: format!(
+                    "'{}' expects {} arguments, got {}",
+                    if timed { "recv_timeout_cancelable" } else { "recv_cancelable" },
+                    expected,
+                    args.len()
+                ),
                 span: span.clone(),
             });
         }
@@ -584,7 +602,10 @@ impl TypeChecker {
         let inner_ty = match self.resolve_base_type(&channel_ty) {
             TypeExpr::Channel(inner) => *inner,
             other => return Err(TypeError {
-                message: format!("cancelable receive requires Channel[T] as 1st argument, found {:?}", other),
+                message: format!(
+                    "cancelable receive requires Channel[T] as 1st argument, found {:?}",
+                    other
+                ),
                 span: span.clone(),
             }),
         };
