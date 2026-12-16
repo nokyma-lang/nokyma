@@ -19,7 +19,7 @@ pub fn lookup_primitive_doc(name: &str) -> Option<PrimitiveDocMeta> {
     ALL_PRIMITIVE_DOCS.iter().copied().find(|d| d.name == name)
 }
 
-/// Catálogo completo de las 121 primitivas nativas y polimórficas de Nokyma.
+/// Catálogo completo de las 127 primitivas nativas y polimórficas de Nokyma.
 pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
     // --- Enterprise AuthN & AuthZ (7) ---
     PrimitiveDocMeta {
