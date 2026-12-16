@@ -6,7 +6,8 @@ use nokymac::ir::{lower, perceus};
 use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
 use nokymac::runtime::vm::{Value, VirtualMachine};
 use nokymac::semantic::typecheck::TypeChecker;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 fn run_both_vms(src: &str) -> (Value, Value) {
     let tokens = lexer::tokenize(src).expect("tokenize");
@@ -136,8 +137,27 @@ fn run_aot(src: &str) -> std::process::Output {
         nonce
     ));
     compile_native_binary(&ir, &bin, None).expect("compile AOT");
-    let output = Command::new(&bin).output().expect("run AOT");
+    let mut child = Command::new(&bin)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn AOT");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut timed_out = false;
+    loop {
+        if child.try_wait().expect("poll AOT").is_some() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            timed_out = true;
+            let _ = child.kill();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().expect("collect AOT output");
     let _ = std::fs::remove_file(&bin);
+    assert!(!timed_out, "AOT cancellation test exceeded its 20s deadline");
     assert!(!c.is_empty());
     output
 }
