@@ -766,7 +766,7 @@ static NkVal nk_cancelable_channel_error(NkVal ch, NkVal token, const char* mess
 }
 
 static NkVal nk_std_current_cancel_token(void) {
-    if (nk_current_cancel_context == NULL) return nk_cancelable_channel_error(nk_unit(), nk_unit(), "no active cancellation context");
+    if (nk_current_cancel_context == NULL) nk_trap_rt("current_cancel_token requires an active task context");
     nk_cancel_context_retain(nk_current_cancel_context);
     NkVal token;
     token.tag = NK_CANCEL_TOKEN;
