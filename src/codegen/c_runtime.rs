@@ -639,7 +639,7 @@ static void nk_cancel_context_init(NkCancelContext* ctx, NkCancelContext* parent
     if (parent != NULL) nk_cancel_context_retain(parent);
     ctx->waiters = NULL;
     if (pthread_mutex_init(&ctx->waiters_mu, NULL) != 0) {
-        fprintf(stderr, "Failed to initialize cancellation waiter mutex\\n");
+        fprintf(stderr, "Failed to initialize cancellation waiter mutex");
         exit(3);
     }
 }
@@ -654,7 +654,7 @@ static void nk_cancel_context_destroy(NkCancelContext* ctx) {
     bool has_waiters = ctx->waiters != NULL;
     pthread_mutex_unlock(&ctx->waiters_mu);
     if (has_waiters) {
-        fprintf(stderr, "Cancellation context destroyed with active channel waiters\\n");
+        fprintf(stderr, "Cancellation context destroyed with active channel waiters");
     }
     NkCancelContext* parent = ctx->parent;
     pthread_mutex_destroy(&ctx->waiters_mu);
