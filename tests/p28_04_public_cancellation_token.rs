@@ -1,0 +1,114 @@
+//! Phase 28 — public cancellation token contract in the shared Rust VM runtime.
+
+use nokymac::frontend::{lexer, parser};
+use nokymac::ir::{lower, perceus};
+use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
+use nokymac::runtime::vm::{Value, VirtualMachine};
+use nokymac::semantic::typecheck::TypeChecker;
+
+fn run_both_vms(src: &str) -> (Value, Value) {
+    let tokens = lexer::tokenize(src).expect("tokenize");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    TypeChecker::new().check_program(&ast).expect("typecheck");
+
+    let mut ir = lower::LoweringContext::new().lower_program(&ast);
+    perceus::PerceusPass::transform_module(&mut ir);
+
+    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main").clone();
+    let mut tree_vm = VirtualMachine::new(&ir);
+    let tree_value = tree_vm.execute_function(&main_fn, vec![]).expect("tree VM");
+
+    let bytecode = BytecodeCompiler::compile_module(&ir).expect("bytecode compile");
+    let mut bytecode_vm = BytecodeVm::new(bytecode);
+    let bytecode_value = bytecode_vm.execute_function("main", vec![]).expect("bytecode VM");
+
+    assert_eq!(format!("{tree_value:?}"), format!("{bytecode_value:?}"), "IR/Bytecode parity");
+    (tree_value, bytecode_value)
+}
+
+#[test]
+fn cancellation_token_is_opaque_cloneable_and_survives_creator_frame() {
+    let src = r#"
+fn make_token() -> CancellationToken {
+    return current_cancel_token()
+}
+
+fn main() -> Int {
+    let token = make_token()
+    let cloned = token
+    if is_cancelled(cloned) {
+        return 0
+    }
+    cancel_token(token)
+    if is_cancelled(cloned) {
+        return 42
+    }
+    return 0
+}
+"#;
+    let (tree, bytecode) = run_both_vms(src);
+    assert!(matches!(tree, Value::Int(42)));
+    assert!(matches!(bytecode, Value::Int(42)));
+}
+
+#[test]
+fn child_can_cancel_its_own_context_without_cancelling_parent_or_sibling() {
+    let src = r#"
+task cancel_self() {
+    let token = current_cancel_token()
+    cancel_token(token)
+}
+
+fn main() -> Int {
+    let parent = current_cancel_token()
+    sync {
+        spawn cancel_self()
+    }
+    if is_cancelled(parent) {
+        return 0 - 1
+    }
+    return 42
+}
+"#;
+    let (tree, bytecode) = run_both_vms(src);
+    assert!(matches!(tree, Value::Int(42)));
+    assert!(matches!(bytecode, Value::Int(42)));
+}
+
+#[test]
+fn explicit_token_controls_cancelable_channel_outcomes() {
+    let src = r#"
+fn main() -> Int {
+    let token = current_cancel_token()
+    cancel_token(token)
+
+    let ch: Channel[Int] = channel_bounded(1)
+    let sent = send_cancelable(ch, 7, token)
+    let send_code = match sent {
+        Result::Ok(ChannelSendOutcome::Cancelled) => 1,
+        Result::Ok(ChannelSendOutcome::Sent) => 0,
+        Result::Err(_) => 0 - 1
+    }
+
+    let received = recv_cancelable(ch, token)
+    let recv_code = match received {
+        Result::Ok(ChannelRecvOutcome::Cancelled) => 10,
+        Result::Ok(ChannelRecvOutcome::Received(value)) => value,
+        Result::Ok(ChannelRecvOutcome::TimedOut) => 0 - 2,
+        Result::Err(_) => 0 - 3
+    }
+
+    let timed = recv_timeout_cancelable(ch, 1, token)
+    let timed_code = match timed {
+        Result::Ok(ChannelRecvOutcome::Cancelled) => 100,
+        Result::Ok(ChannelRecvOutcome::Received(value)) => value,
+        Result::Ok(ChannelRecvOutcome::TimedOut) => 0 - 4,
+        Result::Err(_) => 0 - 5
+    }
+    return send_code + recv_code + timed_code
+}
+"#;
+    let (tree, bytecode) = run_both_vms(src);
+    assert!(matches!(tree, Value::Int(111)));
+    assert!(matches!(bytecode, Value::Int(111)));
+}
