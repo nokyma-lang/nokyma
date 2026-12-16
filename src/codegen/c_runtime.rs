@@ -757,12 +757,56 @@ static void nk_cancel_context_cancel_current(void) {
 
 static NkVal nk_cancelable_channel_error(NkVal ch, const char* message);
 
-static NkVal nk_std_send_cancelable(NkVal ch, NkVal msg) {
+static NkVal nk_cancelable_channel_error(NkVal ch, NkVal token, const char* message) {
+    nk_release(ch);
+    nk_release(token);
+    NkVal error = nk_str_lit(message);
+    NkVal result_args[1] = { error };
+    return nk_enum_new("Result", "Err", 1, result_args);
+}
+
+static NkVal nk_std_current_cancel_token(void) {
+    if (nk_current_cancel_context == NULL) return nk_cancelable_channel_error(nk_unit(), nk_unit(), "no active cancellation context");
+    nk_cancel_context_retain(nk_current_cancel_context);
+    NkVal token;
+    token.tag = NK_CANCEL_TOKEN;
+    token.u.cancel = nk_current_cancel_context;
+    return token;
+}
+
+static NkVal nk_std_is_cancelled(NkVal token) {
+    if (token.tag != NK_CANCEL_TOKEN || token.u.cancel == NULL) {
+        nk_release(token);
+        nk_trap_rt("is_cancelled expects CancellationToken");
+    }
+    bool cancelled = nk_cancel_context_is_cancelled_from(token.u.cancel);
+    nk_release(token);
+    return nk_bool(cancelled);
+}
+
+static NkVal nk_std_cancel_token(NkVal token) {
+    if (token.tag != NK_CANCEL_TOKEN || token.u.cancel == NULL) {
+        nk_release(token);
+        nk_trap_rt("cancel_token expects CancellationToken");
+    }
+    nk_cancel_context_cancel(token.u.cancel);
+    nk_release(token);
+    return nk_unit();
+}
+
+static NkVal nk_std_send_cancelable(NkVal ch, NkVal msg, NkVal token) {
+    if (token.tag != NK_CANCEL_TOKEN || token.u.cancel == NULL) {
+        nk_release(ch);
+        nk_release(msg);
+        nk_release(token);
+        nk_trap_rt("send_cancelable expects CancellationToken");
+    }
     NkChan* channel = ch.u.ch;
-    NkCancelWaiterReg* registrations = nk_cancel_register_channel_waiter(channel);
+    NkCancelContext* cancel_context = token.u.cancel;
+    NkCancelWaiterReg* registrations = nk_cancel_register_channel_waiter(channel, cancel_context);
     pthread_mutex_lock(&channel->mu);
     while (channel->max_cap > 0 && channel->len >= channel->max_cap &&
-           !nk_cancel_context_is_cancelled()) {
+           !nk_cancel_context_is_cancelled_from(cancel_context)) {
         channel->send_waiters++;
         int wait_status = pthread_cond_wait(&channel->not_full, &channel->mu);
         channel->send_waiters--;
@@ -770,14 +814,15 @@ static NkVal nk_std_send_cancelable(NkVal ch, NkVal msg) {
             pthread_mutex_unlock(&channel->mu);
             nk_cancel_unregister_channel_waiter(registrations);
             nk_release(msg);
-            return nk_cancelable_channel_error(ch, "send_cancelable condition wait failed");
+            return nk_cancelable_channel_error(ch, token, "send_cancelable condition wait failed");
         }
     }
-    if (nk_cancel_context_is_cancelled()) {
+    if (nk_cancel_context_is_cancelled_from(cancel_context)) {
         pthread_mutex_unlock(&channel->mu);
         nk_cancel_unregister_channel_waiter(registrations);
         nk_release(ch);
         nk_release(msg);
+        nk_release(token);
         NkVal cancelled = nk_enum_new("ChannelSendOutcome", "Cancelled", 0, NULL);
         NkVal result_args[1] = { cancelled };
         return nk_enum_new("Result", "Ok", 1, result_args);
@@ -789,11 +834,8 @@ static NkVal nk_std_send_cancelable(NkVal ch, NkVal msg) {
         if (next == NULL) {
             pthread_mutex_unlock(&channel->mu);
             nk_cancel_unregister_channel_waiter(registrations);
-            nk_release(ch);
             nk_release(msg);
-            NkVal error = nk_str_lit("Out of memory growing channel");
-            NkVal result_args[1] = { error };
-            return nk_enum_new("Result", "Err", 1, result_args);
+            return nk_cancelable_channel_error(ch, token, "Out of memory growing channel");
         }
         for (size_t i = 0; i < channel->len; i++) {
             next[i] = channel->buf[(channel->head + i) % channel->buf_cap];
@@ -810,30 +852,38 @@ static NkVal nk_std_send_cancelable(NkVal ch, NkVal msg) {
     pthread_mutex_unlock(&channel->mu);
     nk_cancel_unregister_channel_waiter(registrations);
     nk_release(ch);
+    nk_release(token);
 
     NkVal sent = nk_enum_new("ChannelSendOutcome", "Sent", 0, NULL);
     NkVal result_args[1] = { sent };
     return nk_enum_new("Result", "Ok", 1, result_args);
 }
 
-static NkVal nk_std_recv_cancelable(NkVal ch) {
+static NkVal nk_std_recv_cancelable(NkVal ch, NkVal token) {
+    if (token.tag != NK_CANCEL_TOKEN || token.u.cancel == NULL) {
+        nk_release(ch);
+        nk_release(token);
+        nk_trap_rt("recv_cancelable expects CancellationToken");
+    }
     NkChan* channel = ch.u.ch;
-    NkCancelWaiterReg* registrations = nk_cancel_register_channel_waiter(channel);
+    NkCancelContext* cancel_context = token.u.cancel;
+    NkCancelWaiterReg* registrations = nk_cancel_register_channel_waiter(channel, cancel_context);
     pthread_mutex_lock(&channel->mu);
-    while (channel->len == 0 && !nk_cancel_context_is_cancelled()) {
+    while (channel->len == 0 && !nk_cancel_context_is_cancelled_from(cancel_context)) {
         channel->recv_waiters++;
         int wait_status = pthread_cond_wait(&channel->not_empty, &channel->mu);
         channel->recv_waiters--;
         if (wait_status != 0) {
             pthread_mutex_unlock(&channel->mu);
             nk_cancel_unregister_channel_waiter(registrations);
-            return nk_cancelable_channel_error(ch, "recv_cancelable condition wait failed");
+            return nk_cancelable_channel_error(ch, token, "recv_cancelable condition wait failed");
         }
     }
-    if (nk_cancel_context_is_cancelled()) {
+    if (nk_cancel_context_is_cancelled_from(cancel_context)) {
         pthread_mutex_unlock(&channel->mu);
         nk_cancel_unregister_channel_waiter(registrations);
         nk_release(ch);
+        nk_release(token);
         NkVal cancelled = nk_enum_new("ChannelRecvOutcome", "Cancelled", 0, NULL);
         NkVal result_args[1] = { cancelled };
         return nk_enum_new("Result", "Ok", 1, result_args);
@@ -846,30 +896,33 @@ static NkVal nk_std_recv_cancelable(NkVal ch) {
     pthread_mutex_unlock(&channel->mu);
     nk_cancel_unregister_channel_waiter(registrations);
     nk_release(ch);
+    nk_release(token);
     NkVal received_args[1] = { value };
     NkVal received = nk_enum_new("ChannelRecvOutcome", "Received", 1, received_args);
     NkVal result_args[1] = { received };
     return nk_enum_new("Result", "Ok", 1, result_args);
 }
 
-static NkVal nk_cancelable_channel_error(NkVal ch, const char* message) {
-    nk_release(ch);
-    NkVal error = nk_str_lit(message);
-    NkVal result_args[1] = { error };
-    return nk_enum_new("Result", "Err", 1, result_args);
-}
-
-static NkVal nk_std_recv_timeout_cancelable(NkVal ch, NkVal ms) {
+static NkVal nk_std_recv_timeout_cancelable(NkVal ch, NkVal ms, NkVal token) {
+    if (token.tag != NK_CANCEL_TOKEN || token.u.cancel == NULL) {
+        nk_release(ch);
+        nk_release(ms);
+        nk_release(token);
+        nk_trap_rt("recv_timeout_cancelable expects CancellationToken");
+    }
     if (ms.u.i < 0) {
-        return nk_cancelable_channel_error(ch, "recv_timeout_cancelable timeout must be non-negative");
+        nk_release(ms);
+        return nk_cancelable_channel_error(ch, token, "recv_timeout_cancelable timeout must be non-negative");
     }
 
     struct timespec deadline;
     if (clock_gettime(CLOCK_REALTIME, &deadline) != 0) {
-        return nk_cancelable_channel_error(ch, "recv_timeout_cancelable could not read clock");
+        nk_release(ms);
+        return nk_cancelable_channel_error(ch, token, "recv_timeout_cancelable could not read clock");
     }
 
     int64_t wait_ms = ms.u.i;
+    nk_release(ms);
     int64_t deadline_sec = (int64_t)deadline.tv_sec + wait_ms / 1000;
     long deadline_nsec = deadline.tv_nsec + (long)(wait_ms % 1000) * 1000000L;
     if (deadline_nsec >= 1000000000L) {
@@ -877,31 +930,33 @@ static NkVal nk_std_recv_timeout_cancelable(NkVal ch, NkVal ms) {
         deadline_nsec -= 1000000000L;
     }
     if ((time_t)deadline_sec != deadline_sec) {
-        return nk_cancelable_channel_error(ch, "recv_timeout_cancelable deadline is out of range");
+        return nk_cancelable_channel_error(ch, token, "recv_timeout_cancelable deadline is out of range");
     }
     deadline.tv_sec = (time_t)deadline_sec;
     deadline.tv_nsec = deadline_nsec;
 
     NkChan* channel = ch.u.ch;
-    NkCancelWaiterReg* registrations = nk_cancel_register_channel_waiter(channel);
+    NkCancelContext* cancel_context = token.u.cancel;
+    NkCancelWaiterReg* registrations = nk_cancel_register_channel_waiter(channel, cancel_context);
     pthread_mutex_lock(&channel->mu);
 
     int wait_status = 0;
-    while (channel->len == 0 && !nk_cancel_context_is_cancelled() && wait_status != ETIMEDOUT) {
+    while (channel->len == 0 && !nk_cancel_context_is_cancelled_from(cancel_context) && wait_status != ETIMEDOUT) {
         channel->recv_waiters++;
         wait_status = pthread_cond_timedwait(&channel->not_empty, &channel->mu, &deadline);
         channel->recv_waiters--;
         if (wait_status != 0 && wait_status != ETIMEDOUT) {
             pthread_mutex_unlock(&channel->mu);
             nk_cancel_unregister_channel_waiter(registrations);
-            return nk_cancelable_channel_error(ch, "recv_timeout_cancelable condition wait failed");
+            return nk_cancelable_channel_error(ch, token, "recv_timeout_cancelable condition wait failed");
         }
     }
 
-    if (nk_cancel_context_is_cancelled()) {
+    if (nk_cancel_context_is_cancelled_from(cancel_context)) {
         pthread_mutex_unlock(&channel->mu);
         nk_cancel_unregister_channel_waiter(registrations);
         nk_release(ch);
+        nk_release(token);
         NkVal cancelled = nk_enum_new("ChannelRecvOutcome", "Cancelled", 0, NULL);
         NkVal result_args[1] = { cancelled };
         return nk_enum_new("Result", "Ok", 1, result_args);
@@ -910,6 +965,7 @@ static NkVal nk_std_recv_timeout_cancelable(NkVal ch, NkVal ms) {
         pthread_mutex_unlock(&channel->mu);
         nk_cancel_unregister_channel_waiter(registrations);
         nk_release(ch);
+        nk_release(token);
         NkVal timed_out = nk_enum_new("ChannelRecvOutcome", "TimedOut", 0, NULL);
         NkVal result_args[1] = { timed_out };
         return nk_enum_new("Result", "Ok", 1, result_args);
@@ -922,6 +978,7 @@ static NkVal nk_std_recv_timeout_cancelable(NkVal ch, NkVal ms) {
     pthread_mutex_unlock(&channel->mu);
     nk_cancel_unregister_channel_waiter(registrations);
     nk_release(ch);
+    nk_release(token);
     NkVal received_args[1] = { value };
     NkVal received = nk_enum_new("ChannelRecvOutcome", "Received", 1, received_args);
     NkVal result_args[1] = { received };
