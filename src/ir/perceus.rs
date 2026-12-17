@@ -13,6 +13,8 @@ impl PerceusPass {
 
     pub fn transform_function(func: &mut IrFunction) {
         let mut live_variables = HashSet::new();
+        let local_bindings: HashSet<String> =
+            func.params.iter().map(|param| param.name.clone()).collect();
 
         // Los parámetros "borrow" no se deben destruir al salir, los "unique" sí.
         let borrowed_params: HashSet<String> = func
@@ -22,7 +24,13 @@ impl PerceusPass {
             .map(|p| p.name.clone())
             .collect();
 
-        func.body = Self::transform_block(&func.body, &mut live_variables, &borrowed_params, None);
+        func.body = Self::transform_block(
+            &func.body,
+            &mut live_variables,
+            &borrowed_params,
+            &local_bindings,
+            None,
+        );
 
         // Si un parámetro propio (no borrow) jamás se usa en la función, liberarlo al entrar.
         let mut unused_param_drops = Vec::new();
@@ -41,19 +49,28 @@ impl PerceusPass {
         stmts: &[IrStmt],
         live_vars: &mut HashSet<String>,
         borrowed: &HashSet<String>,
+        locals: &HashSet<String>,
         loop_ctx: Option<(&HashSet<String>, &HashSet<String>)>,
     ) -> Vec<IrStmt> {
         let mut transformed = Vec::new();
+        let mut locals_before = Vec::with_capacity(stmts.len());
+        let mut visible_locals = locals.clone();
+        for stmt in stmts {
+            locals_before.push(visible_locals.clone());
+            if let IrStmt::Let { name, .. } = stmt {
+                visible_locals.insert(name.clone());
+            }
+        }
 
         // BARRIDO INVERSO (Backward Analysis)
-        for stmt in stmts.iter().rev() {
+        for (stmt, stmt_locals) in stmts.iter().zip(locals_before.iter()).rev() {
             match stmt {
                 IrStmt::Return(opt_expr) => {
                     live_vars.clear();
                     if let Some(expr) = opt_expr {
                         let mut dups = Vec::new();
                         let new_expr =
-                            Self::process_expr(expr, live_vars, borrowed, loop_ctx, &mut dups);
+                            Self::process_expr(expr, live_vars, borrowed, stmt_locals, loop_ctx, &mut dups);
                         transformed.push(IrStmt::Return(Some(new_expr)));
                         Self::push_dups(&mut transformed, dups);
                     } else {
@@ -76,7 +93,7 @@ impl PerceusPass {
                     let is_live_after = live_vars.remove(name);
                     let mut dups = Vec::new();
                     let new_value =
-                        Self::process_expr(value, live_vars, borrowed, loop_ctx, &mut dups);
+                        Self::process_expr(value, live_vars, borrowed, stmt_locals, loop_ctx, &mut dups);
 
                     if !is_live_after && !borrowed.contains(name) {
                         transformed.push(IrStmt::Drop(name.clone()));
@@ -92,7 +109,7 @@ impl PerceusPass {
                     let is_live_after = live_vars.remove(target);
                     let mut dups = Vec::new();
                     let new_value =
-                        Self::process_expr(value, live_vars, borrowed, loop_ctx, &mut dups);
+                        Self::process_expr(value, live_vars, borrowed, stmt_locals, loop_ctx, &mut dups);
 
                     if !is_live_after && !borrowed.contains(target) {
                         transformed.push(IrStmt::Drop(target.clone()));
@@ -108,7 +125,7 @@ impl PerceusPass {
                     let is_live_after = live_vars.contains(target);
                     let mut dups = Vec::new();
                     let new_value =
-                        Self::process_expr(value, live_vars, borrowed, loop_ctx, &mut dups);
+                        Self::process_expr(value, live_vars, borrowed, stmt_locals, loop_ctx, &mut dups);
 
                     if !is_live_after && !borrowed.contains(target) {
                         transformed.push(IrStmt::Drop(target.clone()));
@@ -137,6 +154,7 @@ impl PerceusPass {
                             body,
                             &mut body_live,
                             borrowed,
+                            stmt_locals,
                             Some((&loop_header_live, &loop_exit_live)),
                         );
 
@@ -147,6 +165,7 @@ impl PerceusPass {
                             condition,
                             &mut cond_live,
                             borrowed,
+                            stmt_locals,
                             loop_ctx,
                             &mut dummy_dups,
                         );
@@ -162,6 +181,7 @@ impl PerceusPass {
                         body,
                         &mut body_live,
                         borrowed,
+                        stmt_locals,
                         Some((&loop_header_live, &loop_exit_live)),
                     );
 
@@ -171,6 +191,7 @@ impl PerceusPass {
                         condition,
                         &mut cond_live,
                         borrowed,
+                        stmt_locals,
                         loop_ctx,
                         &mut cond_dups,
                     );
@@ -185,14 +206,14 @@ impl PerceusPass {
                 IrStmt::Expr(expr) => {
                     let mut dups = Vec::new();
                     let new_expr =
-                        Self::process_expr(expr, live_vars, borrowed, loop_ctx, &mut dups);
+                        Self::process_expr(expr, live_vars, borrowed, stmt_locals, loop_ctx, &mut dups);
                     transformed.push(IrStmt::Expr(new_expr));
                     Self::push_dups(&mut transformed, dups);
                 }
                 IrStmt::Assert { condition, message } => {
                     let mut dups = Vec::new();
                     let new_condition =
-                        Self::process_expr(condition, live_vars, borrowed, loop_ctx, &mut dups);
+                        Self::process_expr(condition, live_vars, borrowed, stmt_locals, loop_ctx, &mut dups);
 
                     transformed.push(IrStmt::Assert {
                         condition: new_condition,
@@ -202,13 +223,13 @@ impl PerceusPass {
                 }
                 IrStmt::Sync(inner_stmts) => {
                     let inner_transformed =
-                        Self::transform_block(inner_stmts, live_vars, borrowed, loop_ctx);
+                        Self::transform_block(inner_stmts, live_vars, borrowed, stmt_locals, loop_ctx);
                     transformed.push(IrStmt::Sync(inner_transformed));
                 }
                 IrStmt::Spawn(expr) => {
                     let mut dups = Vec::new();
                     let new_expr =
-                        Self::process_expr(expr, live_vars, borrowed, loop_ctx, &mut dups);
+                        Self::process_expr(expr, live_vars, borrowed, stmt_locals, loop_ctx, &mut dups);
                     transformed.push(IrStmt::Spawn(new_expr));
                     Self::push_dups(&mut transformed, dups);
                 }
@@ -233,6 +254,7 @@ impl PerceusPass {
         expr: &IrExpr,
         live_vars: &mut HashSet<String>,
         borrowed: &HashSet<String>,
+        locals: &HashSet<String>,
         loop_ctx: Option<(&HashSet<String>, &HashSet<String>)>,
         dups_before: &mut Vec<String>,
     ) -> IrExpr {
@@ -253,17 +275,19 @@ impl PerceusPass {
                 let mut new_args: Vec<IrExpr> = args
                     .iter()
                     .rev()
-                    .map(|a| Self::process_expr(a, live_vars, borrowed, loop_ctx, dups_before))
+                    .map(|a| Self::process_expr(a, live_vars, borrowed, locals, loop_ctx, dups_before))
                     .collect();
                 new_args.reverse();
 
                 // Las llamadas directas pueden invocar una función global o un closure local
                 let new_callee = match &**callee {
                     IrExpr::Var(fn_name) => {
-                        live_vars.insert(fn_name.clone());
+                        if locals.contains(fn_name) {
+                            live_vars.insert(fn_name.clone());
+                        }
                         IrExpr::Var(fn_name.clone())
                     }
-                    other => Self::process_expr(other, live_vars, borrowed, loop_ctx, dups_before),
+                    other => Self::process_expr(other, live_vars, borrowed, locals, loop_ctx, dups_before),
                 };
 
                 IrExpr::Call {
@@ -276,6 +300,7 @@ impl PerceusPass {
                     base,
                     live_vars,
                     borrowed,
+                    locals,
                     loop_ctx,
                     dups_before,
                 )),
@@ -284,8 +309,8 @@ impl PerceusPass {
             IrExpr::Binary { op, left, right } => {
                 // Orden inverso al de ejecución: right se evalúa después que left
                 let new_right =
-                    Self::process_expr(right, live_vars, borrowed, loop_ctx, dups_before);
-                let new_left = Self::process_expr(left, live_vars, borrowed, loop_ctx, dups_before);
+                    Self::process_expr(right, live_vars, borrowed, locals, loop_ctx, dups_before);
+                let new_left = Self::process_expr(left, live_vars, borrowed, locals, loop_ctx, dups_before);
                 IrExpr::Binary {
                     op: op.clone(),
                     left: Box::new(new_left),
@@ -298,6 +323,7 @@ impl PerceusPass {
                     operand,
                     live_vars,
                     borrowed,
+                    locals,
                     loop_ctx,
                     dups_before,
                 )),
@@ -309,7 +335,7 @@ impl PerceusPass {
                     .map(|(k, v)| {
                         (
                             k.clone(),
-                            Self::process_expr(v, live_vars, borrowed, loop_ctx, dups_before),
+                            Self::process_expr(v, live_vars, borrowed, locals, loop_ctx, dups_before),
                         )
                     })
                     .collect();
@@ -326,12 +352,12 @@ impl PerceusPass {
             } => {
                 let mut then_live = live_vars.clone();
                 let mut new_then =
-                    Self::transform_block(then_branch, &mut then_live, borrowed, loop_ctx);
+                    Self::transform_block(then_branch, &mut then_live, borrowed, locals, loop_ctx);
 
                 let (mut new_else, else_live) = if let Some(else_b) = else_branch {
                     let mut e_live = live_vars.clone();
                     let transformed_else =
-                        Self::transform_block(else_b, &mut e_live, borrowed, loop_ctx);
+                        Self::transform_block(else_b, &mut e_live, borrowed, locals, loop_ctx);
                     (Some(transformed_else), e_live)
                 } else {
                     (None, live_vars.clone())
@@ -374,6 +400,7 @@ impl PerceusPass {
                     condition,
                     &mut merged_after_branches,
                     borrowed,
+                    locals,
                     loop_ctx,
                     dups_before,
                 );
@@ -390,15 +417,15 @@ impl PerceusPass {
                 let mut new_elems: Vec<IrExpr> = elements
                     .iter()
                     .rev()
-                    .map(|e| Self::process_expr(e, live_vars, borrowed, loop_ctx, dups_before))
+                    .map(|e| Self::process_expr(e, live_vars, borrowed, locals, loop_ctx, dups_before))
                     .collect();
                 new_elems.reverse();
                 IrExpr::ListLiteral(new_elems)
             }
             IrExpr::Index { base, index } => {
                 let new_index =
-                    Self::process_expr(index, live_vars, borrowed, loop_ctx, dups_before);
-                let new_base = Self::process_expr(base, live_vars, borrowed, loop_ctx, dups_before);
+                    Self::process_expr(index, live_vars, borrowed, locals, loop_ctx, dups_before);
+                let new_base = Self::process_expr(base, live_vars, borrowed, locals, loop_ctx, dups_before);
                 IrExpr::Index {
                     base: Box::new(new_base),
                     index: Box::new(new_index),
@@ -412,7 +439,7 @@ impl PerceusPass {
                 let mut new_args: Vec<IrExpr> = args
                     .iter()
                     .rev()
-                    .map(|a| Self::process_expr(a, live_vars, borrowed, loop_ctx, dups_before))
+                    .map(|a| Self::process_expr(a, live_vars, borrowed, locals, loop_ctx, dups_before))
                     .collect();
                 new_args.reverse();
                 IrExpr::EnumInit {
@@ -422,7 +449,7 @@ impl PerceusPass {
                 }
             }
             IrExpr::Block(stmts) => {
-                IrExpr::Block(Self::transform_block(stmts, live_vars, borrowed, loop_ctx))
+                IrExpr::Block(Self::transform_block(stmts, live_vars, borrowed, locals, loop_ctx))
             }
             IrExpr::Match { target, arms } => {
                 let mut merged_live = HashSet::new();
@@ -430,11 +457,17 @@ impl PerceusPass {
 
                 for arm in arms {
                     let mut arm_live = live_vars.clone();
-                    let new_body =
-                        Self::transform_block(&arm.body, &mut arm_live, borrowed, loop_ctx);
-
                     let mut pat_bindings = HashSet::new();
                     Self::collect_pattern_bindings(&arm.pattern, &mut pat_bindings);
+                    let mut arm_locals = locals.clone();
+                    arm_locals.extend(pat_bindings.iter().cloned());
+                    let new_body = Self::transform_block(
+                        &arm.body,
+                        &mut arm_live,
+                        borrowed,
+                        &arm_locals,
+                        loop_ctx,
+                    );
                     for bound in &pat_bindings {
                         // Si la variable estaba viva fuera del match (shadowing), la conservamos
                         if !live_vars.contains(bound) {
@@ -450,7 +483,7 @@ impl PerceusPass {
                 }
 
                 let new_target =
-                    Self::process_expr(target, &mut merged_live, borrowed, loop_ctx, dups_before);
+                    Self::process_expr(target, &mut merged_live, borrowed, locals, loop_ctx, dups_before);
                 *live_vars = merged_live;
 
                 IrExpr::Match {
@@ -495,7 +528,7 @@ impl PerceusPass {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frontend::{lexer, parser};
+    use crate::frontend::{ast::Literal, lexer, parser};
     use crate::ir::lower::LoweringContext;
 
     #[test]
@@ -517,4 +550,93 @@ fn f(x: String) -> Int {
             .any(|s| matches!(s, IrStmt::Drop(n) if n == "unused"));
         assert!(has_drop_unused, "Perceus must inject Drop(unused)");
     }
+    #[test]
+    fn direct_global_calls_are_not_tracked_as_owned_locals_across_branches() {
+        let mut function = IrFunction {
+            name: "main".into(),
+            params: vec![],
+            return_type: IrType::Unit,
+            is_task: false,
+            body: vec![IrStmt::Expr(IrExpr::If {
+                condition: Box::new(IrExpr::Literal(Literal::Bool(true))),
+                then_branch: vec![IrStmt::Expr(IrExpr::Call {
+                    callee: Box::new(IrExpr::Var("global_helper".into())),
+                    args: vec![],
+                })],
+                else_branch: Some(vec![]),
+            })],
+        };
+
+        PerceusPass::transform_function(&mut function);
+
+        let IrStmt::Expr(IrExpr::If {
+            then_branch,
+            else_branch: Some(else_branch),
+            ..
+        }) = &function.body[0]
+        else {
+            panic!("expected transformed if expression");
+        };
+        for branch in [then_branch, else_branch] {
+            assert!(
+                !branch
+                    .iter()
+                    .any(|stmt| matches!(stmt, IrStmt::Drop(name) if name == "global_helper")),
+                "global function symbols must never receive ownership drops"
+            );
+        }
+    }
+
+    #[test]
+    fn direct_local_closure_calls_remain_in_perceus_liveness() {
+        let mut function = IrFunction {
+            name: "main".into(),
+            params: vec![],
+            return_type: IrType::Unit,
+            is_task: false,
+            body: vec![
+                IrStmt::Let {
+                    name: "local_fn".into(),
+                    value: IrExpr::Closure {
+                        fn_name: "__closure_0".into(),
+                        captures: vec![],
+                    },
+                },
+                IrStmt::Expr(IrExpr::If {
+                    condition: Box::new(IrExpr::Literal(Literal::Bool(true))),
+                    then_branch: vec![IrStmt::Expr(IrExpr::Call {
+                        callee: Box::new(IrExpr::Var("local_fn".into())),
+                        args: vec![],
+                    })],
+                    else_branch: Some(vec![]),
+                }),
+            ],
+        };
+
+        PerceusPass::transform_function(&mut function);
+
+        let IrStmt::Expr(IrExpr::If {
+            then_branch,
+            else_branch: Some(else_branch),
+            ..
+        }) = &function.body[1]
+        else {
+            panic!("expected transformed if expression");
+        };
+        assert!(
+            then_branch.iter().any(|stmt| matches!(
+                stmt,
+                IrStmt::Expr(IrExpr::Call { callee, .. })
+                    if matches!(&**callee, IrExpr::Var(name) if name == "local_fn")
+            )),
+            "local closure must remain the direct call target"
+        );
+        assert!(
+            else_branch
+                .iter()
+                .any(|stmt| matches!(stmt, IrStmt::Drop(name) if name == "local_fn")),
+            "the branch that does not call the local closure must release it"
+        );
+    }
+
 }
