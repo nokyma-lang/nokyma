@@ -481,6 +481,13 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
 mod cancelable_dispatch_tests {
     use super::try_call_cancelable;
     use crate::runtime::vm::{ChannelHandle, Value, concurrency::CancellationToken};
+    use crate::stdlib::caps::{CancellationTokenHandle, NativeHandle};
+
+    fn token_value(token: &CancellationToken) -> Value {
+        Value::Handle(NativeHandle::CancellationToken(CancellationTokenHandle {
+            token: token.clone(),
+        }))
+    }
 
     fn result_variant(value: Value, expected: &str) -> Value {
         match value {
@@ -510,7 +517,11 @@ mod cancelable_dispatch_tests {
         let token = CancellationToken::new_root();
         let result = try_call_cancelable(
             "send_cancelable",
-            vec![Value::Channel(channel.clone()), Value::Int(41)],
+            vec![
+                Value::Channel(channel.clone()),
+                Value::Int(41),
+                token_value(&token),
+            ],
             &token,
         )
         .unwrap()
@@ -528,7 +539,7 @@ mod cancelable_dispatch_tests {
         let channel = ChannelHandle::new();
         channel.send(Value::Int(42)).unwrap();
         let token = CancellationToken::new_root();
-        let result = try_call_cancelable("recv_cancelable", vec![Value::Channel(channel)], &token)
+        let result = try_call_cancelable("recv_cancelable", vec![Value::Channel(channel), token_value(&token)], &token)
             .unwrap()
             .unwrap();
 
@@ -547,7 +558,11 @@ mod cancelable_dispatch_tests {
 
         let result = try_call_cancelable(
             "send_cancelable",
-            vec![Value::Channel(channel.clone()), Value::Int(2)],
+            vec![
+                Value::Channel(channel.clone()),
+                Value::Int(2),
+                token_value(&token),
+            ],
             &token,
         )
         .unwrap()
@@ -566,7 +581,7 @@ mod cancelable_dispatch_tests {
         let token = CancellationToken::new_root();
         token.cancel();
 
-        let result = try_call_cancelable("recv_cancelable", vec![Value::Channel(channel)], &token)
+        let result = try_call_cancelable("recv_cancelable", vec![Value::Channel(channel), token_value(&token)], &token)
             .unwrap()
             .unwrap();
 
@@ -584,7 +599,11 @@ mod cancelable_dispatch_tests {
 
         let result = try_call_cancelable(
             "recv_timeout_cancelable",
-            vec![Value::Channel(channel), Value::Int(100)],
+            vec![
+                Value::Channel(channel),
+                Value::Int(100),
+                token_value(&token),
+            ],
             &token,
         )
         .unwrap()
@@ -602,7 +621,11 @@ mod cancelable_dispatch_tests {
         let token = CancellationToken::new_root();
         let result = try_call_cancelable(
             "recv_timeout_cancelable",
-            vec![Value::Channel(channel), Value::Int(-1)],
+            vec![
+                Value::Channel(channel),
+                Value::Int(-1),
+                token_value(&token),
+            ],
             &token,
         )
         .unwrap()
@@ -623,7 +646,11 @@ mod cancelable_dispatch_tests {
         let token = CancellationToken::new_root();
         let result = try_call_cancelable(
             "recv_timeout_cancelable",
-            vec![Value::Channel(channel), Value::Int(0)],
+            vec![
+                Value::Channel(channel),
+                Value::Int(0),
+                token_value(&token),
+            ],
             &token,
         )
         .unwrap()
