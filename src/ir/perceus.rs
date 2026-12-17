@@ -393,7 +393,12 @@ impl PerceusPass {
                         (
                             k.clone(),
                             Self::process_expr(
-                                v, live_vars, borrowed, locals, loop_ctx, dups_before,
+                                v,
+                                live_vars,
+                                borrowed,
+                                locals,
+                                loop_ctx,
+                                dups_before,
                             ),
                         )
                     })
@@ -512,11 +517,9 @@ impl PerceusPass {
                     args: new_args,
                 }
             }
-            IrExpr::Block(stmts) => {
-                IrExpr::Block(Self::transform_block(
-                    stmts, live_vars, borrowed, locals, loop_ctx,
-                ))
-            }
+            IrExpr::Block(stmts) => IrExpr::Block(Self::transform_block(
+                stmts, live_vars, borrowed, locals, loop_ctx,
+            )),
             IrExpr::Match { target, arms } => {
                 let mut merged_live = HashSet::new();
                 let mut new_arms = Vec::with_capacity(arms.len());
@@ -710,5 +713,4 @@ fn f(x: String) -> Int {
             "the branch that does not call the local closure must release it"
         );
     }
-
 }
