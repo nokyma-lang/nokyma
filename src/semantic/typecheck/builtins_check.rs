@@ -98,13 +98,27 @@ impl TypeChecker {
                 Some(Ok(def_ty))
             }
             "send_cancelable" => Some(self.check_builtin_send_cancelable(
-                args, env, fn_return_type, loop_depth, span,
+                args,
+                env,
+                fn_return_type,
+                loop_depth,
+                span,
             )),
             "recv_cancelable" => Some(self.check_builtin_recv_cancelable(
-                args, false, env, fn_return_type, loop_depth, span,
+                args,
+                false,
+                env,
+                fn_return_type,
+                loop_depth,
+                span,
             )),
             "recv_timeout_cancelable" => Some(self.check_builtin_recv_cancelable(
-                args, true, env, fn_return_type, loop_depth, span,
+                args,
+                true,
+                env,
+                fn_return_type,
+                loop_depth,
+                span,
             )),
             "map_new" => {
                 if !args.is_empty() {
@@ -550,13 +564,15 @@ impl TypeChecker {
         let channel_ty = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
         let inner_ty = match self.resolve_base_type(&channel_ty) {
             TypeExpr::Channel(inner) => *inner,
-            other => return Err(TypeError {
-                message: format!(
-                    "'send_cancelable' requires Channel[T] as 1st argument, found {:?}",
-                    other
-                ),
-                span: span.clone(),
-            }),
+            other => {
+                return Err(TypeError {
+                    message: format!(
+                        "'send_cancelable' requires Channel[T] as 1st argument, found {:?}",
+                        other
+                    ),
+                    span: span.clone(),
+                })
+            }
         };
         let value_ty = self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)?;
         if matches!(value_ty, TypeExpr::Simple { qualifier: Some(LinearQualifier::Borrow), .. }) {
@@ -573,7 +589,10 @@ impl TypeChecker {
         Ok(TypeExpr::Simple {
             qualifier: None,
             name: "Result".into(),
-            generics: vec![Self::simple_type("ChannelSendOutcome"), Self::simple_type("String")],
+            generics: vec![
+                Self::simple_type("ChannelSendOutcome"),
+                Self::simple_type("String"),
+            ],
         })
     }
 
@@ -591,7 +610,11 @@ impl TypeChecker {
             return Err(TypeError {
                 message: format!(
                     "'{}' expects {} arguments, got {}",
-                    if timed { "recv_timeout_cancelable" } else { "recv_cancelable" },
+                    if timed {
+                        "recv_timeout_cancelable"
+                    } else {
+                        "recv_cancelable"
+                    },
                     expected,
                     args.len()
                 ),
@@ -601,13 +624,15 @@ impl TypeChecker {
         let channel_ty = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)?;
         let inner_ty = match self.resolve_base_type(&channel_ty) {
             TypeExpr::Channel(inner) => *inner,
-            other => return Err(TypeError {
-                message: format!(
-                    "cancelable receive requires Channel[T] as 1st argument, found {:?}",
-                    other
-                ),
-                span: span.clone(),
-            }),
+            other => {
+                return Err(TypeError {
+                    message: format!(
+                        "cancelable receive requires Channel[T] as 1st argument, found {:?}",
+                        other
+                    ),
+                    span: span.clone(),
+                })
+            }
         };
         let token_index = if timed {
             let timeout_ty = self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)?;
@@ -616,7 +641,8 @@ impl TypeChecker {
         } else {
             1
         };
-        let token_ty = self.infer_expr(&args[token_index], env, fn_return_type, loop_depth, span)?;
+        let token_ty =
+            self.infer_expr(&args[token_index], env, fn_return_type, loop_depth, span)?;
         self.expect_type(&Self::simple_type("CancellationToken"), &token_ty, span)?;
         let outcome = TypeExpr::Simple {
             qualifier: None,
@@ -629,5 +655,4 @@ impl TypeChecker {
             generics: vec![outcome, Self::simple_type("String")],
         })
     }
-
 }
