@@ -94,14 +94,10 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
                 value: call("current_cancel_token", vec![]),
             },
             IrStmt::Expr(match operation {
-                "send_cancelable" => call(
-                    operation,
-                    vec![var("channel"), int(2), var("token")],
-                ),
-                "recv_timeout_cancelable" => call(
-                    operation,
-                    vec![var("channel"), int(10_000), var("token")],
-                ),
+                "send_cancelable" => call(operation, vec![var("channel"), int(2), var("token")]),
+                "recv_timeout_cancelable" => {
+                    call(operation, vec![var("channel"), int(10_000), var("token")])
+                }
                 _ => call(operation, vec![var("channel"), var("token")]),
             }),
             IrStmt::Expr(call("print", vec![string("cancelled-worker-continued")])),
