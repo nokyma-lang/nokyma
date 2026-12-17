@@ -53,7 +53,11 @@ impl std::fmt::Display for HttpParseError {
             Self::Io(message) => write!(f, "HTTP parser I/O error: {}", message),
             Self::Protocol(message) => write!(f, "Invalid HTTP request: {}", message),
             Self::BodyTooLarge { size, limit } => {
-                write!(f, "HTTP body quota exceeded: {} bytes (max {})", size, limit)
+                write!(
+                    f,
+                    "HTTP body quota exceeded: {} bytes (max {})",
+                    size, limit
+                )
             }
         }
     }
@@ -97,9 +101,7 @@ fn read_crlf_line<R: BufRead>(
 fn is_http_token(value: &str) -> bool {
     !value.is_empty()
         && value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || b"!#$%&'*+-.^_|~".contains(&byte)
-                || byte == 0x60
+            byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_|~".contains(&byte) || byte == 0x60
         })
 }
 
@@ -179,9 +181,7 @@ fn parse_http_request<R: BufRead>(
 
         if name.eq_ignore_ascii_case("content-length") {
             if content_len.is_some() {
-                return Err(HttpParseError::Protocol(
-                    "duplicate Content-Length header",
-                ));
+                return Err(HttpParseError::Protocol("duplicate Content-Length header"));
             }
             if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
                 return Err(HttpParseError::Protocol("invalid Content-Length header"));
@@ -195,9 +195,7 @@ fn parse_http_request<R: BufRead>(
             transfer_encoding_seen = true;
         } else if name.eq_ignore_ascii_case("host") {
             if host_seen || value.is_empty() {
-                return Err(HttpParseError::Protocol(
-                    "duplicate or empty Host header",
-                ));
+                return Err(HttpParseError::Protocol("duplicate or empty Host header"));
             }
             host_seen = true;
         } else if name.eq_ignore_ascii_case("x-nokyma-token") {
@@ -208,9 +206,7 @@ fn parse_http_request<R: BufRead>(
     }
 
     if version == "HTTP/1.1" && !host_seen {
-        return Err(HttpParseError::Protocol(
-            "HTTP/1.1 request requires Host",
-        ));
+        return Err(HttpParseError::Protocol("HTTP/1.1 request requires Host"));
     }
     if transfer_encoding_seen {
         return Err(HttpParseError::Protocol(
@@ -1056,7 +1052,6 @@ fn read_http11_response_keepalive<R: Read>(
     )
 }
 
-
 #[cfg(test)]
 mod http_request_parser_tests {
     use super::*;
@@ -1109,11 +1104,13 @@ mod http_request_parser_tests {
             None,
         )
         .is_err());
-        assert!(parse(
-            b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: nope\r\n\r\n",
-            None,
-        )
-        .is_err());
+        assert!(
+            parse(
+                b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: nope\r\n\r\n",
+                None,
+            )
+            .is_err()
+        );
         assert!(parse(
             b"POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
             None,
@@ -1130,11 +1127,13 @@ mod http_request_parser_tests {
             ),
             Err(HttpParseError::Protocol("incomplete request body"))
         ));
-        assert!(parse(
-            b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\ndata",
-            Some(3),
-        )
-        .is_err());
+        assert!(
+            parse(
+                b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\ndata",
+                Some(3),
+            )
+            .is_err()
+        );
     }
 
     #[test]
