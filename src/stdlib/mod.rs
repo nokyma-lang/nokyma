@@ -87,6 +87,7 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
         "PgTx",
         "MongoCap",
         "TcpConn",
+        "CancellationToken",
         "Fn",
     ]
 }
@@ -288,6 +289,9 @@ pub fn all_builtin_names() -> Vec<&'static str> {
         "send",
         "recv",
         "recv_timeout_or",
+        "send_cancelable",
+        "recv_cancelable",
+        "recv_timeout_cancelable",
     ];
     for sig in fixed_signatures() {
         names.push(sig.name);
@@ -298,6 +302,21 @@ pub fn all_builtin_names() -> Vec<&'static str> {
 /// Firmas estáticas exactas de las primitivas de stdlib.
 pub fn fixed_signatures() -> Vec<StdlibSignature> {
     vec![
+        StdlibSignature {
+            name: "current_cancel_token",
+            params: vec![],
+            return_type: t_simple("CancellationToken"),
+        },
+        StdlibSignature {
+            name: "is_cancelled",
+            params: vec![t_simple("CancellationToken")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "cancel_token",
+            params: vec![t_simple("CancellationToken")],
+            return_type: t_simple("Unit"),
+        },
         StdlibSignature {
             name: "sleep_ms",
             params: vec![t_simple("Int")],
@@ -1397,7 +1416,12 @@ pub(crate) fn call_stdlib_with_cancellation(
 ) -> Result<Value, String> {
     if matches!(
         func_name,
-        "send_cancelable" | "recv_cancelable" | "recv_timeout_cancelable"
+        "current_cancel_token"
+            | "cancel_token"
+            | "is_cancelled"
+            | "send_cancelable"
+            | "recv_cancelable"
+            | "recv_timeout_cancelable"
     ) {
         return core::try_call_cancelable(func_name, eval_args, cancellation)
             .expect("cancelable channel dispatcher must handle its registered names");

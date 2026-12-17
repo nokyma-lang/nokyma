@@ -26,6 +26,7 @@
 | `PgTx` | Transacción SQL lineal (`unique PgTx`) con `ROLLBACK` automático en `PERCEUS_DROP`. |
 | `MongoCap` | Capacidad de proyección y lectura CQRS sobre MongoDB (`OP_MSG` + `BSON`). |
 | `TcpConn` | Recurso nativo gestionado por el runtime. |
+| `CancellationToken` | Recurso nativo gestionado por el runtime. |
 | `Fn` | Recurso nativo gestionado por el runtime. |
 
 ## 2. Tipos Suma Predeclarados (ADTs sin Excepciones)
@@ -285,6 +286,40 @@ fn demo_recv(ch: Channel[Int]) -> Int {
 fn demo_recv_timeout() -> Int {
     let ch: Channel[Int] = channel()
     return recv_timeout_or(ch, 5, -1)
+}
+```
+
+#### `fn current_cancel_token() -> CancellationToken`
+
+- **Descripción:** Returns an opaque cloneable handle to the current task's hierarchical cancellation context.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_current_cancel_token() -> Bool {
+    let token = current_cancel_token()
+    return is_cancelled(token)
+}
+```
+
+#### `fn is_cancelled(token: CancellationToken) -> Bool`
+
+- **Descripción:** Checks whether the supplied cancellation context or one of its ancestors has been cancelled.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_is_cancelled(token: CancellationToken) -> Bool {
+    return is_cancelled(token)
+}
+```
+
+#### `fn cancel_token(token: CancellationToken) -> Unit`
+
+- **Descripción:** Requests monotonic cooperative cancellation of the supplied context and its descendants, never its parent or siblings.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_cancel_token(token: CancellationToken) {
+    cancel_token(token)
 }
 ```
 

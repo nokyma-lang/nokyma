@@ -27,9 +27,30 @@ pub(crate) struct WakeRegistration {
 
 #[derive(Debug)]
 struct CancellationNode {
+    _parent: Option<Arc<CancellationNode>>,
     cancelled: std::sync::atomic::AtomicBool,
     children: Mutex<Vec<std::sync::Weak<CancellationNode>>>,
     waiters: Mutex<Vec<std::sync::Weak<dyn CancelWake>>>,
+}
+
+// Releasing a deep child-token chain must not recursively drop every parent.
+// Each uniquely-owned ancestor is unwrapped and detached iteratively; shared
+// ancestors remain owned by their other live token handles.
+impl Drop for CancellationNode {
+    fn drop(&mut self) {
+        let mut parent = self._parent.take();
+        while let Some(parent_node) = parent {
+            match Arc::try_unwrap(parent_node) {
+                Ok(mut node) => {
+                    parent = node._parent.take();
+                }
+                Err(shared) => {
+                    drop(shared);
+                    break;
+                }
+            }
+        }
+    }
 }
 
 impl CancellationToken {
@@ -37,6 +58,7 @@ impl CancellationToken {
     pub(crate) fn new_root() -> Self {
         Self {
             node: Arc::new(CancellationNode {
+                _parent: None,
                 cancelled: std::sync::atomic::AtomicBool::new(false),
                 children: Mutex::new(Vec::new()),
                 waiters: Mutex::new(Vec::new()),
@@ -48,6 +70,7 @@ impl CancellationToken {
     #[allow(dead_code)]
     pub(crate) fn child(&self) -> Self {
         let child = Arc::new(CancellationNode {
+            _parent: Some(self.node.clone()),
             cancelled: std::sync::atomic::AtomicBool::new(false),
             children: Mutex::new(Vec::new()),
             waiters: Mutex::new(Vec::new()),
@@ -297,6 +320,24 @@ mod cancellation_tests {
         assert!(!root.child().is_cancelled());
     }
 
+    #[test]
+    fn child_token_keeps_parent_context_alive_after_parent_handle_drops() {
+        let root = CancellationToken::new_root();
+        let weak_root = Arc::downgrade(&root.node);
+        let child = root.child();
+
+        drop(root);
+        assert!(
+            weak_root.upgrade().is_some(),
+            "a live child token must retain its parent cancellation context"
+        );
+
+        drop(child);
+        assert!(
+            weak_root.upgrade().is_none(),
+            "the parent context should be released after its final child handle drops"
+        );
+    }
     #[test]
     fn dropped_children_are_released_and_weak_entries_are_pruned() {
         let root = CancellationToken::new_root();

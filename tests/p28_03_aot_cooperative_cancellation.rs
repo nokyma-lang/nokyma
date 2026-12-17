@@ -89,10 +89,16 @@ fn aot_cancelable_channel_waiter_is_woken(operation: &str, fill_channel: bool) {
         is_task: true,
         body: vec![
             IrStmt::Expr(call("send", vec![var("ready"), int(1)])),
+            IrStmt::Let {
+                name: "token".into(),
+                value: call("current_cancel_token", vec![]),
+            },
             IrStmt::Expr(match operation {
-                "send_cancelable" => call(operation, vec![var("channel"), int(2)]),
-                "recv_timeout_cancelable" => call(operation, vec![var("channel"), int(10_000)]),
-                _ => call(operation, vec![var("channel")]),
+                "send_cancelable" => call(operation, vec![var("channel"), int(2), var("token")]),
+                "recv_timeout_cancelable" => {
+                    call(operation, vec![var("channel"), int(10_000), var("token")])
+                }
+                _ => call(operation, vec![var("channel"), var("token")]),
             }),
             IrStmt::Expr(call("print", vec![string("cancelled-worker-continued")])),
         ],
@@ -305,10 +311,14 @@ fn aot_negative_cancelable_timeout_returns_result_error() {
                     name: "channel".into(),
                     value: call("channel", vec![]),
                 },
+                IrStmt::Let {
+                    name: "token".into(),
+                    value: call("current_cancel_token", vec![]),
+                },
                 IrStmt::Expr(IrExpr::Match {
                     target: Box::new(call(
                         "recv_timeout_cancelable",
-                        vec![var("channel"), int(-1)],
+                        vec![var("channel"), int(-1), var("token")],
                     )),
                     arms: vec![
                         IrMatchArm {

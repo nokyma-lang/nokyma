@@ -2,9 +2,9 @@
   "version": "1.1.2",
   "version_tag": "v1.1.2",
   "workspace_crates": 12,
-  "stdlib_primitives_total": 213,
-  "stdlib_primitives_fixed": 192,
-  "stdlib_primitives_polymorphic": 21,
+  "stdlib_primitives_total": 219,
+  "stdlib_primitives_fixed": 195,
+  "stdlib_primitives_polymorphic": 24,
   "std_modules_count": 10,
   "std_modules": [
     "std/auth.nk",

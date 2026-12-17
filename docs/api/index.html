@@ -435,9 +435,9 @@
       </div>
     </div>
     <div class="nav-group">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Core, Collections &amp; Concurrency (48)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Core, Collections &amp; Concurrency (51)</span><span>▾</span></div>
       <div class="nav-items">
-        <button class="nav-item" data-view="cat-0" onclick="showView('cat-0')"><span class="label" title="Core Primitives, Strings &amp; Concurrency">Core Primitives, Strings &amp; Concurrency</span><span class="count-pill">30</span></button>
+        <button class="nav-item" data-view="cat-0" onclick="showView('cat-0')"><span class="label" title="Core Primitives, Strings &amp; Concurrency">Core Primitives, Strings &amp; Concurrency</span><span class="count-pill">33</span></button>
         <button class="nav-item" data-view="cat-1" onclick="showView('cat-1')"><span class="label" title="2D Contiguous Matrix &amp; Perceus Zero-Copy (unique Matrix)">2D Contiguous Matrix &amp; Perceus Zero-Copy (unique Matrix)</span><span class="count-pill">18</span></button>
       </div>
     </div>
@@ -518,12 +518,12 @@
         <img src="logo.jpeg" alt="Nokyma Logo" />
         <div>
           <h1>Nokyma (<code>nokymac</code> v1.1.2 Technical Preview) — API &amp; Contract Reference</h1>
-          <p><strong>Pre-Audit Technical Preview</strong> — Auto-generated from the AST, Perceus linear type-checker, and stdlib catalog. Contracts (<code>requires</code>/<code>ensures</code>/<code>where</code>) are checked at runtime; linear ownership (<code>unique</code>) and capability types are checked at compile time. Press <code>Ctrl+K</code> to search 213 primitives, 10 modules, and 0 OpenAPI 3.1 endpoints.</p>
+          <p><strong>Pre-Audit Technical Preview</strong> — Auto-generated from the AST, Perceus linear type-checker, and stdlib catalog. Contracts (<code>requires</code>/<code>ensures</code>/<code>where</code>) are checked at runtime; linear ownership (<code>unique</code>) and capability types are checked at compile time. Press <code>Ctrl+K</code> to search 216 primitives, 10 modules, and 0 OpenAPI 3.1 endpoints.</p>
         </div>
       </div>
 
       <div class="stats">
-        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">213</div><div class="stat-label">Stdlib Primitives (18 categories)</div></div>
+        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">216</div><div class="stat-label">Stdlib Primitives (18 categories)</div></div>
         <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">10</div><div class="stat-label">Audited .nk Modules</div></div>
         <div class="stat-card" onclick="showView('rest-api')"><div class="stat-num">0</div><div class="stat-label">REST OpenAPI 3.1 Endpoints</div></div>
         <div class="stat-card" onclick="window.location.href='rustdoc/nokymac/index.html'"><div class="stat-num">12</div><div class="stat-label">Core Workspace Crates (Rustdoc)</div></div>
@@ -834,7 +834,7 @@ let val = recv_timeout_or(ch, 50, -1)  // waits up to 50ms, returns -1 on timeou
     </section>
     <section id="view-cat-0" class="view-pane">
       <div class="section-hdr">
-        <h2>Core Primitives, Strings &amp; Concurrency <span class="count-pill">30</span></h2>
+        <h2>Core Primitives, Strings &amp; Concurrency <span class="count-pill">33</span></h2>
         <p>Polymorphic core primitives, string routing helpers, and Share-Nothing channels.</p>
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn err_context(result: R, context: String) -&gt; R">
@@ -1014,6 +1014,31 @@ fn demo_stringify(e: Evento) -&gt; String {
         <details><summary>Verified .nk example</summary><pre>fn demo_recv_timeout() -&gt; Int {
     let ch: Channel[Int] = channel()
     return recv_timeout_or(ch, 5, -1)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn current_cancel_token() -&gt; CancellationToken">
+        <div class="fn-sig-row"><span class="fn-sig">fn current_cancel_token() -&gt; CancellationToken</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn current_cancel_token() -&gt; CancellationToken">Copy</button></div>
+        <div class="fn-desc">Returns an opaque cloneable handle to the current task's hierarchical cancellation context.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>fn demo_current_cancel_token() -&gt; Bool {
+    let token = current_cancel_token()
+    return is_cancelled(token)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn is_cancelled(token: CancellationToken) -&gt; Bool">
+        <div class="fn-sig-row"><span class="fn-sig">fn is_cancelled(token: CancellationToken) -&gt; Bool</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn is_cancelled(token: CancellationToken) -&gt; Bool">Copy</button></div>
+        <div class="fn-desc">Checks whether the supplied cancellation context or one of its ancestors has been cancelled.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>fn demo_is_cancelled(token: CancellationToken) -&gt; Bool {
+    return is_cancelled(token)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn cancel_token(token: CancellationToken) -&gt; Unit">
+        <div class="fn-sig-row"><span class="fn-sig">fn cancel_token(token: CancellationToken) -&gt; Unit</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn cancel_token(token: CancellationToken) -&gt; Unit">Copy</button></div>
+        <div class="fn-desc">Requests monotonic cooperative cancellation of the supplied context and its descendants, never its parent or siblings.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>fn demo_cancel_token(token: CancellationToken) {
+    cancel_token(token)
 }</pre></details>
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn sleep_ms(ms: Int) -&gt; Unit">
