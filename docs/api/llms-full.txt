@@ -214,6 +214,34 @@ fn demo_recv_timeout() -> Int {
 }
 ```
 
+#### `fn current_cancel_token() -> CancellationToken`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Returns an opaque cloneable handle to the current task's hierarchical cancellation context.
+```nokyma
+fn demo_current_cancel_token() -> Bool {
+    let token = current_cancel_token()
+    return is_cancelled(token)
+}
+```
+
+#### `fn is_cancelled(token: CancellationToken) -> Bool`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Checks whether the supplied cancellation context or one of its ancestors has been cancelled.
+```nokyma
+fn demo_is_cancelled(token: CancellationToken) -> Bool {
+    return is_cancelled(token)
+}
+```
+
+#### `fn cancel_token(token: CancellationToken) -> Unit`
+- **Memoria/Propiedad:** Pure / immutable value
+- **Comportamiento:** Requests monotonic cooperative cancellation of the supplied context and its descendants, never its parent or siblings.
+```nokyma
+fn demo_cancel_token(token: CancellationToken) {
+    cancel_token(token)
+}
+```
+
 #### `fn sleep_ms(ms: Int) -> Unit`
 - **Memoria/Propiedad:** Pure / immutable value
 - **Comportamiento:** Suspends the current thread/task for `ms` milliseconds.
