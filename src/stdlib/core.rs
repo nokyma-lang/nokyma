@@ -539,9 +539,13 @@ mod cancelable_dispatch_tests {
         let channel = ChannelHandle::new();
         channel.send(Value::Int(42)).unwrap();
         let token = CancellationToken::new_root();
-        let result = try_call_cancelable("recv_cancelable", vec![Value::Channel(channel), token_value(&token)], &token)
-            .unwrap()
-            .unwrap();
+        let result = try_call_cancelable(
+            "recv_cancelable",
+            vec![Value::Channel(channel), token_value(&token)],
+            &token,
+        )
+        .unwrap()
+        .unwrap();
 
         assert!(matches!(
             result_variant(result, "ChannelRecvOutcome"),
@@ -581,9 +585,13 @@ mod cancelable_dispatch_tests {
         let token = CancellationToken::new_root();
         token.cancel();
 
-        let result = try_call_cancelable("recv_cancelable", vec![Value::Channel(channel), token_value(&token)], &token)
-            .unwrap()
-            .unwrap();
+        let result = try_call_cancelable(
+            "recv_cancelable",
+            vec![Value::Channel(channel), token_value(&token)],
+            &token,
+        )
+        .unwrap()
+        .unwrap();
 
         assert!(matches!(
             result_variant(result, "ChannelRecvOutcome"),
@@ -621,11 +629,7 @@ mod cancelable_dispatch_tests {
         let token = CancellationToken::new_root();
         let result = try_call_cancelable(
             "recv_timeout_cancelable",
-            vec![
-                Value::Channel(channel),
-                Value::Int(-1),
-                token_value(&token),
-            ],
+            vec![Value::Channel(channel), Value::Int(-1), token_value(&token)],
             &token,
         )
         .unwrap()
@@ -646,11 +650,7 @@ mod cancelable_dispatch_tests {
         let token = CancellationToken::new_root();
         let result = try_call_cancelable(
             "recv_timeout_cancelable",
-            vec![
-                Value::Channel(channel),
-                Value::Int(0),
-                token_value(&token),
-            ],
+            vec![Value::Channel(channel), Value::Int(0), token_value(&token)],
             &token,
         )
         .unwrap()
