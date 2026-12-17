@@ -27,10 +27,30 @@ pub(crate) struct WakeRegistration {
 
 #[derive(Debug)]
 struct CancellationNode {
-    parent: Option<Arc<CancellationNode>>,
+    _parent: Option<Arc<CancellationNode>>,
     cancelled: std::sync::atomic::AtomicBool,
     children: Mutex<Vec<std::sync::Weak<CancellationNode>>>,
     waiters: Mutex<Vec<std::sync::Weak<dyn CancelWake>>>,
+}
+
+// Releasing a deep child-token chain must not recursively drop every parent.
+// Each uniquely-owned ancestor is unwrapped and detached iteratively; shared
+// ancestors remain owned by their other live token handles.
+impl Drop for CancellationNode {
+    fn drop(&mut self) {
+        let mut parent = self._parent.take();
+        while let Some(parent_node) = parent {
+            match Arc::try_unwrap(parent_node) {
+                Ok(mut node) => {
+                    parent = node._parent.take();
+                }
+                Err(shared) => {
+                    drop(shared);
+                    break;
+                }
+            }
+        }
+    }
 }
 
 impl CancellationToken {
@@ -38,7 +58,7 @@ impl CancellationToken {
     pub(crate) fn new_root() -> Self {
         Self {
             node: Arc::new(CancellationNode {
-                parent: None,
+                _parent: None,
                 cancelled: std::sync::atomic::AtomicBool::new(false),
                 children: Mutex::new(Vec::new()),
                 waiters: Mutex::new(Vec::new()),
@@ -50,7 +70,7 @@ impl CancellationToken {
     #[allow(dead_code)]
     pub(crate) fn child(&self) -> Self {
         let child = Arc::new(CancellationNode {
-            parent: Some(self.node.clone()),
+            _parent: Some(self.node.clone()),
             cancelled: std::sync::atomic::AtomicBool::new(false),
             children: Mutex::new(Vec::new()),
             waiters: Mutex::new(Vec::new()),
