@@ -17,15 +17,26 @@ fn run_both_vms(src: &str) -> (Value, Value) {
     let mut ir = lower::LoweringContext::new().lower_program(&ast);
     perceus::PerceusPass::transform_module(&mut ir);
 
-    let main_fn = ir.functions.iter().find(|f| f.name == "main").expect("main").clone();
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main")
+        .clone();
     let mut tree_vm = VirtualMachine::new(&ir);
     let tree_value = tree_vm.execute_function(&main_fn, vec![]).expect("tree VM");
 
     let bytecode = BytecodeCompiler::compile_module(&ir).expect("bytecode compile");
     let mut bytecode_vm = BytecodeVm::new(bytecode);
-    let bytecode_value = bytecode_vm.execute_function("main", vec![]).expect("bytecode VM");
+    let bytecode_value = bytecode_vm
+        .execute_function("main", vec![])
+        .expect("bytecode VM");
 
-    assert_eq!(format!("{tree_value:?}"), format!("{bytecode_value:?}"), "IR/Bytecode parity");
+    assert_eq!(
+        format!("{tree_value:?}"),
+        format!("{bytecode_value:?}"),
+        "IR/Bytecode parity"
+    );
     (tree_value, bytecode_value)
 }
 
@@ -119,11 +130,14 @@ fn main() -> Int {
     assert!(matches!(bytecode, Value::Int(108)));
 }
 
-
 fn run_aot(src: &str) -> std::process::Output {
     let tokens = lexer::tokenize(src).expect("tokenize AOT");
-    let ast = parser::Parser::new(tokens).parse_program().expect("parse AOT");
-    TypeChecker::new().check_program(&ast).expect("typecheck AOT");
+    let ast = parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parse AOT");
+    TypeChecker::new()
+        .check_program(&ast)
+        .expect("typecheck AOT");
     let mut ir = lower::LoweringContext::new().lower_program(&ast);
     perceus::PerceusPass::transform_module(&mut ir);
     let c = emit_c11_program(&ir).expect("emit C11");
@@ -157,7 +171,10 @@ fn run_aot(src: &str) -> std::process::Output {
     }
     let output = child.wait_with_output().expect("collect AOT output");
     let _ = std::fs::remove_file(&bin);
-    assert!(!timed_out, "AOT cancellation test exceeded its 20s deadline");
+    assert!(
+        !timed_out,
+        "AOT cancellation test exceeded its 20s deadline"
+    );
     assert!(!c.is_empty());
     output
 }
@@ -188,7 +205,11 @@ fn main() -> Int {
 }
 "#;
     let output = run_aot(src);
-    assert!(output.status.success(), "AOT failed: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "AOT failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
 }
 
@@ -212,7 +233,11 @@ fn main() -> Int {
 }
 "#;
     let output = run_aot(src);
-    assert!(output.status.success(), "AOT failed: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "AOT failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
 }
 
@@ -246,10 +271,13 @@ fn main() -> Int {
 }
 "#;
     let output = run_aot(src);
-    assert!(output.status.success(), "AOT failed: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "AOT failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "108");
 }
-
 
 #[test]
 fn explicit_token_wakes_waiter_in_an_unrelated_task_context() {
@@ -335,6 +363,10 @@ fn main() -> Int {
 }
 "#;
     let output = run_aot(src);
-    assert!(output.status.success(), "AOT failed: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "AOT failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
 }
