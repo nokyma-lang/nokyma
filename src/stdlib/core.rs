@@ -96,7 +96,9 @@ pub(crate) fn try_call_cancelable(
     match func_name {
         "current_cancel_token" => Some(if eval_args.is_empty() {
             Ok(Value::Handle(NativeHandle::CancellationToken(
-                CancellationTokenHandle { token: current.clone() },
+                CancellationTokenHandle {
+                    token: current.clone(),
+                },
             )))
         } else {
             Err("current_cancel_token expects no arguments".into())
@@ -122,26 +124,35 @@ pub(crate) fn try_call_cancelable(
                 (Some(Value::Channel(channel)), Some(value), Ok(cancellation), false) => {
                     match channel.send_cancelable(value, &cancellation) {
                         Ok(crate::runtime::vm::concurrency::ChannelSendOutcome::Sent) => {
-                            Ok(result("Ok", vec![Value::Enum {
-                                enum_name: "ChannelSendOutcome".into(),
-                                variant: "Sent".into(),
-                                args: vec![],
-                            }]))
+                            Ok(result(
+                                "Ok",
+                                vec![Value::Enum {
+                                    enum_name: "ChannelSendOutcome".into(),
+                                    variant: "Sent".into(),
+                                    args: vec![],
+                                }],
+                            ))
                         }
                         Ok(crate::runtime::vm::concurrency::ChannelSendOutcome::Cancelled) => {
-                            Ok(result("Ok", vec![Value::Enum {
-                                enum_name: "ChannelSendOutcome".into(),
-                                variant: "Cancelled".into(),
-                                args: vec![],
-                            }]))
+                            Ok(result(
+                                "Ok",
+                                vec![Value::Enum {
+                                    enum_name: "ChannelSendOutcome".into(),
+                                    variant: "Cancelled".into(),
+                                    args: vec![],
+                                }],
+                            ))
                         }
                         Err(error) => Ok(result("Err", vec![Value::String(error)])),
                     }
                 }
                 (_, _, Err(error), _) => Ok(result("Err", vec![Value::String(error)])),
-                _ => Ok(result("Err", vec![Value::String(
-                    "send_cancelable expects (Channel[T], T, CancellationToken)".into(),
-                )])),
+                _ => Ok(result(
+                    "Err",
+                    vec![Value::String(
+                        "send_cancelable expects (Channel[T], T, CancellationToken)".into(),
+                    )],
+                )),
             })
         }
         "recv_cancelable" | "recv_timeout_cancelable" => {
@@ -160,47 +171,47 @@ pub(crate) fn try_call_cancelable(
             };
             let cancellation = token(args.next());
             let has_extra = args.next().is_some();
-            Some(match (channel, timeout, cancellation, has_extra, func_name) {
-                (
-                    Some(Value::Channel(channel)),
-                    None,
-                    Ok(cancellation),
-                    false,
-                    "recv_cancelable",
-                ) => {
-                    match channel.recv_cancelable(&cancellation) {
+            Some(
+                match (channel, timeout, cancellation, has_extra, func_name) {
+                    (
+                        Some(Value::Channel(channel)),
+                        None,
+                        Ok(cancellation),
+                        false,
+                        "recv_cancelable",
+                    ) => match channel.recv_cancelable(&cancellation) {
                         Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
                         Err(error) => Ok(result("Err", vec![Value::String(error)])),
-                    }
-                }
-                (
-                    Some(Value::Channel(channel)),
-                    Some(Ok(timeout)),
-                    Ok(cancellation),
-                    false,
-                    "recv_timeout_cancelable",
-                ) => {
-                    match channel.recv_timeout_cancelable(timeout, &cancellation) {
+                    },
+                    (
+                        Some(Value::Channel(channel)),
+                        Some(Ok(timeout)),
+                        Ok(cancellation),
+                        false,
+                        "recv_timeout_cancelable",
+                    ) => match channel.recv_timeout_cancelable(timeout, &cancellation) {
                         Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
                         Err(error) => Ok(result("Err", vec![Value::String(error)])),
-                    }
-                }
-                (
-                    Some(Value::Channel(_)),
-                    Some(Err(error)),
-                    Ok(_),
-                    false,
-                    "recv_timeout_cancelable",
-                ) => {
-                    Ok(result("Err", vec![Value::String(error)]))
-                }
-                (_, _, Err(error), _, _) => Ok(result("Err", vec![Value::String(error)])),
-                _ => Ok(result("Err", vec![Value::String(if func_name == "recv_timeout_cancelable" {
-                    "recv_timeout_cancelable expects (Channel[T], Int, CancellationToken)".into()
-                } else {
-                    "recv_cancelable expects (Channel[T], CancellationToken)".into()
-                })])),
-            })
+                    },
+                    (
+                        Some(Value::Channel(_)),
+                        Some(Err(error)),
+                        Ok(_),
+                        false,
+                        "recv_timeout_cancelable",
+                    ) => Ok(result("Err", vec![Value::String(error)])),
+                    (_, _, Err(error), _, _) => Ok(result("Err", vec![Value::String(error)])),
+                    _ => Ok(result(
+                        "Err",
+                        vec![Value::String(if func_name == "recv_timeout_cancelable" {
+                            "recv_timeout_cancelable expects (Channel[T], Int, CancellationToken)"
+                                .into()
+                        } else {
+                            "recv_cancelable expects (Channel[T], CancellationToken)".into()
+                        })],
+                    )),
+                },
+            )
         }
         _ => None,
     }
