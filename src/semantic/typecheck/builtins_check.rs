@@ -571,11 +571,17 @@ impl TypeChecker {
                         other
                     ),
                     span: span.clone(),
-                })
+                });
             }
         };
         let value_ty = self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)?;
-        if matches!(value_ty, TypeExpr::Simple { qualifier: Some(LinearQualifier::Borrow), .. }) {
+        if matches!(
+            value_ty,
+            TypeExpr::Simple {
+                qualifier: Some(LinearQualifier::Borrow),
+                ..
+            }
+        ) {
             return Err(TypeError {
                 message: "Concurrencia Share-Nothing violada: no se puede enviar una referencia prestada ('borrow') a través de send_cancelable."
                     .into(),
@@ -631,7 +637,7 @@ impl TypeChecker {
                         other
                     ),
                     span: span.clone(),
-                })
+                });
             }
         };
         let token_index = if timed {
