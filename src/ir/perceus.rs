@@ -336,9 +336,14 @@ impl PerceusPass {
                         }
                         IrExpr::Var(fn_name.clone())
                     }
-                    other => {
-                        Self::process_expr(other, live_vars, borrowed, locals, loop_ctx, dups_before)
-                    }
+                    other => Self::process_expr(
+                        other,
+                        live_vars,
+                        borrowed,
+                        locals,
+                        loop_ctx,
+                        dups_before,
+                    ),
                 };
 
                 IrExpr::Call {
