@@ -7,6 +7,7 @@ use nokyma_http::{
 };
 use nokyma_sec::NetCapData;
 use std::fs;
+use std::io::Write;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
