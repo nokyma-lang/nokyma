@@ -48,7 +48,7 @@ fn test_https_tls13_netcap_ssrf_and_concurrent_http_acceptor() {
     let server_thread = thread::spawn(move || {
         let mut requests = 0;
         let mut rejected = 0;
-        while requests < 4 {
+        while requests < 4 || rejected < 1 {
             match acceptor
                 .recv_outcome_timeout(Duration::from_secs(5))
                 .expect("acceptor remains connected")
