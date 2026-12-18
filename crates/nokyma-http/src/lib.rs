@@ -8,7 +8,7 @@ pub mod tls13_zerodep;
 use nokyma_sec::NetCapData;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 #[derive(Clone)]
@@ -728,6 +728,17 @@ pub struct ConcurrentHttpAcceptor {
 }
 
 impl ConcurrentHttpAcceptor {
+    /// Starts an additive acceptor path that attaches an admission guard before queue publication.
+    /// The legacy `spawn` and receive APIs remain unchanged.
+    pub fn spawn_with_shutdown(
+        srv: HttpListenerHandle,
+        capacity: usize,
+        max_body_bytes: Option<usize>,
+        shutdown: GracefulShutdown,
+    ) -> AdmittedConcurrentHttpAcceptor {
+        AdmittedConcurrentHttpAcceptor::spawn(srv, capacity, max_body_bytes, shutdown)
+    }
+
     /// Spawns a background acceptor thread that parses incoming HTTP/1.1 requests
     /// concurrently and enqueues requests and rejected connections onto a bounded channel.
     pub fn spawn(srv: HttpListenerHandle, capacity: usize, max_body_bytes: Option<usize>) -> Self {
@@ -766,6 +777,89 @@ impl ConcurrentHttpAcceptor {
             ConcurrentHttpOutcome::Request(message) => Ok(message),
             ConcurrentHttpOutcome::Rejected(error) => Err(error),
             ConcurrentHttpOutcome::TimedOut => Err("Concurrent HTTP accept timeout".to_string()),
+        }
+    }
+}
+
+/// A parsed HTTP request together with the admission lease that must live through handling.
+pub struct AdmittedInboundHttpMessage {
+    message: InboundHttpMessage,
+    _guard: InFlightGuard,
+}
+
+impl AdmittedInboundHttpMessage {
+    /// Borrows the request while keeping its admission guard alive.
+    pub fn message(&self) -> &InboundHttpMessage {
+        &self.message
+    }
+}
+
+/// Outcomes from the shutdown-aware acceptor path.
+pub enum AdmittedConcurrentHttpOutcome {
+    Request(AdmittedInboundHttpMessage),
+    Rejected(String),
+    ShuttingDown,
+    TimedOut,
+}
+
+/// Separate additive receive surface: legacy consumers never accidentally drop an admission guard.
+pub struct AdmittedConcurrentHttpAcceptor {
+    rx: std::sync::mpsc::Receiver<AdmittedConcurrentHttpOutcome>,
+}
+
+impl AdmittedConcurrentHttpAcceptor {
+    fn spawn(
+        srv: HttpListenerHandle,
+        capacity: usize,
+        max_body_bytes: Option<usize>,
+        shutdown: GracefulShutdown,
+    ) -> Self {
+        let (tx, rx) =
+            std::sync::mpsc::sync_channel::<AdmittedConcurrentHttpOutcome>(capacity.max(1));
+        std::thread::spawn(move || {
+            while let Ok((stream, _)) = srv.0.accept() {
+                let tx_clone = tx.clone();
+                let shutdown = shutdown.clone();
+                std::thread::spawn(move || {
+                    let outcome = match parse_inbound_stream(stream, max_body_bytes) {
+                        Err(error) => AdmittedConcurrentHttpOutcome::Rejected(error.to_string()),
+                        Ok(message) => match shutdown.try_enter_request() {
+                            Some(guard) => {
+                                AdmittedConcurrentHttpOutcome::Request(AdmittedInboundHttpMessage {
+                                    message,
+                                    _guard: guard,
+                                })
+                            }
+                            None => {
+                                // A parsed but non-admitted request is never dispatched to a handler.
+                                let _ = write_http_reply(
+                                    message.reply.clone(),
+                                    503,
+                                    r#"{"error":"server_shutting_down"}"#,
+                                );
+                                AdmittedConcurrentHttpOutcome::ShuttingDown
+                            }
+                        },
+                    };
+                    let _ = tx_clone.send(outcome);
+                });
+            }
+        });
+        Self { rx }
+    }
+
+    pub fn recv_outcome_timeout(
+        &self,
+        timeout: Duration,
+    ) -> Result<AdmittedConcurrentHttpOutcome, String> {
+        match self.rx.recv_timeout(timeout) {
+            Ok(outcome) => Ok(outcome),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                Ok(AdmittedConcurrentHttpOutcome::TimedOut)
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                Err("Shutdown-aware HTTP acceptor disconnected".to_string())
+            }
         }
     }
 }
