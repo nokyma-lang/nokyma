@@ -752,9 +752,7 @@ impl ConcurrentHttpAcceptor {
     pub fn recv_outcome_timeout(&self, timeout: Duration) -> Result<ConcurrentHttpOutcome, String> {
         match self.rx.recv_timeout(timeout) {
             Ok(outcome) => Ok(outcome),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                Ok(ConcurrentHttpOutcome::TimedOut)
-            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Ok(ConcurrentHttpOutcome::TimedOut),
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 Err("Concurrent HTTP acceptor disconnected".to_string())
             }
