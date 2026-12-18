@@ -2,9 +2,9 @@ mod common;
 
 use common::make_temp_dir;
 use nokyma_http::{
-    AdmittedConcurrentHttpOutcome, ConcurrentHttpAcceptor, ConcurrentHttpOutcome,
-    GracefulShutdown, HttpClientOutcome, bind_http_listener, parse_https_url, send_http_request,
-    send_https_request, write_http_reply,
+    AdmittedConcurrentHttpOutcome, ConcurrentHttpAcceptor, ConcurrentHttpOutcome, GracefulShutdown,
+    HttpClientOutcome, bind_http_listener, parse_https_url, send_http_request, send_https_request,
+    write_http_reply,
 };
 use nokyma_sec::NetCapData;
 use std::fs;
@@ -142,15 +142,10 @@ fn test_shutdown_aware_acceptor_holds_admission_guard_until_request_finishes() {
     let listener = bind_http_listener(&cap, "127.0.0.1:0").expect("bind loopback");
     let addr = listener.0.local_addr().unwrap();
     let shutdown = GracefulShutdown::new();
-    let acceptor = ConcurrentHttpAcceptor::spawn_with_shutdown(
-        listener,
-        4,
-        Some(4096),
-        shutdown.clone(),
-    );
+    let acceptor =
+        ConcurrentHttpAcceptor::spawn_with_shutdown(listener, 4, Some(4096), shutdown.clone());
 
-    let mut admitted_client =
-        std::net::TcpStream::connect(addr).expect("connect admitted client");
+    let mut admitted_client = std::net::TcpStream::connect(addr).expect("connect admitted client");
     admitted_client
         .write_all(b"GET /admitted HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n")
         .expect("write admitted request");
@@ -172,8 +167,7 @@ fn test_shutdown_aware_acceptor_holds_admission_guard_until_request_finishes() {
     assert!(shutdown.wait_drained(Duration::from_secs(1)));
 
     shutdown.trigger();
-    let mut rejected_client =
-        std::net::TcpStream::connect(addr).expect("connect after shutdown");
+    let mut rejected_client = std::net::TcpStream::connect(addr).expect("connect after shutdown");
     rejected_client
         .write_all(b"GET /late HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n")
         .expect("write late request");
