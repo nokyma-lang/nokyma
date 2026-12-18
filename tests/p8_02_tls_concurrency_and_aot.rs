@@ -2,8 +2,9 @@ mod common;
 
 use common::make_temp_dir;
 use nokyma_http::{
-    AdmittedConcurrentHttpOutcome, ConcurrentHttpAcceptor, ConcurrentHttpOutcome, GracefulShutdown, HttpClientOutcome, bind_http_listener,
-    parse_https_url, send_http_request, send_https_request, write_http_reply,
+    AdmittedConcurrentHttpOutcome, ConcurrentHttpAcceptor, ConcurrentHttpOutcome,
+    GracefulShutdown, HttpClientOutcome, bind_http_listener, parse_https_url, send_http_request,
+    send_https_request, write_http_reply,
 };
 use nokyma_sec::NetCapData;
 use std::fs;
@@ -133,7 +134,6 @@ fn test_aot_native_compiles_and_executes_assert_builtin() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-
 #[test]
 fn test_shutdown_aware_acceptor_holds_admission_guard_until_request_finishes() {
     let cap = NetCapData {
@@ -149,7 +149,8 @@ fn test_shutdown_aware_acceptor_holds_admission_guard_until_request_finishes() {
         shutdown.clone(),
     );
 
-    let mut admitted_client = std::net::TcpStream::connect(addr).expect("connect admitted client");
+    let mut admitted_client =
+        std::net::TcpStream::connect(addr).expect("connect admitted client");
     admitted_client
         .write_all(b"GET /admitted HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n")
         .expect("write admitted request");
@@ -158,7 +159,10 @@ fn test_shutdown_aware_acceptor_holds_admission_guard_until_request_finishes() {
         .expect("acceptor connected")
     {
         AdmittedConcurrentHttpOutcome::Request(request) => request,
-        other => panic!("expected admitted request, got {:?}", std::mem::discriminant(&other)),
+        other => panic!(
+            "expected admitted request, got {:?}",
+            std::mem::discriminant(&other)
+        ),
     };
     assert_eq!(admitted.message().path, "/admitted");
     assert_eq!(shutdown.in_flight_count(), 1);
@@ -168,7 +172,8 @@ fn test_shutdown_aware_acceptor_holds_admission_guard_until_request_finishes() {
     assert!(shutdown.wait_drained(Duration::from_secs(1)));
 
     shutdown.trigger();
-    let mut rejected_client = std::net::TcpStream::connect(addr).expect("connect after shutdown");
+    let mut rejected_client =
+        std::net::TcpStream::connect(addr).expect("connect after shutdown");
     rejected_client
         .write_all(b"GET /late HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n")
         .expect("write late request");
@@ -176,7 +181,11 @@ fn test_shutdown_aware_acceptor_holds_admission_guard_until_request_finishes() {
     rejected_client
         .read_to_string(&mut response)
         .expect("read shutdown response");
-    assert!(response.starts_with("HTTP/1.1 503"), "response={}", response);
+    assert!(
+        response.starts_with("HTTP/1.1 503"),
+        "response={}",
+        response
+    );
     assert!(matches!(
         acceptor
             .recv_outcome_timeout(Duration::from_secs(2))
