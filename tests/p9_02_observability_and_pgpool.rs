@@ -120,7 +120,7 @@ fn test_graceful_shutdown_admission_is_linearized_with_trigger() {
 
     assert!(gs.is_shutting_down());
     assert!(gs.try_enter_request().is_none());
-    assert_eq!(gs.in_flight_count(), usize::from(guard.is_some()));
+    assert_eq!(gs.in_flight_count(), if guard.is_some() { 1 } else { 0 });
     drop(guard);
     assert_eq!(gs.in_flight_count(), 0);
 
