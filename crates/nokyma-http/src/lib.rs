@@ -8,7 +8,7 @@ pub mod tls13_zerodep;
 use nokyma_sec::NetCapData;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 #[derive(Clone)]
@@ -794,67 +794,119 @@ fn parse_inbound_stream(
     })
 }
 
-/// Coordinador de apagado ordenado (*graceful shutdown*) para servicios HTTP en Kubernetes/Cloud.
-#[derive(Clone)]
-pub struct GracefulShutdown {
-    shutting_down: Arc<std::sync::atomic::AtomicBool>,
-    in_flight: Arc<std::sync::atomic::AtomicUsize>,
+struct ShutdownState {
+    shutting_down: bool,
+    in_flight: usize,
 }
 
-/// Guarda RAII que decrementa `in_flight` automáticamente al finalizar una petición.
+struct ShutdownInner {
+    state: Mutex<ShutdownState>,
+    drained: Condvar,
+}
+
+/// Coordinador de apagado ordenado con admisión y contador protegidos por el mismo lock.
+#[derive(Clone)]
+pub struct GracefulShutdown {
+    inner: Arc<ShutdownInner>,
+}
+
+/// Guarda RAII no clonable. Puede moverse entre hilos sin perder la contabilización.
 pub struct InFlightGuard {
-    in_flight: Arc<std::sync::atomic::AtomicUsize>,
+    inner: Arc<ShutdownInner>,
+}
+
+fn recover_shutdown_lock<T>(result: std::sync::LockResult<T>) -> T {
+    // Solo se ejecutan mutaciones pequeñas de estado interno bajo este lock; nunca callbacks
+    // ni código de usuario. Recuperar permite completar el cleanup tras un panic en otro hilo.
+    result.unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
-        self.in_flight
-            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        let mut state = recover_shutdown_lock(self.inner.state.lock());
+        debug_assert!(state.in_flight > 0, "InFlightGuard counter underflow");
+        if state.in_flight > 0 {
+            state.in_flight -= 1;
+        }
+        if state.in_flight == 0 {
+            self.inner.drained.notify_all();
+        }
     }
 }
 
 impl GracefulShutdown {
     pub fn new() -> Self {
         Self {
-            shutting_down: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            inner: Arc::new(ShutdownInner {
+                state: Mutex::new(ShutdownState {
+                    shutting_down: false,
+                    in_flight: 0,
+                }),
+                drained: Condvar::new(),
+            }),
         }
     }
 
-    /// Marca el servidor en estado de drenaje (deja de aceptar nuevas peticiones).
+    /// Lineariza el inicio del drenaje frente a cualquier admisión concurrente.
     pub fn trigger(&self) {
-        self.shutting_down
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let mut state = recover_shutdown_lock(self.inner.state.lock());
+        state.shutting_down = true;
     }
 
     pub fn is_shutting_down(&self) -> bool {
-        self.shutting_down.load(std::sync::atomic::Ordering::SeqCst)
+        recover_shutdown_lock(self.inner.state.lock()).shutting_down
     }
 
     pub fn in_flight_count(&self) -> usize {
-        self.in_flight.load(std::sync::atomic::Ordering::SeqCst)
+        recover_shutdown_lock(self.inner.state.lock()).in_flight
     }
 
-    /// Registra una petición entrante si el servidor no está apagándose; devuelve `None` durante drenaje.
+    /// Registra una petición solo si la admisión no se ha cerrado.
     pub fn try_enter_request(&self) -> Option<InFlightGuard> {
-        if self.is_shutting_down() {
+        let mut state = recover_shutdown_lock(self.inner.state.lock());
+        if state.shutting_down {
             return None;
         }
-        self.in_flight
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        state.in_flight = state.in_flight.checked_add(1)?;
         Some(InFlightGuard {
-            in_flight: Arc::clone(&self.in_flight),
+            inner: Arc::clone(&self.inner),
         })
     }
 
-    /// Espera hasta que todas las peticiones en vuelo terminen o venza `timeout`.
+    /// Espera mediante Condvar; el timeout se mide desde la entrada y tolera wakeups espurios.
     pub fn wait_drained(&self, timeout: Duration) -> bool {
-        let start = std::time::Instant::now();
-        while self.in_flight_count() > 0 {
-            if start.elapsed() >= timeout {
+        let started = std::time::Instant::now();
+        let mut state = recover_shutdown_lock(self.inner.state.lock());
+        while state.in_flight > 0 {
+            let elapsed = started.elapsed();
+            if elapsed >= timeout {
                 return false;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            let remaining = timeout.saturating_sub(elapsed);
+            let waited = self.inner.drained.wait_timeout(state, remaining);
+            let (next_state, timed_out) = recover_shutdown_lock(waited);
+            state = next_state;
+            if timed_out.timed_out() && state.in_flight > 0 {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Variante para coordinar varias fases de shutdown con un único deadline absoluto.
+    pub fn wait_drained_until(&self, deadline: std::time::Instant) -> bool {
+        let mut state = recover_shutdown_lock(self.inner.state.lock());
+        while state.in_flight > 0 {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return false;
+            }
+            let waited = self.inner.drained.wait_timeout(state, remaining);
+            let (next_state, timed_out) = recover_shutdown_lock(waited);
+            state = next_state;
+            if timed_out.timed_out() && state.in_flight > 0 {
+                return false;
+            }
         }
         true
     }
