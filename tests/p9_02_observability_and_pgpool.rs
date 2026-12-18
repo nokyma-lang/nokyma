@@ -94,7 +94,6 @@ fn test_graceful_http_shutdown_drains_in_flight_requests() {
     assert!(cfg.acquire_timeout_ms > 0);
 }
 
-
 #[test]
 fn test_graceful_shutdown_admission_is_linearized_with_trigger() {
     use std::sync::{Arc, Barrier};
