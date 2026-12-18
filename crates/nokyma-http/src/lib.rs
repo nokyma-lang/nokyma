@@ -40,6 +40,208 @@ pub struct InboundHttpMessage {
     pub reply: HttpReplyHandle,
 }
 
+#[derive(Debug)]
+enum HttpParseError {
+    Io(String),
+    Protocol(&'static str),
+    BodyTooLarge { size: usize, limit: usize },
+}
+
+impl std::fmt::Display for HttpParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(message) => write!(f, "HTTP parser I/O error: {}", message),
+            Self::Protocol(message) => write!(f, "Invalid HTTP request: {}", message),
+            Self::BodyTooLarge { size, limit } => {
+                write!(
+                    f,
+                    "HTTP body quota exceeded: {} bytes (max {})",
+                    size, limit
+                )
+            }
+        }
+    }
+}
+
+struct ParsedHttpRequest {
+    method: String,
+    path: String,
+    token: String,
+    accept_language: String,
+    body: String,
+}
+
+const MAX_HTTP_LINE_BYTES: usize = 8 * 1024;
+const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
+const MAX_HTTP_HEADER_COUNT: usize = 100;
+
+fn read_crlf_line<R: BufRead>(
+    reader: &mut R,
+    error: &'static str,
+) -> Result<Option<String>, HttpParseError> {
+    let mut bytes = Vec::new();
+    let read = (&mut *reader)
+        .take((MAX_HTTP_LINE_BYTES + 1) as u64)
+        .read_until(b'\n', &mut bytes)
+        .map_err(|error| HttpParseError::Io(error.to_string()))?;
+    if read == 0 {
+        return Ok(None);
+    }
+    if bytes.len() > MAX_HTTP_LINE_BYTES {
+        return Err(HttpParseError::Protocol("HTTP line exceeds 8 KiB"));
+    }
+    if !bytes.ends_with(b"\r\n") || bytes[..bytes.len() - 2].contains(&b'\r') {
+        return Err(HttpParseError::Protocol(error));
+    }
+    let line = String::from_utf8(bytes[..bytes.len() - 2].to_vec())
+        .map_err(|_| HttpParseError::Protocol("HTTP line is not valid UTF-8"))?;
+    Ok(Some(line))
+}
+
+fn is_http_token(value: &str) -> bool {
+    !value.is_empty()
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_|~".contains(&byte) || byte == 0x60
+        })
+}
+
+fn parse_http_request<R: BufRead>(
+    reader: &mut R,
+    max_body_bytes: Option<usize>,
+) -> Result<ParsedHttpRequest, HttpParseError> {
+    let request_line = read_crlf_line(reader, "request line must end with CRLF")?
+        .ok_or(HttpParseError::Protocol("missing request line"))?;
+    if request_line
+        .bytes()
+        .any(|byte| byte.is_ascii_control() && byte != b' ')
+    {
+        return Err(HttpParseError::Protocol(
+            "control character in request line",
+        ));
+    }
+    let parts: Vec<&str> = request_line.split(' ').collect();
+    if parts.len() != 3 || parts.iter().any(|part| part.is_empty()) {
+        return Err(HttpParseError::Protocol(
+            "request line must contain method, target and HTTP version",
+        ));
+    }
+    let (method, path, version) = (parts[0], parts[1], parts[2]);
+    if !is_http_token(method) {
+        return Err(HttpParseError::Protocol("invalid request method"));
+    }
+    if path.is_empty()
+        || path
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte == b' ')
+    {
+        return Err(HttpParseError::Protocol("invalid request target"));
+    }
+    if version != "HTTP/1.0" && version != "HTTP/1.1" {
+        return Err(HttpParseError::Protocol("unsupported HTTP version"));
+    }
+
+    let mut content_len = None;
+    let mut token_hdr = String::new();
+    let mut accept_lang_hdr = String::new();
+    let mut host_seen = false;
+    let mut transfer_encoding_seen = false;
+    let mut header_bytes = 0usize;
+    let mut header_count = 0usize;
+
+    loop {
+        let line = read_crlf_line(reader, "header line must end with CRLF")?
+            .ok_or(HttpParseError::Protocol("incomplete HTTP headers"))?;
+        header_bytes = header_bytes.saturating_add(line.len() + 2);
+        if header_bytes > MAX_HTTP_HEADER_BYTES {
+            return Err(HttpParseError::Protocol("HTTP headers exceed 64 KiB"));
+        }
+        if line.is_empty() {
+            break;
+        }
+        header_count += 1;
+        if header_count > MAX_HTTP_HEADER_COUNT {
+            return Err(HttpParseError::Protocol("HTTP request exceeds 100 headers"));
+        }
+
+        let (name, raw_value) = line
+            .split_once(':')
+            .ok_or(HttpParseError::Protocol("header is missing ':'"))?;
+        if !is_http_token(name) {
+            return Err(HttpParseError::Protocol("invalid header name"));
+        }
+        if raw_value
+            .bytes()
+            .any(|byte| (byte < 0x20 && byte != b'\t') || byte == 0x7f)
+        {
+            return Err(HttpParseError::Protocol(
+                "control character in header value",
+            ));
+        }
+        let value = raw_value.trim_matches([' ', '\t']);
+
+        if name.eq_ignore_ascii_case("content-length") {
+            if content_len.is_some() {
+                return Err(HttpParseError::Protocol("duplicate Content-Length header"));
+            }
+            if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(HttpParseError::Protocol("invalid Content-Length header"));
+            }
+            content_len = Some(
+                value
+                    .parse::<usize>()
+                    .map_err(|_| HttpParseError::Protocol("Content-Length is out of range"))?,
+            );
+        } else if name.eq_ignore_ascii_case("transfer-encoding") {
+            transfer_encoding_seen = true;
+        } else if name.eq_ignore_ascii_case("host") {
+            if host_seen || value.is_empty() {
+                return Err(HttpParseError::Protocol("duplicate or empty Host header"));
+            }
+            host_seen = true;
+        } else if name.eq_ignore_ascii_case("x-nokyma-token") {
+            token_hdr = value.to_string();
+        } else if name.eq_ignore_ascii_case("accept-language") {
+            accept_lang_hdr = value.to_string();
+        }
+    }
+
+    if version == "HTTP/1.1" && !host_seen {
+        return Err(HttpParseError::Protocol("HTTP/1.1 request requires Host"));
+    }
+    if transfer_encoding_seen {
+        return Err(HttpParseError::Protocol(
+            "Transfer-Encoding is not supported by this HTTP endpoint",
+        ));
+    }
+
+    let content_len = content_len.unwrap_or(0);
+    if let Some(limit) = max_body_bytes
+        && content_len > limit
+    {
+        return Err(HttpParseError::BodyTooLarge {
+            size: content_len,
+            limit,
+        });
+    }
+
+    let mut body_buf = vec![0u8; content_len];
+    reader.read_exact(&mut body_buf).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::UnexpectedEof {
+            HttpParseError::Protocol("incomplete request body")
+        } else {
+            HttpParseError::Io(error.to_string())
+        }
+    })?;
+
+    Ok(ParsedHttpRequest {
+        method: method.to_string(),
+        path: path.to_string(),
+        token: token_hdr,
+        accept_language: accept_lang_hdr,
+        body: String::from_utf8_lossy(&body_buf).to_string(),
+    })
+}
+
 #[derive(Debug, Clone)]
 pub enum HttpClientOutcome {
     Ok { status: i64, body: String },
@@ -83,71 +285,8 @@ pub fn accept_http_once(
         .0
         .accept()
         .map_err(|e| format!("Error http_accept_once: {}", e))?;
-    let _ = stream.set_nodelay(true);
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-
-    let write_stream = stream
-        .try_clone()
-        .map_err(|e| format!("Error clonando socket HTTP: {}", e))?;
-
-    let mut reader = BufReader::new(stream);
-    let mut req_line = String::new();
-    let _ = reader.read_line(&mut req_line);
-    let mut parts = req_line.split_whitespace();
-    let method = parts.next().unwrap_or("GET").to_string();
-    let path = parts.next().unwrap_or("/").to_string();
-
-    let mut content_len = 0usize;
-    let mut token_hdr = String::new();
-    let mut accept_lang_hdr = String::new();
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 {
-            break;
-        }
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.is_empty() {
-            break;
-        }
-        if let Some((k, v)) = trimmed.split_once(':') {
-            if k.eq_ignore_ascii_case("content-length") {
-                content_len = v.trim().parse::<usize>().unwrap_or(0);
-            } else if k.eq_ignore_ascii_case("x-nokyma-token") {
-                token_hdr = v.trim().to_string();
-            } else if k.eq_ignore_ascii_case("accept-language") {
-                accept_lang_hdr = v.trim().to_string();
-            }
-        }
-    }
-
-    if let Some(limit) = max_body_bytes
-        && content_len > limit
-    {
-        return Err(format!(
-            "Cuota de memoria excedida en HttpRequestBody: solicitó {} elementos (máximo permitido: {})",
-            content_len, limit
-        ));
-    }
-
-    let mut body_buf = vec![0u8; content_len];
-    if content_len > 0 {
-        let _ = reader.read_exact(&mut body_buf);
-    }
-    let body = String::from_utf8_lossy(&body_buf).to_string();
-
-    let reply = HttpReplyHandle(Arc::new(Mutex::new(HttpReplyInner {
-        stream: Some(write_stream),
-    })));
-
-    Ok(InboundHttpMessage {
-        method,
-        path,
-        token: token_hdr,
-        accept_language: accept_lang_hdr,
-        body,
-        reply,
-    })
+    parse_inbound_stream(stream, max_body_bytes)
+        .map_err(|error| format!("Error parsing HTTP request: {}", error))
 }
 
 pub fn write_http_reply(reply: HttpReplyHandle, status: i64, body: &str) -> Result<(), String> {
@@ -572,95 +711,83 @@ pub fn send_https_request_with_timeout(
     read_http11_response(tls_stream, max_body_bytes)
 }
 
+/// Outcome of receiving work from a concurrent HTTP acceptor.
+pub enum ConcurrentHttpOutcome {
+    /// A syntactically valid request ready for handling.
+    Request(InboundHttpMessage),
+    /// A connection was rejected because its HTTP request could not be parsed.
+    Rejected(String),
+    /// No request or rejected connection arrived before the deadline.
+    TimedOut,
+}
+
 /// Multi-threaded concurrent HTTP/1.1 acceptor preventing head-of-line blocking
 /// while preserving linear `HttpReplyHandle` auto-500-on-Drop guarantees.
 pub struct ConcurrentHttpAcceptor {
-    rx: std::sync::mpsc::Receiver<InboundHttpMessage>,
+    rx: std::sync::mpsc::Receiver<ConcurrentHttpOutcome>,
 }
 
 impl ConcurrentHttpAcceptor {
     /// Spawns a background acceptor thread that parses incoming HTTP/1.1 requests
-    /// concurrently and enqueues them onto a bounded channel (`capacity`).
+    /// concurrently and enqueues requests and rejected connections onto a bounded channel.
     pub fn spawn(srv: HttpListenerHandle, capacity: usize, max_body_bytes: Option<usize>) -> Self {
-        let (tx, rx) = std::sync::mpsc::sync_channel::<InboundHttpMessage>(capacity.max(1));
+        let (tx, rx) = std::sync::mpsc::sync_channel::<ConcurrentHttpOutcome>(capacity.max(1));
         std::thread::spawn(move || {
             while let Ok((stream, _)) = srv.0.accept() {
                 let tx_clone = tx.clone();
                 std::thread::spawn(move || {
-                    if let Ok(msg) = parse_inbound_stream(stream, max_body_bytes) {
-                        let _ = tx_clone.send(msg);
-                    }
+                    let outcome = match parse_inbound_stream(stream, max_body_bytes) {
+                        Ok(message) => ConcurrentHttpOutcome::Request(message),
+                        Err(error) => ConcurrentHttpOutcome::Rejected(error.to_string()),
+                    };
+                    let _ = tx_clone.send(outcome);
                 });
             }
         });
         Self { rx }
     }
 
+    /// Receives a request, rejected connection, or timeout as distinct outcomes.
+    /// A disconnected acceptor is returned as an infrastructure error.
+    pub fn recv_outcome_timeout(&self, timeout: Duration) -> Result<ConcurrentHttpOutcome, String> {
+        match self.rx.recv_timeout(timeout) {
+            Ok(outcome) => Ok(outcome),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Ok(ConcurrentHttpOutcome::TimedOut),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                Err("Concurrent HTTP acceptor disconnected".to_string())
+            }
+        }
+    }
+
+    /// Compatibility wrapper. Prefer `recv_outcome_timeout` so rejected client
+    /// connections do not need to be treated as acceptor failures.
     pub fn recv_timeout(&self, timeout: Duration) -> Result<InboundHttpMessage, String> {
-        self.rx
-            .recv_timeout(timeout)
-            .map_err(|e| format!("Concurrent HTTP accept timeout: {}", e))
+        match self.recv_outcome_timeout(timeout)? {
+            ConcurrentHttpOutcome::Request(message) => Ok(message),
+            ConcurrentHttpOutcome::Rejected(error) => Err(error),
+            ConcurrentHttpOutcome::TimedOut => Err("Concurrent HTTP accept timeout".to_string()),
+        }
     }
 }
 
 fn parse_inbound_stream(
     stream: TcpStream,
     max_body_bytes: Option<usize>,
-) -> Result<InboundHttpMessage, String> {
+) -> Result<InboundHttpMessage, HttpParseError> {
+    let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let write_stream = stream
         .try_clone()
-        .map_err(|e| format!("Error cloning HTTP socket: {}", e))?;
-
+        .map_err(|e| HttpParseError::Io(format!("Error cloning HTTP socket: {}", e)))?;
     let mut reader = BufReader::new(stream);
-    let mut req_line = String::new();
-    let _ = reader.read_line(&mut req_line);
-    let mut parts = req_line.split_whitespace();
-    let method = parts.next().unwrap_or("GET").to_string();
-    let path = parts.next().unwrap_or("/").to_string();
-
-    let mut content_len = 0usize;
-    let mut token_hdr = String::new();
-    let mut accept_lang_hdr = String::new();
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 {
-            break;
-        }
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.is_empty() {
-            break;
-        }
-        if let Some((k, v)) = trimmed.split_once(':') {
-            if k.eq_ignore_ascii_case("content-length") {
-                content_len = v.trim().parse::<usize>().unwrap_or(0);
-            } else if k.eq_ignore_ascii_case("x-nokyma-token") {
-                token_hdr = v.trim().to_string();
-            } else if k.eq_ignore_ascii_case("accept-language") {
-                accept_lang_hdr = v.trim().to_string();
-            }
-        }
-    }
-
-    if let Some(limit) = max_body_bytes
-        && content_len > limit
-    {
-        return Err(format!(
-            "HTTP body quota exceeded: {} bytes (max {})",
-            content_len, limit
-        ));
-    }
-    let mut body_buf = vec![0u8; content_len];
-    if content_len > 0 {
-        let _ = reader.read_exact(&mut body_buf);
-    }
+    let parsed = parse_http_request(&mut reader, max_body_bytes)?;
     Ok(InboundHttpMessage {
-        method,
-        path,
-        token: token_hdr,
-        accept_language: accept_lang_hdr,
-        body: String::from_utf8_lossy(&body_buf).to_string(),
+        method: parsed.method,
+        path: parsed.path,
+        token: parsed.token,
+        accept_language: parsed.accept_language,
+        body: parsed.body,
         reply: HttpReplyHandle(Arc::new(Mutex::new(HttpReplyInner {
             stream: Some(write_stream),
         }))),
@@ -949,4 +1076,119 @@ fn read_http11_response_keepalive<R: Read>(
         },
         server_closed,
     )
+}
+
+#[cfg(test)]
+mod http_request_parser_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn parse(
+        raw: &[u8],
+        max_body_bytes: Option<usize>,
+    ) -> Result<ParsedHttpRequest, HttpParseError> {
+        parse_http_request(&mut Cursor::new(raw), max_body_bytes)
+    }
+
+    #[test]
+    fn parses_valid_http11_request_and_supported_headers() {
+        let request = parse(
+            b"POST /pets HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\nX-Nokyma-Token: secret\r\nAccept-Language: es\r\n\r\ndata",
+            Some(16),
+        )
+        .unwrap();
+
+        assert_eq!(request.method, "POST");
+        assert_eq!(request.path, "/pets");
+        assert_eq!(request.body, "data");
+        assert_eq!(request.token, "secret");
+        assert_eq!(request.accept_language, "es");
+    }
+
+    #[test]
+    fn rejects_missing_or_malformed_request_line() {
+        assert!(parse(b"", None).is_err());
+        assert!(parse(b"GET /\r\nHost: localhost\r\n\r\n", None).is_err());
+        assert!(parse(b"GET /\tHTTP/1.1\r\nHost: localhost\r\n\r\n", None).is_err());
+        assert!(parse(b"GET / HTTP/2.0\r\nHost: localhost\r\n\r\n", None).is_err());
+        assert!(parse(b" GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", None).is_err());
+        assert!(parse(b"GET  / HTTP/1.1\r\nHost: localhost\r\n\r\n", None).is_err());
+    }
+
+    #[test]
+    fn rejects_incomplete_or_malformed_headers() {
+        assert!(parse(b"GET / HTTP/1.1\r\n", None).is_err());
+        assert!(parse(b"GET / HTTP/1.1\r\nHost localhost\r\n\r\n", None).is_err());
+        assert!(parse(b"GET / HTTP/1.1\nHost: localhost\n\n", None).is_err());
+        assert!(parse(b"GET / HTTP/1.1\r\n\r\n", None).is_err());
+    }
+
+    #[test]
+    fn rejects_ambiguous_or_unsupported_body_framing() {
+        assert!(parse(
+            b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\nContent-Length: 1\r\n\r\nx",
+            None,
+        )
+        .is_err());
+        assert!(
+            parse(
+                b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: nope\r\n\r\n",
+                None,
+            )
+            .is_err()
+        );
+        assert!(parse(
+            b"POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+            None,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_truncated_and_over_quota_bodies() {
+        assert!(matches!(
+            parse(
+                b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nabc",
+                None,
+            ),
+            Err(HttpParseError::Protocol("incomplete request body"))
+        ));
+        assert!(
+            parse(
+                b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\ndata",
+                Some(3),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn accepts_http10_without_host_and_empty_body() {
+        let request = parse(b"GET /health HTTP/1.0\r\n\r\n", None).unwrap();
+        assert_eq!(request.method, "GET");
+        assert_eq!(request.path, "/health");
+        assert!(request.body.is_empty());
+    }
+
+    #[test]
+    fn rejects_oversized_request_lines_and_header_blocks() {
+        let long_target = "a".repeat(MAX_HTTP_LINE_BYTES);
+        let request = format!("GET /{} HTTP/1.1\r\nHost: localhost\r\n\r\n", long_target);
+        assert!(parse(request.as_bytes(), None).is_err());
+
+        let mut request = String::from("GET / HTTP/1.1\r\nHost: localhost\r\n");
+        for index in 0..MAX_HTTP_HEADER_COUNT {
+            request.push_str(&format!("X-Test-{}: value\r\n", index));
+        }
+        request.push_str("\r\n");
+        assert!(parse(request.as_bytes(), None).is_err());
+
+        let large_value = "v".repeat(8_000);
+        let mut request = String::from("GET / HTTP/1.1\r\nHost: localhost\r\n");
+        for index in 0..9 {
+            request.push_str(&format!("X-Large-{}: {}\r\n", index, large_value));
+        }
+        request.push_str("\r\n");
+        assert!(parse(request.as_bytes(), None).is_err());
+    }
 }
