@@ -2,8 +2,8 @@ mod common;
 
 use common::make_temp_dir;
 use nokyma_http::{
-    ConcurrentHttpAcceptor, HttpClientOutcome, bind_http_listener, parse_https_url,
-    send_http_request, send_https_request, write_http_reply,
+    ConcurrentHttpAcceptor, ConcurrentHttpOutcome, HttpClientOutcome, bind_http_listener,
+    parse_https_url, send_http_request, send_https_request, write_http_reply,
 };
 use nokyma_sec::NetCapData;
 use std::fs;
@@ -45,14 +45,34 @@ fn test_https_tls13_netcap_ssrf_and_concurrent_http_acceptor() {
     let acceptor = ConcurrentHttpAcceptor::spawn(listener, 16, Some(65536));
 
     let server_thread = thread::spawn(move || {
-        for _ in 0..4 {
-            let msg = acceptor
-                .recv_timeout(Duration::from_secs(5))
-                .expect("accept msg");
-            let body = format!("{{\"path\":\"{}\"}}", msg.path);
-            write_http_reply(msg.reply, 200, &body).expect("reply 200");
+        let mut requests = 0;
+        let mut rejected = 0;
+        while requests < 4 {
+            match acceptor
+                .recv_outcome_timeout(Duration::from_secs(5))
+                .expect("acceptor remains connected")
+            {
+                ConcurrentHttpOutcome::Request(msg) => {
+                    let body = format!("{{\"path\":\"{}\"}}", msg.path);
+                    write_http_reply(msg.reply, 200, &body).expect("reply 200");
+                    requests += 1;
+                }
+                ConcurrentHttpOutcome::Rejected(error) => {
+                    assert!(error.contains("Invalid HTTP request"));
+                    rejected += 1;
+                }
+                ConcurrentHttpOutcome::TimedOut => panic!("timed out waiting for HTTP request"),
+            }
         }
+        assert_eq!(rejected, 1, "one malformed client must be isolated");
     });
+
+    // A malformed client must be reported without terminating the receive loop.
+    let mut malformed = std::net::TcpStream::connect(addr).expect("connect malformed client");
+    malformed
+        .write_all(b"NOT A VALID REQUEST\\r\\n\\r\\n")
+        .expect("write malformed request");
+    drop(malformed);
 
     let mut handles = Vec::new();
     for i in 0..4 {
