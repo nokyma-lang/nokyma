@@ -731,8 +731,7 @@ impl ConcurrentHttpAcceptor {
     /// Spawns a background acceptor thread that parses incoming HTTP/1.1 requests
     /// concurrently and enqueues requests and rejected connections onto a bounded channel.
     pub fn spawn(srv: HttpListenerHandle, capacity: usize, max_body_bytes: Option<usize>) -> Self {
-        let (tx, rx) =
-            std::sync::mpsc::sync_channel::<ConcurrentHttpOutcome>(capacity.max(1));
+        let (tx, rx) = std::sync::mpsc::sync_channel::<ConcurrentHttpOutcome>(capacity.max(1));
         std::thread::spawn(move || {
             while let Ok((stream, _)) = srv.0.accept() {
                 let tx_clone = tx.clone();
@@ -750,10 +749,7 @@ impl ConcurrentHttpAcceptor {
 
     /// Receives a request, rejected connection, or timeout as distinct outcomes.
     /// A disconnected acceptor is returned as an infrastructure error.
-    pub fn recv_outcome_timeout(
-        &self,
-        timeout: Duration,
-    ) -> Result<ConcurrentHttpOutcome, String> {
+    pub fn recv_outcome_timeout(&self, timeout: Duration) -> Result<ConcurrentHttpOutcome, String> {
         match self.rx.recv_timeout(timeout) {
             Ok(outcome) => Ok(outcome),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
