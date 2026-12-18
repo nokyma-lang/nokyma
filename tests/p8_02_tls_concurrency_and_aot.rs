@@ -70,7 +70,7 @@ fn test_https_tls13_netcap_ssrf_and_concurrent_http_acceptor() {
     // A malformed client must be reported without terminating the receive loop.
     let mut malformed = std::net::TcpStream::connect(addr).expect("connect malformed client");
     malformed
-        .write_all(b"NOT A VALID REQUEST\\r\\n\\r\\n")
+        .write_all(b"NOT A VALID REQUEST\r\n\r\n")
         .expect("write malformed request");
     drop(malformed);
 
