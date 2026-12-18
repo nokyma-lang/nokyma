@@ -711,36 +711,68 @@ pub fn send_https_request_with_timeout(
     read_http11_response(tls_stream, max_body_bytes)
 }
 
+/// Outcome of receiving work from a concurrent HTTP acceptor.
+pub enum ConcurrentHttpOutcome {
+    /// A syntactically valid request ready for handling.
+    Request(InboundHttpMessage),
+    /// A connection was rejected because its HTTP request could not be parsed.
+    Rejected(String),
+    /// No request or rejected connection arrived before the deadline.
+    TimedOut,
+}
+
 /// Multi-threaded concurrent HTTP/1.1 acceptor preventing head-of-line blocking
 /// while preserving linear `HttpReplyHandle` auto-500-on-Drop guarantees.
 pub struct ConcurrentHttpAcceptor {
-    rx: std::sync::mpsc::Receiver<Result<InboundHttpMessage, String>>,
+    rx: std::sync::mpsc::Receiver<ConcurrentHttpOutcome>,
 }
 
 impl ConcurrentHttpAcceptor {
     /// Spawns a background acceptor thread that parses incoming HTTP/1.1 requests
-    /// concurrently and enqueues them onto a bounded channel (`capacity`).
+    /// concurrently and enqueues requests and rejected connections onto a bounded channel.
     pub fn spawn(srv: HttpListenerHandle, capacity: usize, max_body_bytes: Option<usize>) -> Self {
         let (tx, rx) =
-            std::sync::mpsc::sync_channel::<Result<InboundHttpMessage, String>>(capacity.max(1));
+            std::sync::mpsc::sync_channel::<ConcurrentHttpOutcome>(capacity.max(1));
         std::thread::spawn(move || {
             while let Ok((stream, _)) = srv.0.accept() {
                 let tx_clone = tx.clone();
                 std::thread::spawn(move || {
-                    let result = parse_inbound_stream(stream, max_body_bytes)
-                        .map_err(|error| error.to_string());
-                    let _ = tx_clone.send(result);
+                    let outcome = match parse_inbound_stream(stream, max_body_bytes) {
+                        Ok(message) => ConcurrentHttpOutcome::Request(message),
+                        Err(error) => ConcurrentHttpOutcome::Rejected(error.to_string()),
+                    };
+                    let _ = tx_clone.send(outcome);
                 });
             }
         });
         Self { rx }
     }
 
-    /// Receives the next parsed request, or returns a parser error for a rejected connection.
+    /// Receives a request, rejected connection, or timeout as distinct outcomes.
+    /// A disconnected acceptor is returned as an infrastructure error.
+    pub fn recv_outcome_timeout(
+        &self,
+        timeout: Duration,
+    ) -> Result<ConcurrentHttpOutcome, String> {
+        match self.rx.recv_timeout(timeout) {
+            Ok(outcome) => Ok(outcome),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                Ok(ConcurrentHttpOutcome::TimedOut)
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                Err("Concurrent HTTP acceptor disconnected".to_string())
+            }
+        }
+    }
+
+    /// Compatibility wrapper. Prefer `recv_outcome_timeout` so rejected client
+    /// connections do not need to be treated as acceptor failures.
     pub fn recv_timeout(&self, timeout: Duration) -> Result<InboundHttpMessage, String> {
-        self.rx
-            .recv_timeout(timeout)
-            .map_err(|e| format!("Concurrent HTTP accept timeout: {}", e))?
+        match self.recv_outcome_timeout(timeout)? {
+            ConcurrentHttpOutcome::Request(message) => Ok(message),
+            ConcurrentHttpOutcome::Rejected(error) => Err(error),
+            ConcurrentHttpOutcome::TimedOut => Err("Concurrent HTTP accept timeout".to_string()),
+        }
     }
 }
 
