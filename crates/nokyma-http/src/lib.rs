@@ -2256,7 +2256,7 @@ mod http_request_parser_tests {
     }
 
     #[test]
-    fn terminal_accept_error_is_failure_even_during_shutdown() {
+    fn terminal_accept_error_is_failure_while_interrupted_is_recoverable() {
         let interrupted = std::io::Error::from(std::io::ErrorKind::Interrupted);
         assert!(accept_error_failure(interrupted).is_none());
 
