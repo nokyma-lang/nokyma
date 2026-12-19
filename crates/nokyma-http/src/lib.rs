@@ -11,6 +11,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+/// Cloneable listener capability. While a concurrent acceptor owns the accept loop,
+/// callers must not invoke `accept_http_once` or start another accept consumer on a clone.
 #[derive(Clone)]
 pub struct HttpListenerHandle(pub Arc<TcpListener>);
 
@@ -1451,6 +1453,11 @@ fn spawn_bounded_acceptor(
 }
 
 /// Multi-threaded HTTP/1.1 acceptor with bounded parsing and result queues.
+///
+/// The acceptor requires exclusive ownership of calls to `TcpListener::accept` for
+/// the lifetime of its accept loop. Cloning the listener remains supported for
+/// compatibility and to retain the bound socket, but clones must not be used by
+/// another accept loop or `accept_http_once` concurrently.
 pub struct ConcurrentHttpAcceptor {
     rx: std::sync::mpsc::Receiver<AcceptorOutput>,
     _runtime: AcceptorRuntime,
@@ -2096,6 +2103,18 @@ mod http_request_parser_tests {
     }
 
     #[test]
+    fn partial_ordinary_connection_is_not_blocked_during_wake_detection() {
+        let (client, server) = connected_tcp_pair();
+        client.set_nonblocking(true).unwrap();
+        let started = Instant::now();
+        assert!(!acknowledge_acceptor_wake(server));
+        assert!(
+            started.elapsed() < Duration::from_millis(100),
+            "partial client must not hold the accept loop for a marker read timeout"
+        );
+    }
+
+    #[test]
     fn acceptor_config_enforces_nonzero_bounded_limits() {
         let normalized = HttpAcceptorConfig::new(0, 0, 0).normalized();
         assert_eq!(normalized.parser_workers, 1);
@@ -2256,7 +2275,10 @@ mod http_request_parser_tests {
             None,
         );
 
-        acceptor.request_shutdown().unwrap();
+        // Repeated requests coalesce while the single wake helper is active.
+        for _ in 0..16 {
+            acceptor.request_shutdown().unwrap();
+        }
         assert!(
             acceptor
                 .recv_outcome_timeout(Duration::from_secs(2))
