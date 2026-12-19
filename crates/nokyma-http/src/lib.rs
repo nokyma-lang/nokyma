@@ -1028,10 +1028,10 @@ impl AcceptorRuntime {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 let pending_requests = self
-                        .lifecycle
-                        .shutdown
-                        .as_ref()
-                        .map_or(0, GracefulShutdown::in_flight_count);
+                    .lifecycle
+                    .shutdown
+                    .as_ref()
+                    .map_or(0, GracefulShutdown::in_flight_count);
                 if !state.acceptor_stopped
                     && !state.wake_started
                     && let Some(error) = &state.wake_error
@@ -1055,10 +1055,10 @@ impl AcceptorRuntime {
             state = next;
             if timed_out.timed_out() && (!state.acceptor_stopped || state.pending_parsers > 0) {
                 let pending_requests = self
-                        .lifecycle
-                        .shutdown
-                        .as_ref()
-                        .map_or(0, GracefulShutdown::in_flight_count);
+                    .lifecycle
+                    .shutdown
+                    .as_ref()
+                    .map_or(0, GracefulShutdown::in_flight_count);
                 if !state.acceptor_stopped
                     && !state.wake_started
                     && let Some(error) = &state.wake_error
@@ -1109,10 +1109,10 @@ impl AcceptorRuntime {
                 acceptor_stopped,
                 pending_parsers,
                 pending_requests: self
-                        .lifecycle
-                        .shutdown
-                        .as_ref()
-                        .map_or(0, GracefulShutdown::in_flight_count),
+                    .lifecycle
+                    .shutdown
+                    .as_ref()
+                    .map_or(0, GracefulShutdown::in_flight_count),
             };
         }
 
