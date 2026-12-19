@@ -721,56 +721,335 @@ pub enum ConcurrentHttpOutcome {
     TimedOut,
 }
 
-/// Multi-threaded concurrent HTTP/1.1 acceptor preventing head-of-line blocking
-/// while preserving linear `HttpReplyHandle` auto-500-on-Drop guarantees.
+/// Explicit resource limits for the concurrent HTTP acceptor.
+///
+/// Zero values are normalized to one worker/slot. Parser workers are capped at 64
+/// to prevent accidental unbounded thread creation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HttpAcceptorConfig {
+    pub parser_workers: usize,
+    pub pending_connections: usize,
+    pub ready_messages: usize,
+}
+
+impl HttpAcceptorConfig {
+    pub fn new(
+        parser_workers: usize,
+        pending_connections: usize,
+        ready_messages: usize,
+    ) -> Self {
+        Self {
+            parser_workers,
+            pending_connections,
+            ready_messages,
+        }
+    }
+
+    fn normalized(self) -> Self {
+        Self {
+            parser_workers: self.parser_workers.clamp(1, 64),
+            pending_connections: self.pending_connections.max(1),
+            ready_messages: self.ready_messages.max(1),
+        }
+    }
+
+    fn for_legacy_capacity(capacity: usize) -> Self {
+        let capacity = capacity.max(1);
+        let defaults = Self::default();
+        Self {
+            parser_workers: defaults.parser_workers.min(capacity),
+            pending_connections: capacity,
+            ready_messages: capacity,
+        }
+    }
+}
+
+impl Default for HttpAcceptorConfig {
+    fn default() -> Self {
+        let parser_workers = std::thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(2)
+            .clamp(1, 8);
+        Self {
+            parser_workers,
+            pending_connections: 64,
+            ready_messages: 64,
+        }
+    }
+}
+
+enum AcceptorOutput {
+    Legacy(ConcurrentHttpOutcome),
+    Admitted(AdmittedConcurrentHttpOutcome),
+}
+
+#[derive(Clone)]
+enum AcceptorMode {
+    Legacy,
+    Admitted(GracefulShutdown),
+}
+
+struct AcceptorRuntime {
+    // Kept with the public acceptor so phase 4 can add explicit stop/join without
+    // changing ownership a second time. Dropping JoinHandle does not block.
+    _accept_thread: std::thread::JoinHandle<()>,
+    _parser_threads: Vec<std::thread::JoinHandle<()>>,
+}
+
+fn overloaded_response_body() -> &'static str {
+    r#"{"error":"server_overloaded"}"#
+}
+
+fn reject_overloaded_stream(mut stream: TcpStream) {
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(100)));
+    let body = overloaded_response_body();
+    let response = format!(
+        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let _ = stream
+        .write_all(response.as_bytes())
+        .and_then(|_| stream.flush());
+}
+
+fn reject_overloaded_reply(reply: HttpReplyHandle) {
+    if let Ok(inner) = reply.0.lock()
+        && let Some(stream) = inner.stream.as_ref()
+    {
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(100)));
+    }
+    let _ = write_http_reply(reply, 503, overloaded_response_body());
+}
+
+fn reject_overloaded_output(output: AcceptorOutput) {
+    match output {
+        AcceptorOutput::Legacy(ConcurrentHttpOutcome::Request(message)) => {
+            reject_overloaded_reply(message.reply);
+        }
+        AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::Request(request)) => {
+            let AdmittedInboundHttpMessage { message, _guard } = request;
+            reject_overloaded_reply(message.reply);
+            drop(_guard);
+        }
+        // A rejected connection has already been closed by the parser. Under
+        // result-queue saturation its diagnostic event is best-effort.
+        AcceptorOutput::Legacy(ConcurrentHttpOutcome::Rejected(_))
+        | AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::Rejected(_))
+        | AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::ShuttingDown)
+        | AcceptorOutput::Legacy(ConcurrentHttpOutcome::TimedOut)
+        | AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::TimedOut) => {}
+    }
+}
+
+fn parse_connection(
+    stream: TcpStream,
+    max_body_bytes: Option<usize>,
+    mode: &AcceptorMode,
+) -> AcceptorOutput {
+    match parse_inbound_stream(stream, max_body_bytes) {
+        Err(error) => match mode {
+            AcceptorMode::Legacy => {
+                AcceptorOutput::Legacy(ConcurrentHttpOutcome::Rejected(error.to_string()))
+            }
+            AcceptorMode::Admitted(_) => {
+                AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::Rejected(
+                    error.to_string(),
+                ))
+            }
+        },
+        Ok(message) => match mode {
+            AcceptorMode::Legacy => {
+                AcceptorOutput::Legacy(ConcurrentHttpOutcome::Request(message))
+            }
+            AcceptorMode::Admitted(shutdown) => match shutdown.try_enter_request() {
+                Some(guard) => {
+                    AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::Request(
+                        AdmittedInboundHttpMessage {
+                            message,
+                            _guard: guard,
+                        },
+                    ))
+                }
+                None => {
+                    // Admission is closed. Respond best-effort; the outcome records the
+                    // admission decision, not proof that the peer received the 503.
+                    let _ = write_http_reply(
+                        message.reply,
+                        503,
+                        r#"{"error":"server_shutting_down"}"#,
+                    );
+                    AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::ShuttingDown)
+                }
+            },
+        },
+    }
+}
+
+fn spawn_parser_workers(
+    parser_rx: std::sync::mpsc::Receiver<TcpStream>,
+    output_tx: std::sync::mpsc::SyncSender<AcceptorOutput>,
+    worker_count: usize,
+    max_body_bytes: Option<usize>,
+    mode: AcceptorMode,
+) -> Vec<std::thread::JoinHandle<()>> {
+    let parser_rx = Arc::new(Mutex::new(parser_rx));
+    (0..worker_count)
+        .map(|_| {
+            let parser_rx = Arc::clone(&parser_rx);
+            let output_tx = output_tx.clone();
+            let mode = mode.clone();
+            std::thread::spawn(move || loop {
+                let stream = {
+                    let receiver = parser_rx
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    receiver.recv()
+                };
+                let Ok(stream) = stream else {
+                    break;
+                };
+                let output = parse_connection(stream, max_body_bytes, &mode);
+                match output_tx.try_send(output) {
+                    Ok(()) => {}
+                    Err(std::sync::mpsc::TrySendError::Full(output))
+                    | Err(std::sync::mpsc::TrySendError::Disconnected(output)) => {
+                        reject_overloaded_output(output);
+                    }
+                }
+            })
+        })
+        .collect()
+}
+
+fn spawn_bounded_acceptor(
+    srv: HttpListenerHandle,
+    config: HttpAcceptorConfig,
+    max_body_bytes: Option<usize>,
+    mode: AcceptorMode,
+) -> (std::sync::mpsc::Receiver<AcceptorOutput>, AcceptorRuntime) {
+    let config = config.normalized();
+    let (output_tx, output_rx) =
+        std::sync::mpsc::sync_channel::<AcceptorOutput>(config.ready_messages);
+    let (parser_tx, parser_rx) =
+        std::sync::mpsc::sync_channel::<TcpStream>(config.pending_connections);
+    let parser_threads = spawn_parser_workers(
+        parser_rx,
+        output_tx.clone(),
+        config.parser_workers,
+        max_body_bytes,
+        mode,
+    );
+    drop(output_tx);
+
+    let accept_thread = std::thread::spawn(move || {
+        while let Ok((stream, _)) = srv.0.accept() {
+            match parser_tx.try_send(stream) {
+                Ok(()) => {}
+                Err(std::sync::mpsc::TrySendError::Full(stream)) => {
+                    reject_overloaded_stream(stream);
+                }
+                Err(std::sync::mpsc::TrySendError::Disconnected(stream)) => {
+                    reject_overloaded_stream(stream);
+                    break;
+                }
+            }
+        }
+        // Dropping parser_tx disconnects the bounded work queue. Workers then
+        // finish their current parse and exit instead of remaining blocked on recv.
+    });
+
+    (
+        output_rx,
+        AcceptorRuntime {
+            _accept_thread: accept_thread,
+            _parser_threads: parser_threads,
+        },
+    )
+}
+
+/// Multi-threaded HTTP/1.1 acceptor with bounded parsing and result queues.
 pub struct ConcurrentHttpAcceptor {
-    rx: std::sync::mpsc::Receiver<ConcurrentHttpOutcome>,
+    rx: std::sync::mpsc::Receiver<AcceptorOutput>,
+    _runtime: AcceptorRuntime,
 }
 
 impl ConcurrentHttpAcceptor {
     /// Starts an additive acceptor path that attaches an admission guard before queue publication.
-    /// The legacy `spawn` and receive APIs remain unchanged.
+    /// The legacy receive APIs remain unchanged.
     pub fn spawn_with_shutdown(
         srv: HttpListenerHandle,
         capacity: usize,
         max_body_bytes: Option<usize>,
         shutdown: GracefulShutdown,
     ) -> AdmittedConcurrentHttpAcceptor {
-        AdmittedConcurrentHttpAcceptor::spawn(srv, capacity, max_body_bytes, shutdown)
+        Self::spawn_with_shutdown_config(
+            srv,
+            HttpAcceptorConfig::for_legacy_capacity(capacity),
+            max_body_bytes,
+            shutdown,
+        )
     }
 
-    /// Spawns a background acceptor thread that parses incoming HTTP/1.1 requests
-    /// concurrently and enqueues requests and rejected connections onto a bounded channel.
+    pub fn spawn_with_shutdown_config(
+        srv: HttpListenerHandle,
+        config: HttpAcceptorConfig,
+        max_body_bytes: Option<usize>,
+        shutdown: GracefulShutdown,
+    ) -> AdmittedConcurrentHttpAcceptor {
+        AdmittedConcurrentHttpAcceptor::spawn_with_config(
+            srv,
+            config,
+            max_body_bytes,
+            shutdown,
+        )
+    }
+
+    /// Starts the bounded acceptor with explicit parser, backlog and result-queue limits.
+    pub fn spawn_with_config(
+        srv: HttpListenerHandle,
+        config: HttpAcceptorConfig,
+        max_body_bytes: Option<usize>,
+    ) -> Self {
+        let (rx, runtime) =
+            spawn_bounded_acceptor(srv, config, max_body_bytes, AcceptorMode::Legacy);
+        Self {
+            rx,
+            _runtime: runtime,
+        }
+    }
+
+    /// Compatibility constructor. Capacity bounds both pending connections and ready messages;
+    /// the parser worker count is derived from available parallelism and capped by that capacity.
     pub fn spawn(srv: HttpListenerHandle, capacity: usize, max_body_bytes: Option<usize>) -> Self {
-        let (tx, rx) = std::sync::mpsc::sync_channel::<ConcurrentHttpOutcome>(capacity.max(1));
-        std::thread::spawn(move || {
-            while let Ok((stream, _)) = srv.0.accept() {
-                let tx_clone = tx.clone();
-                std::thread::spawn(move || {
-                    let outcome = match parse_inbound_stream(stream, max_body_bytes) {
-                        Ok(message) => ConcurrentHttpOutcome::Request(message),
-                        Err(error) => ConcurrentHttpOutcome::Rejected(error.to_string()),
-                    };
-                    let _ = tx_clone.send(outcome);
-                });
-            }
-        });
-        Self { rx }
+        Self::spawn_with_config(
+            srv,
+            HttpAcceptorConfig::for_legacy_capacity(capacity),
+            max_body_bytes,
+        )
     }
 
     /// Receives a request, rejected connection, or timeout as distinct outcomes.
     /// A disconnected acceptor is returned as an infrastructure error.
-    pub fn recv_outcome_timeout(&self, timeout: Duration) -> Result<ConcurrentHttpOutcome, String> {
+    pub fn recv_outcome_timeout(
+        &self,
+        timeout: Duration,
+    ) -> Result<ConcurrentHttpOutcome, String> {
         match self.rx.recv_timeout(timeout) {
-            Ok(outcome) => Ok(outcome),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Ok(ConcurrentHttpOutcome::TimedOut),
+            Ok(AcceptorOutput::Legacy(outcome)) => Ok(outcome),
+            Ok(AcceptorOutput::Admitted(_)) => {
+                Err("Unexpected shutdown-aware outcome on legacy HTTP acceptor".to_string())
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                Ok(ConcurrentHttpOutcome::TimedOut)
+            }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 Err("Concurrent HTTP acceptor disconnected".to_string())
             }
         }
     }
 
-    /// Compatibility wrapper. Prefer `recv_outcome_timeout` so rejected client
+    /// Compatibility wrapper. Prefer recv_outcome_timeout so rejected client
     /// connections do not need to be treated as acceptor failures.
     pub fn recv_timeout(&self, timeout: Duration) -> Result<InboundHttpMessage, String> {
         match self.recv_outcome_timeout(timeout)? {
@@ -784,7 +1063,7 @@ impl ConcurrentHttpAcceptor {
 /// A parsed HTTP request together with the admission lease that must live through handling.
 ///
 /// Consumers must keep this wrapper alive until all request handling and response work is
-/// complete. Cloning `message().reply` does not extend the admission lease; dropping this
+/// complete. Cloning message().reply does not extend the admission lease; dropping this
 /// wrapper releases the in-flight count even if a cloned reply handle is retained elsewhere.
 pub struct AdmittedInboundHttpMessage {
     message: InboundHttpMessage,
@@ -808,50 +1087,27 @@ pub enum AdmittedConcurrentHttpOutcome {
 
 /// Separate additive receive surface: legacy consumers never accidentally drop an admission guard.
 pub struct AdmittedConcurrentHttpAcceptor {
-    rx: std::sync::mpsc::Receiver<AdmittedConcurrentHttpOutcome>,
+    rx: std::sync::mpsc::Receiver<AcceptorOutput>,
+    _runtime: AcceptorRuntime,
 }
 
 impl AdmittedConcurrentHttpAcceptor {
-    fn spawn(
+    fn spawn_with_config(
         srv: HttpListenerHandle,
-        capacity: usize,
+        config: HttpAcceptorConfig,
         max_body_bytes: Option<usize>,
         shutdown: GracefulShutdown,
     ) -> Self {
-        let (tx, rx) =
-            std::sync::mpsc::sync_channel::<AdmittedConcurrentHttpOutcome>(capacity.max(1));
-        std::thread::spawn(move || {
-            while let Ok((stream, _)) = srv.0.accept() {
-                let tx_clone = tx.clone();
-                let shutdown = shutdown.clone();
-                std::thread::spawn(move || {
-                    let outcome = match parse_inbound_stream(stream, max_body_bytes) {
-                        Err(error) => AdmittedConcurrentHttpOutcome::Rejected(error.to_string()),
-                        Ok(message) => match shutdown.try_enter_request() {
-                            Some(guard) => {
-                                AdmittedConcurrentHttpOutcome::Request(AdmittedInboundHttpMessage {
-                                    message,
-                                    _guard: guard,
-                                })
-                            }
-                            None => {
-                                // A parsed but non-admitted request is never dispatched to a handler.
-                                // Best effort: the peer may have disconnected after parsing.
-                                // ShuttingDown reports the admission decision, not successful delivery.
-                                let _ = write_http_reply(
-                                    message.reply.clone(),
-                                    503,
-                                    r#"{"error":"server_shutting_down"}"#,
-                                );
-                                AdmittedConcurrentHttpOutcome::ShuttingDown
-                            }
-                        },
-                    };
-                    let _ = tx_clone.send(outcome);
-                });
-            }
-        });
-        Self { rx }
+        let (rx, runtime) = spawn_bounded_acceptor(
+            srv,
+            config,
+            max_body_bytes,
+            AcceptorMode::Admitted(shutdown),
+        );
+        Self {
+            rx,
+            _runtime: runtime,
+        }
     }
 
     pub fn recv_outcome_timeout(
@@ -859,7 +1115,10 @@ impl AdmittedConcurrentHttpAcceptor {
         timeout: Duration,
     ) -> Result<AdmittedConcurrentHttpOutcome, String> {
         match self.rx.recv_timeout(timeout) {
-            Ok(outcome) => Ok(outcome),
+            Ok(AcceptorOutput::Admitted(outcome)) => Ok(outcome),
+            Ok(AcceptorOutput::Legacy(_)) => {
+                Err("Unexpected legacy outcome on shutdown-aware HTTP acceptor".to_string())
+            }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 Ok(AdmittedConcurrentHttpOutcome::TimedOut)
             }
