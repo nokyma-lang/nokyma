@@ -786,23 +786,33 @@ enum AcceptorMode {
     Admitted(GracefulShutdown),
 }
 
+/// Infrastructure phase associated with a failed shutdown operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShutdownStage {
+    /// Request the blocking accept loop to stop.
     StopAcceptor,
+    /// Join the accept-loop thread after it has terminated.
     JoinAcceptor,
+    /// Stop parser workers after closing their input queue.
     StopParsers,
+    /// Join parser workers after they have terminated.
     JoinParsers,
+    /// Drain requests that were admitted before shutdown began.
     DrainRequests,
 }
 
+/// Observable result of stopping an HTTP acceptor and its owned workers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShutdownOutcome {
+    /// Acceptor and parser workers stopped; admitted requests are also drained when tracking is enabled.
     Completed,
+    /// The caller's deadline expired before the reported lifecycle work completed.
     TimedOut {
         acceptor_stopped: bool,
         pending_parsers: usize,
         pending_requests: usize,
     },
+    /// An infrastructure failure occurred; cleanup was attempted where safe.
     Failed {
         stage: ShutdownStage,
         error: String,
@@ -830,7 +840,11 @@ struct AcceptorLifecycle {
 }
 
 impl AcceptorLifecycle {
-    fn new(listener_addr: SocketAddr, parser_workers: usize, shutdown: Option<GracefulShutdown>) -> Self {
+    fn new(
+        listener_addr: SocketAddr,
+        parser_workers: usize,
+        shutdown: Option<GracefulShutdown>,
+    ) -> Self {
         Self {
             state: Mutex::new(AcceptorLifecycleState {
                 stop_requested: false,
@@ -995,7 +1009,8 @@ impl AcceptorRuntime {
         let deadline = Instant::now() + timeout;
         let mut state = recover_shutdown_lock(self.lifecycle.state.lock());
         while !state.acceptor_stopped || state.pending_parsers > 0 {
-            if !state.acceptor_stopped && !state.wake_started
+            if !state.acceptor_stopped
+                && !state.wake_started
                 && let Some(error) = &state.wake_error
             {
                 return ShutdownOutcome::Failed {
@@ -1003,13 +1018,24 @@ impl AcceptorRuntime {
                     error: error.clone(),
                     acceptor_stopped: false,
                     pending_parsers: state.pending_parsers,
-                    pending_requests: self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count),
+                    pending_requests: self
+                        .lifecycle
+                        .shutdown
+                        .as_ref()
+                        .map_or(0, GracefulShutdown::in_flight_count),
                 };
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                let pending_requests = self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count);
-                if !state.acceptor_stopped && !state.wake_started && let Some(error) = &state.wake_error {
+                let pending_requests = self
+                        .lifecycle
+                        .shutdown
+                        .as_ref()
+                        .map_or(0, GracefulShutdown::in_flight_count);
+                if !state.acceptor_stopped
+                    && !state.wake_started
+                    && let Some(error) = &state.wake_error
+                {
                     return ShutdownOutcome::Failed {
                         stage: ShutdownStage::StopAcceptor,
                         error: error.clone(),
@@ -1028,8 +1054,15 @@ impl AcceptorRuntime {
             let (next, timed_out) = recover_shutdown_lock(waited);
             state = next;
             if timed_out.timed_out() && (!state.acceptor_stopped || state.pending_parsers > 0) {
-                let pending_requests = self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count);
-                if !state.acceptor_stopped && !state.wake_started && let Some(error) = &state.wake_error {
+                let pending_requests = self
+                        .lifecycle
+                        .shutdown
+                        .as_ref()
+                        .map_or(0, GracefulShutdown::in_flight_count);
+                if !state.acceptor_stopped
+                    && !state.wake_started
+                    && let Some(error) = &state.wake_error
+                {
                     return ShutdownOutcome::Failed {
                         stage: ShutdownStage::StopAcceptor,
                         error: error.clone(),
@@ -1052,13 +1085,19 @@ impl AcceptorRuntime {
 
         if let Some(handle) = self.accept_thread.take() {
             if handle.join().is_err() && failure.is_none() {
-                failure = Some((ShutdownStage::JoinAcceptor, "HTTP acceptor thread panicked".into()));
+                failure = Some((
+                    ShutdownStage::JoinAcceptor,
+                    "HTTP acceptor thread panicked".into(),
+                ));
                 recover_shutdown_lock(self.lifecycle.state.lock()).failure = failure.clone();
             }
         }
         for handle in self.parser_threads.drain(..) {
             if handle.join().is_err() && failure.is_none() {
-                failure = Some((ShutdownStage::JoinParsers, "HTTP parser worker panicked".into()));
+                failure = Some((
+                    ShutdownStage::JoinParsers,
+                    "HTTP parser worker panicked".into(),
+                ));
                 recover_shutdown_lock(self.lifecycle.state.lock()).failure = failure.clone();
             }
         }
@@ -1069,7 +1108,11 @@ impl AcceptorRuntime {
                 error,
                 acceptor_stopped,
                 pending_parsers,
-                pending_requests: self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count),
+                pending_requests: self
+                        .lifecycle
+                        .shutdown
+                        .as_ref()
+                        .map_or(0, GracefulShutdown::in_flight_count),
             };
         }
 
@@ -1236,7 +1279,10 @@ fn spawn_bounded_acceptor(
         AcceptorMode::Legacy => None,
         AcceptorMode::Admitted(shutdown) => Some(shutdown.clone()),
     };
-    let listener_addr = srv.0.local_addr().expect("bound HTTP listener must have a local address");
+    let listener_addr = srv
+        .0
+        .local_addr()
+        .expect("bound HTTP listener must have a local address");
     let lifecycle = Arc::new(AcceptorLifecycle::new(
         listener_addr,
         config.parser_workers,
@@ -2116,9 +2162,11 @@ mod http_request_parser_tests {
         );
 
         acceptor.request_shutdown().unwrap();
-        assert!(acceptor
-            .recv_outcome_timeout(Duration::from_secs(2))
-            .is_err());
+        assert!(
+            acceptor
+                .recv_outcome_timeout(Duration::from_secs(2))
+                .is_err()
+        );
         assert_eq!(
             acceptor.wait_shutdown(Duration::from_secs(1)),
             ShutdownOutcome::Completed
