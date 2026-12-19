@@ -162,7 +162,7 @@ fn test_in_flight_guard_survives_channel_transfer_and_wakes_drain() {
 }
 
 #[test]
-fn test_graceful_shutdown_uses_absolute_drain_deadline {
+fn test_graceful_shutdown_uses_absolute_drain_deadline() {
     let gs = GracefulShutdown::new();
     let guard = gs.try_enter_request().expect("admission should succeed");
     let expired = std::time::Instant::now() + Duration::from_millis(10);
