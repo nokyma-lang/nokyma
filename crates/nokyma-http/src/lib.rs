@@ -954,7 +954,7 @@ const HTTP_ACCEPTOR_WAKE_MARKER: &[u8] = b"NOKYMA-STOP-ACCEPT";
 fn is_acceptor_wake_connection(mut stream: &TcpStream) -> bool {
     let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
     let mut marker = [0u8; HTTP_ACCEPTOR_WAKE_MARKER.len()];
-    stream.read_exact(&mut marker).is_ok() && marker == HTTP_ACCEPTOR_WAKE_MARKER
+    stream.read_exact(&mut marker).is_ok() && marker.as_slice() == HTTP_ACCEPTOR_WAKE_MARKER
 }
 
 fn wake_address(address: SocketAddr) -> SocketAddr {
