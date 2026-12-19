@@ -782,6 +782,10 @@ impl ConcurrentHttpAcceptor {
 }
 
 /// A parsed HTTP request together with the admission lease that must live through handling.
+///
+/// Consumers must keep this wrapper alive until all request handling and response work is
+/// complete. Cloning `message().reply` does not extend the admission lease; dropping this
+/// wrapper releases the in-flight count even if a cloned reply handle is retained elsewhere.
 pub struct AdmittedInboundHttpMessage {
     message: InboundHttpMessage,
     _guard: InFlightGuard,
@@ -832,6 +836,8 @@ impl AdmittedConcurrentHttpAcceptor {
                             }
                             None => {
                                 // A parsed but non-admitted request is never dispatched to a handler.
+                                // Best effort: the peer may have disconnected after parsing.
+                                // ShuttingDown reports the admission decision, not successful delivery.
                                 let _ = write_http_reply(
                                     message.reply.clone(),
                                     503,
