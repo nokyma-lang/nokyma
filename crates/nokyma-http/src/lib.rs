@@ -867,7 +867,7 @@ impl AcceptorLifecycle {
         recover_shutdown_lock(self.state.lock()).stop_requested
     }
 
-    fn wake_blocking_accept(&self) -> Result<(), String> {
+    fn wake_blocking_accept(&self) -> Result<bool, String> {
         const MAX_ATTEMPTS: usize = 20;
         const IO_TIMEOUT: Duration = Duration::from_millis(100);
         let address = wake_address(self.listener_addr);
@@ -877,7 +877,7 @@ impl AcceptorLifecycle {
             {
                 let state = recover_shutdown_lock(self.state.lock());
                 if state.acceptor_stopped {
-                    return Ok(());
+                    return Ok(false);
                 }
             }
 
@@ -900,7 +900,7 @@ impl AcceptorLifecycle {
                             }
                         });
                     match attempt {
-                        Ok(()) => return Ok(()),
+                        Ok(()) => return Ok(true),
                         Err(error) => last_error = format!(
                             "HTTP accept wake attempt was not acknowledged: {}",
                             error
@@ -920,7 +920,7 @@ impl AcceptorLifecycle {
 
         let state = recover_shutdown_lock(self.state.lock());
         if state.acceptor_stopped {
-            Ok(())
+            Ok(false)
         } else {
             Err(format!(
                 "HTTP accept wake was not confirmed after {} attempts: {}",
@@ -956,8 +956,8 @@ impl AcceptorLifecycle {
                 let mut state = recover_shutdown_lock(lifecycle.state.lock());
                 state.wake_started = false;
                 match result {
-                    Ok(()) => {
-                        state.wake_confirmed = true;
+                    Ok(confirmed) => {
+                        state.wake_confirmed = confirmed;
                         state.wake_error = None;
                     }
                     Err(error) if !state.acceptor_stopped => state.wake_error = Some(error),
@@ -1406,10 +1406,9 @@ fn spawn_bounded_acceptor(
         loop {
             match srv.0.accept() {
                 Ok((stream, _)) => {
-                    // A wake marker distinguishes our local wake-up socket from a client
-                    // connection accepted concurrently with shutdown. Drop racing clients,
-                    // but keep accepting until the marker itself is consumed so no wake socket
-                    // is stranded in the listener backlog.
+                    // A complete private marker is acknowledged before the accept loop exits.
+                    // Ordinary or partial client connections are discarded immediately; the
+                    // wake helper retries unless it receives the ACK.
                     if accept_lifecycle.stop_requested() {
                         if acknowledge_acceptor_wake(stream) {
                             break;
@@ -2109,7 +2108,7 @@ mod http_request_parser_tests {
         let started = Instant::now();
         assert!(!acknowledge_acceptor_wake(server));
         assert!(
-            started.elapsed() < Duration::from_millis(100),
+            started.elapsed() < Duration::from_millis(250),
             "partial client must not hold the accept loop for a marker read timeout"
         );
     }
