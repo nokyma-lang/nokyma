@@ -895,7 +895,10 @@ impl AcceptorLifecycle {
                 let mut state = recover_shutdown_lock(lifecycle.state.lock());
                 state.wake_started = false;
                 match result {
-                    Ok(()) => state.wake_sent = true,
+                    Ok(()) => {
+                        state.wake_sent = true;
+                        state.wake_error = None;
+                    }
                     Err(error) if !state.acceptor_stopped => state.wake_error = Some(error),
                     Err(_) => {}
                 }
@@ -981,10 +984,21 @@ impl AcceptorRuntime {
         let deadline = Instant::now() + timeout;
         let mut state = recover_shutdown_lock(self.lifecycle.state.lock());
         while !state.acceptor_stopped || state.pending_parsers > 0 {
+            if !state.acceptor_stopped && !state.wake_started
+                && let Some(error) = &state.wake_error
+            {
+                return ShutdownOutcome::Failed {
+                    stage: ShutdownStage::StopAcceptor,
+                    error: error.clone(),
+                    acceptor_stopped: false,
+                    pending_parsers: state.pending_parsers,
+                    pending_requests: self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count),
+                };
+            }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 let pending_requests = self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count);
-                if !state.acceptor_stopped && let Some(error) = &state.wake_error {
+                if !state.acceptor_stopped && !state.wake_started && let Some(error) = &state.wake_error {
                     return ShutdownOutcome::Failed {
                         stage: ShutdownStage::StopAcceptor,
                         error: error.clone(),
@@ -1004,7 +1018,7 @@ impl AcceptorRuntime {
             state = next;
             if timed_out.timed_out() && (!state.acceptor_stopped || state.pending_parsers > 0) {
                 let pending_requests = self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count);
-                if !state.acceptor_stopped && let Some(error) = &state.wake_error {
+                if !state.acceptor_stopped && !state.wake_started && let Some(error) = &state.wake_error {
                     return ShutdownOutcome::Failed {
                         stage: ShutdownStage::StopAcceptor,
                         error: error.clone(),
