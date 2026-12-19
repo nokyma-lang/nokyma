@@ -865,8 +865,10 @@ impl AcceptorLifecycle {
 
         let address = wake_address(self.listener_addr);
         match TcpStream::connect_timeout(&address, Duration::from_millis(300)) {
-            Ok(stream) => {
-                drop(stream);
+            Ok(mut stream) => {
+                stream
+                    .write_all(HTTP_ACCEPTOR_WAKE_MARKER)
+                    .map_err(|error| format!("could not write HTTP accept wake marker: {}", error))?;
                 Ok(())
             }
             Err(error) => {
@@ -894,6 +896,14 @@ impl AcceptorLifecycle {
         state.pending_parsers = state.pending_parsers.saturating_sub(1);
         self.changed.notify_all();
     }
+}
+
+const HTTP_ACCEPTOR_WAKE_MARKER: &[u8] = b"NOKYMA-STOP-ACCEPT";
+
+fn is_acceptor_wake_connection(mut stream: &TcpStream) -> bool {
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+    let mut marker = [0u8; HTTP_ACCEPTOR_WAKE_MARKER.len()];
+    stream.read_exact(&mut marker).is_ok() && marker == HTTP_ACCEPTOR_WAKE_MARKER
 }
 
 fn wake_address(address: SocketAddr) -> SocketAddr {
@@ -973,7 +983,13 @@ impl AcceptorRuntime {
             }
         }
 
-        if let Some(error) = wake_error.or(failure) {
+        if let Some(error) = failure.or_else(|| {
+            if acceptor_stopped {
+                None
+            } else {
+                wake_error
+            }
+        }) {
             return ShutdownOutcome::Failed {
                 stage: ShutdownStage::StopAcceptor,
                 error,
@@ -1168,11 +1184,17 @@ fn spawn_bounded_acceptor(
         loop {
             match srv.0.accept() {
                 Ok((stream, _)) => {
-                    // The local TCP connection is only a wake-up mechanism. Once shutdown
-                    // has been requested, this socket (or a racing client socket) is dropped.
+                    // A wake marker distinguishes our local wake-up socket from a client
+                    // connection accepted concurrently with shutdown. Drop racing clients,
+                    // but keep accepting until the marker itself is consumed so no wake socket
+                    // is stranded in the listener backlog.
                     if accept_lifecycle.stop_requested() {
+                        if is_acceptor_wake_connection(&stream) {
+                            drop(stream);
+                            break;
+                        }
                         drop(stream);
-                        break;
+                        continue;
                     }
                     match parser_tx.try_send(stream) {
                         Ok(()) => {}
@@ -1930,6 +1952,68 @@ mod http_request_parser_tests {
         client.read_to_string(&mut response).unwrap();
         assert!(response.starts_with("HTTP/1.1 503 Service Unavailable"));
         assert_eq!(shutdown.in_flight_count(), 0);
+    }
+
+    #[test]
+    fn wake_address_preserves_ipv4_and_ipv6_bind_semantics() {
+        let v4_any: SocketAddr = "0.0.0.0:43210".parse().unwrap();
+        assert_eq!(wake_address(v4_any), "127.0.0.1:43210".parse().unwrap());
+
+        let v4_specific: SocketAddr = "192.0.2.10:43210".parse().unwrap();
+        assert_eq!(wake_address(v4_specific), v4_specific);
+
+        let v6_any: SocketAddr = "[::]:43210".parse().unwrap();
+        assert_eq!(wake_address(v6_any), "[::1]:43210".parse().unwrap());
+
+        let v6_specific: SocketAddr = "[2001:db8::1]:43210".parse().unwrap();
+        assert_eq!(wake_address(v6_specific), v6_specific);
+    }
+
+    #[test]
+    fn shutdown_wakes_acceptor_and_joins_workers_with_listener_clone_retained() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = HttpListenerHandle(Arc::new(listener));
+        let retained_clone = server.clone();
+        let mut acceptor = ConcurrentHttpAcceptor::spawn_with_config(
+            server,
+            HttpAcceptorConfig::new(2, 2, 2),
+            None,
+        );
+
+        assert_eq!(
+            acceptor.shutdown(Duration::from_secs(2)),
+            ShutdownOutcome::Completed
+        );
+        // Stopping the accept loop is not equivalent to releasing the socket:
+        // the public listener clone deliberately keeps the port bound.
+        assert!(TcpListener::bind(address).is_err());
+        drop(retained_clone);
+        assert!(TcpListener::bind(address).is_ok());
+    }
+
+    #[test]
+    fn admitted_shutdown_waits_for_request_guards_after_stopping_acceptor() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = HttpListenerHandle(Arc::new(listener));
+        let shutdown = GracefulShutdown::new();
+        let guard = shutdown.try_enter_request().unwrap();
+        let mut acceptor = ConcurrentHttpAcceptor::spawn_with_shutdown_config(
+            server,
+            HttpAcceptorConfig::new(1, 1, 1),
+            None,
+            shutdown,
+        );
+
+        assert!(matches!(
+            acceptor.shutdown(Duration::from_millis(30)),
+            ShutdownOutcome::TimedOut {
+                acceptor_stopped: true,
+                pending_parsers: 0,
+                pending_requests: 1,
+            }
+        ));
+        drop(guard);
     }
 
     #[test]
