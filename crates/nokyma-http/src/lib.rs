@@ -1083,14 +1083,15 @@ impl AcceptorRuntime {
         let mut failure = state.failure.clone();
         drop(state);
 
-        if let Some(handle) = self.accept_thread.take() {
-            if handle.join().is_err() && failure.is_none() {
-                failure = Some((
-                    ShutdownStage::JoinAcceptor,
-                    "HTTP acceptor thread panicked".into(),
-                ));
-                recover_shutdown_lock(self.lifecycle.state.lock()).failure = failure.clone();
-            }
+        if let Some(handle) = self.accept_thread.take()
+            && handle.join().is_err()
+            && failure.is_none()
+        {
+            failure = Some((
+                ShutdownStage::JoinAcceptor,
+                "HTTP acceptor thread panicked".into(),
+            ));
+            recover_shutdown_lock(self.lifecycle.state.lock()).failure = failure.clone();
         }
         for handle in self.parser_threads.drain(..) {
             if handle.join().is_err() && failure.is_none() {
