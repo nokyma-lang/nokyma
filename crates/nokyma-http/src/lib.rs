@@ -307,6 +307,7 @@ pub fn write_http_reply(reply: HttpReplyHandle, status: i64, body: &str) -> Resu
         409 => "Conflict",
         422 => "Unprocessable Entity",
         500 => "Internal Server Error",
+        503 => "Service Unavailable",
         _ => "Response",
     };
     let wire = format!(
@@ -1579,6 +1580,115 @@ mod http_request_parser_tests {
         assert_eq!(request.method, "GET");
         assert_eq!(request.path, "/health");
         assert!(request.body.is_empty());
+    }
+
+    fn connected_tcp_pair() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        (client, server)
+    }
+
+    #[test]
+    fn acceptor_config_enforces_nonzero_bounded_limits() {
+        let normalized = HttpAcceptorConfig::new(0, 0, 0).normalized();
+        assert_eq!(normalized.parser_workers, 1);
+        assert_eq!(normalized.pending_connections, 1);
+        assert_eq!(normalized.ready_messages, 1);
+
+        let capped = HttpAcceptorConfig::new(usize::MAX, 2, 3).normalized();
+        assert_eq!(capped.parser_workers, 64);
+        assert_eq!(capped.pending_connections, 2);
+        assert_eq!(capped.ready_messages, 3);
+    }
+
+    #[test]
+    fn parser_pool_uses_only_the_configured_number_of_workers() {
+        let (parser_tx, parser_rx) = std::sync::mpsc::sync_channel(1);
+        let (output_tx, output_rx) = std::sync::mpsc::sync_channel(1);
+        let workers = spawn_parser_workers(
+            parser_rx,
+            output_tx,
+            3,
+            None,
+            AcceptorMode::Legacy,
+        );
+        assert_eq!(workers.len(), 3);
+        drop(parser_tx);
+        for worker in workers {
+            worker.join().expect("parser worker should stop on queue disconnect");
+        }
+        assert!(output_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn full_pending_connection_queue_rejects_socket_with_503() {
+        let (pending_tx, pending_rx) = std::sync::mpsc::sync_channel(1);
+        let (_first_client, first_server) = connected_tcp_pair();
+        pending_tx.send(first_server).unwrap();
+
+        let (mut overloaded_client, overloaded_server) = connected_tcp_pair();
+        overloaded_client
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        match pending_tx.try_send(overloaded_server) {
+            Err(std::sync::mpsc::TrySendError::Full(stream)) => {
+                reject_overloaded_stream(stream);
+            }
+            other => panic!("expected full pending queue, got {}", match other {
+                Ok(()) => "success",
+                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => "disconnected",
+                Err(std::sync::mpsc::TrySendError::Full(_)) => "full",
+            }),
+        }
+
+        let mut response = String::new();
+        overloaded_client.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 503 Service Unavailable"));
+        drop(pending_rx);
+    }
+
+    #[test]
+    fn full_ready_queue_rejects_request_and_releases_admission_guard() {
+        let (mut client, server) = connected_tcp_pair();
+        client
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        let reply = HttpReplyHandle(Arc::new(Mutex::new(HttpReplyInner {
+            stream: Some(server),
+        })));
+        let shutdown = GracefulShutdown::new();
+        let guard = shutdown.try_enter_request().expect("request admitted");
+        let request = AdmittedInboundHttpMessage {
+            message: InboundHttpMessage {
+                method: "GET".to_string(),
+                path: "/overloaded".to_string(),
+                token: String::new(),
+                accept_language: String::new(),
+                body: String::new(),
+                reply,
+            },
+            _guard: guard,
+        };
+        let (output_tx, _output_rx) = std::sync::mpsc::sync_channel(1);
+        output_tx
+            .try_send(AcceptorOutput::Legacy(ConcurrentHttpOutcome::Rejected(
+                "queue filler".to_string(),
+            )))
+            .unwrap();
+        match output_tx.try_send(AcceptorOutput::Admitted(
+            AdmittedConcurrentHttpOutcome::Request(request),
+        )) {
+            Err(std::sync::mpsc::TrySendError::Full(output)) => {
+                reject_overloaded_output(output);
+            }
+            _ => panic!("expected the ready-message queue to be full"),
+        }
+
+        let mut response = String::new();
+        client.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 503 Service Unavailable"));
+        assert_eq!(shutdown.in_flight_count(), 0);
     }
 
     #[test]
