@@ -938,6 +938,17 @@ impl AcceptorLifecycle {
     }
 }
 
+struct AcceptorExit {
+    lifecycle: Arc<AcceptorLifecycle>,
+    failure: Option<String>,
+}
+
+impl Drop for AcceptorExit {
+    fn drop(&mut self) {
+        self.lifecycle.acceptor_stopped(self.failure.take());
+    }
+}
+
 const HTTP_ACCEPTOR_WAKE_MARKER: &[u8] = b"NOKYMA-STOP-ACCEPT";
 
 fn is_acceptor_wake_connection(mut stream: &TcpStream) -> bool {
@@ -1243,6 +1254,10 @@ fn spawn_bounded_acceptor(
 
     let accept_lifecycle = Arc::clone(&lifecycle);
     let accept_thread = std::thread::spawn(move || {
+        let mut exit = AcceptorExit {
+            lifecycle: Arc::clone(&accept_lifecycle),
+            failure: None,
+        };
         let mut failure = None;
         loop {
             match srv.0.accept() {
@@ -1281,7 +1296,7 @@ fn spawn_bounded_acceptor(
         // Dropping parser_tx disconnects the bounded work queue; workers finish their
         // active parse and then report their termination through the lifecycle condition.
         drop(parser_tx);
-        accept_lifecycle.acceptor_stopped(failure);
+        exit.failure = failure;
     });
 
     (
