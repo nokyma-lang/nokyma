@@ -734,11 +734,7 @@ pub struct HttpAcceptorConfig {
 }
 
 impl HttpAcceptorConfig {
-    pub fn new(
-        parser_workers: usize,
-        pending_connections: usize,
-        ready_messages: usize,
-    ) -> Self {
+    pub fn new(parser_workers: usize, pending_connections: usize, ready_messages: usize) -> Self {
         Self {
             parser_workers,
             pending_connections,
@@ -854,32 +850,23 @@ fn parse_connection(
                 AcceptorOutput::Legacy(ConcurrentHttpOutcome::Rejected(error.to_string()))
             }
             AcceptorMode::Admitted(_) => {
-                AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::Rejected(
-                    error.to_string(),
-                ))
+                AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::Rejected(error.to_string()))
             }
         },
         Ok(message) => match mode {
-            AcceptorMode::Legacy => {
-                AcceptorOutput::Legacy(ConcurrentHttpOutcome::Request(message))
-            }
+            AcceptorMode::Legacy => AcceptorOutput::Legacy(ConcurrentHttpOutcome::Request(message)),
             AcceptorMode::Admitted(shutdown) => match shutdown.try_enter_request() {
-                Some(guard) => {
-                    AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::Request(
-                        AdmittedInboundHttpMessage {
-                            message,
-                            _guard: guard,
-                        },
-                    ))
-                }
+                Some(guard) => AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::Request(
+                    AdmittedInboundHttpMessage {
+                        message,
+                        _guard: guard,
+                    },
+                )),
                 None => {
                     // Admission is closed. Respond best-effort; the outcome records the
                     // admission decision, not proof that the peer received the 503.
-                    let _ = write_http_reply(
-                        message.reply,
-                        503,
-                        r#"{"error":"server_shutting_down"}"#,
-                    );
+                    let _ =
+                        write_http_reply(message.reply, 503, r#"{"error":"server_shutting_down"}"#);
                     AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::ShuttingDown)
                 }
             },
@@ -900,22 +887,24 @@ fn spawn_parser_workers(
             let parser_rx = Arc::clone(&parser_rx);
             let output_tx = output_tx.clone();
             let mode = mode.clone();
-            std::thread::spawn(move || loop {
-                let stream = {
-                    let receiver = parser_rx
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    receiver.recv()
-                };
-                let Ok(stream) = stream else {
-                    break;
-                };
-                let output = parse_connection(stream, max_body_bytes, &mode);
-                match output_tx.try_send(output) {
-                    Ok(()) => {}
-                    Err(std::sync::mpsc::TrySendError::Full(output))
-                    | Err(std::sync::mpsc::TrySendError::Disconnected(output)) => {
-                        reject_overloaded_output(output);
+            std::thread::spawn(move || {
+                loop {
+                    let stream = {
+                        let receiver = parser_rx
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        receiver.recv()
+                    };
+                    let Ok(stream) = stream else {
+                        break;
+                    };
+                    let output = parse_connection(stream, max_body_bytes, &mode);
+                    match output_tx.try_send(output) {
+                        Ok(()) => {}
+                        Err(std::sync::mpsc::TrySendError::Full(output))
+                        | Err(std::sync::mpsc::TrySendError::Disconnected(output)) => {
+                            reject_overloaded_output(output);
+                        }
                     }
                 }
             })
@@ -998,12 +987,7 @@ impl ConcurrentHttpAcceptor {
         max_body_bytes: Option<usize>,
         shutdown: GracefulShutdown,
     ) -> AdmittedConcurrentHttpAcceptor {
-        AdmittedConcurrentHttpAcceptor::spawn_with_config(
-            srv,
-            config,
-            max_body_bytes,
-            shutdown,
-        )
+        AdmittedConcurrentHttpAcceptor::spawn_with_config(srv, config, max_body_bytes, shutdown)
     }
 
     /// Starts the bounded acceptor with explicit parser, backlog and result-queue limits.
@@ -1032,18 +1016,13 @@ impl ConcurrentHttpAcceptor {
 
     /// Receives a request, rejected connection, or timeout as distinct outcomes.
     /// A disconnected acceptor is returned as an infrastructure error.
-    pub fn recv_outcome_timeout(
-        &self,
-        timeout: Duration,
-    ) -> Result<ConcurrentHttpOutcome, String> {
+    pub fn recv_outcome_timeout(&self, timeout: Duration) -> Result<ConcurrentHttpOutcome, String> {
         match self.rx.recv_timeout(timeout) {
             Ok(AcceptorOutput::Legacy(outcome)) => Ok(outcome),
             Ok(AcceptorOutput::Admitted(_)) => {
                 Err("Unexpected shutdown-aware outcome on legacy HTTP acceptor".to_string())
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                Ok(ConcurrentHttpOutcome::TimedOut)
-            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Ok(ConcurrentHttpOutcome::TimedOut),
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 Err("Concurrent HTTP acceptor disconnected".to_string())
             }
@@ -1606,17 +1585,13 @@ mod http_request_parser_tests {
     fn parser_pool_uses_only_the_configured_number_of_workers() {
         let (parser_tx, parser_rx) = std::sync::mpsc::sync_channel(1);
         let (output_tx, output_rx) = std::sync::mpsc::sync_channel(1);
-        let workers = spawn_parser_workers(
-            parser_rx,
-            output_tx,
-            3,
-            None,
-            AcceptorMode::Legacy,
-        );
+        let workers = spawn_parser_workers(parser_rx, output_tx, 3, None, AcceptorMode::Legacy);
         assert_eq!(workers.len(), 3);
         drop(parser_tx);
         for worker in workers {
-            worker.join().expect("parser worker should stop on queue disconnect");
+            worker
+                .join()
+                .expect("parser worker should stop on queue disconnect");
         }
         assert!(output_rx.try_recv().is_err());
     }
@@ -1635,11 +1610,14 @@ mod http_request_parser_tests {
             Err(std::sync::mpsc::TrySendError::Full(stream)) => {
                 reject_overloaded_stream(stream);
             }
-            other => panic!("expected full pending queue, got {}", match other {
-                Ok(()) => "success",
-                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => "disconnected",
-                Err(std::sync::mpsc::TrySendError::Full(_)) => "full",
-            }),
+            other => panic!(
+                "expected full pending queue, got {}",
+                match other {
+                    Ok(()) => "success",
+                    Err(std::sync::mpsc::TrySendError::Disconnected(_)) => "disconnected",
+                    Err(std::sync::mpsc::TrySendError::Full(_)) => "full",
+                }
+            ),
         }
 
         let mut response = String::new();
