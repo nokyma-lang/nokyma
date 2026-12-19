@@ -1326,7 +1326,9 @@ impl ConcurrentHttpAcceptor {
         self._runtime.wait_shutdown(timeout, None)
     }
 
-    /// Convenience operation. A separate consumer must keep draining the queue while this waits.
+    /// Convenience operation for an already-drained queue. If requests may still be queued,
+    /// call request_shutdown, keep receiving/handling until the receiver disconnects, then call
+    /// wait_shutdown so this thread remains able to release request guards.
     pub fn shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
         self._runtime.shutdown(timeout)
     }
