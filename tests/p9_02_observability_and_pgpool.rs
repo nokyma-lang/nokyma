@@ -170,3 +170,36 @@ fn test_graceful_shutdown_uses_absolute_drain_deadline() {
     drop(guard);
     assert!(gs.wait_drained_until(std::time::Instant::now() + Duration::from_secs(1)));
 }
+
+#[test]
+fn test_graceful_shutdown_admission_order_and_failed_queue_send_release_guard() {
+    // Admission wins: a request admitted before trigger remains in-flight until its guard drops.
+    let admitted_first = GracefulShutdown::new();
+    let guard = admitted_first
+        .try_enter_request()
+        .expect("admission before shutdown should succeed");
+    admitted_first.trigger();
+    assert_eq!(admitted_first.in_flight_count(), 1);
+    assert!(admitted_first.try_enter_request().is_none());
+    drop(guard);
+    assert!(admitted_first.wait_drained(Duration::from_secs(1)));
+
+    // Shutdown wins: no guard is created and the counter remains unchanged.
+    let shutdown_first = GracefulShutdown::new();
+    shutdown_first.trigger();
+    assert!(shutdown_first.try_enter_request().is_none());
+    assert_eq!(shutdown_first.in_flight_count(), 0);
+
+    // If queue publication fails, dropping the SendError must drop the moved guard.
+    let failed_send = GracefulShutdown::new();
+    let guard = failed_send
+        .try_enter_request()
+        .expect("admission should succeed before queue failure");
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    drop(rx);
+    let send_error = tx.send(guard);
+    assert!(send_error.is_err());
+    drop(send_error);
+    assert_eq!(failed_send.in_flight_count(), 0);
+    assert!(failed_send.wait_drained(Duration::from_secs(1)));
+}
