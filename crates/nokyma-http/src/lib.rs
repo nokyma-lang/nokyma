@@ -910,7 +910,7 @@ impl AcceptorLifecycle {
                 Err(error) => {
                     let state = recover_shutdown_lock(self.state.lock());
                     if state.acceptor_stopped {
-                        return Ok(());
+                        return Ok(false);
                     }
                     last_error = format!("could not connect HTTP accept wake socket: {}", error);
                 }
