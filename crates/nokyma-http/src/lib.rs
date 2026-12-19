@@ -871,14 +871,10 @@ impl AcceptorLifecycle {
         const MAX_ATTEMPTS: usize = 20;
         const IO_TIMEOUT: Duration = Duration::from_millis(100);
         let address = wake_address(self.listener_addr);
-        let mut last_error = String::from("HTTP accept wake was not acknowledged");
 
-        for _ in 0..MAX_ATTEMPTS {
-            {
-                let state = recover_shutdown_lock(self.state.lock());
-                if state.acceptor_stopped {
-                    return Ok(false);
-                }
+        retry_wake_attempts(MAX_ATTEMPTS, Duration::from_millis(20), || {
+            if recover_shutdown_lock(self.state.lock()).acceptor_stopped {
+                return WakeAttempt::AcceptorStopped;
             }
 
             match TcpStream::connect_timeout(&address, IO_TIMEOUT) {
@@ -900,33 +896,25 @@ impl AcceptorLifecycle {
                             }
                         });
                     match attempt {
-                        Ok(()) => return Ok(true),
-                        Err(error) => last_error = format!(
+                        Ok(()) => WakeAttempt::Confirmed,
+                        Err(error) => WakeAttempt::Retry(format!(
                             "HTTP accept wake attempt was not acknowledged: {}",
                             error
-                        ),
+                        )),
                     }
                 }
                 Err(error) => {
-                    let state = recover_shutdown_lock(self.state.lock());
-                    if state.acceptor_stopped {
-                        return Ok(false);
+                    if recover_shutdown_lock(self.state.lock()).acceptor_stopped {
+                        WakeAttempt::AcceptorStopped
+                    } else {
+                        WakeAttempt::Retry(format!(
+                            "could not connect HTTP accept wake socket: {}",
+                            error
+                        ))
                     }
-                    last_error = format!("could not connect HTTP accept wake socket: {}", error);
                 }
             }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-
-        let state = recover_shutdown_lock(self.state.lock());
-        if state.acceptor_stopped {
-            Ok(false)
-        } else {
-            Err(format!(
-                "HTTP accept wake was not confirmed after {} attempts: {}",
-                MAX_ATTEMPTS, last_error
-            ))
-        }
+        })
     }
 
     fn request_stop(self: &Arc<Self>) -> Result<(), String> {
@@ -1016,6 +1004,37 @@ fn accept_error_failure(error: std::io::Error) -> Option<String> {
     } else {
         Some(format!("HTTP accept failed: {}", error))
     }
+}
+
+enum WakeAttempt {
+    Confirmed,
+    AcceptorStopped,
+    Retry(String),
+}
+
+fn retry_wake_attempts<F>(
+    max_attempts: usize,
+    retry_delay: Duration,
+    mut attempt: F,
+) -> Result<bool, String>
+where
+    F: FnMut() -> WakeAttempt,
+{
+    let mut last_error = String::from("HTTP accept wake was not acknowledged");
+    for attempt_index in 0..max_attempts {
+        match attempt() {
+            WakeAttempt::Confirmed => return Ok(true),
+            WakeAttempt::AcceptorStopped => return Ok(false),
+            WakeAttempt::Retry(error) => last_error = error,
+        }
+        if attempt_index + 1 < max_attempts {
+            std::thread::sleep(retry_delay);
+        }
+    }
+    Err(format!(
+        "HTTP accept wake was not confirmed after {} attempts: {}",
+        max_attempts, last_error
+    ))
 }
 
 const HTTP_ACCEPTOR_WAKE_MARKER: &[u8] = b"NOKYMA-STOP-ACCEPT";
@@ -2099,6 +2118,36 @@ mod http_request_parser_tests {
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (server, _) = listener.accept().unwrap();
         (client, server)
+    }
+
+    #[test]
+    fn wake_retries_after_an_ordinary_connection_wins_the_accept_race() {
+        let mut attempts = 0;
+        let confirmed = retry_wake_attempts(3, Duration::ZERO, || {
+            attempts += 1;
+            if attempts == 1 {
+                WakeAttempt::Retry("ordinary connection was accepted first".into())
+            } else {
+                WakeAttempt::Confirmed
+            }
+        });
+        assert_eq!(confirmed, Ok(true));
+        assert_eq!(attempts, 2);
+    }
+
+    #[test]
+    fn wake_retry_stops_without_false_confirmation_when_acceptor_exits() {
+        let mut attempts = 0;
+        let confirmed = retry_wake_attempts(3, Duration::ZERO, || {
+            attempts += 1;
+            if attempts == 1 {
+                WakeAttempt::Retry("acknowledgement was lost".into())
+            } else {
+                WakeAttempt::AcceptorStopped
+            }
+        });
+        assert_eq!(confirmed, Ok(false));
+        assert_eq!(attempts, 2);
     }
 
     #[test]
