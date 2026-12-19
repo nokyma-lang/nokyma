@@ -1870,7 +1870,19 @@ mod http_request_parser_tests {
     fn parser_pool_uses_only_the_configured_number_of_workers() {
         let (parser_tx, parser_rx) = std::sync::mpsc::sync_channel(1);
         let (output_tx, output_rx) = std::sync::mpsc::sync_channel(1);
-        let workers = spawn_parser_workers(parser_rx, output_tx, 3, None, AcceptorMode::Legacy);
+        let lifecycle = Arc::new(AcceptorLifecycle::new(
+            "127.0.0.1:0".parse().unwrap(),
+            3,
+            None,
+        ));
+        let workers = spawn_parser_workers(
+            parser_rx,
+            output_tx,
+            3,
+            None,
+            AcceptorMode::Legacy,
+            lifecycle,
+        );
         assert_eq!(workers.len(), 3);
         drop(parser_tx);
         for worker in workers {
@@ -1990,6 +2002,24 @@ mod http_request_parser_tests {
         assert!(TcpListener::bind(address).is_err());
         drop(retained_clone);
         assert!(TcpListener::bind(address).is_ok());
+    }
+
+    #[test]
+    fn shutdown_wakes_ipv6_acceptor_when_loopback_is_available() {
+        let listener = match TcpListener::bind("[::1]:0") {
+            Ok(listener) => listener,
+            Err(_) => return, // IPv6 loopback is not enabled on every CI runner.
+        };
+        let server = HttpListenerHandle(Arc::new(listener));
+        let mut acceptor = ConcurrentHttpAcceptor::spawn_with_config(
+            server,
+            HttpAcceptorConfig::new(1, 1, 1),
+            None,
+        );
+        assert_eq!(
+            acceptor.shutdown(Duration::from_secs(2)),
+            ShutdownOutcome::Completed
+        );
     }
 
     #[test]
