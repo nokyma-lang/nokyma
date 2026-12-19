@@ -931,9 +931,17 @@ struct AcceptorRuntime {
 }
 
 impl AcceptorRuntime {
+    fn request_shutdown(&self) -> Result<(), String> {
+        self.lifecycle.request_stop()
+    }
+
     fn shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
-        let deadline = Instant::now() + timeout;
         let wake_error = self.lifecycle.request_stop().err();
+        self.wait_shutdown(timeout, wake_error)
+    }
+
+    fn wait_shutdown(&mut self, timeout: Duration, wake_error: Option<String>) -> ShutdownOutcome {
+        let deadline = Instant::now() + timeout;
         let mut state = recover_shutdown_lock(self.lifecycle.state.lock());
         while !state.acceptor_stopped || state.pending_parsers > 0 {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -1287,8 +1295,18 @@ impl ConcurrentHttpAcceptor {
         )
     }
 
-    /// Requests stop, waits for acceptor and parser termination, then drains admitted requests.
-    /// The consumer must continue receiving queued requests while this method waits.
+    /// Signals shutdown without blocking. Continue receiving queued messages and finish handling
+    /// them before calling wait_shutdown; this keeps the consumer free to drain the queue.
+    pub fn request_shutdown(&self) -> Result<(), String> {
+        self._runtime.request_shutdown()
+    }
+
+    /// Waits for acceptor/parser termination and, on the admitted path, request-guard drain.
+    pub fn wait_shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
+        self._runtime.wait_shutdown(timeout, None)
+    }
+
+    /// Convenience operation. A separate consumer must keep draining the queue while this waits.
     pub fn shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
         self._runtime.shutdown(timeout)
     }
@@ -1369,8 +1387,17 @@ impl AdmittedConcurrentHttpAcceptor {
         }
     }
 
-    /// Stops accepting, joins parser workers, and waits for every admitted request guard.
-    /// Keep a consumer active on another thread while calling this method.
+    /// Signals shutdown without blocking. Keep receiving queued requests and release their guards.
+    pub fn request_shutdown(&self) -> Result<(), String> {
+        self._runtime.request_shutdown()
+    }
+
+    /// Waits for acceptor/parser termination and for every admitted request guard to be released.
+    pub fn wait_shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
+        self._runtime.wait_shutdown(timeout, None)
+    }
+
+    /// Convenience operation. A separate consumer must keep draining the queue while this waits.
     pub fn shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
         self._runtime.shutdown(timeout)
     }
