@@ -7,9 +7,9 @@ pub mod tls13_zerodep;
 
 use nokyma_sec::NetCapData;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone)]
 pub struct HttpListenerHandle(pub Arc<TcpListener>);
@@ -786,11 +786,221 @@ enum AcceptorMode {
     Admitted(GracefulShutdown),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShutdownStage {
+    StopAcceptor,
+    JoinAcceptor,
+    StopParsers,
+    JoinParsers,
+    DrainRequests,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShutdownOutcome {
+    Completed,
+    TimedOut {
+        acceptor_stopped: bool,
+        pending_parsers: usize,
+        pending_requests: usize,
+    },
+    Failed {
+        stage: ShutdownStage,
+        error: String,
+        acceptor_stopped: bool,
+        pending_parsers: usize,
+        pending_requests: usize,
+    },
+}
+
+struct AcceptorLifecycleState {
+    stop_requested: bool,
+    acceptor_stopped: bool,
+    pending_parsers: usize,
+    failure: Option<String>,
+}
+
+struct AcceptorLifecycle {
+    state: Mutex<AcceptorLifecycleState>,
+    changed: Condvar,
+    listener_addr: SocketAddr,
+    shutdown: Option<GracefulShutdown>,
+}
+
+impl AcceptorLifecycle {
+    fn new(listener_addr: SocketAddr, parser_workers: usize, shutdown: Option<GracefulShutdown>) -> Self {
+        Self {
+            state: Mutex::new(AcceptorLifecycleState {
+                stop_requested: false,
+                acceptor_stopped: false,
+                pending_parsers: parser_workers,
+                failure: None,
+            }),
+            changed: Condvar::new(),
+            listener_addr,
+            shutdown,
+        }
+    }
+
+    fn stop_requested(&self) -> bool {
+        recover_shutdown_lock(self.state.lock()).stop_requested
+    }
+
+    fn request_stop(&self) -> Result<(), String> {
+        if let Some(shutdown) = &self.shutdown {
+            shutdown.trigger();
+        }
+        let should_wake = {
+            let mut state = recover_shutdown_lock(self.state.lock());
+            if state.stop_requested || state.acceptor_stopped {
+                false
+            } else {
+                state.stop_requested = true;
+                self.changed.notify_all();
+                true
+            }
+        };
+        if !should_wake {
+            return Ok(());
+        }
+
+        let address = wake_address(self.listener_addr);
+        match TcpStream::connect_timeout(&address, Duration::from_millis(300)) {
+            Ok(stream) => {
+                drop(stream);
+                Ok(())
+            }
+            Err(error) => {
+                let state = recover_shutdown_lock(self.state.lock());
+                if state.acceptor_stopped {
+                    Ok(())
+                } else {
+                    Err(format!("could not wake blocking HTTP accept: {}", error))
+                }
+            }
+        }
+    }
+
+    fn acceptor_stopped(&self, failure: Option<String>) {
+        let mut state = recover_shutdown_lock(self.state.lock());
+        if state.failure.is_none() {
+            state.failure = failure;
+        }
+        state.acceptor_stopped = true;
+        self.changed.notify_all();
+    }
+
+    fn parser_stopped(&self) {
+        let mut state = recover_shutdown_lock(self.state.lock());
+        state.pending_parsers = state.pending_parsers.saturating_sub(1);
+        self.changed.notify_all();
+    }
+}
+
+fn wake_address(address: SocketAddr) -> SocketAddr {
+    match address {
+        SocketAddr::V4(address) if address.ip().is_unspecified() => {
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), address.port())
+        }
+        SocketAddr::V6(address) if address.ip().is_unspecified() => {
+            SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), address.port())
+        }
+        SocketAddr::V4(address) => SocketAddr::new(IpAddr::V4(*address.ip()), address.port()),
+        SocketAddr::V6(address) => SocketAddr::V6(std::net::SocketAddrV6::new(
+            *address.ip(),
+            address.port(),
+            address.flowinfo(),
+            address.scope_id(),
+        )),
+    }
+}
+
 struct AcceptorRuntime {
-    // Kept with the public acceptor so phase 4 can add explicit stop/join without
-    // changing ownership a second time. Dropping JoinHandle does not block.
-    _accept_thread: std::thread::JoinHandle<()>,
-    _parser_threads: Vec<std::thread::JoinHandle<()>>,
+    accept_thread: Option<std::thread::JoinHandle<()>>,
+    parser_threads: Vec<std::thread::JoinHandle<()>>,
+    lifecycle: Arc<AcceptorLifecycle>,
+}
+
+impl AcceptorRuntime {
+    fn shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
+        let deadline = Instant::now() + timeout;
+        let wake_error = self.lifecycle.request_stop().err();
+        let mut state = recover_shutdown_lock(self.lifecycle.state.lock());
+        while !state.acceptor_stopped || state.pending_parsers > 0 {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return ShutdownOutcome::TimedOut {
+                    acceptor_stopped: state.acceptor_stopped,
+                    pending_parsers: state.pending_parsers,
+                    pending_requests: self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count),
+                };
+            }
+            let waited = self.lifecycle.changed.wait_timeout(state, remaining);
+            let (next, timed_out) = recover_shutdown_lock(waited);
+            state = next;
+            if timed_out.timed_out() && (!state.acceptor_stopped || state.pending_parsers > 0) {
+                return ShutdownOutcome::TimedOut {
+                    acceptor_stopped: state.acceptor_stopped,
+                    pending_parsers: state.pending_parsers,
+                    pending_requests: self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count),
+                };
+            }
+        }
+        let acceptor_stopped = state.acceptor_stopped;
+        let pending_parsers = state.pending_parsers;
+        let failure = state.failure.clone();
+        drop(state);
+
+        if let Some(handle) = self.accept_thread.take() {
+            if handle.join().is_err() && failure.is_none() {
+                return ShutdownOutcome::Failed {
+                    stage: ShutdownStage::JoinAcceptor,
+                    error: "HTTP acceptor thread panicked".into(),
+                    acceptor_stopped,
+                    pending_parsers,
+                    pending_requests: self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count),
+                };
+            }
+        }
+        for handle in self.parser_threads.drain(..) {
+            if handle.join().is_err() && failure.is_none() {
+                return ShutdownOutcome::Failed {
+                    stage: ShutdownStage::JoinParsers,
+                    error: "HTTP parser worker panicked".into(),
+                    acceptor_stopped,
+                    pending_parsers,
+                    pending_requests: self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count),
+                };
+            }
+        }
+
+        if let Some(error) = wake_error.or(failure) {
+            return ShutdownOutcome::Failed {
+                stage: ShutdownStage::StopAcceptor,
+                error,
+                acceptor_stopped,
+                pending_parsers,
+                pending_requests: self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count),
+            };
+        }
+
+        if let Some(shutdown) = &self.lifecycle.shutdown
+            && !shutdown.wait_drained_until(deadline)
+        {
+            return ShutdownOutcome::TimedOut {
+                acceptor_stopped,
+                pending_parsers,
+                pending_requests: shutdown.in_flight_count(),
+            };
+        }
+        ShutdownOutcome::Completed
+    }
+}
+
+impl Drop for AcceptorRuntime {
+    fn drop(&mut self) {
+        // Drop is deliberately non-blocking: signal and wake best-effort, never join here.
+        let _ = self.lifecycle.request_stop();
+    }
 }
 
 fn overloaded_response_body() -> &'static str {
@@ -880,6 +1090,7 @@ fn spawn_parser_workers(
     worker_count: usize,
     max_body_bytes: Option<usize>,
     mode: AcceptorMode,
+    lifecycle: Arc<AcceptorLifecycle>,
 ) -> Vec<std::thread::JoinHandle<()>> {
     let parser_rx = Arc::new(Mutex::new(parser_rx));
     (0..worker_count)
@@ -887,7 +1098,15 @@ fn spawn_parser_workers(
             let parser_rx = Arc::clone(&parser_rx);
             let output_tx = output_tx.clone();
             let mode = mode.clone();
+            let lifecycle = Arc::clone(&lifecycle);
             std::thread::spawn(move || {
+                struct WorkerExit(Arc<AcceptorLifecycle>);
+                impl Drop for WorkerExit {
+                    fn drop(&mut self) {
+                        self.0.parser_stopped();
+                    }
+                }
+                let _exit = WorkerExit(lifecycle);
                 loop {
                     let stream = {
                         let receiver = parser_rx
@@ -923,37 +1142,69 @@ fn spawn_bounded_acceptor(
         std::sync::mpsc::sync_channel::<AcceptorOutput>(config.ready_messages);
     let (parser_tx, parser_rx) =
         std::sync::mpsc::sync_channel::<TcpStream>(config.pending_connections);
+    let shutdown = match &mode {
+        AcceptorMode::Legacy => None,
+        AcceptorMode::Admitted(shutdown) => Some(shutdown.clone()),
+    };
+    let listener_addr = srv.0.local_addr().expect("bound HTTP listener must have a local address");
+    let lifecycle = Arc::new(AcceptorLifecycle::new(
+        listener_addr,
+        config.parser_workers,
+        shutdown,
+    ));
     let parser_threads = spawn_parser_workers(
         parser_rx,
         output_tx.clone(),
         config.parser_workers,
         max_body_bytes,
         mode,
+        Arc::clone(&lifecycle),
     );
     drop(output_tx);
 
+    let accept_lifecycle = Arc::clone(&lifecycle);
     let accept_thread = std::thread::spawn(move || {
-        while let Ok((stream, _)) = srv.0.accept() {
-            match parser_tx.try_send(stream) {
-                Ok(()) => {}
-                Err(std::sync::mpsc::TrySendError::Full(stream)) => {
-                    reject_overloaded_stream(stream);
+        let mut failure = None;
+        loop {
+            match srv.0.accept() {
+                Ok((stream, _)) => {
+                    // The local TCP connection is only a wake-up mechanism. Once shutdown
+                    // has been requested, this socket (or a racing client socket) is dropped.
+                    if accept_lifecycle.stop_requested() {
+                        drop(stream);
+                        break;
+                    }
+                    match parser_tx.try_send(stream) {
+                        Ok(()) => {}
+                        Err(std::sync::mpsc::TrySendError::Full(stream)) => {
+                            reject_overloaded_stream(stream);
+                        }
+                        Err(std::sync::mpsc::TrySendError::Disconnected(stream)) => {
+                            reject_overloaded_stream(stream);
+                            break;
+                        }
+                    }
                 }
-                Err(std::sync::mpsc::TrySendError::Disconnected(stream)) => {
-                    reject_overloaded_stream(stream);
+                Err(error) => {
+                    if !accept_lifecycle.stop_requested() {
+                        failure = Some(format!("HTTP accept failed: {}", error));
+                    }
                     break;
                 }
             }
         }
-        // Dropping parser_tx disconnects the bounded work queue. Workers then
-        // finish their current parse and exit instead of remaining blocked on recv.
+        // Dropping parser_tx disconnects the bounded work queue; workers finish their
+        // active parse and then report their termination through the lifecycle condition.
+        drop(parser_tx);
+        accept_lifecycle.acceptor_stopped(failure);
     });
 
     (
         output_rx,
         AcceptorRuntime {
-            _accept_thread: accept_thread,
-            _parser_threads: parser_threads,
+            accept_thread: Some(accept_thread),
+            parser_threads,
+            lifecycle,
         },
     )
 }
@@ -1012,6 +1263,12 @@ impl ConcurrentHttpAcceptor {
             HttpAcceptorConfig::for_legacy_capacity(capacity),
             max_body_bytes,
         )
+    }
+
+    /// Requests stop, waits for acceptor and parser termination, then drains admitted requests.
+    /// The consumer must continue receiving queued requests while this method waits.
+    pub fn shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
+        self._runtime.shutdown(timeout)
     }
 
     /// Receives a request, rejected connection, or timeout as distinct outcomes.
@@ -1088,6 +1345,12 @@ impl AdmittedConcurrentHttpAcceptor {
             rx,
             _runtime: runtime,
         }
+    }
+
+    /// Stops accepting, joins parser workers, and waits for every admitted request guard.
+    /// Keep a consumer active on another thread while calling this method.
+    pub fn shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
+        self._runtime.shutdown(timeout)
     }
 
     pub fn recv_outcome_timeout(
