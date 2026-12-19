@@ -816,7 +816,7 @@ struct AcceptorLifecycleState {
     stop_requested: bool,
     acceptor_stopped: bool,
     pending_parsers: usize,
-    failure: Option<String>,
+    failure: Option<(ShutdownStage, String)>,
     wake_started: bool,
     wake_sent: bool,
     wake_error: Option<String>,
@@ -924,7 +924,7 @@ impl AcceptorLifecycle {
     fn acceptor_stopped(&self, failure: Option<String>) {
         let mut state = recover_shutdown_lock(self.state.lock());
         if state.failure.is_none() {
-            state.failure = failure;
+            state.failure = failure.map(|error| (ShutdownStage::StopAcceptor, error));
         }
         state.acceptor_stopped = true;
         state.wake_error = None;
@@ -1036,35 +1036,25 @@ impl AcceptorRuntime {
         }
         let acceptor_stopped = state.acceptor_stopped;
         let pending_parsers = state.pending_parsers;
-        let failure = state.failure.clone();
+        let mut failure = state.failure.clone();
         drop(state);
 
         if let Some(handle) = self.accept_thread.take() {
             if handle.join().is_err() && failure.is_none() {
-                return ShutdownOutcome::Failed {
-                    stage: ShutdownStage::JoinAcceptor,
-                    error: "HTTP acceptor thread panicked".into(),
-                    acceptor_stopped,
-                    pending_parsers,
-                    pending_requests: self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count),
-                };
+                failure = Some((ShutdownStage::JoinAcceptor, "HTTP acceptor thread panicked".into()));
+                recover_shutdown_lock(self.lifecycle.state.lock()).failure = failure.clone();
             }
         }
         for handle in self.parser_threads.drain(..) {
             if handle.join().is_err() && failure.is_none() {
-                return ShutdownOutcome::Failed {
-                    stage: ShutdownStage::JoinParsers,
-                    error: "HTTP parser worker panicked".into(),
-                    acceptor_stopped,
-                    pending_parsers,
-                    pending_requests: self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count),
-                };
+                failure = Some((ShutdownStage::JoinParsers, "HTTP parser worker panicked".into()));
+                recover_shutdown_lock(self.lifecycle.state.lock()).failure = failure.clone();
             }
         }
 
-        if let Some(error) = failure {
+        if let Some((stage, error)) = failure {
             return ShutdownOutcome::Failed {
-                stage: ShutdownStage::StopAcceptor,
+                stage,
                 error,
                 acceptor_stopped,
                 pending_parsers,
