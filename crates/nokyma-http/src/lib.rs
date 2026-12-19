@@ -845,32 +845,26 @@ impl AcceptorLifecycle {
         recover_shutdown_lock(self.state.lock()).stop_requested
     }
 
-    fn request_stop(&self) -> Result<(), String> {
+    fn mark_stop_requested(&self) -> bool {
         if let Some(shutdown) = &self.shutdown {
             shutdown.trigger();
         }
-        let should_wake = {
-            let mut state = recover_shutdown_lock(self.state.lock());
-            if state.stop_requested || state.acceptor_stopped {
-                false
-            } else {
-                state.stop_requested = true;
-                self.changed.notify_all();
-                true
-            }
-        };
-        if !should_wake {
-            return Ok(());
+        let mut state = recover_shutdown_lock(self.state.lock());
+        if state.stop_requested || state.acceptor_stopped {
+            false
+        } else {
+            state.stop_requested = true;
+            self.changed.notify_all();
+            true
         }
+    }
 
+    fn wake_blocking_accept(&self) -> Result<(), String> {
         let address = wake_address(self.listener_addr);
         match TcpStream::connect_timeout(&address, Duration::from_millis(300)) {
-            Ok(mut stream) => {
-                stream
-                    .write_all(HTTP_ACCEPTOR_WAKE_MARKER)
-                    .map_err(|error| format!("could not write HTTP accept wake marker: {}", error))?;
-                Ok(())
-            }
+            Ok(mut stream) => stream
+                .write_all(HTTP_ACCEPTOR_WAKE_MARKER)
+                .map_err(|error| format!("could not write HTTP accept wake marker: {}", error)),
             Err(error) => {
                 let state = recover_shutdown_lock(self.state.lock());
                 if state.acceptor_stopped {
@@ -879,6 +873,25 @@ impl AcceptorLifecycle {
                     Err(format!("could not wake blocking HTTP accept: {}", error))
                 }
             }
+        }
+    }
+
+    fn request_stop(&self) -> Result<(), String> {
+        if self.mark_stop_requested() {
+            self.wake_blocking_accept()
+        } else {
+            Ok(())
+        }
+    }
+
+    fn request_stop_detached(self: &Arc<Self>) {
+        if self.mark_stop_requested() {
+            let lifecycle = Arc::clone(self);
+            let _ = std::thread::Builder::new()
+                .name("nokyma-http-stop-waker".into())
+                .spawn(move || {
+                    let _ = lifecycle.wake_blocking_accept();
+                });
         }
     }
 
@@ -1042,8 +1055,8 @@ impl AcceptorRuntime {
 
 impl Drop for AcceptorRuntime {
     fn drop(&mut self) {
-        // Drop is deliberately non-blocking: signal and wake best-effort, never join here.
-        let _ = self.lifecycle.request_stop();
+        // Drop never performs socket I/O or joins. The best-effort wake runs on a detached helper.
+        self.lifecycle.request_stop_detached();
     }
 }
 
