@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["DateStyle","TimeStyle"],"fn":["add_days","add_months","civil_from_days","days_from_civil","days_in_month","diff_days","format_date","format_datetime","format_iso8601","format_pattern","format_time","is_leap_year","parse_iso8601","relative_time","supported_time_zones","tz_abbreviation","tz_offset_minutes","weekday"]};

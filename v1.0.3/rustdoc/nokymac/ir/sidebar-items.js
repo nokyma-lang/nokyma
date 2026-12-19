@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["IrExpr","IrPattern","IrStmt","IrType"],"mod":["lower","perceus"],"struct":["IrFunction","IrMatchArm","IrModule","IrParam","IrTypeDef"]};

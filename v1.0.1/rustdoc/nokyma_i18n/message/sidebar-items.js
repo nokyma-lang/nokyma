@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ArgValue"],"fn":["format_message"],"struct":["Catalog","CatalogSet"]};

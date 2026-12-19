@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["collect_stdlib_categories","render_stdlib_markdown"],"struct":["StdlibCategory","StdlibFnDoc"]};

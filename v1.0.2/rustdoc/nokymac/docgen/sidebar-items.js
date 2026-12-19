@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["generate_api_docs"],"mod":["doctest","html","llm_corpus","openapi","stdlib_doc"],"struct":["DocGenSummary"]};

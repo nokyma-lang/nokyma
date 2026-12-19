@@ -1,0 +1,2 @@
+window.ALL_CRATES = ["nokyma_email","nokyma_http","nokyma_i18n","nokyma_json","nokyma_kv","nokyma_mongodb","nokyma_postgres","nokyma_queue","nokyma_rt_cabi","nokyma_sec","nokyma_sftp","nokyma_tensor","nokymac"];
+//{"start":21,"fragment_lengths":[14,14,14,14,12,17,18,15,17,13,14,16,10]}
