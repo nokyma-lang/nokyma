@@ -817,6 +817,9 @@ struct AcceptorLifecycleState {
     acceptor_stopped: bool,
     pending_parsers: usize,
     failure: Option<String>,
+    wake_started: bool,
+    wake_sent: bool,
+    wake_error: Option<String>,
 }
 
 struct AcceptorLifecycle {
@@ -834,6 +837,9 @@ impl AcceptorLifecycle {
                 acceptor_stopped: false,
                 pending_parsers: parser_workers,
                 failure: None,
+                wake_started: false,
+                wake_sent: false,
+                wake_error: None,
             }),
             changed: Condvar::new(),
             listener_addr,
@@ -843,20 +849,6 @@ impl AcceptorLifecycle {
 
     fn stop_requested(&self) -> bool {
         recover_shutdown_lock(self.state.lock()).stop_requested
-    }
-
-    fn mark_stop_requested(&self) -> bool {
-        if let Some(shutdown) = &self.shutdown {
-            shutdown.trigger();
-        }
-        let mut state = recover_shutdown_lock(self.state.lock());
-        if state.stop_requested || state.acceptor_stopped {
-            false
-        } else {
-            state.stop_requested = true;
-            self.changed.notify_all();
-            true
-        }
     }
 
     fn wake_blocking_accept(&self) -> Result<(), String> {
@@ -876,23 +868,54 @@ impl AcceptorLifecycle {
         }
     }
 
-    fn request_stop(&self) -> Result<(), String> {
-        if self.mark_stop_requested() {
-            self.wake_blocking_accept()
-        } else {
-            Ok(())
+    fn request_stop(self: &Arc<Self>) -> Result<(), String> {
+        if let Some(shutdown) = &self.shutdown {
+            shutdown.trigger();
+        }
+        let should_wake = {
+            let mut state = recover_shutdown_lock(self.state.lock());
+            state.stop_requested = true;
+            if state.acceptor_stopped || state.wake_started || state.wake_sent {
+                false
+            } else {
+                state.wake_started = true;
+                self.changed.notify_all();
+                true
+            }
+        };
+        if !should_wake {
+            return Ok(());
+        }
+
+        let lifecycle = Arc::clone(self);
+        let spawn = std::thread::Builder::new()
+            .name("nokyma-http-stop-waker".into())
+            .spawn(move || {
+                let result = lifecycle.wake_blocking_accept();
+                let mut state = recover_shutdown_lock(lifecycle.state.lock());
+                state.wake_started = false;
+                match result {
+                    Ok(()) => state.wake_sent = true,
+                    Err(error) if !state.acceptor_stopped => state.wake_error = Some(error),
+                    Err(_) => {}
+                }
+                lifecycle.changed.notify_all();
+            });
+        match spawn {
+            Ok(_) => Ok(()),
+            Err(error) => {
+                let message = format!("could not spawn HTTP accept wake helper: {}", error);
+                let mut state = recover_shutdown_lock(self.state.lock());
+                state.wake_started = false;
+                state.wake_error = Some(message.clone());
+                self.changed.notify_all();
+                Err(message)
+            }
         }
     }
 
     fn request_stop_detached(self: &Arc<Self>) {
-        if self.mark_stop_requested() {
-            let lifecycle = Arc::clone(self);
-            let _ = std::thread::Builder::new()
-                .name("nokyma-http-stop-waker".into())
-                .spawn(move || {
-                    let _ = lifecycle.wake_blocking_accept();
-                });
-        }
+        let _ = self.request_stop();
     }
 
     fn acceptor_stopped(&self, failure: Option<String>) {
@@ -901,6 +924,7 @@ impl AcceptorLifecycle {
             state.failure = failure;
         }
         state.acceptor_stopped = true;
+        state.wake_error = None;
         self.changed.notify_all();
     }
 
@@ -949,18 +973,18 @@ impl AcceptorRuntime {
     }
 
     fn shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
-        let wake_error = self.lifecycle.request_stop().err();
-        self.wait_shutdown(timeout, wake_error)
+        let _ = self.lifecycle.request_stop();
+        self.wait_shutdown(timeout)
     }
 
-    fn wait_shutdown(&mut self, timeout: Duration, wake_error: Option<String>) -> ShutdownOutcome {
+    fn wait_shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
         let deadline = Instant::now() + timeout;
         let mut state = recover_shutdown_lock(self.lifecycle.state.lock());
         while !state.acceptor_stopped || state.pending_parsers > 0 {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 let pending_requests = self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count);
-                if !state.acceptor_stopped && let Some(error) = &wake_error {
+                if !state.acceptor_stopped && let Some(error) = &state.wake_error {
                     return ShutdownOutcome::Failed {
                         stage: ShutdownStage::StopAcceptor,
                         error: error.clone(),
@@ -980,7 +1004,7 @@ impl AcceptorRuntime {
             state = next;
             if timed_out.timed_out() && (!state.acceptor_stopped || state.pending_parsers > 0) {
                 let pending_requests = self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count);
-                if !state.acceptor_stopped && let Some(error) = &wake_error {
+                if !state.acceptor_stopped && let Some(error) = &state.wake_error {
                     return ShutdownOutcome::Failed {
                         stage: ShutdownStage::StopAcceptor,
                         error: error.clone(),
@@ -1024,13 +1048,7 @@ impl AcceptorRuntime {
             }
         }
 
-        if let Some(error) = failure.or_else(|| {
-            if acceptor_stopped {
-                None
-            } else {
-                wake_error
-            }
-        }) {
+        if let Some(error) = failure {
             return ShutdownOutcome::Failed {
                 stage: ShutdownStage::StopAcceptor,
                 error,
@@ -1336,7 +1354,7 @@ impl ConcurrentHttpAcceptor {
 
     /// Waits for acceptor/parser termination and, on the admitted path, request-guard drain.
     pub fn wait_shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
-        self._runtime.wait_shutdown(timeout, None)
+        self._runtime.wait_shutdown(timeout)
     }
 
     /// Convenience operation for an already-drained queue. If requests may still be queued,
@@ -1429,7 +1447,7 @@ impl AdmittedConcurrentHttpAcceptor {
 
     /// Waits for acceptor/parser termination and for every admitted request guard to be released.
     pub fn wait_shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
-        self._runtime.wait_shutdown(timeout, None)
+        self._runtime.wait_shutdown(timeout)
     }
 
     /// Convenience operation for an already-drained queue. If requests may still be queued,
