@@ -946,20 +946,40 @@ impl AcceptorRuntime {
         while !state.acceptor_stopped || state.pending_parsers > 0 {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
+                let pending_requests = self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count);
+                if !state.acceptor_stopped && let Some(error) = &wake_error {
+                    return ShutdownOutcome::Failed {
+                        stage: ShutdownStage::StopAcceptor,
+                        error: error.clone(),
+                        acceptor_stopped: false,
+                        pending_parsers: state.pending_parsers,
+                        pending_requests,
+                    };
+                }
                 return ShutdownOutcome::TimedOut {
                     acceptor_stopped: state.acceptor_stopped,
                     pending_parsers: state.pending_parsers,
-                    pending_requests: self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count),
+                    pending_requests,
                 };
             }
             let waited = self.lifecycle.changed.wait_timeout(state, remaining);
             let (next, timed_out) = recover_shutdown_lock(waited);
             state = next;
             if timed_out.timed_out() && (!state.acceptor_stopped || state.pending_parsers > 0) {
+                let pending_requests = self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count);
+                if !state.acceptor_stopped && let Some(error) = &wake_error {
+                    return ShutdownOutcome::Failed {
+                        stage: ShutdownStage::StopAcceptor,
+                        error: error.clone(),
+                        acceptor_stopped: false,
+                        pending_parsers: state.pending_parsers,
+                        pending_requests,
+                    };
+                }
                 return ShutdownOutcome::TimedOut {
                     acceptor_stopped: state.acceptor_stopped,
                     pending_parsers: state.pending_parsers,
-                    pending_requests: self.lifecycle.shutdown.as_ref().map_or(0, GracefulShutdown::in_flight_count),
+                    pending_requests,
                 };
             }
         }
@@ -2029,6 +2049,26 @@ mod http_request_parser_tests {
         assert!(TcpListener::bind(address).is_err());
         drop(retained_clone);
         assert!(TcpListener::bind(address).is_ok());
+    }
+
+    #[test]
+    fn request_shutdown_is_nonblocking_and_consumer_can_observe_disconnect() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = HttpListenerHandle(Arc::new(listener));
+        let mut acceptor = ConcurrentHttpAcceptor::spawn_with_config(
+            server,
+            HttpAcceptorConfig::new(1, 1, 1),
+            None,
+        );
+
+        acceptor.request_shutdown().unwrap();
+        assert!(acceptor
+            .recv_outcome_timeout(Duration::from_secs(2))
+            .is_err());
+        assert_eq!(
+            acceptor.wait_shutdown(Duration::from_secs(1)),
+            ShutdownOutcome::Completed
+        );
     }
 
     #[test]
