@@ -963,6 +963,14 @@ impl Drop for AcceptorExit {
     }
 }
 
+fn accept_error_failure(error: std::io::Error) -> Option<String> {
+    if error.kind() == std::io::ErrorKind::Interrupted {
+        None
+    } else {
+        Some(format!("HTTP accept failed: {}", error))
+    }
+}
+
 const HTTP_ACCEPTOR_WAKE_MARKER: &[u8] = b"NOKYMA-STOP-ACCEPT";
 
 fn is_acceptor_wake_connection(mut stream: &TcpStream) -> bool {
@@ -1009,6 +1017,19 @@ impl AcceptorRuntime {
         let deadline = Instant::now() + timeout;
         let mut state = recover_shutdown_lock(self.lifecycle.state.lock());
         while !state.acceptor_stopped || state.pending_parsers > 0 {
+            if let Some((stage, error)) = &state.failure {
+                return ShutdownOutcome::Failed {
+                    stage: *stage,
+                    error: error.clone(),
+                    acceptor_stopped: state.acceptor_stopped,
+                    pending_parsers: state.pending_parsers,
+                    pending_requests: self
+                        .lifecycle
+                        .shutdown
+                        .as_ref()
+                        .map_or(0, GracefulShutdown::in_flight_count),
+                };
+            }
             if !state.acceptor_stopped
                 && !state.wake_started
                 && let Some(error) = &state.wake_error
@@ -1053,6 +1074,19 @@ impl AcceptorRuntime {
             let waited = self.lifecycle.changed.wait_timeout(state, remaining);
             let (next, timed_out) = recover_shutdown_lock(waited);
             state = next;
+            if let Some((stage, error)) = &state.failure {
+                return ShutdownOutcome::Failed {
+                    stage: *stage,
+                    error: error.clone(),
+                    acceptor_stopped: state.acceptor_stopped,
+                    pending_parsers: state.pending_parsers,
+                    pending_requests: self
+                        .lifecycle
+                        .shutdown
+                        .as_ref()
+                        .map_or(0, GracefulShutdown::in_flight_count),
+                };
+            }
             if timed_out.timed_out() && (!state.acceptor_stopped || state.pending_parsers > 0) {
                 let pending_requests = self
                     .lifecycle
@@ -1333,10 +1367,11 @@ fn spawn_bounded_acceptor(
                     }
                 }
                 Err(error) => {
-                    if !accept_lifecycle.stop_requested() {
-                        failure = Some(format!("HTTP accept failed: {}", error));
+                    if let Some(message) = accept_error_failure(error) {
+                        failure = Some(message);
+                        break;
                     }
-                    break;
+                    // Interrupted is recoverable: retry accept without changing lifecycle.
                 }
             }
         }
@@ -2217,6 +2252,49 @@ mod http_request_parser_tests {
         assert_eq!(
             acceptor.wait_shutdown(Duration::from_secs(1)),
             ShutdownOutcome::Completed
+        );
+    }
+
+    #[test]
+    fn terminal_accept_error_is_failure_while_interrupted_is_recoverable() {
+        let interrupted = std::io::Error::from(std::io::ErrorKind::Interrupted);
+        assert!(accept_error_failure(interrupted).is_none());
+
+        let terminal = std::io::Error::from(std::io::ErrorKind::Other);
+        let failure = accept_error_failure(terminal).expect("terminal accept error must fail");
+        assert!(failure.starts_with("HTTP accept failed:"));
+    }
+
+    #[test]
+    fn known_accept_failure_is_reported_before_waiting_for_pending_parsers() {
+        let lifecycle = Arc::new(AcceptorLifecycle::new(
+            "127.0.0.1:0".parse().unwrap(),
+            1,
+            None,
+        ));
+        {
+            let mut state = recover_shutdown_lock(lifecycle.state.lock());
+            state.stop_requested = true;
+            state.failure = Some((
+                ShutdownStage::StopAcceptor,
+                "injected terminal accept failure".to_string(),
+            ));
+        }
+
+        let mut runtime = AcceptorRuntime {
+            accept_thread: None,
+            parser_threads: Vec::new(),
+            lifecycle,
+        };
+        assert_eq!(
+            runtime.wait_shutdown(Duration::from_secs(1)),
+            ShutdownOutcome::Failed {
+                stage: ShutdownStage::StopAcceptor,
+                error: "injected terminal accept failure".to_string(),
+                acceptor_stopped: false,
+                pending_parsers: 1,
+                pending_requests: 0,
+            }
         );
     }
 
