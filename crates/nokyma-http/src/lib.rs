@@ -2371,8 +2371,32 @@ mod http_request_parser_tests {
             shutdown,
         );
 
+        acceptor.request_shutdown().unwrap();
+        {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut state = recover_shutdown_lock(acceptor._runtime.lifecycle.state.lock());
+            while !state.acceptor_stopped {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                assert!(
+                    !remaining.is_zero(),
+                    "acceptor did not complete the wake handshake before the test deadline"
+                );
+                let (next, timed_out) = recover_shutdown_lock(
+                    acceptor
+                        ._runtime
+                        .lifecycle
+                        .changed
+                        .wait_timeout(state, remaining),
+                );
+                state = next;
+                assert!(
+                    !timed_out.timed_out() || state.acceptor_stopped,
+                    "acceptor did not stop before the test deadline"
+                );
+            }
+        }
         assert!(matches!(
-            acceptor.shutdown(Duration::from_millis(30)),
+            acceptor.wait_shutdown(Duration::from_millis(30)),
             ShutdownOutcome::TimedOut {
                 acceptor_stopped: true,
                 pending_parsers: 0,
