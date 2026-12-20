@@ -11,6 +11,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+/// Cloneable listener capability. While a concurrent acceptor owns the accept loop,
+/// callers must not invoke `accept_http_once` or start another accept consumer on a clone.
 #[derive(Clone)]
 pub struct HttpListenerHandle(pub Arc<TcpListener>);
 
@@ -828,7 +830,7 @@ struct AcceptorLifecycleState {
     pending_parsers: usize,
     failure: Option<(ShutdownStage, String)>,
     wake_started: bool,
-    wake_sent: bool,
+    wake_confirmed: bool,
     wake_error: Option<String>,
 }
 
@@ -852,7 +854,7 @@ impl AcceptorLifecycle {
                 pending_parsers: parser_workers,
                 failure: None,
                 wake_started: false,
-                wake_sent: false,
+                wake_confirmed: false,
                 wake_error: None,
             }),
             changed: Condvar::new(),
@@ -865,21 +867,54 @@ impl AcceptorLifecycle {
         recover_shutdown_lock(self.state.lock()).stop_requested
     }
 
-    fn wake_blocking_accept(&self) -> Result<(), String> {
+    fn wake_blocking_accept(&self) -> Result<bool, String> {
+        const MAX_ATTEMPTS: usize = 20;
+        const IO_TIMEOUT: Duration = Duration::from_millis(100);
         let address = wake_address(self.listener_addr);
-        match TcpStream::connect_timeout(&address, Duration::from_millis(300)) {
-            Ok(mut stream) => stream
-                .write_all(HTTP_ACCEPTOR_WAKE_MARKER)
-                .map_err(|error| format!("could not write HTTP accept wake marker: {}", error)),
-            Err(error) => {
-                let state = recover_shutdown_lock(self.state.lock());
-                if state.acceptor_stopped {
-                    Ok(())
-                } else {
-                    Err(format!("could not wake blocking HTTP accept: {}", error))
+
+        retry_wake_attempts(MAX_ATTEMPTS, Duration::from_millis(20), || {
+            if recover_shutdown_lock(self.state.lock()).acceptor_stopped {
+                return WakeAttempt::AcceptorStopped;
+            }
+
+            match TcpStream::connect_timeout(&address, IO_TIMEOUT) {
+                Ok(mut stream) => {
+                    let attempt = stream
+                        .set_read_timeout(Some(IO_TIMEOUT))
+                        .and_then(|_| stream.set_write_timeout(Some(IO_TIMEOUT)))
+                        .and_then(|_| stream.write_all(HTTP_ACCEPTOR_WAKE_MARKER))
+                        .and_then(|_| {
+                            let mut ack = [0u8; HTTP_ACCEPTOR_WAKE_ACK.len()];
+                            stream.read_exact(&mut ack)?;
+                            if ack.as_slice() == HTTP_ACCEPTOR_WAKE_ACK {
+                                Ok(())
+                            } else {
+                                Err(std::io::Error::new(
+                                    std::io::ErrorKind::InvalidData,
+                                    "invalid HTTP accept wake acknowledgement",
+                                ))
+                            }
+                        });
+                    match attempt {
+                        Ok(()) => WakeAttempt::Confirmed,
+                        Err(error) => WakeAttempt::Retry(format!(
+                            "HTTP accept wake attempt was not acknowledged: {}",
+                            error
+                        )),
+                    }
+                }
+                Err(error) => {
+                    if recover_shutdown_lock(self.state.lock()).acceptor_stopped {
+                        WakeAttempt::AcceptorStopped
+                    } else {
+                        WakeAttempt::Retry(format!(
+                            "could not connect HTTP accept wake socket: {}",
+                            error
+                        ))
+                    }
                 }
             }
-        }
+        })
     }
 
     fn request_stop(self: &Arc<Self>) -> Result<(), String> {
@@ -889,7 +924,7 @@ impl AcceptorLifecycle {
         let should_wake = {
             let mut state = recover_shutdown_lock(self.state.lock());
             state.stop_requested = true;
-            if state.acceptor_stopped || state.wake_started || state.wake_sent {
+            if state.acceptor_stopped || state.wake_started || state.wake_confirmed {
                 false
             } else {
                 state.wake_started = true;
@@ -909,8 +944,8 @@ impl AcceptorLifecycle {
                 let mut state = recover_shutdown_lock(lifecycle.state.lock());
                 state.wake_started = false;
                 match result {
-                    Ok(()) => {
-                        state.wake_sent = true;
+                    Ok(confirmed) => {
+                        state.wake_confirmed = confirmed;
                         state.wake_error = None;
                     }
                     Err(error) if !state.acceptor_stopped => state.wake_error = Some(error),
@@ -971,12 +1006,61 @@ fn accept_error_failure(error: std::io::Error) -> Option<String> {
     }
 }
 
-const HTTP_ACCEPTOR_WAKE_MARKER: &[u8] = b"NOKYMA-STOP-ACCEPT";
+enum WakeAttempt {
+    Confirmed,
+    AcceptorStopped,
+    Retry(String),
+}
 
-fn is_acceptor_wake_connection(mut stream: &TcpStream) -> bool {
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+fn retry_wake_attempts<F>(
+    max_attempts: usize,
+    retry_delay: Duration,
+    mut attempt: F,
+) -> Result<bool, String>
+where
+    F: FnMut() -> WakeAttempt,
+{
+    let mut last_error = String::from("HTTP accept wake was not acknowledged");
+    for attempt_index in 0..max_attempts {
+        match attempt() {
+            WakeAttempt::Confirmed => return Ok(true),
+            WakeAttempt::AcceptorStopped => return Ok(false),
+            WakeAttempt::Retry(error) => last_error = error,
+        }
+        if attempt_index + 1 < max_attempts {
+            std::thread::sleep(retry_delay);
+        }
+    }
+    Err(format!(
+        "HTTP accept wake was not confirmed after {} attempts: {}",
+        max_attempts, last_error
+    ))
+}
+
+const HTTP_ACCEPTOR_WAKE_MARKER: &[u8] = b"NOKYMA-STOP-ACCEPT";
+const HTTP_ACCEPTOR_WAKE_ACK: &[u8] = b"NOKYMA-STOP-ACK";
+
+/// Checks the marker without waiting for a slow or partial ordinary client.
+/// A wake helper retries when the marker is not completely available yet.
+fn acknowledge_acceptor_wake(mut stream: TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return false;
+    }
     let mut marker = [0u8; HTTP_ACCEPTOR_WAKE_MARKER.len()];
-    stream.read_exact(&mut marker).is_ok() && marker.as_slice() == HTTP_ACCEPTOR_WAKE_MARKER
+    let is_marker = matches!(stream.peek(&mut marker), Ok(read) if read == marker.len())
+        && marker.as_slice() == HTTP_ACCEPTOR_WAKE_MARKER;
+    if !is_marker || stream.set_nonblocking(false).is_err() {
+        return false;
+    }
+
+    let mut consumed = [0u8; HTTP_ACCEPTOR_WAKE_MARKER.len()];
+    if stream.read_exact(&mut consumed).is_err() {
+        return false;
+    }
+    stream
+        .set_write_timeout(Some(Duration::from_millis(100)))
+        .is_ok()
+        && stream.write_all(HTTP_ACCEPTOR_WAKE_ACK).is_ok()
 }
 
 fn wake_address(address: SocketAddr) -> SocketAddr {
@@ -1343,16 +1427,13 @@ fn spawn_bounded_acceptor(
         loop {
             match srv.0.accept() {
                 Ok((stream, _)) => {
-                    // A wake marker distinguishes our local wake-up socket from a client
-                    // connection accepted concurrently with shutdown. Drop racing clients,
-                    // but keep accepting until the marker itself is consumed so no wake socket
-                    // is stranded in the listener backlog.
+                    // A complete private marker is acknowledged before the accept loop exits.
+                    // Ordinary or partial client connections are discarded immediately; the
+                    // wake helper retries unless it receives the ACK.
                     if accept_lifecycle.stop_requested() {
-                        if is_acceptor_wake_connection(&stream) {
-                            drop(stream);
+                        if acknowledge_acceptor_wake(stream) {
                             break;
                         }
-                        drop(stream);
                         continue;
                     }
                     match parser_tx.try_send(stream) {
@@ -1392,6 +1473,11 @@ fn spawn_bounded_acceptor(
 }
 
 /// Multi-threaded HTTP/1.1 acceptor with bounded parsing and result queues.
+///
+/// The acceptor requires exclusive ownership of calls to `TcpListener::accept` for
+/// the lifetime of its accept loop. Cloning the listener remains supported for
+/// compatibility and to retain the bound socket, but clones must not be used by
+/// another accept loop or `accept_http_once` concurrently.
 pub struct ConcurrentHttpAcceptor {
     rx: std::sync::mpsc::Receiver<AcceptorOutput>,
     _runtime: AcceptorRuntime,
@@ -2037,6 +2123,48 @@ mod http_request_parser_tests {
     }
 
     #[test]
+    fn wake_retries_after_an_ordinary_connection_wins_the_accept_race() {
+        let mut attempts = 0;
+        let confirmed = retry_wake_attempts(3, Duration::ZERO, || {
+            attempts += 1;
+            if attempts == 1 {
+                WakeAttempt::Retry("ordinary connection was accepted first".into())
+            } else {
+                WakeAttempt::Confirmed
+            }
+        });
+        assert_eq!(confirmed, Ok(true));
+        assert_eq!(attempts, 2);
+    }
+
+    #[test]
+    fn wake_retry_stops_without_false_confirmation_when_acceptor_exits() {
+        let mut attempts = 0;
+        let confirmed = retry_wake_attempts(3, Duration::ZERO, || {
+            attempts += 1;
+            if attempts == 1 {
+                WakeAttempt::Retry("acknowledgement was lost".into())
+            } else {
+                WakeAttempt::AcceptorStopped
+            }
+        });
+        assert_eq!(confirmed, Ok(false));
+        assert_eq!(attempts, 2);
+    }
+
+    #[test]
+    fn partial_ordinary_connection_is_not_blocked_during_wake_detection() {
+        let (client, server) = connected_tcp_pair();
+        client.set_nonblocking(true).unwrap();
+        let started = Instant::now();
+        assert!(!acknowledge_acceptor_wake(server));
+        assert!(
+            started.elapsed() < Duration::from_millis(250),
+            "partial client must not hold the accept loop for a marker read timeout"
+        );
+    }
+
+    #[test]
     fn acceptor_config_enforces_nonzero_bounded_limits() {
         let normalized = HttpAcceptorConfig::new(0, 0, 0).normalized();
         assert_eq!(normalized.parser_workers, 1);
@@ -2197,7 +2325,10 @@ mod http_request_parser_tests {
             None,
         );
 
-        acceptor.request_shutdown().unwrap();
+        // Repeated requests coalesce while the single wake helper is active.
+        for _ in 0..16 {
+            acceptor.request_shutdown().unwrap();
+        }
         assert!(
             acceptor
                 .recv_outcome_timeout(Duration::from_secs(2))
@@ -2240,8 +2371,32 @@ mod http_request_parser_tests {
             shutdown,
         );
 
+        acceptor.request_shutdown().unwrap();
+        {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut state = recover_shutdown_lock(acceptor._runtime.lifecycle.state.lock());
+            while !state.acceptor_stopped {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                assert!(
+                    !remaining.is_zero(),
+                    "acceptor did not complete the wake handshake before the test deadline"
+                );
+                let (next, timed_out) = recover_shutdown_lock(
+                    acceptor
+                        ._runtime
+                        .lifecycle
+                        .changed
+                        .wait_timeout(state, remaining),
+                );
+                state = next;
+                assert!(
+                    !timed_out.timed_out() || state.acceptor_stopped,
+                    "acceptor did not stop before the test deadline"
+                );
+            }
+        }
         assert!(matches!(
-            acceptor.shutdown(Duration::from_millis(30)),
+            acceptor.wait_shutdown(Duration::from_millis(30)),
             ShutdownOutcome::TimedOut {
                 acceptor_stopped: true,
                 pending_parsers: 0,
