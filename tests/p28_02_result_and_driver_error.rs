@@ -356,7 +356,6 @@ fn runtime_driver_failure_values_match_declared_adt_shape() {
     assert!(rendered.contains("AuthFailed") && rendered.contains("DriverError"));
 }
 
-
 #[test]
 fn rust_emitter_fails_closed_for_direct_and_nested_linear_ownership() {
     let programs = [
@@ -394,8 +393,14 @@ fn main(unique data: Tensor) -> Int {
 
         let error = nokymac::codegen::emit_rust_source(&ast)
             .expect_err("Rust emitter must reject programs requiring linear ownership");
-        assert!(error.contains("linear ownership"), "unexpected error: {error}");
-        assert!(error.contains("#150"), "follow-up issue missing from error: {error}");
+        assert!(
+            error.contains("linear ownership"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            error.contains("#150"),
+            "follow-up issue missing from error: {error}"
+        );
     }
 }
 
