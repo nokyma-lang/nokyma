@@ -20,6 +20,10 @@ pub struct HttpReplyInner {
     pub stream: Option<TcpStream>,
 }
 
+/// Sends a fallback 500 only while the response stream is still pending.
+///
+/// This is deliberately best-effort: socket write/flush errors are ignored because Drop
+/// cannot report them to the request handler.
 impl Drop for HttpReplyInner {
     fn drop(&mut self) {
         if let Some(mut stream) = self.stream.take() {
@@ -319,6 +323,10 @@ pub fn accept_http_once_with_timeout(
         .map_err(|error| format!("Error parsing HTTP request: {}", error))
 }
 
+/// Sends the single response associated with this reply handle.
+///
+/// The stream is taken before I/O begins. A second call therefore returns an error, and
+/// a failed write does not restore the stream or trigger a second fallback response.
 pub fn write_http_reply(reply: HttpReplyHandle, status: i64, body: &str) -> Result<(), String> {
     let mut guard = reply.0.lock().unwrap();
     let mut stream = match guard.stream.take() {
@@ -2238,6 +2246,35 @@ mod http_request_parser_tests {
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (server, _) = listener.accept().unwrap();
         (client, server)
+    }
+
+    #[test]
+    fn explicit_http_reply_is_single_use_even_with_cloned_handle() {
+        let (mut client, server) = connected_tcp_pair();
+        client
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        let reply = HttpReplyHandle(Arc::new(Mutex::new(HttpReplyInner {
+            stream: Some(server),
+        })));
+        let alias = reply.clone();
+
+        write_http_reply(reply, 201, "first").expect("first response should be sent");
+        let second = write_http_reply(alias.clone(), 500, "second")
+            .expect_err("a second response must be rejected");
+
+        assert!(second.contains("already sent"));
+        drop(alias);
+
+        let mut wire = String::new();
+        client.read_to_string(&mut wire).unwrap();
+        assert!(wire.starts_with("HTTP/1.1 201 Created"));
+        assert!(wire.ends_with("first"));
+        assert_eq!(
+            wire.matches("HTTP/1.1").count(),
+            1,
+            "a cloned reply handle must not produce a second response or fallback"
+        );
     }
 
     #[test]
