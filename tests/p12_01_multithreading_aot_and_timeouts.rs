@@ -2,7 +2,7 @@ use nokymac::codegen;
 use nokymac::frontend::{lexer, parser};
 use nokymac::ir::{lower, perceus};
 use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
-use nokymac::runtime::vm::{Value, VirtualMachine};
+use nokymac::runtime::vm::{ChannelHandle, Value, VirtualMachine};
 use nokymac::semantic::typecheck::TypeChecker;
 use std::process::Command;
 
@@ -89,6 +89,59 @@ fn main() -> Int {
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "76");
     let _ = std::fs::remove_file(&tmp_bin);
+}
+
+#[test]
+fn p12_01_ir_joins_root_and_active_sync_scopes_before_early_return() {
+    for (case, main_body) in [
+        ("root", "    spawn delayed_worker(ch)\n    return 0"),
+        (
+            "sync_return",
+            "    sync {\n        spawn delayed_worker(ch)\n        return 0\n    }",
+        ),
+    ] {
+        let src = format!(
+            r#"
+fn delayed_worker(ch: Channel[String]) -> Int {{
+    sleep_ms(40)
+    send(ch, "TASK_FINISHED")
+    return 0
+}}
+
+fn main(ch: Channel[String]) -> Int {{
+{main_body}
+}}
+"#
+        );
+        let tokens = lexer::tokenize(&src).expect("tokenize");
+        let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+        TypeChecker::new().check_program(&ast).expect("typecheck");
+        let mut ir = lower::LoweringContext::new().lower_program(&ast);
+        perceus::PerceusPass::transform_module(&mut ir);
+
+        let main_fn = ir
+            .functions
+            .iter()
+            .find(|function| function.name == "main")
+            .expect("main function");
+        let channel = ChannelHandle::new();
+        let mut vm = VirtualMachine::new(&ir);
+        let vm_res = vm
+            .execute_function(main_fn, vec![Value::Channel(channel.clone())])
+            .expect("run tree VM");
+        assert!(
+            matches!(vm_res, Value::Int(0)),
+            "unexpected IR VM result for {case}: {vm_res:?}"
+        );
+
+        let completed = channel
+            .recv_timeout_or(0, Value::Int(-1))
+            .expect("read worker completion");
+        assert!(
+            matches!(completed, Value::String(ref value) if value == "TASK_FINISHED"),
+            "IR VM {case} returned before joining its spawned task: {completed:?}"
+        );
+    }
 }
 
 #[test]
