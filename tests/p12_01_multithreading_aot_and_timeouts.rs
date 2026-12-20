@@ -333,7 +333,10 @@ fn main() -> Int {
         .execute_function(main_fn, vec![])
         .expect_err("tree VM must propagate a child failure");
     let tree_message = format!("{tree_err:?}");
-    assert!(tree_message.contains("FIRST_SPAWNED_FAILURE"), "{tree_message}");
+    assert!(
+        tree_message.contains("FIRST_SPAWNED_FAILURE"),
+        "{tree_message}"
+    );
     assert!(
         !tree_message.contains("SECOND_SPAWNED_FAILURE"),
         "tree VM selected the second-spawned task's earlier failure: {tree_message}"
