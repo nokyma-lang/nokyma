@@ -397,3 +397,53 @@ fn test_result_generic_unique_payload_is_linear_through_match() {
         "Result must transfer ownership of its unique payload through pattern matching"
     );
 }
+
+
+#[test]
+fn test_generic_adt_unique_payload_cannot_be_reused_after_extraction() {
+    let source = r#"
+        fn main(unique data: Tensor) -> Int {
+            let wrapped: Option[unique Tensor] = Option::Some(data)
+            return match wrapped {
+                Option::Some(item) => item.length + item.length,
+                Option::None => 0
+            }
+        }
+    "#;
+    let err = typecheck_only(source)
+        .expect_err("a unique payload extracted from an ADT must not be reused");
+    assert!(
+        err.contains("use-after-move"),
+        "unexpected diagnostic: {}",
+        err
+    );
+}
+
+#[test]
+fn test_try_consumes_result_with_generic_unique_payload() {
+    let valid = r#"
+        fn unwrap(unique wrapped: Result[unique Tensor, String]) -> Result[Int, String] {
+            let item = wrapped?
+            return Result::Ok(item.length)
+        }
+    "#;
+    assert!(
+        typecheck_only(valid).is_ok(),
+        "the '?' operator should transfer the unique success payload"
+    );
+
+    let reuse = r#"
+        fn unwrap(unique wrapped: Result[unique Tensor, String]) -> Result[Int, String] {
+            let item = wrapped?
+            let again = wrapped?
+            return Result::Ok(item.length + again.length)
+        }
+    "#;
+    let err = typecheck_only(reuse)
+        .expect_err("'?' must consume its linear Result operand");
+    assert!(
+        err.contains("use-after-move"),
+        "unexpected diagnostic: {}",
+        err
+    );
+}
