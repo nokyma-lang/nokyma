@@ -47,6 +47,7 @@ enum HttpParseError {
     Io(String),
     Protocol(&'static str),
     BodyTooLarge { size: usize, limit: usize },
+    TimedOut,
 }
 
 impl std::fmt::Display for HttpParseError {
@@ -54,6 +55,7 @@ impl std::fmt::Display for HttpParseError {
         match self {
             Self::Io(message) => write!(f, "HTTP parser I/O error: {}", message),
             Self::Protocol(message) => write!(f, "Invalid HTTP request: {}", message),
+            Self::TimedOut => write!(f, "HTTP request parse timed out (idle or total deadline)"),
             Self::BodyTooLarge { size, limit } => {
                 write!(
                     f,
@@ -73,6 +75,9 @@ struct ParsedHttpRequest {
     body: String,
 }
 
+/// Default absolute deadline for receiving and parsing one complete HTTP request.
+pub const DEFAULT_HTTP_REQUEST_PARSE_TIMEOUT: Duration = Duration::from_secs(30);
+const HTTP_READ_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_HTTP_LINE_BYTES: usize = 8 * 1024;
 const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
 const MAX_HTTP_HEADER_COUNT: usize = 100;
@@ -85,7 +90,16 @@ fn read_crlf_line<R: BufRead>(
     let read = (&mut *reader)
         .take((MAX_HTTP_LINE_BYTES + 1) as u64)
         .read_until(b'\n', &mut bytes)
-        .map_err(|error| HttpParseError::Io(error.to_string()))?;
+        .map_err(|error| {
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            ) {
+                HttpParseError::TimedOut
+            } else {
+                HttpParseError::Io(error.to_string())
+            }
+        })?;
     if read == 0 {
         return Ok(None);
     }
@@ -230,6 +244,11 @@ fn parse_http_request<R: BufRead>(
     reader.read_exact(&mut body_buf).map_err(|error| {
         if error.kind() == std::io::ErrorKind::UnexpectedEof {
             HttpParseError::Protocol("incomplete request body")
+        } else if matches!(
+            error.kind(),
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+        ) {
+            HttpParseError::TimedOut
         } else {
             HttpParseError::Io(error.to_string())
         }
@@ -283,11 +302,20 @@ pub fn accept_http_once(
     srv: &HttpListenerHandle,
     max_body_bytes: Option<usize>,
 ) -> Result<InboundHttpMessage, String> {
+    accept_http_once_with_timeout(srv, max_body_bytes, DEFAULT_HTTP_REQUEST_PARSE_TIMEOUT)
+}
+
+/// Accepts and parses one request with a single absolute deadline covering the full request.
+pub fn accept_http_once_with_timeout(
+    srv: &HttpListenerHandle,
+    max_body_bytes: Option<usize>,
+    parse_timeout: Duration,
+) -> Result<InboundHttpMessage, String> {
     let (stream, _) = srv
         .0
         .accept()
         .map_err(|e| format!("Error http_accept_once: {}", e))?;
-    parse_inbound_stream(stream, max_body_bytes)
+    parse_inbound_stream(stream, max_body_bytes, Instant::now() + parse_timeout)
         .map_err(|error| format!("Error parsing HTTP request: {}", error))
 }
 
@@ -1301,12 +1329,17 @@ fn reject_overloaded_output(output: AcceptorOutput) {
     }
 }
 
-fn parse_connection(
+struct PendingHttpConnection {
     stream: TcpStream,
+    deadline: Instant,
+}
+
+fn parse_connection(
+    pending: PendingHttpConnection,
     max_body_bytes: Option<usize>,
     mode: &AcceptorMode,
 ) -> AcceptorOutput {
-    match parse_inbound_stream(stream, max_body_bytes) {
+    match parse_inbound_stream(pending.stream, max_body_bytes, pending.deadline) {
         Err(error) => match mode {
             AcceptorMode::Legacy => {
                 AcceptorOutput::Legacy(ConcurrentHttpOutcome::Rejected(error.to_string()))
@@ -1337,7 +1370,7 @@ fn parse_connection(
 }
 
 fn spawn_parser_workers(
-    parser_rx: std::sync::mpsc::Receiver<TcpStream>,
+    parser_rx: std::sync::mpsc::Receiver<PendingHttpConnection>,
     output_tx: std::sync::mpsc::SyncSender<AcceptorOutput>,
     worker_count: usize,
     max_body_bytes: Option<usize>,
@@ -1360,16 +1393,16 @@ fn spawn_parser_workers(
                 }
                 let _exit = WorkerExit(lifecycle);
                 loop {
-                    let stream = {
+                    let pending = {
                         let receiver = parser_rx
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
                         receiver.recv()
                     };
-                    let Ok(stream) = stream else {
+                    let Ok(pending) = pending else {
                         break;
                     };
-                    let output = parse_connection(stream, max_body_bytes, &mode);
+                    let output = parse_connection(pending, max_body_bytes, &mode);
                     match output_tx.try_send(output) {
                         Ok(()) => {}
                         Err(std::sync::mpsc::TrySendError::Full(output))
@@ -1387,13 +1420,14 @@ fn spawn_bounded_acceptor(
     srv: HttpListenerHandle,
     config: HttpAcceptorConfig,
     max_body_bytes: Option<usize>,
+    parse_timeout: Duration,
     mode: AcceptorMode,
 ) -> (std::sync::mpsc::Receiver<AcceptorOutput>, AcceptorRuntime) {
     let config = config.normalized();
     let (output_tx, output_rx) =
         std::sync::mpsc::sync_channel::<AcceptorOutput>(config.ready_messages);
     let (parser_tx, parser_rx) =
-        std::sync::mpsc::sync_channel::<TcpStream>(config.pending_connections);
+        std::sync::mpsc::sync_channel::<PendingHttpConnection>(config.pending_connections);
     let shutdown = match &mode {
         AcceptorMode::Legacy => None,
         AcceptorMode::Admitted(shutdown) => Some(shutdown.clone()),
@@ -1436,13 +1470,17 @@ fn spawn_bounded_acceptor(
                         }
                         continue;
                     }
-                    match parser_tx.try_send(stream) {
+                    let pending = PendingHttpConnection {
+                        stream,
+                        deadline: Instant::now() + parse_timeout,
+                    };
+                    match parser_tx.try_send(pending) {
                         Ok(()) => {}
-                        Err(std::sync::mpsc::TrySendError::Full(stream)) => {
-                            reject_overloaded_stream(stream);
+                        Err(std::sync::mpsc::TrySendError::Full(pending)) => {
+                            reject_overloaded_stream(pending.stream);
                         }
-                        Err(std::sync::mpsc::TrySendError::Disconnected(stream)) => {
-                            reject_overloaded_stream(stream);
+                        Err(std::sync::mpsc::TrySendError::Disconnected(pending)) => {
+                            reject_overloaded_stream(pending.stream);
                             break;
                         }
                     }
@@ -1506,7 +1544,30 @@ impl ConcurrentHttpAcceptor {
         max_body_bytes: Option<usize>,
         shutdown: GracefulShutdown,
     ) -> AdmittedConcurrentHttpAcceptor {
-        AdmittedConcurrentHttpAcceptor::spawn_with_config(srv, config, max_body_bytes, shutdown)
+        Self::spawn_with_shutdown_config_and_parse_timeout(
+            srv,
+            config,
+            max_body_bytes,
+            shutdown,
+            DEFAULT_HTTP_REQUEST_PARSE_TIMEOUT,
+        )
+    }
+
+    /// Starts the admitted acceptor with an explicit total request parsing deadline.
+    pub fn spawn_with_shutdown_config_and_parse_timeout(
+        srv: HttpListenerHandle,
+        config: HttpAcceptorConfig,
+        max_body_bytes: Option<usize>,
+        shutdown: GracefulShutdown,
+        parse_timeout: Duration,
+    ) -> AdmittedConcurrentHttpAcceptor {
+        AdmittedConcurrentHttpAcceptor::spawn_with_config_and_parse_timeout(
+            srv,
+            config,
+            max_body_bytes,
+            shutdown,
+            parse_timeout,
+        )
     }
 
     /// Starts the bounded acceptor with explicit parser, backlog and result-queue limits.
@@ -1515,8 +1576,28 @@ impl ConcurrentHttpAcceptor {
         config: HttpAcceptorConfig,
         max_body_bytes: Option<usize>,
     ) -> Self {
-        let (rx, runtime) =
-            spawn_bounded_acceptor(srv, config, max_body_bytes, AcceptorMode::Legacy);
+        Self::spawn_with_config_and_parse_timeout(
+            srv,
+            config,
+            max_body_bytes,
+            DEFAULT_HTTP_REQUEST_PARSE_TIMEOUT,
+        )
+    }
+
+    /// Starts the bounded acceptor with an explicit total request parsing deadline.
+    pub fn spawn_with_config_and_parse_timeout(
+        srv: HttpListenerHandle,
+        config: HttpAcceptorConfig,
+        max_body_bytes: Option<usize>,
+        parse_timeout: Duration,
+    ) -> Self {
+        let (rx, runtime) = spawn_bounded_acceptor(
+            srv,
+            config,
+            max_body_bytes,
+            parse_timeout,
+            AcceptorMode::Legacy,
+        );
         Self {
             rx,
             _runtime: runtime,
@@ -1609,16 +1690,18 @@ pub struct AdmittedConcurrentHttpAcceptor {
 }
 
 impl AdmittedConcurrentHttpAcceptor {
-    fn spawn_with_config(
+    fn spawn_with_config_and_parse_timeout(
         srv: HttpListenerHandle,
         config: HttpAcceptorConfig,
         max_body_bytes: Option<usize>,
         shutdown: GracefulShutdown,
+        parse_timeout: Duration,
     ) -> Self {
         let (rx, runtime) = spawn_bounded_acceptor(
             srv,
             config,
             max_body_bytes,
+            parse_timeout,
             AcceptorMode::Admitted(shutdown),
         );
         Self {
@@ -1663,18 +1746,41 @@ impl AdmittedConcurrentHttpAcceptor {
     }
 }
 
+struct DeadlineReader {
+    stream: TcpStream,
+    deadline: Instant,
+}
+
+impl Read for DeadlineReader {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "HTTP request parse deadline exceeded",
+            ));
+        }
+        self.stream
+            .set_read_timeout(Some(remaining.min(HTTP_READ_IDLE_TIMEOUT)))?;
+        self.stream.read(buffer)
+    }
+}
+
 fn parse_inbound_stream(
     stream: TcpStream,
     max_body_bytes: Option<usize>,
+    deadline: Instant,
 ) -> Result<InboundHttpMessage, HttpParseError> {
     let _ = stream.set_nodelay(true);
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let write_stream = stream
         .try_clone()
         .map_err(|e| HttpParseError::Io(format!("Error cloning HTTP socket: {}", e)))?;
-    let mut reader = BufReader::new(stream);
+    let mut reader = BufReader::new(DeadlineReader { stream, deadline });
     let parsed = parse_http_request(&mut reader, max_body_bytes)?;
+    if deadline <= Instant::now() {
+        return Err(HttpParseError::TimedOut);
+    }
     Ok(InboundHttpMessage {
         method: parsed.method,
         path: parsed.path,
@@ -2162,6 +2268,58 @@ mod http_request_parser_tests {
             started.elapsed() < Duration::from_millis(250),
             "partial client must not hold the accept loop for a marker read timeout"
         );
+    }
+
+    #[test]
+    fn total_parse_deadline_expires_across_multiple_header_reads() {
+        let (mut client, server) = connected_tcp_pair();
+        client
+            .write_all(b"GET / HTTP/1.1\r\n")
+            .expect("write request line");
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            client
+                .write_all(b"Host: localhost\r\n")
+                .expect("write host header");
+            std::thread::sleep(Duration::from_millis(60));
+            let _ = client.write_all(b"\r\n");
+        });
+
+        let result =
+            parse_inbound_stream(server, None, Instant::now() + Duration::from_millis(100));
+        writer.join().expect("fragment writer should finish");
+        assert!(matches!(result, Err(HttpParseError::TimedOut)));
+    }
+
+    #[test]
+    fn request_expiring_while_waiting_for_parser_worker_is_rejected() {
+        let (mut client, server) = connected_tcp_pair();
+        client
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .expect("write complete request");
+        let pending = PendingHttpConnection {
+            stream: server,
+            deadline: Instant::now() + Duration::from_millis(20),
+        };
+        std::thread::sleep(Duration::from_millis(35));
+
+        let output = parse_connection(pending, None, &AcceptorMode::Legacy);
+        assert!(matches!(
+            output,
+            AcceptorOutput::Legacy(ConcurrentHttpOutcome::Rejected(error))
+                if error.contains("timed out")
+        ));
+    }
+
+    #[test]
+    fn request_completed_before_total_parse_deadline_is_accepted() {
+        let (mut client, server) = connected_tcp_pair();
+        client
+            .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .expect("write valid request");
+        let message = parse_inbound_stream(server, None, Instant::now() + Duration::from_secs(1))
+            .expect("request within deadline should parse");
+        assert_eq!(message.path, "/health");
     }
 
     #[test]
