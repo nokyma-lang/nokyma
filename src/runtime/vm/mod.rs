@@ -539,8 +539,8 @@ impl VirtualMachine {
             IrExpr::Match { target, arms } => {
                 let target_val = eval_val!(self, target);
                 for arm in arms {
-                    if let Some(bindings) = match_eval::match_pattern(&arm.pattern, &target_val) {
-                        drop(target_val);
+                    if match_eval::pattern_matches(&arm.pattern, &target_val) {
+                        let bindings = match_eval::bind_pattern(&arm.pattern, target_val);
                         let mut saved: Vec<(String, Option<Value>)> =
                             Vec::with_capacity(bindings.len());
                         for (k, v) in bindings {

@@ -1311,7 +1311,7 @@ impl<'a> GeneralEmitter<'a> {
         match pat {
             IrPattern::Wildcard => "true".into(),
             IrPattern::Variable(v) => {
-                binds.push((v.clone(), format!("nk_retain({})", scrutinee)));
+                binds.push((v.clone(), format!("nk_move(&{})", scrutinee)));
                 "true".into()
             }
             IrPattern::Literal(lit) => {

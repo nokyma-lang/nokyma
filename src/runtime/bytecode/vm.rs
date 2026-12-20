@@ -518,11 +518,17 @@ impl BytecodeVm {
                     return Ok(ret);
                 }
                 OpCode::TryMatch { pattern, fail_jump } => {
-                    let target_val = stack
-                        .last()
-                        .ok_or_else(|| "Underflow de pila en TRY_MATCH".to_string())?;
-                    if let Some(bindings) = match_eval::match_pattern(pattern, target_val) {
-                        stack.pop();
+                    let matched = {
+                        let target_val = stack
+                            .last()
+                            .ok_or_else(|| "Underflow de pila en TRY_MATCH".to_string())?;
+                        match_eval::pattern_matches(pattern, target_val)
+                    };
+                    if matched {
+                        let target_val = stack
+                            .pop()
+                            .ok_or_else(|| "Underflow de pila en TRY_MATCH".to_string())?;
+                        let bindings = match_eval::bind_pattern(pattern, target_val);
                         let mut saved = Vec::with_capacity(bindings.len());
                         for (k, v) in bindings {
                             let prev = self.env.insert(k.clone(), v);

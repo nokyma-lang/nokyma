@@ -343,3 +343,133 @@ fn test_tipo_refinado_con_predicado_no_bool_falla_en_compilacion() {
         "Predicado `where` que no evalúa a Bool debe fallar en TypeChecker"
     );
 }
+
+#[test]
+fn test_generic_adt_payload_linearity_moves_container_and_payload() {
+    let valid = r#"
+        fn main(unique data: Tensor) -> Int {
+            let wrapped: Option[unique Tensor] = Option::Some(data)
+            return match wrapped {
+                Option::Some(item) => item.length,
+                Option::None => 0
+            }
+        }
+    "#;
+    let err = typecheck_only(valid);
+    assert!(
+        err.is_ok(),
+        "moving a linear payload through Option should work: {:?}",
+        err
+    );
+
+    let reuse_container = r#"
+        fn main(unique data: Tensor) -> Int {
+            let wrapped: Option[unique Tensor] = Option::Some(data)
+            let first = match wrapped {
+                Option::Some(item) => item.length,
+                Option::None => 0
+            }
+            return first + match wrapped {
+                Option::Some(item) => item.length,
+                Option::None => 0
+            }
+        }
+    "#;
+    let err = typecheck_only(reuse_container)
+        .expect_err("matching an ADT that owns a unique payload must consume the container");
+    assert!(
+        err.contains("use-after-move"),
+        "unexpected diagnostic: {}",
+        err
+    );
+}
+
+#[test]
+fn test_generic_option_unique_payload_executes_through_move_match() {
+    let source = r#"
+        fn consume(unique item: Tensor) -> Int {
+            return item.length
+        }
+
+        fn main(unique data: Tensor) -> Int {
+            let wrapped: Option[unique Tensor] = Option::Some(data)
+            return match wrapped {
+                Option::Some(item) => consume(item),
+                Option::None => 0
+            }
+        }
+    "#;
+    let (value, stats) = compile_and_run_with_stats(source, vec![vm::Value::Tensor(42)])
+        .expect("Option payload should move into the selected match arm");
+    assert!(matches!(value, vm::Value::Int(42)));
+    assert!(stats.moves >= 1, "the ownership path should record a move");
+}
+
+#[test]
+fn test_result_generic_unique_payload_is_linear_through_match() {
+    let source = r#"
+        fn main(unique data: Tensor) -> Int {
+            let wrapped: Result[unique Tensor, String] = Result::Ok(data)
+            return match wrapped {
+                Result::Ok(item) => item.length,
+                Result::Err(_) => 0
+            }
+        }
+    "#;
+    assert!(
+        typecheck_only(source).is_ok(),
+        "Result must transfer ownership of its unique payload through pattern matching"
+    );
+}
+
+#[test]
+fn test_generic_adt_unique_payload_cannot_be_reused_after_extraction() {
+    let source = r#"
+        fn consume(unique item: Tensor) -> Int {
+            return item.length
+        }
+
+        fn main(unique data: Tensor) -> Int {
+            let wrapped: Option[unique Tensor] = Option::Some(data)
+            return match wrapped {
+                Option::Some(item) => consume(item) + consume(item),
+                Option::None => 0
+            }
+        }
+    "#;
+    let err = typecheck_only(source)
+        .expect_err("a unique payload extracted from an ADT must not be reused");
+    assert!(
+        err.contains("use-after-move"),
+        "unexpected diagnostic: {}",
+        err
+    );
+}
+
+#[test]
+fn test_try_consumes_result_with_generic_unique_payload() {
+    let valid = r#"
+        fn unwrap(unique wrapped: Result[unique Tensor, String]) -> Result[Int, String] {
+            let item = wrapped?
+            return Result::Ok(item.length)
+        }
+    "#;
+    assert!(
+        typecheck_only(valid).is_ok(),
+        "the '?' operator should transfer the unique success payload"
+    );
+
+    let reuse = r#"
+        fn unwrap(unique wrapped: Result[unique Tensor, String]) -> Result[Int, String] {
+            let item = wrapped?
+            let again = wrapped?
+            return Result::Ok(item.length + again.length)
+        }
+    "#;
+    let err = typecheck_only(reuse).expect_err("'?' must consume its linear Result operand");
+    assert!(
+        err.contains("use-after-move"),
+        "unexpected diagnostic: {}",
+        err
+    );
+}

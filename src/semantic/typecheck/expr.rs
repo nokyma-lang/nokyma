@@ -147,6 +147,10 @@ impl TypeChecker {
 
             Expr::Try(inner) => {
                 let raw_inner = self.infer_expr(inner, env, fn_return_type, loop_depth, span)?;
+                // '?' consumes a linear Result and transfers its success payload to the caller.
+                if Self::is_unique_type(&raw_inner) {
+                    self.consume_expr_if_unique(inner, env, span)?;
+                }
                 let inner_ty = self.resolve_base_type(&raw_inner);
                 let (enum_name, inner_generics) = match &inner_ty {
                     TypeExpr::Simple { name, generics, .. } => (name.clone(), generics.clone()),

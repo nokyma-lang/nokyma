@@ -1104,8 +1104,152 @@ impl RustEmitter {
     }
 }
 
+/// Conservative gate for the AST-to-Rust escape hatch.
+///
+/// This emitter does not consume the shared ownership plan yet. Until #150 lands,
+/// any explicit linear qualifier anywhere in the program makes emission unsafe.
+/// Walk the complete AST so nested generic payloads and less-obvious type sites
+/// (fields, lambdas, local annotations, contracts and nested blocks) fail closed.
+fn type_expr_has_unique(ty: &TypeExpr) -> bool {
+    use crate::frontend::ast::LinearQualifier;
+
+    match ty {
+        TypeExpr::Simple {
+            qualifier,
+            generics,
+            ..
+        } => {
+            matches!(qualifier, Some(LinearQualifier::Unique))
+                || generics.iter().any(type_expr_has_unique)
+        }
+        TypeExpr::Sum(variants) => variants
+            .iter()
+            .flat_map(|variant| &variant.parameters)
+            .any(type_expr_has_unique),
+        TypeExpr::Product(fields) => fields.iter().any(|field| {
+            type_expr_has_unique(&field.type_expr)
+                || field.constraint.as_ref().is_some_and(expr_has_unique)
+        }),
+        TypeExpr::Channel(inner) => type_expr_has_unique(inner),
+        TypeExpr::Fn { params, ret } => {
+            params.iter().any(type_expr_has_unique) || type_expr_has_unique(ret)
+        }
+    }
+}
+
+fn param_has_unique(param: &Param) -> bool {
+    use crate::frontend::ast::LinearQualifier;
+
+    matches!(param.qualifier.as_ref(), Some(LinearQualifier::Unique))
+        || type_expr_has_unique(&param.type_expr)
+}
+
+fn block_has_unique(block: &Block) -> bool {
+    block.statements.iter().any(|stmt| match &stmt.node {
+        Statement::Let {
+            type_expr, value, ..
+        } => type_expr.as_ref().is_some_and(type_expr_has_unique) || expr_has_unique(value),
+        Statement::Assignment { value, .. } | Statement::Expr(value) | Statement::Spawn(value) => {
+            expr_has_unique(value)
+        }
+        Statement::While { condition, body } => {
+            expr_has_unique(condition) || block_has_unique(body)
+        }
+        Statement::Sync(body) => block_has_unique(body),
+        Statement::Return(value) => value.as_ref().is_some_and(expr_has_unique),
+        Statement::Break | Statement::Continue => false,
+    })
+}
+
+fn expr_has_unique(expr: &Expr) -> bool {
+    match expr {
+        Expr::Literal(_) | Expr::Variable(_) => false,
+        Expr::Call { callee, args } => expr_has_unique(callee) || args.iter().any(expr_has_unique),
+        Expr::FieldAccess { base, .. } => expr_has_unique(base),
+        Expr::Pipeline { left, right } | Expr::Binary { left, right, .. } => {
+            expr_has_unique(left) || expr_has_unique(right)
+        }
+        Expr::Match { target, arms } => {
+            expr_has_unique(target) || arms.iter().any(|arm| expr_has_unique(&arm.body))
+        }
+        Expr::Unary { operand, .. } | Expr::Try(operand) => expr_has_unique(operand),
+        Expr::Block(block) => block_has_unique(block),
+        Expr::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            expr_has_unique(condition)
+                || block_has_unique(then_branch)
+                || else_branch.as_ref().is_some_and(block_has_unique)
+        }
+        Expr::StructInit { fields, .. } => fields.iter().any(|(_, value)| expr_has_unique(value)),
+        Expr::ListLiteral(items) => items.iter().any(expr_has_unique),
+        Expr::Index { base, index } => expr_has_unique(base) || expr_has_unique(index),
+        Expr::Path { args, .. } => args
+            .as_ref()
+            .is_some_and(|items| items.iter().any(expr_has_unique)),
+        Expr::Lambda { params, body } => {
+            params.iter().any(param_has_unique) || expr_has_unique(body)
+        }
+    }
+}
+
+fn fn_decl_has_unique(function: &FnDecl) -> bool {
+    function.params.iter().any(param_has_unique)
+        || function
+            .return_type
+            .as_ref()
+            .is_some_and(type_expr_has_unique)
+        || function.contracts.iter().any(|contract| match contract {
+            ContractClause::Requires(expr) | ContractClause::Ensures(expr) => expr_has_unique(expr),
+        })
+        || block_has_unique(&function.body)
+}
+
+fn program_uses_linear_ownership(program: &Program) -> bool {
+    program.declarations.iter().any(|decl| match &decl.node {
+        TopLevelDecl::Import(_) => false,
+        TopLevelDecl::Interface(interface) => interface.methods.iter().any(|method| {
+            method.params.iter().any(param_has_unique)
+                || method
+                    .return_type
+                    .as_ref()
+                    .is_some_and(type_expr_has_unique)
+                || method.contracts.iter().any(|contract| match contract {
+                    ContractClause::Requires(expr) | ContractClause::Ensures(expr) => {
+                        expr_has_unique(expr)
+                    }
+                })
+        }),
+        TopLevelDecl::Impl(implementation) => implementation.methods.iter().any(fn_decl_has_unique),
+        TopLevelDecl::Type(declaration) => {
+            type_expr_has_unique(&declaration.type_expr)
+                || declaration.refinement.as_ref().is_some_and(expr_has_unique)
+        }
+        TopLevelDecl::Fn(function) => fn_decl_has_unique(function),
+        TopLevelDecl::Task(task) => {
+            task.params.iter().any(param_has_unique) || block_has_unique(&task.body)
+        }
+        TopLevelDecl::Struct(structure) => structure.fields.iter().any(|field| {
+            type_expr_has_unique(&field.type_expr)
+                || field.constraint.as_ref().is_some_and(expr_has_unique)
+        }),
+        TopLevelDecl::Test(test) => block_has_unique(&test.body),
+    })
+}
+
 /// Emits clean, readable Rust source code from a type-checked Nokyma [`Program`].
 pub fn emit_rust_source(program: &Program) -> Result<String, String> {
+    if program_uses_linear_ownership(program) {
+        return Err(
+            "Rust emission is temporarily unavailable for programs using linear ownership; \
+             this backend does not yet consume the shared ownership plan. Use another backend \
+             or track the permanent Rust emitter migration in #150."
+                .to_string(),
+        );
+    }
+
     let mut emitter = RustEmitter::new(program);
     emitter.emit_program(program);
     Ok(emitter.out)
