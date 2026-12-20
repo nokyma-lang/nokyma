@@ -5,13 +5,28 @@ use std::collections::HashMap;
 impl TypeChecker {
     /// Verifica si un tipo lleva el calificador lineal `unique`.
     pub(super) fn is_unique_type(ty: &TypeExpr) -> bool {
-        matches!(
-            ty,
+        match ty {
+            TypeExpr::Simple {
+                qualifier: Some(LinearQualifier::Borrow),
+                ..
+            } => false,
             TypeExpr::Simple {
                 qualifier: Some(LinearQualifier::Unique),
                 ..
+            } => true,
+            TypeExpr::Simple { generics, .. } => generics.iter().any(Self::is_unique_type),
+            TypeExpr::Sum(variants) => variants
+                .iter()
+                .flat_map(|variant| &variant.parameters)
+                .any(Self::is_unique_type),
+            TypeExpr::Product(fields) => fields
+                .iter()
+                .any(|field| Self::is_unique_type(&field.type_expr)),
+            TypeExpr::Channel(inner) => Self::is_unique_type(inner),
+            TypeExpr::Fn { params, ret } => {
+                params.iter().any(Self::is_unique_type) || Self::is_unique_type(ret)
             }
-        )
+        }
     }
 
     /// Marca una variable como consumida si es `unique` y se transfiere su propiedad.
