@@ -2,22 +2,10 @@ use super::Value;
 use crate::frontend::ast::Literal;
 use crate::ir::IrPattern;
 
-pub(crate) fn match_pattern(pattern: &IrPattern, value: &Value) -> Option<Vec<(String, Value)>> {
-    let mut bindings = Vec::new();
-    if match_inner(pattern, value, &mut bindings) {
-        Some(bindings)
-    } else {
-        None
-    }
-}
-
-fn match_inner(pattern: &IrPattern, value: &Value, bindings: &mut Vec<(String, Value)>) -> bool {
+/// Comprueba la forma del patrón sin adquirir ni copiar sus payloads.
+pub(crate) fn pattern_matches(pattern: &IrPattern, value: &Value) -> bool {
     match pattern {
-        IrPattern::Wildcard => true,
-        IrPattern::Variable(name) => {
-            bindings.push((name.clone(), value.clone()));
-            true
-        }
+        IrPattern::Wildcard | IrPattern::Variable(_) => true,
         IrPattern::Literal(lit) => match (lit, value) {
             (Literal::Int(a), Value::Int(b)) => a == b,
             (Literal::Float(a), Value::Float(b)) => (a - b).abs() < f64::EPSILON,
@@ -28,25 +16,81 @@ fn match_inner(pattern: &IrPattern, value: &Value, bindings: &mut Vec<(String, V
         IrPattern::Variant {
             variant,
             subpatterns,
-        } => {
-            if let Value::Enum {
-                variant: val_variant,
+        } => match value {
+            Value::Enum {
+                variant: value_variant,
                 args,
                 ..
-            } = value
-            {
-                if val_variant != variant || subpatterns.len() != args.len() {
-                    return false;
+            } => {
+                value_variant == variant
+                    && subpatterns.len() == args.len()
+                    && subpatterns
+                        .iter()
+                        .zip(args)
+                        .all(|(subpattern, arg)| pattern_matches(subpattern, arg))
+            }
+            _ => false,
+        },
+    }
+}
+
+/// Extrae bindings moviendo los valores desde el scrutinee ya validado.
+/// No clona payloads: el patrón recibe la propiedad que tenía el ADT.
+pub(crate) fn bind_pattern(pattern: &IrPattern, value: Value) -> Vec<(String, Value)> {
+    let mut bindings = Vec::new();
+    bind_inner(pattern, value, &mut bindings);
+    bindings
+}
+
+fn bind_inner(pattern: &IrPattern, value: Value, bindings: &mut Vec<(String, Value)>) {
+    match pattern {
+        IrPattern::Wildcard | IrPattern::Literal(_) => drop(value),
+        IrPattern::Variable(name) => bindings.push((name.clone(), value)),
+        IrPattern::Variant { subpatterns, .. } => {
+            if let Value::Enum { args, .. } = value {
+                for (subpattern, arg) in subpatterns.iter().zip(args) {
+                    bind_inner(subpattern, arg, bindings);
                 }
-                for (subpat, arg_val) in subpatterns.iter().zip(args.iter()) {
-                    if !match_inner(subpat, arg_val, bindings) {
-                        return false;
-                    }
-                }
-                true
-            } else {
-                false
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Value, bind_pattern, pattern_matches};
+    use crate::ir::IrPattern;
+
+    #[test]
+    fn variant_pattern_binds_payload_by_move_without_cloning() {
+        let pattern = IrPattern::Variant {
+            variant: "Some".into(),
+            subpatterns: vec![IrPattern::Variable("payload".into())],
+        };
+        let value = Value::Enum {
+            enum_name: "Option".into(),
+            variant: "Some".into(),
+            args: vec![Value::Tensor(7)],
+        };
+
+        assert!(pattern_matches(&pattern, &value));
+        let bindings = bind_pattern(&pattern, value);
+
+        assert!(matches!(bindings.as_slice(), [("payload", Value::Tensor(7))]));
+    }
+
+    #[test]
+    fn variant_mismatch_does_not_claim_payload() {
+        let pattern = IrPattern::Variant {
+            variant: "None".into(),
+            subpatterns: Vec::new(),
+        };
+        let value = Value::Enum {
+            enum_name: "Option".into(),
+            variant: "Some".into(),
+            args: vec![Value::Tensor(7)],
+        };
+
+        assert!(!pattern_matches(&pattern, &value));
     }
 }
