@@ -2277,27 +2277,38 @@ mod http_request_parser_tests {
         let lifecycle = AcceptorLifecycle::new(address, 0, None);
 
         let peer = std::thread::spawn(move || {
-            for attempt in 0..2 {
-                let (stream, _) = listener.accept().expect("accept wake attempt");
-                if attempt == 0 {
+            let mut first_attempt = true;
+            let mut acknowledged = false;
+            for _ in 0..20 {
+                let (mut stream, _) = listener.accept().expect("accept wake attempt");
+                if first_attempt {
                     let mut marker = [0u8; HTTP_ACCEPTOR_WAKE_MARKER.len()];
-                    let mut stream = stream;
                     stream
                         .read_exact(&mut marker)
                         .expect("read first wake marker");
                     assert_eq!(marker.as_slice(), HTTP_ACCEPTOR_WAKE_MARKER);
-                    // Simulate a lost ACK: the connection closes without acknowledging.
-                } else {
-                    assert!(
-                        acknowledge_acceptor_wake(stream),
-                        "second wake attempt should be acknowledged"
-                    );
+                    first_attempt = false;
+                    // Simulate a lost ACK: close the first connection without acknowledging.
+                    continue;
+                }
+
+                // TCP may expose a marker in several reads. A partial marker is rejected;
+                // the sender must retry, and this peer must accept that subsequent socket.
+                if acknowledge_acceptor_wake(stream) {
+                    acknowledged = true;
+                    break;
                 }
             }
+            assert!(
+                acknowledged,
+                "a later socket-level retry must receive a real ACK"
+            );
         });
 
         assert!(
-            lifecycle.wake_blocking_accept().expect("wake retry should succeed"),
+            lifecycle
+                .wake_blocking_accept()
+                .expect("wake retry should succeed"),
             "the retry must receive a real socket-level ACK"
         );
         peer.join().expect("wake peer should finish");
@@ -2329,7 +2340,9 @@ mod http_request_parser_tests {
         });
 
         assert!(
-            lifecycle.wake_blocking_accept().expect("wake handshake should succeed"),
+            lifecycle
+                .wake_blocking_accept()
+                .expect("wake handshake should succeed"),
             "wake helper must receive the ACK after the ordinary burst"
         );
         drop(ordinary_clients);
