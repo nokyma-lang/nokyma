@@ -51,7 +51,8 @@ Nokyma is a statically typed, expression-oriented, zero-GC language with Perceus
   type Res[T] = Ok(T) | Err(String)
   ```
 - **Exhaustive `match`:** every variant of an ADT (or `true`/`false` for `Bool`, or `_` wildcard) must be covered at compile time.
-- **Error propagation (`?`):** extracts the single payload of the success variant and early-returns the error payload through the enclosing function's resolved error variant. Supported protocols are user-defined ADTs with exactly `Ok(T) | Err(E)`, `StdResult`, `PgCommitResult`, and `JsonParseResult` (`JsonOk(JsonDoc) | JsonInvalid(String)`). The operand is evaluated once and generic error payload compatibility is checked statically. `HttpResult` remains match-only because `HttpOk` carries two payloads.
+- **Error propagation (`?`):** extracts the single payload of the success variant and early-returns the error payload through the enclosing function's resolved error variant. Supported protocols are predeclared generic `Result[T, E]`, user-defined ADTs with exactly `Ok(T) | Err(E)`, legacy `StdResult`, `PgCommitResult`, and `JsonParseResult` (`JsonOk(JsonDoc) | JsonInvalid(String)`). The operand is evaluated once and generic error payload compatibility is checked statically. `HttpResult` remains match-only because `HttpOk` carries two payloads.
+- **Recoverable driver errors:** `Result[T, E]` is the generic result ADT; the standard driver error is `DriverError = Failure(ErrorKind, String)`, where `ErrorKind` is a closed stable category enum. `Result[T, DriverError]` is the recommended reusable driver signature. The shared Rust adapter helper can bound and redact the detail string; individual drivers are being migrated to it and must never place secrets in the detail.
 - **Interfaces (`interface` / `impl`):** methods use `borrow self: Self` or `unique self: Self` and automatically inherit all `requires`/`ensures` contracts from the interface (Liskov substitution).
 
 ---
