@@ -834,7 +834,12 @@ pub enum ShutdownStage {
 /// Observable result of stopping an HTTP acceptor and its owned workers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShutdownOutcome {
-    /// Acceptor and parser workers stopped; admitted requests are also drained when tracking is enabled.
+    /// The acceptor and parser workers have stopped.
+    ///
+    /// On the shutdown-aware path, this also guarantees that every admitted request guard
+    /// has been released. On the legacy path, there is no request-admission tracking:
+    /// `Completed` does not mean that messages already published to the receive queue
+    /// have been received or handled. The consumer remains responsible for draining that queue.
     Completed,
     /// The caller's deadline expired before the reported lifecycle work completed.
     TimedOut {
@@ -1620,14 +1625,21 @@ impl ConcurrentHttpAcceptor {
         self._runtime.request_shutdown()
     }
 
-    /// Waits for acceptor/parser termination and, on the admitted path, request-guard drain.
+    /// Waits for acceptor/parser termination.
+    ///
+    /// For this legacy acceptor, `Completed` does not drain or account for messages already
+    /// published to the receive queue. Keep receiving and handling queued messages until the
+    /// receiver disconnects before treating application-level shutdown as complete.
     pub fn wait_shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
         self._runtime.wait_shutdown(timeout)
     }
 
-    /// Convenience operation for an already-drained queue. If requests may still be queued,
-    /// call request_shutdown, keep receiving/handling until the receiver disconnects, then call
-    /// wait_shutdown so this thread remains able to release request guards.
+    /// Convenience operation for an already-drained queue.
+    ///
+    /// In legacy mode, this stops the acceptor and parser workers but does not drain messages
+    /// already published to the receive queue. If messages may still be queued, prefer
+    /// `request_shutdown`, keep receiving/handling until the receiver disconnects, then call
+    /// `wait_shutdown`. Application-level completion still depends on handling those messages.
     pub fn shutdown(&mut self, timeout: Duration) -> ShutdownOutcome {
         self._runtime.shutdown(timeout)
     }
@@ -2550,6 +2562,61 @@ mod http_request_parser_tests {
         assert!(TcpListener::bind(address).is_err());
         drop(retained_clone);
         assert!(TcpListener::bind(address).is_ok());
+    }
+
+    #[test]
+    fn legacy_completed_does_not_imply_ready_queue_was_drained() {
+        let (_client, server) = connected_tcp_pair();
+        let message = InboundHttpMessage {
+            method: "GET".to_string(),
+            path: "/queued".to_string(),
+            token: String::new(),
+            accept_language: String::new(),
+            body: String::new(),
+            reply: HttpReplyHandle(Arc::new(Mutex::new(HttpReplyInner {
+                stream: Some(server),
+            }))),
+        };
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(
+            tx.send(AcceptorOutput::Legacy(ConcurrentHttpOutcome::Request(
+                message
+            )))
+            .is_ok()
+        );
+        drop(tx);
+
+        // Model the completed acceptor/parser lifecycle while one published message
+        // remains in the legacy receive queue. Legacy mode has no admission guard
+        // with which the shutdown coordinator could account for this message.
+        let lifecycle = Arc::new(AcceptorLifecycle::new(
+            "127.0.0.1:0".parse().unwrap(),
+            0,
+            None,
+        ));
+        recover_shutdown_lock(lifecycle.state.lock()).acceptor_stopped = true;
+        let runtime = AcceptorRuntime {
+            accept_thread: None,
+            parser_threads: Vec::new(),
+            lifecycle,
+        };
+        let mut acceptor = ConcurrentHttpAcceptor {
+            rx,
+            _runtime: runtime,
+        };
+
+        assert_eq!(
+            acceptor.wait_shutdown(Duration::from_secs(1)),
+            ShutdownOutcome::Completed
+        );
+        match acceptor.recv_outcome_timeout(Duration::ZERO).unwrap() {
+            ConcurrentHttpOutcome::Request(message) => assert_eq!(message.path, "/queued"),
+            ConcurrentHttpOutcome::Rejected(error) => {
+                panic!("expected queued request, got rejection: {error}")
+            }
+            ConcurrentHttpOutcome::TimedOut => panic!("queued request was lost after Completed"),
+        }
     }
 
     #[test]
