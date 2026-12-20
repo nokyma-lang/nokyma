@@ -377,8 +377,20 @@ fn main() -> Int {
         "AOT did not preserve the first-spawned failure: {stderr}"
     );
     assert!(
-        !stderr.contains("SECOND_SPAWNED_FAILURE"),
-        "AOT selected the second-spawned task's earlier failure: {stderr}"
+        stderr.contains("Assertion failed: SECOND_SPAWNED_FAILURE"),
+        "the second-spawned task should fail first in wall-clock time: {stderr}"
+    );
+    let propagated = stderr
+        .lines()
+        .find(|line| line.contains("Error propagado desde tarea AOT en sync:"))
+        .expect("AOT should report the selected scope failure");
+    assert!(
+        propagated.contains("FIRST_SPAWNED_FAILURE"),
+        "AOT did not propagate the first-spawned task's failure: {propagated}"
+    );
+    assert!(
+        !propagated.contains("SECOND_SPAWNED_FAILURE"),
+        "AOT propagated the second-spawned task's earlier failure: {propagated}"
     );
 }
 
