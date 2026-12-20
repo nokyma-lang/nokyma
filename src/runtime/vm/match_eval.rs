@@ -76,7 +76,9 @@ mod tests {
         assert!(pattern_matches(&pattern, &value));
         let bindings = bind_pattern(&pattern, value);
 
-        assert!(matches!(bindings.as_slice(), [("payload", Value::Tensor(7))]));
+        assert_eq!(bindings.len(), 1);
+        assert_eq!(bindings[0].0, "payload");
+        assert!(matches!(bindings[0].1, Value::Tensor(7)));
     }
 
     #[test]
