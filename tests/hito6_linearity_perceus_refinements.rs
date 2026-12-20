@@ -344,7 +344,6 @@ fn test_tipo_refinado_con_predicado_no_bool_falla_en_compilacion() {
     );
 }
 
-
 #[test]
 fn test_generic_adt_payload_linearity_moves_container_and_payload() {
     let valid = r#"
@@ -357,7 +356,11 @@ fn test_generic_adt_payload_linearity_moves_container_and_payload() {
         }
     "#;
     let err = typecheck_only(valid);
-    assert!(err.is_ok(), "moving a linear payload through Option should work: {:?}", err);
+    assert!(
+        err.is_ok(),
+        "moving a linear payload through Option should work: {:?}",
+        err
+    );
 
     let reuse_container = r#"
         fn main(unique data: Tensor) -> Int {
@@ -398,14 +401,17 @@ fn test_result_generic_unique_payload_is_linear_through_match() {
     );
 }
 
-
 #[test]
 fn test_generic_adt_unique_payload_cannot_be_reused_after_extraction() {
     let source = r#"
+        fn consume(unique item: Tensor) -> Int {
+            return item.length
+        }
+
         fn main(unique data: Tensor) -> Int {
             let wrapped: Option[unique Tensor] = Option::Some(data)
             return match wrapped {
-                Option::Some(item) => item.length + item.length,
+                Option::Some(item) => consume(item) + consume(item),
                 Option::None => 0
             }
         }
@@ -439,8 +445,7 @@ fn test_try_consumes_result_with_generic_unique_payload() {
             return Result::Ok(item.length + again.length)
         }
     "#;
-    let err = typecheck_only(reuse)
-        .expect_err("'?' must consume its linear Result operand");
+    let err = typecheck_only(reuse).expect_err("'?' must consume its linear Result operand");
     assert!(
         err.contains("use-after-move"),
         "unexpected diagnostic: {}",
