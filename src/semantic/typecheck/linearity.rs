@@ -23,6 +23,9 @@ impl TypeChecker {
                 .iter()
                 .any(|field| Self::is_unique_type(&field.type_expr)),
             TypeExpr::Channel(inner) => Self::is_unique_type(inner),
+            // A function type describes a callable signature, not an owned closure value.
+            // Closure capture ownership is checked separately by the lambda analysis.
+            TypeExpr::Fn { .. } => false,
         }
     }
 
@@ -329,7 +332,7 @@ impl TypeChecker {
         Ok(())
     }
 
-    /// Propaga el estado `moved` desde ramas de control (`if`/`else` o `match`) hacia el entorno padre.
+    /// Propaga el estado `moved` desde ramas de control (`if`/ `else` o `match`) hacia el entorno padre.
     pub(super) fn merge_branch_moves(
         parent: &mut HashMap<String, VarBinding>,
         branches: &[(&HashMap<String, VarBinding>, bool)],
