@@ -909,6 +909,7 @@ pub(crate) struct JoinSummary {
 }
 
 /// Joins every task. Child cancellation is reported but does not fail its parent scope.
+/// If several tasks fail, propagates the first failure in handle order (spawn order).
 pub(crate) fn join_all(handles: Vec<TaskHandle>) -> Result<JoinSummary, ExecutionError> {
     let mut first_failure: Option<String> = None;
     let mut summary = JoinSummary::default();
