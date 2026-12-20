@@ -23,9 +23,6 @@ impl TypeChecker {
                 .iter()
                 .any(|field| Self::is_unique_type(&field.type_expr)),
             TypeExpr::Channel(inner) => Self::is_unique_type(inner),
-            TypeExpr::Fn { params, ret } => {
-                params.iter().any(Self::is_unique_type) || Self::is_unique_type(ret)
-            }
         }
     }
 
