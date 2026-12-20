@@ -2580,8 +2580,10 @@ mod http_request_parser_tests {
 
         let (tx, rx) = std::sync::mpsc::channel();
         assert!(
-            tx.send(AcceptorOutput::Legacy(ConcurrentHttpOutcome::Request(message)))
-                .is_ok()
+            tx.send(AcceptorOutput::Legacy(ConcurrentHttpOutcome::Request(
+                message
+            )))
+            .is_ok()
         );
         drop(tx);
 
