@@ -2285,7 +2285,7 @@ mod http_request_parser_tests {
                     stream
                         .read_exact(&mut marker)
                         .expect("read first wake marker");
-                    assert_eq!(marker, HTTP_ACCEPTOR_WAKE_MARKER);
+                    assert_eq!(marker.as_slice(), HTTP_ACCEPTOR_WAKE_MARKER);
                     // Simulate a lost ACK: the connection closes without acknowledging.
                 } else {
                     assert!(
