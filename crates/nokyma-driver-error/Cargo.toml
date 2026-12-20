@@ -1,0 +1,10 @@
+[package]
+name = "nokyma-driver-error"
+version.workspace = true
+edition.workspace = true
+description = "Shared typed failure vocabulary for Nokyma external drivers."
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
