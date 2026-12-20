@@ -99,6 +99,7 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
 pub fn builtin_enum_generics() -> Vec<(&'static str, Vec<String>)> {
     vec![
         ("Result", vec!["T".into(), "E".into()]),
+        ("Option", vec!["T".into()]),
         ("ChannelRecvOutcome", vec!["T".into()]),
     ]
 }
@@ -117,6 +118,20 @@ pub fn builtin_enums() -> Vec<(&'static str, Vec<Variant>)> {
                 Variant {
                     name: "Err".into(),
                     parameters: vec![t_simple("E")],
+                },
+            ],
+        ),
+        // Tipo opcional genérico canónico: ausencia de valor no es un error.
+        (
+            "Option",
+            vec![
+                Variant {
+                    name: "Some".into(),
+                    parameters: vec![t_simple("T")],
+                },
+                Variant {
+                    name: "None".into(),
+                    parameters: vec![],
                 },
             ],
         ),
