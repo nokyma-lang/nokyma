@@ -2271,6 +2271,85 @@ mod http_request_parser_tests {
     }
 
     #[test]
+    fn socket_wake_retries_after_peer_drops_first_acknowledgement() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind wake test listener");
+        let address = listener.local_addr().expect("wake listener address");
+        let lifecycle = AcceptorLifecycle::new(address, 0, None);
+
+        let peer = std::thread::spawn(move || {
+            let mut first_attempt = true;
+            let mut acknowledged = false;
+            for _ in 0..20 {
+                let (mut stream, _) = listener.accept().expect("accept wake attempt");
+                if first_attempt {
+                    let mut marker = [0u8; HTTP_ACCEPTOR_WAKE_MARKER.len()];
+                    stream
+                        .read_exact(&mut marker)
+                        .expect("read first wake marker");
+                    assert_eq!(marker.as_slice(), HTTP_ACCEPTOR_WAKE_MARKER);
+                    first_attempt = false;
+                    // Simulate a lost ACK: close the first connection without acknowledging.
+                    continue;
+                }
+
+                // TCP may expose a marker in several reads. A partial marker is rejected;
+                // the sender must retry, and this peer must accept that subsequent socket.
+                if acknowledge_acceptor_wake(stream) {
+                    acknowledged = true;
+                    break;
+                }
+            }
+            assert!(
+                acknowledged,
+                "a later socket-level retry must receive a real ACK"
+            );
+        });
+
+        assert!(
+            lifecycle
+                .wake_blocking_accept()
+                .expect("wake retry should succeed"),
+            "the retry must receive a real socket-level ACK"
+        );
+        peer.join().expect("wake peer should finish");
+    }
+
+    #[test]
+    fn socket_wake_handshake_skips_burst_of_ordinary_connections() {
+        const ORDINARY_CONNECTIONS: usize = 8;
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind wake test listener");
+        let address = listener.local_addr().expect("wake listener address");
+        let lifecycle = AcceptorLifecycle::new(address, 0, None);
+        let ordinary_clients: Vec<_> = (0..ORDINARY_CONNECTIONS)
+            .map(|_| TcpStream::connect(address).expect("queue ordinary connection"))
+            .collect();
+
+        let peer = std::thread::spawn(move || {
+            for _ in 0..ORDINARY_CONNECTIONS {
+                let (stream, _) = listener.accept().expect("accept ordinary connection");
+                assert!(
+                    !acknowledge_acceptor_wake(stream),
+                    "ordinary connection must not be mistaken for the stop marker"
+                );
+            }
+            let (wake_stream, _) = listener.accept().expect("accept stop marker");
+            assert!(
+                acknowledge_acceptor_wake(wake_stream),
+                "stop marker behind the ordinary burst must be acknowledged"
+            );
+        });
+
+        assert!(
+            lifecycle
+                .wake_blocking_accept()
+                .expect("wake handshake should succeed"),
+            "wake helper must receive the ACK after the ordinary burst"
+        );
+        drop(ordinary_clients);
+        peer.join().expect("wake peer should finish");
+    }
+
+    #[test]
     fn total_parse_deadline_expires_across_multiple_header_reads() {
         let (mut client, server) = connected_tcp_pair();
         client
