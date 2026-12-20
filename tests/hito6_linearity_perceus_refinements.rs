@@ -343,3 +343,57 @@ fn test_tipo_refinado_con_predicado_no_bool_falla_en_compilacion() {
         "Predicado `where` que no evalúa a Bool debe fallar en TypeChecker"
     );
 }
+
+
+#[test]
+fn test_generic_adt_payload_linearity_moves_container_and_payload() {
+    let valid = r#"
+        fn main(unique data: Tensor) -> Int {
+            let wrapped: Option[unique Tensor] = Option::Some(data)
+            return match wrapped {
+                Option::Some(item) => item.length,
+                Option::None => 0
+            }
+        }
+    "#;
+    let err = typecheck_only(valid);
+    assert!(err.is_ok(), "moving a linear payload through Option should work: {:?}", err);
+
+    let reuse_container = r#"
+        fn main(unique data: Tensor) -> Int {
+            let wrapped: Option[unique Tensor] = Option::Some(data)
+            let first = match wrapped {
+                Option::Some(item) => item.length,
+                Option::None => 0
+            }
+            return first + match wrapped {
+                Option::Some(item) => item.length,
+                Option::None => 0
+            }
+        }
+    "#;
+    let err = typecheck_only(reuse_container)
+        .expect_err("matching an ADT that owns a unique payload must consume the container");
+    assert!(
+        err.contains("use-after-move"),
+        "unexpected diagnostic: {}",
+        err
+    );
+}
+
+#[test]
+fn test_result_generic_unique_payload_is_linear_through_match() {
+    let source = r#"
+        fn main(unique data: Tensor) -> Int {
+            let wrapped: Result[unique Tensor, String] = Result::Ok(data)
+            return match wrapped {
+                Result::Ok(item) => item.length,
+                Result::Err(_) => 0
+            }
+        }
+    "#;
+    assert!(
+        typecheck_only(source).is_ok(),
+        "Result must transfer ownership of its unique payload through pattern matching"
+    );
+}
