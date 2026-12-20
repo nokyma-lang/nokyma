@@ -1105,7 +1105,6 @@ impl RustEmitter {
 }
 
 
-
 /// Conservative gate for the AST-to-Rust escape hatch.
 ///
 /// This emitter does not consume the shared ownership plan yet. Until #150 lands,
@@ -1116,7 +1115,11 @@ fn type_expr_has_unique(ty: &TypeExpr) -> bool {
     use crate::frontend::ast::LinearQualifier;
 
     match ty {
-        TypeExpr::Simple { qualifier, generics, .. } => {
+        TypeExpr::Simple {
+            qualifier,
+            generics,
+            ..
+        } => {
             matches!(qualifier, Some(LinearQualifier::Unique))
                 || generics.iter().any(type_expr_has_unique)
         }
@@ -1144,9 +1147,9 @@ fn param_has_unique(param: &Param) -> bool {
 
 fn block_has_unique(block: &Block) -> bool {
     block.statements.iter().any(|stmt| match &stmt.node {
-        Statement::Let { type_expr, value, .. } => {
-            type_expr.as_ref().is_some_and(type_expr_has_unique) || expr_has_unique(value)
-        }
+        Statement::Let {
+            type_expr, value, ..
+        } => type_expr.as_ref().is_some_and(type_expr_has_unique) || expr_has_unique(value),
         Statement::Assignment { value, .. } | Statement::Expr(value) | Statement::Spawn(value) => {
             expr_has_unique(value)
         }
@@ -1162,9 +1165,7 @@ fn block_has_unique(block: &Block) -> bool {
 fn expr_has_unique(expr: &Expr) -> bool {
     match expr {
         Expr::Literal(_) | Expr::Variable(_) => false,
-        Expr::Call { callee, args } => {
-            expr_has_unique(callee) || args.iter().any(expr_has_unique)
-        }
+        Expr::Call { callee, args } => expr_has_unique(callee) || args.iter().any(expr_has_unique),
         Expr::FieldAccess { base, .. } => expr_has_unique(base),
         Expr::Pipeline { left, right } | Expr::Binary { left, right, .. } => {
             expr_has_unique(left) || expr_has_unique(right)
@@ -1174,14 +1175,16 @@ fn expr_has_unique(expr: &Expr) -> bool {
         }
         Expr::Unary { operand, .. } | Expr::Try(operand) => expr_has_unique(operand),
         Expr::Block(block) => block_has_unique(block),
-        Expr::If { condition, then_branch, else_branch } => {
+        Expr::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
             expr_has_unique(condition)
                 || block_has_unique(then_branch)
                 || else_branch.as_ref().is_some_and(block_has_unique)
         }
-        Expr::StructInit { fields, .. } => {
-            fields.iter().any(|(_, value)| expr_has_unique(value))
-        }
+        Expr::StructInit { fields, .. } => fields.iter().any(|(_, value)| expr_has_unique(value)),
         Expr::ListLiteral(items) => items.iter().any(expr_has_unique),
         Expr::Index { base, index } => expr_has_unique(base) || expr_has_unique(index),
         Expr::Path { args, .. } => args
@@ -1195,9 +1198,14 @@ fn expr_has_unique(expr: &Expr) -> bool {
 
 fn fn_decl_has_unique(function: &FnDecl) -> bool {
     function.params.iter().any(param_has_unique)
-        || function.return_type.as_ref().is_some_and(type_expr_has_unique)
+        || function
+            .return_type
+            .as_ref()
+            .is_some_and(type_expr_has_unique)
         || function.contracts.iter().any(|contract| match contract {
-            ContractClause::Requires(expr) | ContractClause::Ensures(expr) => expr_has_unique(expr),
+            ContractClause::Requires(expr) | ContractClause::Ensures(expr) => {
+                        expr_has_unique(expr)
+                    }
         })
         || block_has_unique(&function.body)
 }
@@ -1207,16 +1215,19 @@ fn program_uses_linear_ownership(program: &Program) -> bool {
         TopLevelDecl::Import(_) => false,
         TopLevelDecl::Interface(interface) => interface.methods.iter().any(|method| {
             method.params.iter().any(param_has_unique)
-                || method.return_type.as_ref().is_some_and(type_expr_has_unique)
+                || method
+                    .return_type
+                    .as_ref()
+                    .is_some_and(type_expr_has_unique)
                 || method.contracts.iter().any(|contract| match contract {
                     ContractClause::Requires(expr) | ContractClause::Ensures(expr) => expr_has_unique(expr),
                 })
         }),
-        TopLevelDecl::Impl(implementation) => {
-            implementation.methods.iter().any(fn_decl_has_unique)
+        TopLevelDecl::Impl(implementation) => implementation.methods.iter().any(fn_decl_has_unique),
+        TopLevelDecl::Type(declaration) => {
+            type_expr_has_unique(&declaration.type_expr)
+                || declaration.refinement.as_ref().is_some_and(expr_has_unique)
         }
-        TopLevelDecl::Type(declaration) => type_expr_has_unique(&declaration.type_expr)
-            || declaration.refinement.as_ref().is_some_and(expr_has_unique),
         TopLevelDecl::Fn(function) => fn_decl_has_unique(function),
         TopLevelDecl::Task(task) => {
             task.params.iter().any(param_has_unique) || block_has_unique(&task.body)
