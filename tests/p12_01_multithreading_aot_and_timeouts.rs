@@ -280,6 +280,106 @@ fn main() -> Int {
 }
 
 #[test]
+fn p12_01_preserves_first_failure_in_spawn_order_after_joining_all_tasks() {
+    let src = r#"
+fn first_worker(go: Channel[String], second_failed: Channel[String], ready: Channel[String]) -> Int {
+    send(ready, "first_ready")
+    let _ = recv(go)
+    let _ = recv(second_failed)
+    sleep_ms(100)
+    assert(false, "FIRST_SPAWNED_FAILURE")
+    return 0
+}
+
+fn second_worker(go: Channel[String], second_failed: Channel[String], ready: Channel[String]) -> Int {
+    send(ready, "second_ready")
+    let _ = recv(go)
+    send(second_failed, "second_failed")
+    assert(false, "SECOND_SPAWNED_FAILURE")
+    return 0
+}
+
+fn main() -> Int {
+    let first_go: Channel[String] = channel()
+    let second_go: Channel[String] = channel()
+    let second_failed: Channel[String] = channel()
+    let first_ready: Channel[String] = channel()
+    let second_ready: Channel[String] = channel()
+
+    spawn first_worker(first_go, second_failed, first_ready)
+    spawn second_worker(second_go, second_failed, second_ready)
+
+    let _ = recv(first_ready)
+    let _ = recv(second_ready)
+    send(first_go, "go")
+    send(second_go, "go")
+    return 0
+}
+"#;
+
+    let tokens = lexer::tokenize(src).expect("tokenize");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    TypeChecker::new().check_program(&ast).expect("typecheck");
+    let mut ir = lower::LoweringContext::new().lower_program(&ast);
+    perceus::PerceusPass::transform_module(&mut ir);
+
+    let main_fn = ir
+        .functions
+        .iter()
+        .find(|function| function.name == "main")
+        .expect("main function");
+    let mut tree_vm = VirtualMachine::new(&ir);
+    let tree_err = tree_vm
+        .execute_function(main_fn, vec![])
+        .expect_err("tree VM must propagate a child failure");
+    let tree_message = format!("{tree_err:?}");
+    assert!(tree_message.contains("FIRST_SPAWNED_FAILURE"), "{tree_message}");
+    assert!(
+        !tree_message.contains("SECOND_SPAWNED_FAILURE"),
+        "tree VM selected the second-spawned task's earlier failure: {tree_message}"
+    );
+
+    let bytecode = BytecodeCompiler::compile_module(&ir).expect("compile bytecode");
+    let mut bytecode_vm = BytecodeVm::new(bytecode);
+    let bytecode_err = bytecode_vm
+        .execute_function("main", vec![])
+        .expect_err("bytecode VM must propagate a child failure");
+    let bytecode_message = format!("{bytecode_err:?}");
+    assert!(
+        bytecode_message.contains("FIRST_SPAWNED_FAILURE"),
+        "{bytecode_message}"
+    );
+    assert!(
+        !bytecode_message.contains("SECOND_SPAWNED_FAILURE"),
+        "bytecode VM selected the second-spawned task's earlier failure: {bytecode_message}"
+    );
+
+    let tmp_bin = std::env::temp_dir().join(format!(
+        "nokyma_p12_01_spawn_order_failure_{}",
+        std::process::id()
+    ));
+    codegen::compile_native_binary(&ir, &tmp_bin, None).expect("compile AOT");
+    let out = Command::new(&tmp_bin).output().expect("run AOT");
+    let _ = std::fs::remove_file(&tmp_bin);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "AOT should propagate a child failure: stdout={}, stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("FIRST_SPAWNED_FAILURE"),
+        "AOT did not preserve the first-spawned failure: {stderr}"
+    );
+    assert!(
+        !stderr.contains("SECOND_SPAWNED_FAILURE"),
+        "AOT selected the second-spawned task's earlier failure: {stderr}"
+    );
+}
+
+#[test]
 fn p12_01_aot_joins_all_active_scopes_before_parent_abort() {
     for (case, main_body) in [
         (
