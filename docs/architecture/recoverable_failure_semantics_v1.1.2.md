@@ -1,6 +1,6 @@
 # Recoverable Failure Semantics and Public Result Contracts
 
-**Status:** Design specification for Phase 28; no runtime/API implementation changes in this document.  
+**Status:** Normative Phase 28 specification. The generic `Result[T, E]`, `DriverError`, `ErrorKind` and `?` protocol are implemented; migration of individual driver adapters and implementation-independent conformance remain tracked by #112 and #113.  
 **Baseline:** Nokyma v1.1.2 source and language reference.  
 **Parent evidence:** [Error and Driver Failure Audit](error_driver_failure_audit_v1.1.2.md), issue #109.
 
@@ -23,21 +23,28 @@ These classes describe observable semantics, not an implementation hierarchy.
 | Internal invariant failure | corrupted VM state, impossible bytecode state, violated linear-resource invariant | Non-recoverable runtime/task failure; preserve diagnostics and do not disguise as an ordinary driver error. |
 | Cancellation / task failure | explicit cancellation, worker panic, unhandled task failure | Governed by concurrency semantics (#111). Cancellation must not be conflated with a normal operation error. |
 
+`DriverError::Failure(ErrorKind::Internal, ...)` is still a recoverable driver-operation error when returned as a value. It is not an internal VM/compiler invariant failure; the word `Internal` in this closed driver taxonomy must not blur that boundary.
+
 A failure is recoverable only when the operation returns normally with an error variant and the caller can continue under the language's safety guarantees. An internal Rust `Err` is not automatically a recoverable Nokyma error.
 
 ## 3. Result-shaped ADTs
 
 ### 3.1 Existing language capability
 
-The v1.1.2 reference already documents generic ADTs, exhaustive `match`, and `?`. Generic ADTs are real language features:
+Nokyma predeclares the canonical generic ADT:
 
 ```nokyma
-type ApiResult[T, E] = Ok(T) | Err(E)
+Result[T, E] = Ok(T) | Err(E)
 ```
 
-The test suite demonstrates generic ADTs and functions over them. `std/result.nk`, however, currently defines a separate concrete `StdResult = Ok(String) | Err(String)`; it is not the generic standard result type.
+It is available without a user declaration and may be shadowed by a user-defined `Result`; shadowing replaces the predeclared type, including its generic parameters. `std/result.nk` also retains the legacy concrete `StdResult = Ok(String) | Err(String)` for compatibility and provides helpers for both forms.
 
-Built-in operation-specific ADTs already exist, including `HttpResult`, `JsonParseResult`, and `PgCommitResult`. These are useful precedents: the design does not require every operation to return one universal error object.
+The platform also predeclares:
+- `ErrorKind`: a closed enum of stable driver-failure categories;
+- `DriverError = Failure(ErrorKind, String)`: a structured recoverable driver error;
+- operation-specific result ADTs such as `HttpResult`, `JsonParseResult`, and `PgCommitResult`.
+
+The recommended public shape for a driver operation is `Result[T, DriverError]`. This is a common convenience, not a universal error channel: APIs should retain domain-specific ADTs when they communicate meaningful outcomes that callers must distinguish.
 
 ### 3.2 Contract
 
@@ -49,14 +56,22 @@ Prefer domain-specific ADTs where the set of outcomes is meaningful to the calle
 
 ### 3.3 Error payloads
 
-Error payloads should be structured enough for programmatic decisions. A domain-specific error ADT is preferred. Where a reusable error record is justified, it should contain:
-- a stable machine-readable category/code;
-- safe, bounded human-readable context;
-- optional retryability only where the driver can determine it reliably.
+The canonical driver error is:
 
-Raw driver strings are diagnostic detail, not a stable public contract. Do not expose credentials, credential-bearing URIs, authorization headers, SQL parameter values, document contents, or other secrets in public errors or default logs. Preserve the underlying cause in internal diagnostics with redaction.
+```nokyma
+type ErrorKind =
+    Timeout | Unavailable | AuthFailed | PermissionDenied | NotFound |
+    InvalidInput | Conflict | ResourceExhausted | Malformed |
+    AmbiguousWrite | Internal
 
-Do not promise that every error is retryable or that a transport failure means the remote operation did not happen. Ambiguous write/commit outcomes must be represented distinctly where callers need to avoid duplicate side effects.
+type DriverError = Failure(ErrorKind, String)
+```
+
+The stable machine-readable codes are respectively `timeout`, `unavailable`, `auth_failed`, `permission_denied`, `not_found`, `invalid_input`, `conflict`, `resource_exhausted`, `malformed`, `ambiguous_write`, and `internal`. `ErrorKind::Internal` means an expected driver operation failed but did not fit a more specific recoverable category; it does not represent a VM invariant failure, compiler bug, contract violation, or task panic.
+
+The `String` payload in `DriverError::Failure` is diagnostic context, not a stable machine contract. The current Rust adapter helper in `src/stdlib/failure.rs` bounds it to 512 characters, neutralizes control characters, and redacts known URI userinfo, Authorization header values, and common sensitive key/value names (password, passwd, pwd, secret, token, api_key, apikey, access_key, private_key). This is a deterministic defense-in-depth filter, not a universal secret detector: adapters MUST avoid placing credentials, credential-bearing URIs, authorization headers, SQL parameter values, document contents, or other secrets in the detail in the first place.
+
+A domain-specific error ADT is preferred when the caller needs to branch on domain outcomes. Where a reusable driver error is justified, use `Result[T, DriverError]`; preserve the stable `ErrorKind` and treat the detail as safe, bounded human/agent context only. Do not promise that every error is retryable or that a transport failure means the remote operation did not happen. Ambiguous write/commit outcomes must use `AmbiguousWrite` where callers need to avoid duplicate side effects.
 
 ## 4. Semantics of `?`
 
@@ -88,7 +103,8 @@ The enclosing return ADT may use a different supported protocol from the operand
 | ADT | Success variant | Error variant | Eligible for `?` |
 |---|---|---|---|
 | User-defined result ADT | `Ok(T)` | `Err(E)` | Yes, only when these are its exact two variants |
-| `StdResult` | `Ok(String)` | `Err(String)` | Yes |
+| `Result[T, E]` (predeclared) | `Ok(T)` | `Err(E)` | Yes; generic payloads are substituted and checked directionally |
+| `StdResult` (legacy) | `Ok(String)` | `Err(String)` | Yes |
 | `PgCommitResult` | `Ok(Bool)` | `Err(String)` | Yes |
 | `JsonParseResult` | `JsonOk(JsonDoc)` | `JsonInvalid(String)` | Yes |
 | `HttpResult` | `HttpOk(Int, String)` | `HttpErr(String)` | No; success currently has two payloads, while `?` extracts one value |
@@ -155,7 +171,11 @@ The adapter boundary MUST translate expected operation failures into the public 
 - panic on invalid external input or ordinary environmental failure;
 - discard the error category or unsafe-log secrets.
 
-A future native `.nk` driver must satisfy the same public signatures and observable behavior. The conformance suite (#113) should test the contract, not the implementation language.
+A future native `.nk` driver must satisfy the same public signatures and observable behavior.
+
+The current shared Rust adapter support lives in `src/stdlib/failure.rs`: `DriverFailure` classifies and sanitizes a driver failure, and `into_result_value` constructs the public `Result[T, DriverError]` value. This helper is not evidence that every driver has already been migrated to it. Wiring PostgreSQL, MongoDB, filesystem, HTTP, TCP, KV, Queue, SFTP/Email and other adapters to their declared recoverable result contracts is the implementation scope of #112. The implementation-independent fake/live conformance harness is #113.
+
+A future native `.nk` driver must construct the same public ADTs and obey the same redaction and outcome rules. The conformance suite (#113) must test the contract, not the implementation language.
 
 ## 6. Compatibility and migration
 
@@ -169,53 +189,50 @@ Do not change all existing primitive signatures in one breaking release.
 
 For APIs that already return an operation-specific ADT, preserve the existing public shape unless a demonstrated defect requires a versioned change. In particular, do not replace `HttpResult` or `PgCommitResult` with a universal string error.
 
-## 7. Current implementation gaps found during specification
+## 7. Implementation status after PRs #116 and #118
 
-The source audit and follow-up code inspection show:
-- `std/result.nk` is concrete `StdResult = Ok(String) | Err(String)`, despite generic ADTs being supported elsewhere.
-- The language reference lists `HttpResult` as compatible with `?`, but its `HttpOk(Int, String)` success shape is not representable by the current single-payload `?` lowering. Under the closed protocol, `HttpResult` remains matchable but is not eligible for `?`.
-- `src/semantic/typecheck/expr.rs` currently checks the first error-variant parameter declarations directly. The `?` path does not visibly substitute the operand and enclosing ADT's concrete generic arguments before comparing error payload types. This must be covered by the positive/negative generic tests above before any claim of generic safety.
-- `src/ir/lower/mod.rs` lowers `?` into a match and early return. The lowering currently selects the enclosing error variant by naming heuristics and emits the same error payload variable into it. That makes correct static generic validation essential and warrants explicit protocol metadata/variant resolution rather than relying indefinitely on names.
-- The lowering emits patterns for `Ok`, `JsonOk`, `Err`, `JsonErr`, and `JsonInvalid` indiscriminately. It MUST instead consume the same resolved protocol mapping as the typechecker and emit only the selected input variants and output error variant.
-- Existing `tests/p8_01_ergonomics_map_result_try.rs` covers user-defined concrete `Ok/Err` and JSON propagation; `tests/p11_03_generics_and_closures.rs` covers generic ADTs without `?`. There is no evidence in this audit that the generic `?` mismatch case is currently rejected.
+The original generic-`?` audit findings in this section were resolved by PR #116:
+- A shared deterministic `TryProtocol` resolver is used by typechecking and lowering; they no longer infer success/error roles independently through variant-name heuristics.
+- The typechecker substitutes concrete generic arguments before checking directional error-payload compatibility.
+- Lowering consumes only the resolved input success/error variants and the resolved enclosing error variant.
+- `HttpResult` remains matchable but is rejected by `?` because `HttpOk(Int, String)` has two payloads.
+- Regression coverage includes generic success/error propagation, incompatible generic payload rejection, ambiguous/malformed protocols, alias return types, chained propagation, exactly-once operand evaluation, and Perceus cleanup for KV, PostgreSQL and Queue resources, including a `sync` boundary.
 
-These are audit findings, not claims that a particular invalid program has already been executed successfully. Add a reproducer test before implementing the fix.
+PR #118 then added the predeclared generic `Result[T, E]`, `ErrorKind`, and `DriverError` platform ADTs and Rust-emitter support, preserving user shadowing. `std/result.nk` keeps the legacy concrete `StdResult` and exposes generic helpers. The `p28_02_result_and_driver_error` suite verifies the built-in result, `DriverError` propagation through `?`, conversion into a user-defined result ADT, rejection of implicit `DriverError`-to-`String` conversion, exhaustive/closed `ErrorKind`, shadowing, legacy compatibility, and the declared runtime value shape.
 
-## 8. Required conformance tests
+The remaining boundary is deliberate: `src/stdlib/failure.rs` provides adapter translation and redaction helpers, but individual driver primitives are not all wired to return `Result[T, DriverError]` yet. That migration belongs to #112. Reusable implementation-independent driver conformance belongs to #113. The `p28_01` and `p28_02` language regressions currently establish Tree VM / Bytecode VM behavior; any additional backend must demonstrate its own conformance before parity is claimed.
 
-Before changing driver APIs, add tests for:
-- `?` success path and early error propagation for concrete user ADTs;
-- `?` across generic ADTs with matching concrete error payload types;
-- compile-time rejection when generic error payload types differ;
-- rejection of ADTs missing success/error variants, with duplicate/ambiguous role variants, wrong arity, or incompatible payload shape;
-- directional assignability and nested generic payloads;
-- exactly-once operand evaluation;
-- early return with active `unique` resources (transaction rollback, queue disposition, HTTP reply);
-- cleanup when nested `sync` scopes are active;
-- identical observable behavior in Bytecode VM and every backend that claims support;
-- adapter translation of representative timeout, authentication, permission, not-found, malformed-response and ambiguous-write failures;
-- secret redaction in public error values and default diagnostics.
+## 8. Conformance coverage and remaining tests
 
-Tests requiring live external services must report skipped/unavailable separately from passed. Unit-level fake-driver tests should cover deterministic failure cases.
+The compiler/result-contract regressions already present are:
+- `p28_01_generic_try_contract.rs`: generic `?` success/error paths, concrete payload substitution, directional compatibility rejection, ambiguous/malformed protocol rejection, aliases, chained propagation, exactly-once evaluation, and cleanup of live KV/PgTx/Queue resources including a `sync` boundary.
+- `p28_02_result_and_driver_error.rs`: built-in generic `Result[T, E]`, `Result[T, DriverError]` propagation, propagation into a user result ADT, rejection of implicit structured-error stringification, exhaustive and closed `ErrorKind`, user shadowing, legacy `StdResult`, and runtime ADT shape/redaction.
+- `p16_05_emit_rust.rs`: generated Rust declarations for predeclared result/error ADTs and user-shadowing behavior.
+- `p14_05` / `p14_07`: HTTP worker failure isolation, fallback 500, PostgreSQL rollback and service continuity; `p2_05` covers early-return fallback.
+
+The remaining adapter/conformance work is tracked separately:
+- #112 must map representative timeout, authentication, permission, not-found, malformed-response, resource-exhaustion and ambiguous-write failures from each affected driver into the public declared result ADT, without changing legitimate domain outcomes into errors.
+- #113 must run the same contract tests against adapters independently of whether they are implemented in Rust or future Nokyma code; use deterministic fake-driver tests for failure classes and controlled live-service tests for integration.
+- Tests must verify the returned Nokyma value, stable category, redaction, and final resource/transaction/queue state. Live-service tests must report skipped/unavailable separately from passed.
+- AOT or any additional backend must not be described as conformant for a feature until the corresponding differential tests exist.
 
 ## 9. Decisions deliberately deferred
 
-- Exact canonical names and field layout of a standard reusable `Error` record.
-- Whether the standard library should expose generic `Result[T,E]` under that exact name or retain operation-specific ADTs only.
-- Whether error codes are enums, refined strings, or another closed representation.
-- Exact cleanup-failure aggregation semantics and cancellation semantics (owned by #111).
-- Full effect/throws-like annotations: do not introduce an implicit throws system; any future effect declaration must be explicit and orthogonal to recoverable result values.
+- Effect/throws-like annotations: do not introduce an implicit throws system. Any future effect declaration must be explicit and orthogonal to recoverable result values.
+- Additional error categories or changes to stable `ErrorKind` codes require an explicit compatibility decision and tests; do not silently repurpose an existing code.
+- Whether some operation-specific ADTs should later migrate to `Result[T, DriverError]` is decided per operation under #112, preserving domain distinctions and compatibility.
 
-These decisions should be closed through review and tests, not guessed during driver implementation.
+The canonical generic `Result[T, E]`, the `DriverError::Failure(ErrorKind, String)` shape, the closed stable `ErrorKind` categories, and the interaction of `?` with generic payloads are no longer deferred: they are the Phase 28 v1.1.2 contract.
 
 ## 10. Review checklist
 
-- [ ] Generic `?` substitution is specified and regression-tested.
-- [ ] Accepted Result ADTs have an unambiguous protocol.
-- [ ] Error payload compatibility is directional and lossless.
-- [ ] Public error values are stable and redacted.
-- [ ] Early return preserves Perceus and linear-resource guarantees.
-- [ ] Driver contracts are independent of Rust.
-- [ ] Migration strategy avoids an unannounced breaking change.
-- [ ] Conformance tests exist for all backends that claim support.
+- [x] Generic `?` substitution is specified and regression-tested.
+- [x] Accepted Result ADTs have an unambiguous protocol.
+- [x] Error payload compatibility is directional and lossless.
+- [x] Public driver error categories are stable; current adapter helper redacts and bounds diagnostic detail.
+- [x] Early return preserves Perceus and linear-resource guarantees for the tested KV, PostgreSQL and Queue resources and nested `sync` scope.
+- [x] Migration strategy avoids an unannounced breaking change.
+- [ ] Every driver adapter is wired to its declared public recoverable result contract (#112).
+- [ ] Implementation-independent driver conformance tests cover all supported adapters/backends (#113).
 
+The unchecked items are implementation/conformance work, not unresolved design decisions in this specification.
