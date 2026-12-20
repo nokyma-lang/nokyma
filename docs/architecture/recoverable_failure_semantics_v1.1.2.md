@@ -189,7 +189,7 @@ The original generic-`?` audit findings in this section were resolved by PR #116
 
 PR #118 then added the predeclared generic `Result[T, E]`, `ErrorKind`, and `DriverError` platform ADTs and Rust-emitter support, preserving user shadowing. `std/result.nk` keeps the legacy concrete `StdResult` and exposes generic helpers. The `p28_02_result_and_driver_error` suite verifies the built-in result, `DriverError` propagation through `?`, conversion into a user-defined result ADT, rejection of implicit `DriverError`-to-`String` conversion, exhaustive/closed `ErrorKind`, shadowing, legacy compatibility, and the declared runtime value shape.
 
-The remaining boundary is deliberate: `src/stdlib/failure.rs` provides adapter translation and redaction helpers, but individual driver primitives are not all wired to return `Result[T, DriverError]` yet. That migration belongs to #112. Reusable implementation-independent driver conformance belongs to #113. The `p28_01` and `p28_02` language regressions currently establish Tree VM / Bytecode VM behavior; any additional backend must demonstrate its own conformance before parity is claimed.
+The remaining boundary is deliberate: `src/stdlib/failure.rs` provides adapter translation and redaction helpers, but individual driver primitives are not all wired to return `Result[T, DriverError]` yet. That migration belongs to #112. Reusable implementation-independent driver conformance belongs to #113. For generic `Result` and `?`, the `p28_01` and `p28_02` regressions establish Tree VM / Bytecode VM behavior. `p28_02` also checks channel-outcome ADT availability in the Rust and C emitters; that is not evidence of AOT `?` parity. No AOT `?` parity is claimed until a differential regression exists.
 
 ## 8. Conformance coverage and remaining tests
 
@@ -197,7 +197,7 @@ The compiler/result-contract regressions already present are:
 - `p28_01_generic_try_contract.rs`: generic `?` success/error paths, concrete payload substitution, directional compatibility rejection, ambiguous/malformed protocol rejection, aliases, chained propagation, exactly-once evaluation, and cleanup of live KV/PgTx/Queue resources including a `sync` boundary.
 - `p28_02_result_and_driver_error.rs`: built-in generic `Result[T, E]`, `Result[T, DriverError]` propagation, propagation into a user result ADT, rejection of implicit structured-error stringification, exhaustive and closed `ErrorKind`, user shadowing, legacy `StdResult`, and runtime ADT shape/redaction.
 - `p16_05_emit_rust.rs`: generated Rust declarations for predeclared result/error ADTs and user-shadowing behavior.
-- `p14_05` / `p14_07`: HTTP worker failure isolation, fallback 500, PostgreSQL rollback and service continuity; `p2_05` covers early-return fallback.
+- `p14_05`: HTTP contract-violation isolation, fallback 500, PostgreSQL rollback and service continuity. `p14_07`: ordinary runtime-trap isolation, fallback 500 and service continuity. `p2_05` covers early-return fallback.
 
 The remaining adapter/conformance work is tracked separately:
 - #112 must map representative timeout, authentication, permission, not-found, malformed-response, resource-exhaustion and ambiguous-write failures from each affected driver into the public declared result ADT, without changing legitimate domain outcomes into errors.
