@@ -355,3 +355,62 @@ fn runtime_driver_failure_values_match_declared_adt_shape() {
     assert!(!rendered.contains("hunter2"), "secret leaked: {rendered}");
     assert!(rendered.contains("AuthFailed") && rendered.contains("DriverError"));
 }
+
+
+#[test]
+fn rust_emitter_fails_closed_for_direct_and_nested_linear_ownership() {
+    let programs = [
+        r#"
+fn main(unique data: Tensor) -> Int {
+    return data.length
+}
+"#,
+        r#"
+fn main(unique data: Tensor) -> Int {
+    let wrapped: Option[unique Tensor] = Option::Some(data)
+    return match wrapped {
+        Option::Some(item) => item.length,
+        Option::None => 0
+    }
+}
+"#,
+        r#"
+type Envelope[T] = Empty | Full(T)
+
+fn main(unique data: Tensor) -> Int {
+    let wrapped: Envelope[unique Tensor] = Envelope::Full(data)
+    return match wrapped {
+        Envelope::Full(item) => item.length,
+        Envelope::Empty => 0
+    }
+}
+"#,
+    ];
+
+    for src in programs {
+        let tokens = lexer::tokenize(src).expect("tokenize");
+        let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+        TypeChecker::new().check_program(&ast).expect("typecheck");
+
+        let error = nokymac::codegen::emit_rust_source(&ast)
+            .expect_err("Rust emitter must reject programs requiring linear ownership");
+        assert!(error.contains("linear ownership"), "unexpected error: {error}");
+        assert!(error.contains("#150"), "follow-up issue missing from error: {error}");
+    }
+}
+
+#[test]
+fn rust_emitter_still_accepts_programs_without_linear_ownership() {
+    let src = r#"
+fn main() -> Int {
+    return 42
+}
+"#;
+    let tokens = lexer::tokenize(src).expect("tokenize");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    TypeChecker::new().check_program(&ast).expect("typecheck");
+
+    let rust = nokymac::codegen::emit_rust_source(&ast)
+        .expect("non-linear programs should remain supported");
+    assert!(rust.contains("fn nokyma_main() -> i64"));
+}
