@@ -153,7 +153,9 @@ impl DriverError {
     pub fn is_post_send(&self) -> bool {
         matches!(
             self.phase,
-            FailurePhase::Sending | FailurePhase::AwaitingResponse | FailurePhase::ProcessingResponse
+            FailurePhase::Sending
+                | FailurePhase::AwaitingResponse
+                | FailurePhase::ProcessingResponse
         )
     }
 }
@@ -186,9 +188,30 @@ mod tests {
 
     #[test]
     fn post_send_phase_is_explicit() {
-        assert!(!DriverError::new(ErrorKind::Unavailable, FailurePhase::Connecting, "dial").is_post_send());
-        assert!(!DriverError::new(ErrorKind::Unavailable, FailurePhase::BeforeSend, "checkout").is_post_send());
-        assert!(DriverError::new(ErrorKind::Unavailable, FailurePhase::Sending, "write").is_post_send());
-        assert!(DriverError::new(ErrorKind::Timeout, FailurePhase::AwaitingResponse, "read").is_post_send());
+        let connecting = DriverError::new(
+            ErrorKind::Unavailable,
+            FailurePhase::Connecting,
+            "dial",
+        );
+        let before_send = DriverError::new(
+            ErrorKind::Unavailable,
+            FailurePhase::BeforeSend,
+            "checkout",
+        );
+        let sending = DriverError::new(
+            ErrorKind::Unavailable,
+            FailurePhase::Sending,
+            "write",
+        );
+        let awaiting_response = DriverError::new(
+            ErrorKind::Timeout,
+            FailurePhase::AwaitingResponse,
+            "read",
+        );
+
+        assert!(!connecting.is_post_send());
+        assert!(!before_send.is_post_send());
+        assert!(sending.is_post_send());
+        assert!(awaiting_response.is_post_send());
     }
 }
