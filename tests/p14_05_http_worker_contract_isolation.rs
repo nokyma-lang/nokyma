@@ -105,3 +105,70 @@ fn main() -> String {
 
     assert_parity_str(src, "500|200:SERVER_HEALTHY|ROWS=0");
 }
+
+#[test]
+fn p14_07_http_worker_runtime_trap_isolated_sends_500_and_keeps_server_alive() {
+    let src = r#"
+fn handle_one(req: HttpInbound) -> Int {
+    match req {
+        HttpInbound::HttpReq(_method, path, _tok, _body, reply) => {
+            if path == "/fail" {
+                // The reply remains owned by this worker when the runtime trap occurs.
+                let _bad = 1 / 0
+                let _ = http_respond(reply, 200, "SHOULD_NOT_REACH")
+                return 0
+            }
+            let _ = http_respond(reply, 200, "SERVER_HEALTHY")
+            return 1
+        }
+    }
+}
+
+fn run_server(srv: HttpListener, ch: Channel[String]) -> Int {
+    let mut i = 0
+    while i < 2 {
+        let req = http_accept_once(srv)
+        sync {
+            spawn handle_one(req)
+        }
+        i = i + 1
+    }
+    send(ch, "DONE")
+    return 0
+}
+
+fn run_client(client_net: NetCap, addr: String, ch: Channel[String]) -> Int {
+    let r1 = http_get(client_net, "http://" + addr + "/fail")
+    let s1 = match r1 {
+        HttpResult::HttpOk(code, _body) => to_string(code),
+        HttpResult::HttpErr(e) => "ERR:" + e
+    }
+    let r2 = http_get(client_net, "http://" + addr + "/health")
+    let s2 = match r2 {
+        HttpResult::HttpOk(code, body) => to_string(code) + ":" + body,
+        HttpResult::HttpErr(e) => "ERR:" + e
+    }
+    send(ch, s1 + "|" + s2)
+    return 0
+}
+
+fn main() -> String {
+    let net = net_sandbox(["127.0.0.1:0"])
+    let srv = http_listen(net, "127.0.0.1:0")
+    let addr = http_listener_addr(srv)
+    let client_net = net_sandbox([addr])
+
+    let ch: Channel[String] = channel()
+    sync {
+        spawn run_server(srv, ch)
+        spawn run_client(client_net, addr, ch)
+    }
+
+    let a = recv(ch)
+    let b = recv(ch)
+    return if a == "DONE" { b } else { a }
+}
+"#;
+
+    assert_parity_str(src, "500|200:SERVER_HEALTHY");
+}
