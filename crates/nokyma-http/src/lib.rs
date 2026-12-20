@@ -16,14 +16,12 @@ use std::time::{Duration, Instant};
 #[derive(Clone)]
 pub struct HttpListenerHandle(pub Arc<TcpListener>);
 
+/// Owns the pending response stream. If dropped before a response is sent, writes a
+/// best-effort HTTP 500 fallback; socket write/flush errors are ignored.
 pub struct HttpReplyInner {
     pub stream: Option<TcpStream>,
 }
 
-/// Sends a fallback 500 only while the response stream is still pending.
-///
-/// This is deliberately best-effort: socket write/flush errors are ignored because Drop
-/// cannot report them to the request handler.
 impl Drop for HttpReplyInner {
     fn drop(&mut self) {
         if let Some(mut stream) = self.stream.take() {
