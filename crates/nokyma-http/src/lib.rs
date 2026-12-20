@@ -840,6 +840,7 @@ pub enum ShutdownOutcome {
     /// has been released. On the legacy path, there is no request-admission tracking:
     /// `Completed` does not mean that messages already published to the receive queue
     /// have been received or handled. The consumer remains responsible for draining that queue.
+    Completed,
     /// The caller's deadline expired before the reported lifecycle work completed.
     TimedOut {
         acceptor_stopped: bool,
