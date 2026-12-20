@@ -368,7 +368,7 @@ impl VirtualMachine {
                             match task_outcome {
                                 concurrency::TaskOutcome::Failed(msg) => {
                                     eprintln!(
-                                        "[HTTP-WORKER] Contract/task failure isolated (Perceus Drop executed): {}",
+                                        "[HTTP-WORKER] Task failure isolated (Perceus Drop executed): {}",
                                         msg
                                     );
                                     concurrency::TaskOutcome::Completed
