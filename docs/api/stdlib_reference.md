@@ -32,6 +32,7 @@
 ## 2. Tipos Suma Predeclarados (ADTs sin Excepciones)
 
 - **`Result[T, E]`** = `Ok(T) | Err(E)`
+- **`Option[T]`** = `Some(T) | None`
 - **`ChannelSendOutcome`** = `Sent | Cancelled`
 - **`ChannelRecvOutcome[T]`** = `Received(T) | Cancelled | TimedOut`
 - **`ErrorKind`** = `Timeout | Unavailable | AuthFailed | PermissionDenied | NotFound | InvalidInput | Conflict | ResourceExhausted | Malformed | AmbiguousWrite | Internal`
