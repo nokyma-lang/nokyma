@@ -385,6 +385,27 @@ fn test_generic_adt_payload_linearity_moves_container_and_payload() {
 }
 
 #[test]
+fn test_generic_option_unique_payload_executes_through_move_match() {
+    let source = r#"
+        fn consume(unique item: Tensor) -> Int {
+            return item.length
+        }
+
+        fn main(unique data: Tensor) -> Int {
+            let wrapped: Option[unique Tensor] = Option::Some(data)
+            return match wrapped {
+                Option::Some(item) => consume(item),
+                Option::None => 0
+            }
+        }
+    "#;
+    let (value, stats) = compile_and_run_with_stats(source, vec![vm::Value::Tensor(42)])
+        .expect("Option payload should move into the selected match arm");
+    assert!(matches!(value, vm::Value::Int(42)));
+    assert!(stats.moves >= 1, "the ownership path should record a move");
+}
+
+#[test]
 fn test_result_generic_unique_payload_is_linear_through_match() {
     let source = r#"
         fn main(unique data: Tensor) -> Int {
