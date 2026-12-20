@@ -22,14 +22,11 @@ pub const MAX_DETAIL_CHARS: usize = 512;
 
 pub use nokyma_driver_error::ErrorKind;
 
-impl ErrorKind {
-    /// Valor Nokyma `ErrorKind::<variante>`.
-    pub fn to_value(self) -> Value {
-        Value::Enum {
-            enum_name: "ErrorKind".into(),
-            variant: self.variant_name().into(),
-            args: vec![],
-        }
+fn error_kind_to_value(kind: ErrorKind) -> Value {
+    Value::Enum {
+        enum_name: "ErrorKind".into(),
+        variant: kind.variant_name().into(),
+        args: vec![],
     }
 }
 
@@ -69,7 +66,7 @@ impl DriverFailure {
         Value::Enum {
             enum_name: "DriverError".into(),
             variant: "Failure".into(),
-            args: vec![self.kind.to_value(), Value::String(self.detail.clone())],
+            args: vec![error_kind_to_value(self.kind), Value::String(self.detail.clone())],
         }
     }
 }
