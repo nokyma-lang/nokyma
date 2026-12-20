@@ -1124,9 +1124,10 @@ fn type_expr_has_unique(ty: &TypeExpr) -> bool {
             .iter()
             .flat_map(|variant| &variant.parameters)
             .any(type_expr_has_unique),
-        TypeExpr::Product(fields) => fields
-            .iter()
-            .any(|field| type_expr_has_unique(&field.type_expr)),
+        TypeExpr::Product(fields) => fields.iter().any(|field| {
+            type_expr_has_unique(&field.type_expr)
+                || field.constraint.as_ref().is_some_and(expr_has_unique)
+        }),
         TypeExpr::Channel(inner) => type_expr_has_unique(inner),
         TypeExpr::Fn { params, ret } => {
             params.iter().any(type_expr_has_unique) || type_expr_has_unique(ret)
@@ -1220,10 +1221,10 @@ fn program_uses_linear_ownership(program: &Program) -> bool {
         TopLevelDecl::Task(task) => {
             task.params.iter().any(param_has_unique) || block_has_unique(&task.body)
         }
-        TopLevelDecl::Struct(structure) => structure
-            .fields
-            .iter()
-            .any(|field| type_expr_has_unique(&field.type_expr)),
+        TopLevelDecl::Struct(structure) => structure.fields.iter().any(|field| {
+            type_expr_has_unique(&field.type_expr)
+                || field.constraint.as_ref().is_some_and(expr_has_unique)
+        }),
         TopLevelDecl::Test(test) => block_has_unique(&test.body),
     })
 }
@@ -1232,7 +1233,9 @@ fn program_uses_linear_ownership(program: &Program) -> bool {
 pub fn emit_rust_source(program: &Program) -> Result<String, String> {
     if program_uses_linear_ownership(program) {
         return Err(
-            "Rust emission is temporarily unavailable for programs using linear ownership;             this backend does not yet consume the shared ownership plan. Use another backend             or track the permanent Rust emitter migration in #150."
+            "Rust emission is temporarily unavailable for programs using linear ownership; \
+             this backend does not yet consume the shared ownership plan. Use another backend \
+             or track the permanent Rust emitter migration in #150."
                 .to_string(),
         );
     }
