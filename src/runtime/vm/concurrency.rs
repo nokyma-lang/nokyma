@@ -1204,7 +1204,7 @@ mod task_outcome_tests {
 }
 
 /// Returns `true` if `val` owns (directly or inside a struct/enum) an `HttpReply` handle,
-/// marking the spawned task as an HTTP request worker with task-scoped contract failure isolation.
+/// marking the spawned task as an HTTP request worker with task-scoped failure isolation.
 pub(crate) fn contains_http_reply(val: &Value) -> bool {
     match val {
         Value::Handle(crate::stdlib::caps::NativeHandle::HttpReply(_)) => true,
