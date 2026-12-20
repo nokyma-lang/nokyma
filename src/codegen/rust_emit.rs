@@ -1104,7 +1104,6 @@ impl RustEmitter {
     }
 }
 
-
 /// Conservative gate for the AST-to-Rust escape hatch.
 ///
 /// This emitter does not consume the shared ownership plan yet. Until #150 lands,
@@ -1203,9 +1202,7 @@ fn fn_decl_has_unique(function: &FnDecl) -> bool {
             .as_ref()
             .is_some_and(type_expr_has_unique)
         || function.contracts.iter().any(|contract| match contract {
-            ContractClause::Requires(expr) | ContractClause::Ensures(expr) => {
-                        expr_has_unique(expr)
-                    }
+            ContractClause::Requires(expr) | ContractClause::Ensures(expr) => expr_has_unique(expr),
         })
         || block_has_unique(&function.body)
 }
@@ -1220,7 +1217,9 @@ fn program_uses_linear_ownership(program: &Program) -> bool {
                     .as_ref()
                     .is_some_and(type_expr_has_unique)
                 || method.contracts.iter().any(|contract| match contract {
-                    ContractClause::Requires(expr) | ContractClause::Ensures(expr) => expr_has_unique(expr),
+                    ContractClause::Requires(expr) | ContractClause::Ensures(expr) => {
+                        expr_has_unique(expr)
+                    }
                 })
         }),
         TopLevelDecl::Impl(implementation) => implementation.methods.iter().any(fn_decl_has_unique),
