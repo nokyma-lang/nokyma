@@ -55,7 +55,7 @@ impl std::fmt::Display for HttpParseError {
         match self {
             Self::Io(message) => write!(f, "HTTP parser I/O error: {}", message),
             Self::Protocol(message) => write!(f, "Invalid HTTP request: {}", message),
-            Self::TimedOut => write!(f, "HTTP request parse deadline exceeded"),
+            Self::TimedOut => write!(f, "HTTP request parse timed out (idle or total deadline)"),
             Self::BodyTooLarge { size, limit } => {
                 write!(
                     f,
@@ -75,7 +75,9 @@ struct ParsedHttpRequest {
     body: String,
 }
 
+/// Default absolute deadline for receiving and parsing one complete HTTP request.
 pub const DEFAULT_HTTP_REQUEST_PARSE_TIMEOUT: Duration = Duration::from_secs(30);
+const HTTP_READ_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_HTTP_LINE_BYTES: usize = 8 * 1024;
 const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
 const MAX_HTTP_HEADER_COUNT: usize = 100;
@@ -1747,7 +1749,8 @@ impl Read for DeadlineReader {
                 "HTTP request parse deadline exceeded",
             ));
         }
-        self.stream.set_read_timeout(Some(remaining))?;
+        self.stream
+            .set_read_timeout(Some(remaining.min(HTTP_READ_IDLE_TIMEOUT)))?;
         self.stream.read(buffer)
     }
 }
