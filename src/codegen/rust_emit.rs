@@ -529,6 +529,7 @@ impl RustEmitter {
             if !matches!(
                 name,
                 "Result"
+                    | "Option"
                     | "ErrorKind"
                     | "DriverError"
                     | "ChannelSendOutcome"
