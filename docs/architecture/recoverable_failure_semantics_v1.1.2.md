@@ -31,13 +31,7 @@ A failure is recoverable only when the operation returns normally with an error 
 
 ### 3.1 Existing language capability
 
-Nokyma predeclares the canonical generic ADT:
-
-```nokyma
-Result[T, E] = Ok(T) | Err(E)
-```
-
-It is available without a user declaration and may be shadowed by a user-defined `Result`; shadowing replaces the predeclared type, including its generic parameters. `std/result.nk` also retains the legacy concrete `StdResult = Ok(String) | Err(String)` for compatibility and provides helpers for both forms.
+Nokyma predeclares the canonical generic ADT with shape `Result[T, E] = Ok(T) | Err(E)`. It is available without a user declaration and may be shadowed by a user-defined `Result`; shadowing replaces the predeclared type, including its generic parameters. `std/result.nk` also retains the legacy concrete `StdResult = Ok(String) | Err(String)` for compatibility and provides helpers for both forms.
 
 The platform also predeclares:
 - `ErrorKind`: a closed enum of stable driver-failure categories;
@@ -56,16 +50,11 @@ Prefer domain-specific ADTs where the set of outcomes is meaningful to the calle
 
 ### 3.3 Error payloads
 
-The canonical driver error is:
+The predeclared platform ADTs have this shape:
+- `ErrorKind` is a closed enum with variants `Timeout`, `Unavailable`, `AuthFailed`, `PermissionDenied`, `NotFound`, `InvalidInput`, `Conflict`, `ResourceExhausted`, `Malformed`, `AmbiguousWrite`, and `Internal`.
+- `DriverError` is a one-variant ADT: `Failure(ErrorKind, String)`.
 
-```nokyma
-type ErrorKind =
-    Timeout | Unavailable | AuthFailed | PermissionDenied | NotFound |
-    InvalidInput | Conflict | ResourceExhausted | Malformed |
-    AmbiguousWrite | Internal
-
-type DriverError = Failure(ErrorKind, String)
-```
+These are platform types, not declarations that application code should redeclare.
 
 The stable machine-readable codes are respectively `timeout`, `unavailable`, `auth_failed`, `permission_denied`, `not_found`, `invalid_input`, `conflict`, `resource_exhausted`, `malformed`, `ambiguous_write`, and `internal`. `ErrorKind::Internal` means an expected driver operation failed but did not fit a more specific recoverable category; it does not represent a VM invariant failure, compiler bug, contract violation, or task panic.
 
