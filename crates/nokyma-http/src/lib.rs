@@ -2260,15 +2260,15 @@ mod http_request_parser_tests {
     fn total_parse_deadline_expires_across_multiple_header_reads() {
         let (mut client, server) = connected_tcp_pair();
         client
-            .write_all(b"GET / HTTP/1.1\\r\\n")
+            .write_all(b"GET / HTTP/1.1\r\n")
             .expect("write request line");
         let writer = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(60));
             client
-                .write_all(b"Host: localhost\\r\\n")
+                .write_all(b"Host: localhost\r\n")
                 .expect("write host header");
             std::thread::sleep(Duration::from_millis(60));
-            let _ = client.write_all(b"\\r\\n");
+            let _ = client.write_all(b"\r\n");
         });
 
         let result = parse_inbound_stream(
@@ -2284,7 +2284,7 @@ mod http_request_parser_tests {
     fn request_expiring_while_waiting_for_parser_worker_is_rejected() {
         let (mut client, server) = connected_tcp_pair();
         client
-            .write_all(b"GET / HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n")
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
             .expect("write complete request");
         let pending = PendingHttpConnection {
             stream: server,
@@ -2304,7 +2304,7 @@ mod http_request_parser_tests {
     fn request_completed_before_total_parse_deadline_is_accepted() {
         let (mut client, server) = connected_tcp_pair();
         client
-            .write_all(b"GET /health HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n")
+            .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")
             .expect("write valid request");
         let message = parse_inbound_stream(
             server,
