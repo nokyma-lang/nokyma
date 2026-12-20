@@ -20,6 +20,11 @@ impl TypeChecker {
         }
 
         let raw_target_ty = self.infer_expr(target, env, fn_return_type, loop_depth, span)?;
+        // Matching transfers ownership of a linear scrutinee into its selected pattern.
+        // Consume before cloning branch environments so no arm can leave the container reusable.
+        if Self::is_unique_type(&raw_target_ty) {
+            self.consume_expr_if_unique(target, env, span)?;
+        }
         let target_ty = self.resolve_base_type(&raw_target_ty);
         let target_name = match &target_ty {
             TypeExpr::Simple { name, .. } => name.clone(),
