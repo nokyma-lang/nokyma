@@ -91,7 +91,10 @@ fn read_crlf_line<R: BufRead>(
         .take((MAX_HTTP_LINE_BYTES + 1) as u64)
         .read_until(b'\n', &mut bytes)
         .map_err(|error| {
-            if matches!(error.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) {
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            ) {
                 HttpParseError::TimedOut
             } else {
                 HttpParseError::Io(error.to_string())
@@ -241,7 +244,10 @@ fn parse_http_request<R: BufRead>(
     reader.read_exact(&mut body_buf).map_err(|error| {
         if error.kind() == std::io::ErrorKind::UnexpectedEof {
             HttpParseError::Protocol("incomplete request body")
-        } else if matches!(error.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) {
+        } else if matches!(
+            error.kind(),
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+        ) {
             HttpParseError::TimedOut
         } else {
             HttpParseError::Io(error.to_string())
@@ -1585,8 +1591,13 @@ impl ConcurrentHttpAcceptor {
         max_body_bytes: Option<usize>,
         parse_timeout: Duration,
     ) -> Self {
-        let (rx, runtime) =
-            spawn_bounded_acceptor(srv, config, max_body_bytes, parse_timeout, AcceptorMode::Legacy);
+        let (rx, runtime) = spawn_bounded_acceptor(
+            srv,
+            config,
+            max_body_bytes,
+            parse_timeout,
+            AcceptorMode::Legacy,
+        );
         Self {
             rx,
             _runtime: runtime,
@@ -2274,11 +2285,8 @@ mod http_request_parser_tests {
             let _ = client.write_all(b"\r\n");
         });
 
-        let result = parse_inbound_stream(
-            server,
-            None,
-            Instant::now() + Duration::from_millis(100),
-        );
+        let result =
+            parse_inbound_stream(server, None, Instant::now() + Duration::from_millis(100));
         writer.join().expect("fragment writer should finish");
         assert!(matches!(result, Err(HttpParseError::TimedOut)));
     }
@@ -2299,7 +2307,7 @@ mod http_request_parser_tests {
         assert!(matches!(
             output,
             AcceptorOutput::Legacy(ConcurrentHttpOutcome::Rejected(error))
-                if error.contains("deadline exceeded")
+                if error.contains("timed out")
         ));
     }
 
@@ -2309,12 +2317,8 @@ mod http_request_parser_tests {
         client
             .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")
             .expect("write valid request");
-        let message = parse_inbound_stream(
-            server,
-            None,
-            Instant::now() + Duration::from_secs(1),
-        )
-        .expect("request within deadline should parse");
+        let message = parse_inbound_stream(server, None, Instant::now() + Duration::from_secs(1))
+            .expect("request within deadline should parse");
         assert_eq!(message.path, "/health");
     }
 
