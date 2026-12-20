@@ -2257,6 +2257,65 @@ mod http_request_parser_tests {
     }
 
     #[test]
+    fn total_parse_deadline_expires_across_multiple_header_reads() {
+        let (mut client, server) = connected_tcp_pair();
+        client
+            .write_all(b"GET / HTTP/1.1\\r\\n")
+            .expect("write request line");
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            client
+                .write_all(b"Host: localhost\\r\\n")
+                .expect("write host header");
+            std::thread::sleep(Duration::from_millis(60));
+            let _ = client.write_all(b"\\r\\n");
+        });
+
+        let result = parse_inbound_stream(
+            server,
+            None,
+            Instant::now() + Duration::from_millis(100),
+        );
+        writer.join().expect("fragment writer should finish");
+        assert!(matches!(result, Err(HttpParseError::TimedOut)));
+    }
+
+    #[test]
+    fn request_expiring_while_waiting_for_parser_worker_is_rejected() {
+        let (mut client, server) = connected_tcp_pair();
+        client
+            .write_all(b"GET / HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n")
+            .expect("write complete request");
+        let pending = PendingHttpConnection {
+            stream: server,
+            deadline: Instant::now() + Duration::from_millis(20),
+        };
+        std::thread::sleep(Duration::from_millis(35));
+
+        let output = parse_connection(pending, None, &AcceptorMode::Legacy);
+        assert!(matches!(
+            output,
+            AcceptorOutput::Legacy(ConcurrentHttpOutcome::Rejected(error))
+                if error.contains("deadline exceeded")
+        ));
+    }
+
+    #[test]
+    fn request_completed_before_total_parse_deadline_is_accepted() {
+        let (mut client, server) = connected_tcp_pair();
+        client
+            .write_all(b"GET /health HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n")
+            .expect("write valid request");
+        let message = parse_inbound_stream(
+            server,
+            None,
+            Instant::now() + Duration::from_secs(1),
+        )
+        .expect("request within deadline should parse");
+        assert_eq!(message.path, "/health");
+    }
+
+    #[test]
     fn acceptor_config_enforces_nonzero_bounded_limits() {
         let normalized = HttpAcceptorConfig::new(0, 0, 0).normalized();
         assert_eq!(normalized.parser_workers, 1);
