@@ -1057,7 +1057,9 @@ fn acknowledge_acceptor_wake(mut stream: TcpStream) -> bool {
     if stream.read_exact(&mut consumed).is_err() {
         return false;
     }
-    stream.set_write_timeout(Some(Duration::from_millis(100))).is_ok()
+    stream
+        .set_write_timeout(Some(Duration::from_millis(100)))
+        .is_ok()
         && stream.write_all(HTTP_ACCEPTOR_WAKE_ACK).is_ok()
 }
 
