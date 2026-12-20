@@ -2263,7 +2263,7 @@ mod http_request_parser_tests {
         let second = write_http_reply(alias.clone(), 500, "second")
             .expect_err("a second response must be rejected");
 
-        assert!(second.contains("already sent"));
+        assert!(second.contains("ya fue enviada"));
         drop(alias);
 
         let mut wire = String::new();
