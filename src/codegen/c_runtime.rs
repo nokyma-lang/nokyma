@@ -1024,6 +1024,7 @@ static NkTaskResult* nk_task_result_new(NkTaskStatus status, char* error) {
     return result;
 }
 
+/* Joins all tasks in spawn order and preserves the first failure in that order. */
 static char* nk_sync_join_collect(NkSyncScope* sc) {
     char* first_err = NULL;
     for (size_t i = 0; i < sc->len; i++) {
