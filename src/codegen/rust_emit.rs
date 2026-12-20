@@ -1137,7 +1137,7 @@ fn type_expr_has_unique(ty: &TypeExpr) -> bool {
 fn param_has_unique(param: &Param) -> bool {
     use crate::frontend::ast::LinearQualifier;
 
-    matches!(param.qualifier, Some(LinearQualifier::Unique))
+    matches!(param.qualifier.as_ref(), Some(LinearQualifier::Unique))
         || type_expr_has_unique(&param.type_expr)
 }
 
