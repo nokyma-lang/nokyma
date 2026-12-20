@@ -294,16 +294,21 @@ pub fn accept_http_once(
     srv: &HttpListenerHandle,
     max_body_bytes: Option<usize>,
 ) -> Result<InboundHttpMessage, String> {
+    accept_http_once_with_timeout(srv, max_body_bytes, DEFAULT_HTTP_REQUEST_PARSE_TIMEOUT)
+}
+
+/// Accepts and parses one request with a single absolute deadline covering the full request.
+pub fn accept_http_once_with_timeout(
+    srv: &HttpListenerHandle,
+    max_body_bytes: Option<usize>,
+    parse_timeout: Duration,
+) -> Result<InboundHttpMessage, String> {
     let (stream, _) = srv
         .0
         .accept()
         .map_err(|e| format!("Error http_accept_once: {}", e))?;
-    parse_inbound_stream(
-        stream,
-        max_body_bytes,
-        Instant::now() + DEFAULT_HTTP_REQUEST_PARSE_TIMEOUT,
-    )
-    .map_err(|error| format!("Error parsing HTTP request: {}", error))
+    parse_inbound_stream(stream, max_body_bytes, Instant::now() + parse_timeout)
+        .map_err(|error| format!("Error parsing HTTP request: {}", error))
 }
 
 pub fn write_http_reply(reply: HttpReplyHandle, status: i64, body: &str) -> Result<(), String> {
@@ -1407,6 +1412,7 @@ fn spawn_bounded_acceptor(
     srv: HttpListenerHandle,
     config: HttpAcceptorConfig,
     max_body_bytes: Option<usize>,
+    parse_timeout: Duration,
     mode: AcceptorMode,
 ) -> (std::sync::mpsc::Receiver<AcceptorOutput>, AcceptorRuntime) {
     let config = config.normalized();
@@ -1458,7 +1464,7 @@ fn spawn_bounded_acceptor(
                     }
                     let pending = PendingHttpConnection {
                         stream,
-                        deadline: Instant::now() + DEFAULT_HTTP_REQUEST_PARSE_TIMEOUT,
+                        deadline: Instant::now() + parse_timeout,
                     };
                     match parser_tx.try_send(pending) {
                         Ok(()) => {}
@@ -1530,7 +1536,30 @@ impl ConcurrentHttpAcceptor {
         max_body_bytes: Option<usize>,
         shutdown: GracefulShutdown,
     ) -> AdmittedConcurrentHttpAcceptor {
-        AdmittedConcurrentHttpAcceptor::spawn_with_config(srv, config, max_body_bytes, shutdown)
+        Self::spawn_with_shutdown_config_and_parse_timeout(
+            srv,
+            config,
+            max_body_bytes,
+            shutdown,
+            DEFAULT_HTTP_REQUEST_PARSE_TIMEOUT,
+        )
+    }
+
+    /// Starts the admitted acceptor with an explicit total request parsing deadline.
+    pub fn spawn_with_shutdown_config_and_parse_timeout(
+        srv: HttpListenerHandle,
+        config: HttpAcceptorConfig,
+        max_body_bytes: Option<usize>,
+        shutdown: GracefulShutdown,
+        parse_timeout: Duration,
+    ) -> AdmittedConcurrentHttpAcceptor {
+        AdmittedConcurrentHttpAcceptor::spawn_with_config_and_parse_timeout(
+            srv,
+            config,
+            max_body_bytes,
+            shutdown,
+            parse_timeout,
+        )
     }
 
     /// Starts the bounded acceptor with explicit parser, backlog and result-queue limits.
@@ -1539,8 +1568,23 @@ impl ConcurrentHttpAcceptor {
         config: HttpAcceptorConfig,
         max_body_bytes: Option<usize>,
     ) -> Self {
+        Self::spawn_with_config_and_parse_timeout(
+            srv,
+            config,
+            max_body_bytes,
+            DEFAULT_HTTP_REQUEST_PARSE_TIMEOUT,
+        )
+    }
+
+    /// Starts the bounded acceptor with an explicit total request parsing deadline.
+    pub fn spawn_with_config_and_parse_timeout(
+        srv: HttpListenerHandle,
+        config: HttpAcceptorConfig,
+        max_body_bytes: Option<usize>,
+        parse_timeout: Duration,
+    ) -> Self {
         let (rx, runtime) =
-            spawn_bounded_acceptor(srv, config, max_body_bytes, AcceptorMode::Legacy);
+            spawn_bounded_acceptor(srv, config, max_body_bytes, parse_timeout, AcceptorMode::Legacy);
         Self {
             rx,
             _runtime: runtime,
@@ -1633,16 +1677,18 @@ pub struct AdmittedConcurrentHttpAcceptor {
 }
 
 impl AdmittedConcurrentHttpAcceptor {
-    fn spawn_with_config(
+    fn spawn_with_config_and_parse_timeout(
         srv: HttpListenerHandle,
         config: HttpAcceptorConfig,
         max_body_bytes: Option<usize>,
         shutdown: GracefulShutdown,
+        parse_timeout: Duration,
     ) -> Self {
         let (rx, runtime) = spawn_bounded_acceptor(
             srv,
             config,
             max_body_bytes,
+            parse_timeout,
             AcceptorMode::Admitted(shutdown),
         );
         Self {
