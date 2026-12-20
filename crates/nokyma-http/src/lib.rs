@@ -2750,6 +2750,101 @@ mod http_request_parser_tests {
     }
 
     #[test]
+    fn admitted_shutdown_waits_for_request_guard_still_in_ready_queue() {
+        let (mut client, server) = connected_tcp_pair();
+        client
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+
+        let shutdown = GracefulShutdown::new();
+        let guard = shutdown.try_enter_request().expect("request admitted");
+        shutdown.trigger();
+
+        let message = InboundHttpMessage {
+            method: "GET".to_string(),
+            path: "/queued".to_string(),
+            token: String::new(),
+            accept_language: String::new(),
+            body: String::new(),
+            reply: HttpReplyHandle(Arc::new(Mutex::new(HttpReplyInner {
+                stream: Some(server),
+            }))),
+        };
+        let request = AdmittedInboundHttpMessage {
+            message,
+            _guard: guard,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(
+            tx.send(AcceptorOutput::Admitted(AdmittedConcurrentHttpOutcome::Request(
+                request
+            )))
+            .is_ok()
+        );
+        drop(tx);
+
+        // Model the acceptor and parser workers already stopped while the consumer
+        // has not yet dequeued the admitted request from the ready queue.
+        let lifecycle = Arc::new(AcceptorLifecycle::new(
+            "127.0.0.1:0".parse().unwrap(),
+            0,
+            Some(shutdown.clone()),
+        ));
+        {
+            let mut state = recover_shutdown_lock(lifecycle.state.lock());
+            state.stop_requested = true;
+            state.acceptor_stopped = true;
+        }
+        let runtime = AcceptorRuntime {
+            accept_thread: None,
+            parser_threads: Vec::new(),
+            lifecycle,
+        };
+        let mut acceptor = AdmittedConcurrentHttpAcceptor {
+            rx,
+            _runtime: runtime,
+        };
+
+        assert_eq!(shutdown.in_flight_count(), 1);
+        assert!(matches!(
+            acceptor.wait_shutdown(Duration::from_millis(10)),
+            ShutdownOutcome::TimedOut {
+                acceptor_stopped: true,
+                pending_parsers: 0,
+                pending_requests: 1,
+            }
+        ));
+
+        let request = match acceptor.recv_outcome_timeout(Duration::ZERO).unwrap() {
+            AdmittedConcurrentHttpOutcome::Request(request) => request,
+            AdmittedConcurrentHttpOutcome::Rejected(error) => {
+                panic!("expected queued request, got rejection: {error}")
+            }
+            AdmittedConcurrentHttpOutcome::ShuttingDown => {
+                panic!("queued admitted request was replaced by shutdown notification")
+            }
+            AdmittedConcurrentHttpOutcome::TimedOut => {
+                panic!("queued admitted request was not available to the consumer")
+            }
+        };
+        assert_eq!(request.message().path, "/queued");
+        write_http_reply(request.message().reply.clone(), 200, "drained")
+            .expect("consumer response should be sent");
+        drop(request);
+
+        assert_eq!(shutdown.in_flight_count(), 0);
+        assert_eq!(
+            acceptor.wait_shutdown(Duration::from_secs(1)),
+            ShutdownOutcome::Completed
+        );
+
+        let mut wire = String::new();
+        client.read_to_string(&mut wire).unwrap();
+        assert!(wire.starts_with("HTTP/1.1 200 OK"));
+        assert!(wire.ends_with("drained"));
+    }
+
+    #[test]
     fn terminal_accept_error_is_failure_while_interrupted_is_recoverable() {
         let interrupted = std::io::Error::from(std::io::ErrorKind::Interrupted);
         assert!(accept_error_failure(interrupted).is_none());
