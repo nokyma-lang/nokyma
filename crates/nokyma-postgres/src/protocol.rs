@@ -92,8 +92,16 @@ pub fn parse_error_response(payload: &[u8]) -> Result<PgServerError, DriverError
         let value_bytes = &tail[..rel_end];
         let value = std::str::from_utf8(value_bytes).map_err(|_| malformed())?;
         match field {
-            b'C' => sqlstate = Some(value.to_owned()),
-            b'M' => message = Some(value.to_owned()),
+            b'C' => {
+                if sqlstate.replace(value.to_owned()).is_some() {
+                    return Err(malformed());
+                }
+            }
+            b'M' => {
+                if message.replace(value.to_owned()).is_some() {
+                    return Err(malformed());
+                }
+            }
             _ => {}
         }
         pos += rel_end + 1;
@@ -103,7 +111,11 @@ pub fn parse_error_response(payload: &[u8]) -> Result<PgServerError, DriverError
         return Err(malformed());
     }
     let sqlstate = sqlstate.ok_or_else(malformed)?;
-    if sqlstate.len() != 5 || !sqlstate.bytes().all(|b| b.is_ascii_alphanumeric()) {
+    if sqlstate.len() != 5
+        || !sqlstate
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'A'..=b'Z').contains(&b))
+    {
         return Err(malformed());
     }
     let message = message.ok_or_else(malformed)?;
