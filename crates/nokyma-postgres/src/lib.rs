@@ -160,16 +160,8 @@ impl PgCapData {
                 self.release_conn(conn);
                 Ok(n)
             }
-            Err(e) if is_transport_err(&e) => {
-                let mut fresh = self.dial_fresh()?;
-                let retry = if params.is_empty() {
-                    fresh.simple_exec(sql)?
-                } else {
-                    fresh.query_params(sql, params)?.0
-                };
-                self.release_conn(fresh);
-                Ok(retry)
-            }
+            // The request may already have reached PostgreSQL. Do not execute it again
+            // on a fresh connection when its response is missing.
             Err(e) => Err(e),
         }
     }
@@ -182,12 +174,7 @@ impl PgCapData {
                 self.release_conn(conn);
                 Ok(rows)
             }
-            Err(e) if is_transport_err(&e) => {
-                let mut fresh = self.dial_fresh()?;
-                let (_, rows) = fresh.query_params(sql, params)?;
-                self.release_conn(fresh);
-                Ok(rows)
-            }
+            // A lost response is not evidence that the server did not execute SQL.
             Err(e) => Err(e),
         }
     }
@@ -204,14 +191,9 @@ impl PgCapData {
 
     pub fn begin_tx(&self) -> Result<PgTxHandle, String> {
         let mut conn = self.acquire_conn()?;
-        if let Err(e) = conn.simple_exec("BEGIN") {
-            if is_transport_err(&e) {
-                conn = self.dial_fresh()?;
-                conn.simple_exec("BEGIN")?;
-            } else {
-                return Err(e);
-            }
-        }
+        // If the BEGIN response is lost, the transaction state on the server is
+        // unknown. Discard this connection; do not issue BEGIN a second time.
+        conn.simple_exec("BEGIN")?;
         Ok(PgTxHandle(Arc::new(Mutex::new(PgTxInner {
             conn: Some(conn),
             pool: Some(Arc::clone(&self.pool)),
@@ -220,9 +202,6 @@ impl PgCapData {
     }
 }
 
-fn is_transport_err(err: &str) -> bool {
-    err.contains("error leyendo") || err.contains("error de escritura TCP")
-}
 
 /// Transacción relacional lineal (`unique PgTx`) sobre PostgreSQL real.
 /// Si Perceus ejecuta `PERCEUS_DROP` sin `pg_commit`, `Drop` envía `ROLLBACK` y recicla la conexión sana al pool.
