@@ -66,7 +66,10 @@ impl DriverFailure {
         Value::Enum {
             enum_name: "DriverError".into(),
             variant: "Failure".into(),
-            args: vec![error_kind_to_value(self.kind), Value::String(self.detail.clone())],
+            args: vec![
+                error_kind_to_value(self.kind),
+                Value::String(self.detail.clone()),
+            ],
         }
     }
 }
