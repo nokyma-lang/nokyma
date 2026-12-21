@@ -503,15 +503,15 @@ impl MongoCapData {
 
         let mut stream = self.acquire_stream()?;
         let doc = match Self::send_on_stream(&mut stream, &wire) {
-            Ok(d) => {
+            Ok(doc) => {
                 self.release_stream(stream);
-                d
+                doc
             }
-            Err(_) => {
-                let mut fresh = self.dial_stream()?;
-                let d = Self::send_on_stream(&mut fresh, &wire)?;
-                self.release_stream(fresh);
-                d
+            Err(error) => {
+                // Once write_all/flush has started, the server may have received the
+                // command even if the response is lost. Never replay an OP_MSG here.
+                // The failed stream is deliberately dropped instead of returned to the pool.
+                return Err(error);
             }
         };
 
