@@ -21,7 +21,8 @@ impl ReadyForQueryStatus {
                 ErrorKind::Malformed,
                 FailurePhase::ProcessingResponse,
                 "PostgreSQL ReadyForQuery payload must contain exactly one status byte",
-            ).with_retry(RetryDisposition::Unknown));
+            )
+            .with_retry(RetryDisposition::Unknown));
         }
         match payload[0] {
             b'I' => Ok(Self::Idle),
@@ -45,7 +46,11 @@ pub struct PgServerError {
 impl PgServerError {
     /// Convert a server-rejected statement into a typed driver failure.
     /// Retry guidance is conservative and depends on confirmed transaction state.
-    pub fn into_driver_error(self, phase: FailurePhase, status: ReadyForQueryStatus) -> DriverError {
+    pub fn into_driver_error(
+        self,
+        phase: FailurePhase,
+        status: ReadyForQueryStatus,
+    ) -> DriverError {
         let (kind, retry) = classify_sqlstate(&self.sqlstate, status);
         DriverError::with_code(kind, phase, self.sqlstate, self.message).with_retry(retry)
     }
@@ -54,11 +59,14 @@ impl PgServerError {
 /// Decode PostgreSQL ErrorResponse fields, rejecting malformed framing rather
 /// than silently accepting a truncated SQLSTATE or message.
 pub fn parse_error_response(payload: &[u8]) -> Result<PgServerError, DriverError> {
-    let malformed = || DriverError::new(
-        ErrorKind::Malformed,
-        FailurePhase::ProcessingResponse,
-        "PostgreSQL ErrorResponse is malformed",
-    ).with_retry(RetryDisposition::Unknown);
+    let malformed = || {
+        DriverError::new(
+            ErrorKind::Malformed,
+            FailurePhase::ProcessingResponse,
+            "PostgreSQL ErrorResponse is malformed",
+        )
+        .with_retry(RetryDisposition::Unknown)
+    };
 
     if payload.is_empty() {
         return Err(malformed());
@@ -76,7 +84,10 @@ pub fn parse_error_response(payload: &[u8]) -> Result<PgServerError, DriverError
             break;
         }
         let tail = &payload[pos..];
-        let rel_end = tail.iter().position(|byte| *byte == 0).ok_or_else(malformed)?;
+        let rel_end = tail
+            .iter()
+            .position(|byte| *byte == 0)
+            .ok_or_else(malformed)?;
         let value_bytes = &tail[..rel_end];
         let value = std::str::from_utf8(value_bytes).map_err(|_| malformed())?;
         match field {
@@ -98,10 +109,7 @@ pub fn parse_error_response(payload: &[u8]) -> Result<PgServerError, DriverError
     Ok(PgServerError { sqlstate, message })
 }
 
-fn classify_sqlstate(
-    code: &str,
-    status: ReadyForQueryStatus,
-) -> (ErrorKind, RetryDisposition) {
+fn classify_sqlstate(code: &str, status: ReadyForQueryStatus) -> (ErrorKind, RetryDisposition) {
     if code == "40003" {
         return (ErrorKind::AmbiguousWrite, RetryDisposition::Unknown);
     }
@@ -133,15 +141,10 @@ fn classify_sqlstate(
     if code.starts_with("53") {
         return (ErrorKind::ResourceExhausted, RetryDisposition::Never);
     }
+    // query_canceled does not identify whether a user cancellation or a
+    // statement timeout caused it. Do not claim Timeout without that context.
     if code == "57014" {
-        return (
-            ErrorKind::Timeout,
-            if status == ReadyForQueryStatus::FailedTransaction {
-                RetryDisposition::AfterRollback
-            } else {
-                RetryDisposition::Unknown
-            },
-        );
+        return (ErrorKind::Internal, RetryDisposition::Never);
     }
     (ErrorKind::Internal, RetryDisposition::Never)
 }
@@ -162,9 +165,18 @@ mod tests {
 
     #[test]
     fn ready_for_query_preserves_all_three_server_states() {
-        assert_eq!(ReadyForQueryStatus::parse(b"I").unwrap(), ReadyForQueryStatus::Idle);
-        assert_eq!(ReadyForQueryStatus::parse(b"T").unwrap(), ReadyForQueryStatus::InTransaction);
-        assert_eq!(ReadyForQueryStatus::parse(b"E").unwrap(), ReadyForQueryStatus::FailedTransaction);
+        assert_eq!(
+            ReadyForQueryStatus::parse(b"I").unwrap(),
+            ReadyForQueryStatus::Idle
+        );
+        assert_eq!(
+            ReadyForQueryStatus::parse(b"T").unwrap(),
+            ReadyForQueryStatus::InTransaction
+        );
+        assert_eq!(
+            ReadyForQueryStatus::parse(b"E").unwrap(),
+            ReadyForQueryStatus::FailedTransaction
+        );
     }
 
     #[test]
@@ -192,22 +204,30 @@ mod tests {
     fn sqlstate_retry_policy_requires_confirmed_aborted_transaction() {
         let aborted = ReadyForQueryStatus::FailedTransaction;
         let idle = ReadyForQueryStatus::Idle;
-        let serialization = parse_error_response(&error_payload("40001", "serialization failure")).unwrap();
-        let err = serialization.clone().into_driver_error(FailurePhase::AwaitingResponse, aborted);
+        let serialization =
+            parse_error_response(&error_payload("40001", "serialization failure")).unwrap();
+        let err = serialization
+            .clone()
+            .into_driver_error(FailurePhase::AwaitingResponse, aborted);
         assert_eq!(err.kind, ErrorKind::Conflict);
         assert_eq!(err.retry, RetryDisposition::AfterRollback);
         let uncertain = serialization.into_driver_error(FailurePhase::AwaitingResponse, idle);
         assert_eq!(uncertain.retry, RetryDisposition::Unknown);
 
-        let constraint = parse_error_response(&error_payload("23505", "duplicate")).unwrap()
+        let constraint = parse_error_response(&error_payload("23505", "duplicate"))
+            .unwrap()
             .into_driver_error(FailurePhase::AwaitingResponse, aborted);
         assert_eq!(constraint.retry, RetryDisposition::Never);
     }
 
     #[test]
     fn unknown_completion_is_always_ambiguous() {
-        let err = parse_error_response(&error_payload("40003", "completion unknown")).unwrap()
-            .into_driver_error(FailurePhase::AwaitingResponse, ReadyForQueryStatus::FailedTransaction);
+        let err = parse_error_response(&error_payload("40003", "completion unknown"))
+            .unwrap()
+            .into_driver_error(
+                FailurePhase::AwaitingResponse,
+                ReadyForQueryStatus::FailedTransaction,
+            );
         assert_eq!(err.kind, ErrorKind::AmbiguousWrite);
         assert_eq!(err.retry, RetryDisposition::Unknown);
     }
