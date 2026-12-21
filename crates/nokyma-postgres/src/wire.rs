@@ -1,6 +1,6 @@
 use super::protocol::{PgServerError, ReadyForQueryStatus, parse_error_response};
-use nokyma_driver_error::{DriverError, ErrorKind, FailurePhase, RetryDisposition};
 use super::scram::ScramClient;
+use nokyma_driver_error::{DriverError, ErrorKind, FailurePhase, RetryDisposition};
 use nokyma_json::JsonVal;
 use nokyma_sec::{bytes_to_hex, sha256_bytes};
 use std::collections::BTreeMap;
@@ -247,7 +247,10 @@ impl PgConn {
             .and_then(|_| stream.flush())
             .map_err(|e| format!("PostgreSQL: fallo enviando StartupMessage: {}", e))?;
 
-        let mut conn = Self { stream, ready_status: None };
+        let mut conn = Self {
+            stream,
+            ready_status: None,
+        };
         conn.complete_auth(user, password)?;
         Ok(conn)
     }
@@ -408,7 +411,10 @@ impl PgConn {
                 DriverError::new(
                     ErrorKind::from_io(&error),
                     FailurePhase::Sending,
-                    format!("PostgreSQL: error enviando consulta parametrizada: {}", error),
+                    format!(
+                        "PostgreSQL: error enviando consulta parametrizada: {}",
+                        error
+                    ),
                 )
                 .with_retry(RetryDisposition::Unknown)
             })?;
@@ -634,7 +640,6 @@ fn parse_data_row(payload: &[u8], cols: &[(String, i32)]) -> Option<BTreeMap<Str
     Some(map)
 }
 
-
 #[cfg(test)]
 mod typed_wire_tests {
     use super::*;
@@ -679,7 +684,9 @@ mod typed_wire_tests {
             server.write_all(&response).unwrap();
         });
 
-        let error = conn.simple_exec("UPDATE accounts SET balance = 1").unwrap_err();
+        let error = conn
+            .simple_exec("UPDATE accounts SET balance = 1")
+            .unwrap_err();
         server_thread.join().unwrap();
 
         assert_eq!(error.kind, ErrorKind::Conflict);
