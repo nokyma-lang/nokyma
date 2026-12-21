@@ -228,7 +228,10 @@ mod tests {
         assert_eq!(error.retry, RetryDisposition::Unknown);
         let safe = error.with_retry(RetryDisposition::Safe);
         assert_eq!(safe.retry, RetryDisposition::Safe);
-        assert_eq!(RetryDisposition::AfterRollback.variant_name(), "AfterRollback");
+        assert_eq!(
+            RetryDisposition::AfterRollback.variant_name(),
+            "AfterRollback"
+        );
     }
 
     #[test]
