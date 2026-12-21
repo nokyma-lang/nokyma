@@ -1,4 +1,5 @@
-use super::protocol::{ReadyForQueryStatus, parse_error_response};
+use super::protocol::{PgServerError, ReadyForQueryStatus, parse_error_response};
+use nokyma_driver_error::{DriverError, ErrorKind, FailurePhase, RetryDisposition};
 use super::scram::ScramClient;
 use nokyma_json::JsonVal;
 use nokyma_sec::{bytes_to_hex, sha256_bytes};
@@ -197,6 +198,7 @@ fn upgrade_pg_tls(
 
 pub struct PgConn {
     stream: PgStream,
+    ready_status: Option<ReadyForQueryStatus>,
 }
 
 impl PgConn {
@@ -245,7 +247,7 @@ impl PgConn {
             .and_then(|_| stream.flush())
             .map_err(|e| format!("PostgreSQL: fallo enviando StartupMessage: {}", e))?;
 
-        let mut conn = Self { stream };
+        let mut conn = Self { stream, ready_status: None };
         conn.complete_auth(user, password)?;
         Ok(conn)
     }
@@ -320,7 +322,8 @@ impl PgConn {
                     }
                 }
                 b'Z' => {
-                    ReadyForQueryStatus::parse(&payload).map_err(|e| e.to_string())?;
+                    let status = ReadyForQueryStatus::parse(&payload).map_err(|e| e.to_string())?;
+                    self.ready_status = Some(status);
                     return Ok(());
                 }
                 b'E' => return Err(parse_pg_error(&payload)),
@@ -329,30 +332,34 @@ impl PgConn {
         }
     }
 
-    pub fn simple_exec(&mut self, sql: &str) -> Result<u64, String> {
+    /// Last transaction status confirmed by PostgreSQL ReadyForQuery.
+    pub fn transaction_status(&self) -> Option<ReadyForQueryStatus> {
+        self.ready_status
+    }
+
+    pub fn simple_exec(&mut self, sql: &str) -> Result<u64, DriverError> {
         let mut body = Vec::with_capacity(sql.len() + 1);
         push_cstring(&mut body, sql);
-        self.send_tagged(b'Q', &body)?;
+        self.send_tagged_typed(b'Q', &body)?;
 
         let mut affected = 0u64;
-        let mut err_opt: Option<String> = None;
+        let mut server_error: Option<PgServerError> = None;
 
         loop {
-            let (tag, payload) = self.read_message()?;
+            let (tag, payload) = self.read_message_typed()?;
             match tag {
                 b'C' => affected = parse_command_tag_count(&payload),
-                b'E' => err_opt = Some(parse_pg_error(&payload)),
+                b'E' => server_error = Some(parse_error_response(&payload)?),
                 b'Z' => {
-                    ReadyForQueryStatus::parse(&payload).map_err(|e| e.to_string())?;
-                    break;
+                    let status = ReadyForQueryStatus::parse(&payload)?;
+                    self.ready_status = Some(status);
+                    if let Some(error) = server_error {
+                        return Err(error.into_driver_error(FailurePhase::AwaitingResponse, status));
+                    }
+                    return Ok(affected);
                 }
                 _ => {}
             }
-        }
-
-        match err_opt {
-            Some(e) => Err(e),
-            None => Ok(affected),
         }
     }
 
@@ -360,7 +367,7 @@ impl PgConn {
         &mut self,
         sql: &str,
         params: &[String],
-    ) -> Result<(u64, Vec<JsonVal>), String> {
+    ) -> Result<(u64, Vec<JsonVal>), DriverError> {
         let mut p_body = Vec::new();
         push_cstring(&mut p_body, "");
         push_cstring(&mut p_body, sql);
@@ -395,15 +402,22 @@ impl PgConn {
         self.stream
             .write_all(&batch)
             .and_then(|_| self.stream.flush())
-            .map_err(|e| format!("PostgreSQL: error enviando consulta parametrizada: {}", e))?;
+            .map_err(|error| {
+                DriverError::new(
+                    ErrorKind::from_io(&error),
+                    FailurePhase::Sending,
+                    format!("PostgreSQL: error enviando consulta parametrizada: {}", error),
+                )
+                .with_retry(RetryDisposition::Unknown)
+            })?;
 
         let mut col_names: Vec<(String, i32)> = Vec::new();
         let mut rows: Vec<JsonVal> = Vec::new();
         let mut affected = 0u64;
-        let mut err_opt: Option<String> = None;
+        let mut server_error: Option<PgServerError> = None;
 
         loop {
-            let (tag, payload) = self.read_message()?;
+            let (tag, payload) = self.read_message_typed()?;
             match tag {
                 b'T' => col_names = parse_row_description(&payload),
                 b'D' => {
@@ -412,19 +426,69 @@ impl PgConn {
                     }
                 }
                 b'C' => affected = parse_command_tag_count(&payload),
-                b'E' => err_opt = Some(parse_pg_error(&payload)),
+                b'E' => server_error = Some(parse_error_response(&payload)?),
                 b'Z' => {
-                    ReadyForQueryStatus::parse(&payload).map_err(|e| e.to_string())?;
-                    break;
+                    let status = ReadyForQueryStatus::parse(&payload)?;
+                    self.ready_status = Some(status);
+                    if let Some(error) = server_error {
+                        return Err(error.into_driver_error(FailurePhase::AwaitingResponse, status));
+                    }
+                    return Ok((affected, rows));
                 }
                 _ => {}
             }
         }
+    }
 
-        match err_opt {
-            Some(e) => Err(e),
-            None => Ok((affected, rows)),
+    fn send_tagged_typed(&mut self, tag: u8, body: &[u8]) -> Result<(), DriverError> {
+        let mut buf = Vec::with_capacity(body.len() + 5);
+        append_framed(&mut buf, tag, body);
+        self.stream
+            .write_all(&buf)
+            .and_then(|_| self.stream.flush())
+            .map_err(|error| {
+                DriverError::new(
+                    ErrorKind::from_io(&error),
+                    FailurePhase::Sending,
+                    format!("PostgreSQL: error de escritura TCP: {}", error),
+                )
+                .with_retry(RetryDisposition::Unknown)
+            })
+    }
+
+    fn read_message_typed(&mut self) -> Result<(u8, Vec<u8>), DriverError> {
+        let mut hdr = [0u8; 5];
+        self.stream.read_exact(&mut hdr).map_err(|error| {
+            DriverError::new(
+                ErrorKind::from_io(&error),
+                FailurePhase::AwaitingResponse,
+                format!("PostgreSQL: error leyendo cabecera: {}", error),
+            )
+            .with_retry(RetryDisposition::Unknown)
+        })?;
+        let tag = hdr[0];
+        let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]);
+        if len < 4 {
+            return Err(DriverError::new(
+                ErrorKind::Malformed,
+                FailurePhase::ProcessingResponse,
+                "PostgreSQL: longitud de paquete inválida",
+            )
+            .with_retry(RetryDisposition::Unknown));
         }
+        let body_len = (len - 4) as usize;
+        let mut body = vec![0u8; body_len];
+        if body_len > 0 {
+            self.stream.read_exact(&mut body).map_err(|error| {
+                DriverError::new(
+                    ErrorKind::from_io(&error),
+                    FailurePhase::AwaitingResponse,
+                    format!("PostgreSQL: error leyendo cuerpo: {}", error),
+                )
+                .with_retry(RetryDisposition::Unknown)
+            })?;
+        }
+        Ok((tag, body))
     }
 
     fn send_tagged(&mut self, tag: u8, body: &[u8]) -> Result<(), String> {
