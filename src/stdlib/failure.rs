@@ -20,123 +20,13 @@ use crate::runtime::vm::Value;
 /// Longitud máxima (en caracteres) del detalle público de un `DriverError`.
 pub const MAX_DETAIL_CHARS: usize = 512;
 
-/// Categoría cerrada de fallos recuperables expuesta como `ErrorKind` en Nokyma.
-///
-/// Cancelación, violaciones de contrato e invariantes internas **no** son
-/// categorías de esta enumeración: no son fallos recuperables (ver §2 de la
-/// especificación).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ErrorKind {
-    /// La operación no terminó dentro de su plazo.
-    Timeout,
-    /// El servicio remoto no está disponible o rechazó/cortó la conexión.
-    Unavailable,
-    /// Credenciales ausentes, inválidas o rechazadas por el servicio.
-    AuthFailed,
-    /// Autenticado pero sin permiso, o fuera del alcance de la capacidad concedida.
-    PermissionDenied,
-    /// El recurso direccionado no existe (cuando no es un resultado de dominio legítimo).
-    NotFound,
-    /// Parámetros inválidos o fuera de límites detectados antes o por el servicio.
-    InvalidInput,
-    /// Conflicto de estado: duplicado, restricción violada, concurrencia optimista.
-    Conflict,
-    /// Cuota, tamaño, memoria o capacidad agotada.
-    ResourceExhausted,
-    /// Respuesta remota o dato persistido mal formado / protocolo violado.
-    Malformed,
-    /// Escritura cuyo resultado es desconocido (p. ej. conexión perdida durante COMMIT).
-    AmbiguousWrite,
-    /// Fallo del driver no clasificable en las categorías anteriores.
-    Internal,
-}
+pub use nokyma_driver_error::ErrorKind;
 
-impl ErrorKind {
-    /// Todas las categorías en orden canónico (fuente única para el ADT predeclarado).
-    pub const ALL: [ErrorKind; 11] = [
-        ErrorKind::Timeout,
-        ErrorKind::Unavailable,
-        ErrorKind::AuthFailed,
-        ErrorKind::PermissionDenied,
-        ErrorKind::NotFound,
-        ErrorKind::InvalidInput,
-        ErrorKind::Conflict,
-        ErrorKind::ResourceExhausted,
-        ErrorKind::Malformed,
-        ErrorKind::AmbiguousWrite,
-        ErrorKind::Internal,
-    ];
-
-    /// Nombre de la variante Nokyma (`ErrorKind::<nombre>`).
-    pub fn variant_name(self) -> &'static str {
-        match self {
-            ErrorKind::Timeout => "Timeout",
-            ErrorKind::Unavailable => "Unavailable",
-            ErrorKind::AuthFailed => "AuthFailed",
-            ErrorKind::PermissionDenied => "PermissionDenied",
-            ErrorKind::NotFound => "NotFound",
-            ErrorKind::InvalidInput => "InvalidInput",
-            ErrorKind::Conflict => "Conflict",
-            ErrorKind::ResourceExhausted => "ResourceExhausted",
-            ErrorKind::Malformed => "Malformed",
-            ErrorKind::AmbiguousWrite => "AmbiguousWrite",
-            ErrorKind::Internal => "Internal",
-        }
-    }
-
-    /// Código estable legible por máquinas (snake_case), idéntico a `error_kind_code` en `std/result.nk`.
-    pub fn code(self) -> &'static str {
-        match self {
-            ErrorKind::Timeout => "timeout",
-            ErrorKind::Unavailable => "unavailable",
-            ErrorKind::AuthFailed => "auth_failed",
-            ErrorKind::PermissionDenied => "permission_denied",
-            ErrorKind::NotFound => "not_found",
-            ErrorKind::InvalidInput => "invalid_input",
-            ErrorKind::Conflict => "conflict",
-            ErrorKind::ResourceExhausted => "resource_exhausted",
-            ErrorKind::Malformed => "malformed",
-            ErrorKind::AmbiguousWrite => "ambiguous_write",
-            ErrorKind::Internal => "internal",
-        }
-    }
-
-    /// Clasificación determinista de errores de E/S del sistema operativo.
-    pub fn from_io(err: &std::io::Error) -> ErrorKind {
-        use std::io::ErrorKind as Io;
-        match err.kind() {
-            Io::TimedOut | Io::WouldBlock => ErrorKind::Timeout,
-            Io::ConnectionRefused
-            | Io::ConnectionReset
-            | Io::ConnectionAborted
-            | Io::NotConnected
-            | Io::BrokenPipe
-            | Io::AddrNotAvailable
-            | Io::AddrInUse
-            | Io::HostUnreachable
-            | Io::NetworkUnreachable
-            | Io::NetworkDown => ErrorKind::Unavailable,
-            Io::NotFound => ErrorKind::NotFound,
-            Io::PermissionDenied | Io::ReadOnlyFilesystem => ErrorKind::PermissionDenied,
-            Io::AlreadyExists | Io::DirectoryNotEmpty => ErrorKind::Conflict,
-            Io::InvalidInput | Io::InvalidFilename | Io::IsADirectory | Io::NotADirectory => {
-                ErrorKind::InvalidInput
-            }
-            Io::InvalidData | Io::UnexpectedEof => ErrorKind::Malformed,
-            Io::OutOfMemory | Io::StorageFull | Io::QuotaExceeded | Io::FileTooLarge => {
-                ErrorKind::ResourceExhausted
-            }
-            _ => ErrorKind::Internal,
-        }
-    }
-
-    /// Valor Nokyma `ErrorKind::<variante>`.
-    pub fn to_value(self) -> Value {
-        Value::Enum {
-            enum_name: "ErrorKind".into(),
-            variant: self.variant_name().into(),
-            args: vec![],
-        }
+fn error_kind_to_value(kind: ErrorKind) -> Value {
+    Value::Enum {
+        enum_name: "ErrorKind".into(),
+        variant: kind.variant_name().into(),
+        args: vec![],
     }
 }
 
@@ -176,7 +66,10 @@ impl DriverFailure {
         Value::Enum {
             enum_name: "DriverError".into(),
             variant: "Failure".into(),
-            args: vec![self.kind.to_value(), Value::String(self.detail.clone())],
+            args: vec![
+                error_kind_to_value(self.kind),
+                Value::String(self.detail.clone()),
+            ],
         }
     }
 }

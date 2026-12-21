@@ -2,7 +2,7 @@
 
 # Arquitectura del Compilador, Cargo Workspace, Backend AOT y Registro Firmado (`v1.1.2`)
 
-`nokymac` está organizado como un **Cargo Workspace de 13 miembros** (compilador raíz `nokymac` + **12 crates internos modulares** bajo [`crates/`](../../crates/README.md)), con dependencias auditadas de producción para criptografía (`ed25519-dalek` + `zeroize`) y TLS (`rustls 0.23` + `ring` + `webpki-roots`).
+`nokymac` está organizado como un **Cargo Workspace de 13 miembros** (compilador raíz `nokymac` + **doce crates de soporte modulares** bajo [`crates/`](../../crates/README.md)), con dependencias auditadas de producción para criptografía (`ed25519-dalek` + `zeroize`) y TLS (`rustls 0.23` + `ring` + `webpki-roots`).
 
 ---
 
@@ -51,6 +51,6 @@ flowchart LR
 
 ## 4. Repositorios de la Organización
 
-- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) — Compilador, 12 crates, 10 módulos embebidos `std/*.nk`, plugins IDE (VS Code e IntelliJ), benchmarks, evals y Portal API Versionado.
+- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) — Compilador y doce crates de soporte (13 miembros del workspace), 10 módulos embebidos `std/*.nk`, plugins IDE (VS Code e IntelliJ), benchmarks, evals y Portal API Versionado.
 - [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) — PetShop CQRS (PostgreSQL 16 + Outbox + MongoDB 7 + JWT/RBAC) y ejemplos Golden-Path.
 - [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) — Playground Web endurecido en 8 idiomas con `RLIMIT_*` (`RLIMIT_NPROC`, `RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_FSIZE`), lista blanca estricta `seccomp-bpf` (default-deny `EPERM`) y motor HTTP/1.1 con rate limiting.

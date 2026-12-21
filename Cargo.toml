@@ -2,6 +2,7 @@
 members = [
     ".",
     "crates/nokyma-json",
+    "crates/nokyma-driver-error",
     "crates/nokyma-sec",
     "crates/nokyma-tensor",
     "crates/nokyma-postgres",
@@ -36,6 +37,7 @@ homepage.workspace = true
 logos = "0.14"
 serde = { version = "1.0", features = ["derive"] }
 nokyma-json = { path = "crates/nokyma-json" }
+nokyma-driver-error = { path = "crates/nokyma-driver-error" }
 nokyma-sec = { path = "crates/nokyma-sec" }
 nokyma-tensor = { path = "crates/nokyma-tensor" }
 nokyma-postgres = { path = "crates/nokyma-postgres" }
