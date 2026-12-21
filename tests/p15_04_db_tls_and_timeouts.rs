@@ -106,7 +106,10 @@ fn p15_04_mongo_does_not_replay_op_msg_after_lost_response() {
                 Err(error) => panic!("unexpected accept error: {error}"),
             }
         }
-        assert!(!replayed, "MongoDB command was replayed on a second connection");
+        assert!(
+            !replayed,
+            "MongoDB command was replayed on a second connection"
+        );
         drop(stream);
     });
 
@@ -130,7 +133,9 @@ fn p15_04_mongo_does_not_replay_op_msg_after_lost_response() {
         "Mongo read_timeout_ms=150 took too long: {:?}",
         elapsed
     );
-    server.join().expect("Mongo fake server must observe no replay");
+    server
+        .join()
+        .expect("Mongo fake server must observe no replay");
 }
 
 #[test]
@@ -143,11 +148,15 @@ fn p15_04_pg_does_not_reexecute_query_after_lost_response() {
 
         // Consume the startup packet (length prefix plus payload).
         let mut startup_len = [0u8; 4];
-        stream.read_exact(&mut startup_len).expect("read startup length");
+        stream
+            .read_exact(&mut startup_len)
+            .expect("read startup length");
         let startup_len = i32::from_be_bytes(startup_len) as usize;
         assert!(startup_len >= 8, "invalid PostgreSQL startup packet");
         let mut startup_body = vec![0u8; startup_len - 4];
-        stream.read_exact(&mut startup_body).expect("read startup body");
+        stream
+            .read_exact(&mut startup_body)
+            .expect("read startup body");
 
         // Complete the minimal unauthenticated startup exchange.
         stream
@@ -157,14 +166,20 @@ fn p15_04_pg_does_not_reexecute_query_after_lost_response() {
         // Read one frame from the extended-query batch, then drop the socket
         // before any response. The query may already have reached the server.
         let mut frame_header = [0u8; 5];
-        stream.read_exact(&mut frame_header).expect("read Parse frame");
+        stream
+            .read_exact(&mut frame_header)
+            .expect("read Parse frame");
         let frame_len = i32::from_be_bytes(frame_header[1..5].try_into().unwrap()) as usize;
         let mut frame_body = vec![0u8; frame_len - 4];
-        stream.read_exact(&mut frame_body).expect("read Parse frame body");
+        stream
+            .read_exact(&mut frame_body)
+            .expect("read Parse frame body");
         let _ = stream.shutdown(std::net::Shutdown::Both);
         drop(stream);
 
-        listener.set_nonblocking(true).expect("enable nonblocking accept");
+        listener
+            .set_nonblocking(true)
+            .expect("enable nonblocking accept");
         let deadline = Instant::now() + Duration::from_millis(500);
         let mut replayed = false;
         while Instant::now() < deadline {
@@ -179,7 +194,10 @@ fn p15_04_pg_does_not_reexecute_query_after_lost_response() {
                 Err(error) => panic!("unexpected accept error: {error}"),
             }
         }
-        assert!(!replayed, "PostgreSQL SQL was re-executed on a second connection");
+        assert!(
+            !replayed,
+            "PostgreSQL SQL was re-executed on a second connection"
+        );
     });
 
     let cfg = PgPoolConfig {
@@ -201,7 +219,9 @@ fn p15_04_pg_does_not_reexecute_query_after_lost_response() {
 
     let result = pg.query_rows_pooled("SELECT 1", &[]);
     assert!(result.is_err(), "query must fail when response is lost");
-    server.join().expect("PG fake server must observe no replay");
+    server
+        .join()
+        .expect("PG fake server must observe no replay");
 }
 
 #[test]
