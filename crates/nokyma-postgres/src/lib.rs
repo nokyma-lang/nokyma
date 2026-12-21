@@ -4,6 +4,7 @@
 //! pool reutilizable de conexiones autenticadas, ejecución asíncrona en segundo plano y
 //! transacciones lineales `PgTxHandle` que ejecutan `ROLLBACK` automático en `Drop`.
 
+pub mod protocol;
 pub mod scram;
 pub mod wire;
 
