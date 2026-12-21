@@ -202,7 +202,6 @@ impl PgCapData {
     }
 }
 
-
 /// Transacción relacional lineal (`unique PgTx`) sobre PostgreSQL real.
 /// Si Perceus ejecuta `PERCEUS_DROP` sin `pg_commit`, `Drop` envía `ROLLBACK` y recicla la conexión sana al pool.
 pub struct PgTxInner {
