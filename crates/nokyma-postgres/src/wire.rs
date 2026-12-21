@@ -633,3 +633,74 @@ fn parse_data_row(payload: &[u8], cols: &[(String, i32)]) -> Option<BTreeMap<Str
     }
     Some(map)
 }
+
+
+#[cfg(test)]
+mod typed_wire_tests {
+    use super::*;
+    use std::net::{TcpListener, TcpStream};
+    use std::thread;
+
+    fn connection_pair() -> (PgConn, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        (
+            PgConn {
+                stream: PgStream::Plain(client),
+                ready_status: Some(ReadyForQueryStatus::Idle),
+            },
+            server,
+        )
+    }
+
+    fn read_frontend_message(stream: &mut TcpStream) {
+        let mut header = [0u8; 5];
+        stream.read_exact(&mut header).unwrap();
+        let len = i32::from_be_bytes(header[1..5].try_into().unwrap()) as usize;
+        let mut body = vec![0; len - 4];
+        stream.read_exact(&mut body).unwrap();
+    }
+
+    #[test]
+    fn simple_exec_preserves_server_error_and_confirmed_transaction_status() {
+        let (mut conn, mut server) = connection_pair();
+        let server_thread = thread::spawn(move || {
+            read_frontend_message(&mut server);
+            let mut error = Vec::new();
+            push_cstring(&mut error, "");
+            error.extend_from_slice(b"C40001\\0");
+            error.push(b'M');
+            error.extend_from_slice(b"serialization failure\\0");
+            error.push(0);
+            let mut response = Vec::new();
+            append_framed(&mut response, b'E', &error);
+            append_framed(&mut response, b'Z', b"E");
+            server.write_all(&response).unwrap();
+        });
+
+        let error = conn.simple_exec("UPDATE accounts SET balance = 1").unwrap_err();
+        server_thread.join().unwrap();
+
+        assert_eq!(error.kind, ErrorKind::Conflict);
+        assert_eq!(error.code.as_deref(), Some("40001"));
+        assert_eq!(error.phase, FailurePhase::AwaitingResponse);
+        assert_eq!(error.retry, RetryDisposition::AfterRollback);
+        assert_eq!(
+            conn.transaction_status(),
+            Some(ReadyForQueryStatus::FailedTransaction)
+        );
+    }
+
+    #[test]
+    fn transport_failure_clears_previous_transaction_status() {
+        let (mut conn, server) = connection_pair();
+        drop(server);
+
+        let error = conn.simple_exec("UPDATE accounts SET balance = 1").unwrap_err();
+
+        assert_eq!(error.phase, FailurePhase::AwaitingResponse);
+        assert_eq!(error.retry, RetryDisposition::Unknown);
+        assert_eq!(conn.transaction_status(), None);
+    }
+}
