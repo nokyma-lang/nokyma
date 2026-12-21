@@ -51,6 +51,6 @@ flowchart LR
 
 ## 4. Repositorios de la Organización
 
-- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) — Compilador, 13 crates, 10 módulos embebidos `std/*.nk`, plugins IDE (VS Code e IntelliJ), benchmarks, evals y Portal API Versionado.
+- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) — Compilador y 12 crates internos (13 miembros del workspace), 10 módulos embebidos `std/*.nk`, plugins IDE (VS Code e IntelliJ), benchmarks, evals y Portal API Versionado.
 - [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) — PetShop CQRS (PostgreSQL 16 + Outbox + MongoDB 7 + JWT/RBAC) y ejemplos Golden-Path.
 - [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) — Playground Web endurecido en 8 idiomas con `RLIMIT_*` (`RLIMIT_NPROC`, `RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_FSIZE`), lista blanca estricta `seccomp-bpf` (default-deny `EPERM`) y motor HTTP/1.1 con rate limiting.
