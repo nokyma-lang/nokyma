@@ -112,6 +112,31 @@ pub enum FailurePhase {
     ProcessingResponse,
 }
 
+/// Machine-readable retry guidance. This is a conservative transport contract,
+/// not a guarantee that a domain-level retry will succeed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RetryDisposition {
+    /// The adapter proves that no operation bytes reached the transport.
+    Safe,
+    /// Retry only the complete transaction, and only after rollback is confirmed.
+    AfterRollback,
+    /// Retrying the same operation is not an appropriate recovery action.
+    Never,
+    /// The operation may have reached the server; reconcile before proceeding.
+    Unknown,
+}
+
+impl RetryDisposition {
+    pub fn variant_name(self) -> &'static str {
+        match self {
+            Self::Safe => "Safe",
+            Self::AfterRollback => "AfterRollback",
+            Self::Never => "Never",
+            Self::Unknown => "Unknown",
+        }
+    }
+}
+
 /// Typed driver failure. `detail` is private to the Rust boundary and must be
 /// sanitized before it is exposed to Nokyma source code or user-facing logs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,6 +144,7 @@ pub struct DriverError {
     pub kind: ErrorKind,
     pub phase: FailurePhase,
     pub code: Option<String>,
+    pub retry: RetryDisposition,
     detail: String,
 }
 
@@ -128,6 +154,7 @@ impl DriverError {
             kind,
             phase,
             code: None,
+            retry: RetryDisposition::Unknown,
             detail: detail.into(),
         }
     }
@@ -142,8 +169,15 @@ impl DriverError {
             kind,
             phase,
             code: Some(code.into()),
+            retry: RetryDisposition::Unknown,
             detail: detail.into(),
         }
+    }
+
+    /// Set the retry contract explicitly after protocol evidence is evaluated.
+    pub fn with_retry(mut self, retry: RetryDisposition) -> Self {
+        self.retry = retry;
+        self
     }
 
     pub fn detail(&self) -> &str {
@@ -186,6 +220,18 @@ mod tests {
         assert_eq!(names.len(), ErrorKind::ALL.len());
         assert_eq!(codes.len(), ErrorKind::ALL.len());
         assert_eq!(ErrorKind::AmbiguousWrite.code(), "ambiguous_write");
+    }
+
+    #[test]
+    fn retry_disposition_defaults_to_unknown_and_can_be_set_explicitly() {
+        let error = DriverError::new(ErrorKind::Unavailable, FailurePhase::Sending, "write");
+        assert_eq!(error.retry, RetryDisposition::Unknown);
+        let safe = error.with_retry(RetryDisposition::Safe);
+        assert_eq!(safe.retry, RetryDisposition::Safe);
+        assert_eq!(
+            RetryDisposition::AfterRollback.variant_name(),
+            "AfterRollback"
+        );
     }
 
     #[test]
