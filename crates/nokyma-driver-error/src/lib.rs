@@ -177,8 +177,10 @@ mod tests {
 
     #[test]
     fn error_kind_names_and_codes_are_stable_and_unique() {
-        let names: std::collections::HashSet<_> =
-            ErrorKind::ALL.iter().map(|kind| kind.variant_name()).collect();
+        let names: std::collections::HashSet<_> = ErrorKind::ALL
+            .iter()
+            .map(|kind| kind.variant_name())
+            .collect();
         let codes: std::collections::HashSet<_> =
             ErrorKind::ALL.iter().map(|kind| kind.code()).collect();
         assert_eq!(names.len(), ErrorKind::ALL.len());
@@ -188,26 +190,12 @@ mod tests {
 
     #[test]
     fn post_send_phase_is_explicit() {
-        let connecting = DriverError::new(
-            ErrorKind::Unavailable,
-            FailurePhase::Connecting,
-            "dial",
-        );
-        let before_send = DriverError::new(
-            ErrorKind::Unavailable,
-            FailurePhase::BeforeSend,
-            "checkout",
-        );
-        let sending = DriverError::new(
-            ErrorKind::Unavailable,
-            FailurePhase::Sending,
-            "write",
-        );
-        let awaiting_response = DriverError::new(
-            ErrorKind::Timeout,
-            FailurePhase::AwaitingResponse,
-            "read",
-        );
+        let connecting = DriverError::new(ErrorKind::Unavailable, FailurePhase::Connecting, "dial");
+        let before_send =
+            DriverError::new(ErrorKind::Unavailable, FailurePhase::BeforeSend, "checkout");
+        let sending = DriverError::new(ErrorKind::Unavailable, FailurePhase::Sending, "write");
+        let awaiting_response =
+            DriverError::new(ErrorKind::Timeout, FailurePhase::AwaitingResponse, "read");
 
         assert!(!connecting.is_post_send());
         assert!(!before_send.is_post_send());
