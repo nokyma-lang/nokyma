@@ -180,9 +180,9 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                     None => return Some(Err("PgTx sin conexión".into())),
                 };
                 let res = if params.is_empty() {
-                    conn.simple_exec(&sql)
+                    conn.simple_exec(&sql).map_err(|e| e.to_string())
                 } else {
-                    conn.query_params(&sql, &params).map(|(n, _)| n)
+                    conn.query_params(&sql, &params).map(|(n, _)| n).map_err(|e| e.to_string())
                 };
                 if let Err(e) = res {
                     return Some(Err(e));
@@ -216,7 +216,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Some(c) => c,
                 None => return Some(Err("PgTx sin conexión activa".into())),
             };
-            conn.query_params(sql, &params).map(|(_, rows)| {
+            conn.query_params(sql, &params).map_err(|e| e.to_string()).map(|(_, rows)| {
                 if func_name == "pg_tx_query_doc" {
                     Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
                 } else {
@@ -253,7 +253,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Err(e) => Ok(Value::Enum {
                     enum_name: "PgCommitResult".into(),
                     variant: "Err".into(),
-                    args: vec![Value::String(e)],
+                    args: vec![Value::String(e.to_string())],
                 }),
             }
         }),
