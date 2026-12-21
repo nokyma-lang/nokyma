@@ -1,3 +1,4 @@
+use super::protocol::{ReadyForQueryStatus, parse_error_response};
 use super::scram::ScramClient;
 use nokyma_json::JsonVal;
 use nokyma_sec::{bytes_to_hex, sha256_bytes};
@@ -318,7 +319,10 @@ impl PgConn {
                         }
                     }
                 }
-                b'Z' => return Ok(()),
+                b'Z' => {
+                    ReadyForQueryStatus::parse(&payload).map_err(|e| e.to_string())?;
+                    return Ok(());
+                }
                 b'E' => return Err(parse_pg_error(&payload)),
                 _ => {}
             }
@@ -338,7 +342,10 @@ impl PgConn {
             match tag {
                 b'C' => affected = parse_command_tag_count(&payload),
                 b'E' => err_opt = Some(parse_pg_error(&payload)),
-                b'Z' => break,
+                b'Z' => {
+                    ReadyForQueryStatus::parse(&payload).map_err(|e| e.to_string())?;
+                    break;
+                }
                 _ => {}
             }
         }
@@ -406,7 +413,10 @@ impl PgConn {
                 }
                 b'C' => affected = parse_command_tag_count(&payload),
                 b'E' => err_opt = Some(parse_pg_error(&payload)),
-                b'Z' => break,
+                b'Z' => {
+                    ReadyForQueryStatus::parse(&payload).map_err(|e| e.to_string())?;
+                    break;
+                }
                 _ => {}
             }
         }
@@ -470,26 +480,10 @@ fn generate_client_nonce(user: &str) -> String {
 }
 
 fn parse_pg_error(payload: &[u8]) -> String {
-    let mut code = String::new();
-    let mut msg = String::new();
-    let mut pos = 0;
-    while pos < payload.len() && payload[pos] != 0 {
-        let field_type = payload[pos];
-        pos += 1;
-        let end = payload[pos..]
-            .iter()
-            .position(|&b| b == 0)
-            .map(|p| pos + p)
-            .unwrap_or(payload.len());
-        let val = String::from_utf8_lossy(&payload[pos..end]).to_string();
-        match field_type {
-            b'C' => code = val,
-            b'M' => msg = val,
-            _ => {}
-        }
-        pos = end + 1;
+    match parse_error_response(payload) {
+        Ok(error) => format!("Error PostgreSQL [{}]: {}", error.sqlstate, error.message),
+        Err(error) => error.to_string(),
     }
-    format!("Error PostgreSQL [{}]: {}", code, msg)
 }
 
 fn parse_command_tag_count(payload: &[u8]) -> u64 {
