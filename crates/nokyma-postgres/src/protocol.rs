@@ -32,7 +32,8 @@ impl ReadyForQueryStatus {
                 ErrorKind::Malformed,
                 FailurePhase::ProcessingResponse,
                 "PostgreSQL ReadyForQuery contains an unknown transaction status",
-            ).with_retry(RetryDisposition::Unknown)),
+            )
+            .with_retry(RetryDisposition::Unknown)),
         }
     }
 }
