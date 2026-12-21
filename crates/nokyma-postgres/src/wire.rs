@@ -338,6 +338,7 @@ impl PgConn {
     }
 
     pub fn simple_exec(&mut self, sql: &str) -> Result<u64, DriverError> {
+        self.ready_status = None;
         let mut body = Vec::with_capacity(sql.len() + 1);
         push_cstring(&mut body, sql);
         self.send_tagged_typed(b'Q', &body)?;
@@ -368,6 +369,7 @@ impl PgConn {
         sql: &str,
         params: &[String],
     ) -> Result<(u64, Vec<JsonVal>), DriverError> {
+        self.ready_status = None;
         let mut p_body = Vec::new();
         push_cstring(&mut p_body, "");
         push_cstring(&mut p_body, sql);
