@@ -211,6 +211,9 @@ mod tests {
         assert!(parse_error_response(&[]).is_err());
         assert!(parse_error_response(b"C23505").is_err());
         assert!(parse_error_response(b"Cbad\0Mbad\0\0").is_err());
+        assert!(parse_error_response(&error_payload("23abc", "lowercase SQLSTATE")).is_err());
+        assert!(parse_error_response(b"C23505\0C23506\0Mduplicate fields\0\0").is_err());
+        assert!(parse_error_response(b"C23505\0Mfirst\0Msecond\0\0").is_err());
     }
 
     #[test]
