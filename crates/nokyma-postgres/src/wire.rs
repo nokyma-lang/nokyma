@@ -669,7 +669,7 @@ mod typed_wire_tests {
             read_frontend_message(&mut server);
             let mut error = Vec::new();
             error.push(b'C');
-            error.extend_from_slice(b"40001\\0");
+            error.extend_from_slice(b"40001\0");
             error.push(b'M');
             error.extend_from_slice(b"serialization failure\\0");
             error.push(0);
