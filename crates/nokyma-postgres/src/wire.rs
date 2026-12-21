@@ -671,7 +671,7 @@ mod typed_wire_tests {
             error.push(b'C');
             error.extend_from_slice(b"40001\0");
             error.push(b'M');
-            error.extend_from_slice(b"serialization failure\\0");
+            error.extend_from_slice(b"serialization failure\0");
             error.push(0);
             let mut response = Vec::new();
             append_framed(&mut response, b'E', &error);
