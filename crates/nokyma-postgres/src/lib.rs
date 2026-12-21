@@ -154,7 +154,9 @@ impl PgCapData {
         let res = if params.is_empty() {
             conn.simple_exec(sql).map_err(|e| e.to_string())
         } else {
-            conn.query_params(sql, params).map(|(n, _)| n).map_err(|e| e.to_string())
+            conn.query_params(sql, params)
+                .map(|(n, _)| n)
+                .map_err(|e| e.to_string())
         };
         match res {
             Ok(n) => {
