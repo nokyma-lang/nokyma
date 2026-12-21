@@ -668,8 +668,8 @@ mod typed_wire_tests {
         let server_thread = thread::spawn(move || {
             read_frontend_message(&mut server);
             let mut error = Vec::new();
-            push_cstring(&mut error, "");
-            error.extend_from_slice(b"C40001\\0");
+            error.push(b'C');
+            error.extend_from_slice(b"40001\\0");
             error.push(b'M');
             error.extend_from_slice(b"serialization failure\\0");
             error.push(0);
