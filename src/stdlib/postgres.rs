@@ -179,7 +179,10 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                     )));
                 }
                 let res = {
-                    let conn = guard.conn.as_mut().expect("can_execute guarantees a connection");
+                    let conn = guard
+                        .conn
+                        .as_mut()
+                        .expect("can_execute guarantees a connection");
                     if params.is_empty() {
                         conn.simple_exec(&sql).map_err(|e| e.to_string())
                     } else {
@@ -259,12 +262,20 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Ok(_) => {
                     if conn.transaction_status() == Some(wire::ReadyForQueryStatus::Idle) {
                         guard.return_to_pool(conn);
+                        Ok(Value::Enum {
+                            enum_name: "PgCommitResult".into(),
+                            variant: "Ok".into(),
+                            args: vec![Value::Bool(true)],
+                        })
+                    } else {
+                        Ok(Value::Enum {
+                            enum_name: "PgCommitResult".into(),
+                            variant: "Err".into(),
+                            args: vec![Value::String(
+                                "PostgreSQL: COMMIT no confirmó estado Idle".into(),
+                            )],
+                        })
                     }
-                    Ok(Value::Enum {
-                        enum_name: "PgCommitResult".into(),
-                        variant: "Ok".into(),
-                        args: vec![Value::Bool(true)],
-                    })
                 }
                 Err(e) => {
                     // A server-confirmed aborted transaction can be rolled back safely.
@@ -300,7 +311,10 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 )));
             }
             guard.state = PgTxState::Finalized;
-            let mut conn = guard.conn.take().expect("can_rollback guarantees a connection");
+            let mut conn = guard
+                .conn
+                .take()
+                .expect("can_rollback guarantees a connection");
             let rolled_back = conn.simple_exec("ROLLBACK").is_ok()
                 && conn.transaction_status() == Some(wire::ReadyForQueryStatus::Idle);
             if rolled_back {
