@@ -152,9 +152,11 @@ impl PgCapData {
     pub fn exec_pooled(&self, sql: &str, params: &[String]) -> Result<u64, String> {
         let mut conn = self.acquire_conn()?;
         let res = if params.is_empty() {
-            conn.simple_exec(sql)
+            conn.simple_exec(sql).map_err(|e| e.to_string())
         } else {
-            conn.query_params(sql, params).map(|(n, _)| n)
+            conn.query_params(sql, params)
+                .map(|(n, _)| n)
+                .map_err(|e| e.to_string())
         };
         match res {
             Ok(n) => {
@@ -170,7 +172,7 @@ impl PgCapData {
     /// Ejecuta un `SELECT` parametrizado sobre el pool devolviendo filas `JsonVal` directamente en memoria.
     pub fn query_rows_pooled(&self, sql: &str, params: &[String]) -> Result<Vec<JsonVal>, String> {
         let mut conn = self.acquire_conn()?;
-        match conn.query_params(sql, params) {
+        match conn.query_params(sql, params).map_err(|e| e.to_string()) {
             Ok((_, rows)) => {
                 self.release_conn(conn);
                 Ok(rows)
@@ -194,7 +196,7 @@ impl PgCapData {
         let mut conn = self.acquire_conn()?;
         // If the BEGIN response is lost, the transaction state on the server is
         // unknown. Discard this connection; do not issue BEGIN a second time.
-        conn.simple_exec("BEGIN")?;
+        conn.simple_exec("BEGIN").map_err(|e| e.to_string())?;
         Ok(PgTxHandle(Arc::new(Mutex::new(PgTxInner {
             conn: Some(conn),
             pool: Some(Arc::clone(&self.pool)),
