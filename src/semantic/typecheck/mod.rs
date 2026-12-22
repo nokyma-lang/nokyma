@@ -197,10 +197,7 @@ impl TypeChecker {
                 .iter()
                 .any(|field| Self::contains_borrow_type(&field.type_expr)),
             TypeExpr::Channel(inner) => Self::contains_borrow_type(inner),
-            TypeExpr::Fn { params, ret } => {
-                params.iter().any(Self::contains_borrow_type)
-                    || Self::contains_borrow_type(ret)
-            }
+            TypeExpr::Fn { ret, .. } => Self::contains_borrow_type(ret)
         }
     }
 
