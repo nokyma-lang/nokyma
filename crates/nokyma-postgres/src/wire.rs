@@ -1,4 +1,5 @@
-use super::protocol::{PgServerError, ReadyForQueryStatus, parse_error_response};
+use super::protocol::{PgServerError, parse_error_response};
+pub use super::protocol::ReadyForQueryStatus;
 use super::scram::ScramClient;
 use nokyma_driver_error::{DriverError, ErrorKind, FailurePhase, RetryDisposition};
 use nokyma_json::JsonVal;
