@@ -413,6 +413,15 @@ impl TypeChecker {
                             .return_type
                             .clone()
                             .unwrap_or_else(|| Self::simple_type("Unit"));
+                        if Self::contains_borrow_type(&expected_ret) {
+                            return Err(TypeError {
+                                message: format!(
+                                    "Error de ownership: el método de interfaz '{}' no puede devolver un tipo prestado ('borrow').",
+                                    m.name
+                                ),
+                                span: decl.span.clone(),
+                            });
+                        }
                         self.check_contract_clauses(
                             &m.contracts,
                             &param_env,
