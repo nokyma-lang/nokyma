@@ -119,3 +119,98 @@ fn main() -> Int {
         err
     );
 }
+
+
+#[test]
+fn p14_01_borrow_block_a_allows_scoped_read_only_use() {
+    let valid = r#"
+fn string_length(borrow s: String) -> Int {
+    return s.length
+}
+fn main() -> Int { return 0 }
+"#;
+    check_src(valid).expect("a borrow parameter must remain usable within its call");
+}
+
+#[test]
+fn p14_01_borrow_block_a_rejects_return_as_owned() {
+    let bad = r#"
+fn leak(borrow s: String) -> String {
+    return s
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(bad).expect_err("must reject returning a borrowed value as owned");
+    assert!(err.contains("borrow") || err.contains("ownership"), "unexpected error: {err}");
+}
+
+#[test]
+fn p14_01_borrow_block_a_rejects_local_promotion() {
+    let bad = r#"
+fn promote(borrow s: String) -> Int {
+    let owned: String = s
+    return owned.length
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(bad).expect_err("must reject assigning a borrow to an owned binding");
+    assert!(err.contains("borrow") || err.contains("ownership"), "unexpected error: {err}");
+}
+
+#[test]
+fn p14_01_borrow_block_a_rejects_borrow_in_struct_field() {
+    let bad = r#"
+struct Holder {
+    item: borrow String
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(bad).expect_err("must reject borrow in persistent struct storage");
+    assert!(err.contains("borrow") || err.contains("ownership"), "unexpected error: {err}");
+}
+
+#[test]
+fn p14_01_borrow_block_a_rejects_nested_borrow_in_generic_field() {
+    let bad = r#"
+struct Holder {
+    items: List[borrow String]
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(bad).expect_err("must reject nested borrow in generic storage");
+    assert!(err.contains("borrow") || err.contains("ownership"), "unexpected error: {err}");
+}
+
+#[test]
+fn p14_01_borrow_block_a_rejects_borrow_in_adt_payload() {
+    let bad = r#"
+type BorrowedValue = Present(borrow String) | Missing
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(bad).expect_err("must reject borrow in persistent ADT payload");
+    assert!(err.contains("borrow") || err.contains("ownership"), "unexpected error: {err}");
+}
+
+#[test]
+fn p14_01_borrow_block_a_rejects_closure_capture() {
+    let bad = r#"
+fn make_reader(borrow s: String) -> Fn(Int) -> Int {
+    return (x: Int) => s.length + x
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(bad).expect_err("must reject closure capturing a borrowed parameter");
+    assert!(err.contains("borrow") || err.contains("ownership"), "unexpected error: {err}");
+}
+
+#[test]
+fn p14_01_borrow_block_a_rejects_duplicate_parameter_qualifiers() {
+    let bad = r#"
+fn contradictory(borrow s: borrow String) -> Int {
+    return s.length
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(bad).expect_err("must reject duplicate parameter qualifiers");
+    assert!(err.contains("calificador") || err.contains("ownership"), "unexpected error: {err}");
+}
