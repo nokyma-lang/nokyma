@@ -1,4 +1,4 @@
-pub use nokyma_postgres::{PgCapData, PgTxHandle, PgTxInner, scram, wire};
+pub use nokyma_postgres::{PgCapData, PgTxHandle, PgTxInner, PgTxState, scram, wire};
 
 use super::caps::{NativeHandle, NetCapData};
 use super::json::JsonVal;
@@ -172,20 +172,26 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
             };
             {
                 let mut guard = tx.0.lock().unwrap();
-                if guard.finalized {
-                    return Some(Err("pg_tx_exec: la transacción PgTx ya fue cerrada".into()));
+                if !guard.can_execute() {
+                    return Some(Err(format!(
+                        "pg_tx_exec: PgTx no ejecutable en estado {:?}",
+                        guard.state
+                    )));
                 }
-                let conn = match guard.conn.as_mut() {
-                    Some(c) => c,
-                    None => return Some(Err("PgTx sin conexión".into())),
+                let res = {
+                    let conn = guard
+                        .conn
+                        .as_mut()
+                        .expect("can_execute guarantees a connection");
+                    if params.is_empty() {
+                        conn.simple_exec(&sql).map_err(|e| e.to_string())
+                    } else {
+                        conn.query_params(&sql, &params)
+                            .map(|(n, _)| n)
+                            .map_err(|e| e.to_string())
+                    }
                 };
-                let res = if params.is_empty() {
-                    conn.simple_exec(&sql).map_err(|e| e.to_string())
-                } else {
-                    conn.query_params(&sql, &params)
-                        .map(|(n, _)| n)
-                        .map_err(|e| e.to_string())
-                };
+                guard.sync_state_from_connection();
                 if let Err(e) = res {
                     return Some(Err(e));
                 }
@@ -211,22 +217,26 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Err(e) => return Some(Err(e)),
             };
             let mut guard = tx_ref.0.lock().unwrap();
-            if guard.finalized {
-                return Some(Err(format!("{}: PgTx ya finalizada", func_name)));
+            if !guard.can_execute() {
+                return Some(Err(format!(
+                    "{}: PgTx no ejecutable en estado {:?}",
+                    func_name, guard.state
+                )));
             }
-            let conn = match guard.conn.as_mut() {
-                Some(c) => c,
-                None => return Some(Err("PgTx sin conexión activa".into())),
-            };
-            conn.query_params(sql, &params)
-                .map_err(|e| e.to_string())
-                .map(|(_, rows)| {
-                    if func_name == "pg_tx_query_doc" {
-                        Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
-                    } else {
-                        Value::String(JsonVal::Arr(rows).to_canonical_string())
-                    }
-                })
+            let result = guard
+                .conn
+                .as_mut()
+                .expect("can_execute guarantees a connection")
+                .query_params(sql, &params)
+                .map_err(|e| e.to_string());
+            guard.sync_state_from_connection();
+            result.map(|(_, rows)| {
+                if func_name == "pg_tx_query_doc" {
+                    Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+                } else {
+                    Value::String(JsonVal::Arr(rows).to_canonical_string())
+                }
+            })
         }),
         "pg_commit" => Some({
             if args.len() != 1 {
@@ -237,28 +247,52 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Err(e) => return Some(Err(e)),
             };
             let mut guard = tx.0.lock().unwrap();
-            if guard.finalized {
-                return Some(Err("pg_commit: PgTx ya finalizada".into()));
+            if guard.state != PgTxState::Active {
+                return Some(Err(format!(
+                    "pg_commit: PgTx no confirmable en estado {:?}",
+                    guard.state
+                )));
             }
-            guard.finalized = true;
+            guard.state = PgTxState::Finalized;
             let mut conn = match guard.conn.take() {
                 Some(c) => c,
                 None => return Some(Err("PgTx sin conexión".into())),
             };
             match conn.simple_exec("COMMIT") {
                 Ok(_) => {
-                    guard.return_to_pool(conn);
+                    if conn.transaction_status() == Some(wire::ReadyForQueryStatus::Idle) {
+                        guard.return_to_pool(conn);
+                        Ok(Value::Enum {
+                            enum_name: "PgCommitResult".into(),
+                            variant: "Ok".into(),
+                            args: vec![Value::Bool(true)],
+                        })
+                    } else {
+                        Ok(Value::Enum {
+                            enum_name: "PgCommitResult".into(),
+                            variant: "Err".into(),
+                            args: vec![Value::String(
+                                "PostgreSQL: COMMIT no confirmó estado Idle".into(),
+                            )],
+                        })
+                    }
+                }
+                Err(e) => {
+                    // A server-confirmed aborted transaction can be rolled back safely.
+                    // A missing ReadyForQuery leaves the outcome uncertain: discard it.
+                    if conn.transaction_status()
+                        == Some(wire::ReadyForQueryStatus::FailedTransaction)
+                        && conn.simple_exec("ROLLBACK").is_ok()
+                        && conn.transaction_status() == Some(wire::ReadyForQueryStatus::Idle)
+                    {
+                        guard.return_to_pool(conn);
+                    }
                     Ok(Value::Enum {
                         enum_name: "PgCommitResult".into(),
-                        variant: "Ok".into(),
-                        args: vec![Value::Bool(true)],
+                        variant: "Err".into(),
+                        args: vec![Value::String(e.to_string())],
                     })
                 }
-                Err(e) => Ok(Value::Enum {
-                    enum_name: "PgCommitResult".into(),
-                    variant: "Err".into(),
-                    args: vec![Value::String(e.to_string())],
-                }),
             }
         }),
         "pg_rollback" => Some({
@@ -270,15 +304,23 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Err(e) => return Some(Err(e)),
             };
             let mut guard = tx.0.lock().unwrap();
-            if !guard.finalized {
-                guard.finalized = true;
-                if let Some(mut conn) = guard.conn.take()
-                    && conn.simple_exec("ROLLBACK").is_ok()
-                {
-                    guard.return_to_pool(conn);
-                }
+            if !guard.can_rollback() {
+                return Some(Err(format!(
+                    "pg_rollback: PgTx no reversible en estado {:?}",
+                    guard.state
+                )));
             }
-            Ok(Value::Bool(true))
+            guard.state = PgTxState::Finalized;
+            let mut conn = guard
+                .conn
+                .take()
+                .expect("can_rollback guarantees a connection");
+            let rolled_back = conn.simple_exec("ROLLBACK").is_ok()
+                && conn.transaction_status() == Some(wire::ReadyForQueryStatus::Idle);
+            if rolled_back {
+                guard.return_to_pool(conn);
+            }
+            Ok(Value::Bool(rolled_back))
         }),
         _ => None,
     }

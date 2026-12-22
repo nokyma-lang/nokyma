@@ -197,20 +197,32 @@ impl PgCapData {
         // If the BEGIN response is lost, the transaction state on the server is
         // unknown. Discard this connection; do not issue BEGIN a second time.
         conn.simple_exec("BEGIN").map_err(|e| e.to_string())?;
+        if conn.transaction_status() != Some(wire::ReadyForQueryStatus::InTransaction) {
+            return Err("PostgreSQL: BEGIN no confirmó estado InTransaction".into());
+        }
         Ok(PgTxHandle(Arc::new(Mutex::new(PgTxInner {
             conn: Some(conn),
             pool: Some(Arc::clone(&self.pool)),
-            finalized: false,
+            state: PgTxState::Active,
         }))))
     }
 }
 
+/// Estado interno de una transacción PostgreSQL. Solo ReadyForQuery puede
+/// confirmar que la sesión sigue dentro de una transacción o ha vuelto a idle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PgTxState {
+    Active,
+    Aborted,
+    Uncertain,
+    Finalized,
+}
+
 /// Transacción relacional lineal (`unique PgTx`) sobre PostgreSQL real.
-/// Si Perceus ejecuta `PERCEUS_DROP` sin `pg_commit`, `Drop` envía `ROLLBACK` y recicla la conexión sana al pool.
 pub struct PgTxInner {
     pub conn: Option<PgConn>,
     pub pool: Option<Arc<Mutex<Vec<PgConn>>>>,
-    pub finalized: bool,
+    pub state: PgTxState,
 }
 
 impl PgTxInner {
@@ -222,18 +234,61 @@ impl PgTxInner {
             guard.push(conn);
         }
     }
+
+    /// Sincroniza el estado lógico con el último ReadyForQuery confirmado.
+    /// La ausencia de estado confirmado invalida y descarta la conexión.
+    pub fn sync_state_from_connection(&mut self) {
+        match self.conn.as_ref().and_then(PgConn::transaction_status) {
+            Some(wire::ReadyForQueryStatus::InTransaction) => {
+                self.state = PgTxState::Active;
+            }
+            Some(wire::ReadyForQueryStatus::FailedTransaction) => {
+                self.state = PgTxState::Aborted;
+            }
+            Some(wire::ReadyForQueryStatus::Idle) => {
+                self.state = PgTxState::Finalized;
+                if let Some(conn) = self.conn.take() {
+                    self.return_to_pool(conn);
+                }
+            }
+            None => {
+                self.state = PgTxState::Uncertain;
+                self.conn.take();
+            }
+        }
+    }
+
+    pub fn can_execute(&self) -> bool {
+        self.state == PgTxState::Active && self.conn.is_some()
+    }
+
+    pub fn can_rollback(&self) -> bool {
+        matches!(self.state, PgTxState::Active | PgTxState::Aborted) && self.conn.is_some()
+    }
 }
 
 impl Drop for PgTxInner {
     fn drop(&mut self) {
-        if !self.finalized {
-            self.finalized = true;
-            if let Some(mut conn) = self.conn.take()
-                && conn.simple_exec("ROLLBACK").is_ok()
-            {
-                self.return_to_pool(conn);
+        if matches!(self.state, PgTxState::Active | PgTxState::Aborted) {
+            if let Some(mut conn) = self.conn.take() {
+                let status = conn.transaction_status();
+                if matches!(
+                    status,
+                    Some(
+                        wire::ReadyForQueryStatus::InTransaction
+                            | wire::ReadyForQueryStatus::FailedTransaction
+                    )
+                ) && conn.simple_exec("ROLLBACK").is_ok()
+                    && conn.transaction_status() == Some(wire::ReadyForQueryStatus::Idle)
+                {
+                    self.return_to_pool(conn);
+                }
             }
+        } else {
+            // Uncertain and Finalized connections are never sent SQL or recycled.
+            self.conn.take();
         }
+        self.state = PgTxState::Finalized;
     }
 }
 

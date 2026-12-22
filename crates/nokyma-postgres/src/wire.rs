@@ -1,4 +1,5 @@
-use super::protocol::{PgServerError, ReadyForQueryStatus, parse_error_response};
+pub use super::protocol::ReadyForQueryStatus;
+use super::protocol::{PgServerError, parse_error_response};
 use super::scram::ScramClient;
 use nokyma_driver_error::{DriverError, ErrorKind, FailurePhase, RetryDisposition};
 use nokyma_json::JsonVal;
@@ -711,5 +712,44 @@ mod typed_wire_tests {
         assert_eq!(error.phase, FailurePhase::AwaitingResponse);
         assert_eq!(error.retry, RetryDisposition::Unknown);
         assert_eq!(conn.transaction_status(), None);
+    }
+
+    fn tx_with_status(status: Option<ReadyForQueryStatus>) -> crate::PgTxInner {
+        let (mut conn, server) = connection_pair();
+        drop(server);
+        conn.ready_status = status;
+        crate::PgTxInner {
+            conn: Some(conn),
+            pool: Some(std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))),
+            state: crate::PgTxState::Active,
+        }
+    }
+
+    #[test]
+    fn transaction_state_tracks_confirmed_ready_for_query_status() {
+        let mut active = tx_with_status(Some(ReadyForQueryStatus::InTransaction));
+        active.sync_state_from_connection();
+        assert_eq!(active.state, crate::PgTxState::Active);
+
+        let mut aborted = tx_with_status(Some(ReadyForQueryStatus::FailedTransaction));
+        aborted.sync_state_from_connection();
+        assert_eq!(aborted.state, crate::PgTxState::Aborted);
+
+        let mut finalized = tx_with_status(Some(ReadyForQueryStatus::Idle));
+        let pool = finalized.pool.as_ref().unwrap().clone();
+        finalized.sync_state_from_connection();
+        assert_eq!(finalized.state, crate::PgTxState::Finalized);
+        assert!(finalized.conn.is_none());
+        assert_eq!(pool.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn uncertain_transaction_discards_connection_without_pooling() {
+        let mut uncertain = tx_with_status(None);
+        let pool = uncertain.pool.as_ref().unwrap().clone();
+        uncertain.sync_state_from_connection();
+        assert_eq!(uncertain.state, crate::PgTxState::Uncertain);
+        assert!(uncertain.conn.is_none());
+        assert!(pool.lock().unwrap().is_empty());
     }
 }

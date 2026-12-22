@@ -5,7 +5,7 @@
 //! schema evolution.
 
 use nokyma_json::JsonVal;
-use nokyma_postgres::PgCapData;
+use nokyma_postgres::{PgCapData, PgTxState};
 use nokyma_sec::{bytes_to_hex, sha256_bytes};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -242,7 +242,8 @@ pub fn migrate_up(pool: &PgCapData, dir: &Path, table: &str) -> Result<MigrateUp
                 .as_mut()
                 .ok_or_else(|| "PgTx missing active connection".to_string())?;
 
-            // Execute migration SQL; if this returns Err, `tx` drops without finalized=true -> ROLLBACK!
+            // Execute migration SQL; on failure, RAII rollback is attempted only while the
+            // connection still has a confirmed transactional state.
             conn.simple_exec(&f.sql)
                 .map_err(|e| format!("Migration '{}' failed (rolled back): {}", f.version, e))?;
 
@@ -258,9 +259,19 @@ pub fn migrate_up(pool: &PgCapData, dir: &Path, table: &str) -> Result<MigrateUp
             conn.simple_exec("COMMIT")
                 .map_err(|e| format!("Failed committing migration '{}': {}", f.version, e))?;
 
-            guard.finalized = true;
-            if let Some(conn_owned) = guard.conn.take() {
-                guard.return_to_pool(conn_owned);
+            if conn.transaction_status() == Some(nokyma_postgres::wire::ReadyForQueryStatus::Idle) {
+                guard.state = PgTxState::Finalized;
+                if let Some(conn_owned) = guard.conn.take() {
+                    guard.return_to_pool(conn_owned);
+                }
+            } else {
+                // COMMIT without a confirmed ReadyForQuery(I) is not reusable.
+                guard.state = PgTxState::Uncertain;
+                guard.conn.take();
+                return Err(format!(
+                    "Migration '{}' commit did not confirm an idle PostgreSQL connection",
+                    f.version
+                ));
             }
         }
         applied.push(f.version);
