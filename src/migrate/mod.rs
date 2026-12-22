@@ -259,9 +259,7 @@ pub fn migrate_up(pool: &PgCapData, dir: &Path, table: &str) -> Result<MigrateUp
             conn.simple_exec("COMMIT")
                 .map_err(|e| format!("Failed committing migration '{}': {}", f.version, e))?;
 
-            if conn.transaction_status()
-                == Some(nokyma_postgres::wire::ReadyForQueryStatus::Idle)
-            {
+            if conn.transaction_status() == Some(nokyma_postgres::wire::ReadyForQueryStatus::Idle) {
                 guard.state = PgTxState::Finalized;
                 if let Some(conn_owned) = guard.conn.take() {
                     guard.return_to_pool(conn_owned);
