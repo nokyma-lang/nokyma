@@ -234,3 +234,18 @@ fn main() -> Int { return 0 }
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn p14_01_borrow_block_a_rejects_borrowed_interface_return() {
+    let bad = r#"
+interface BorrowLeak {
+    fn leak() -> borrow String
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(bad).expect_err("must reject borrowed return in interface contract");
+    assert!(
+        err.contains("borrow") || err.contains("ownership"),
+        "unexpected error: {err}"
+    );
+}
