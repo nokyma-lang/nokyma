@@ -197,6 +197,9 @@ impl PgCapData {
         // If the BEGIN response is lost, the transaction state on the server is
         // unknown. Discard this connection; do not issue BEGIN a second time.
         conn.simple_exec("BEGIN").map_err(|e| e.to_string())?;
+        if conn.transaction_status() != Some(wire::ReadyForQueryStatus::InTransaction) {
+            return Err("PostgreSQL: BEGIN no confirmó estado InTransaction".into());
+        }
         Ok(PgTxHandle(Arc::new(Mutex::new(PgTxInner {
             conn: Some(conn),
             pool: Some(Arc::clone(&self.pool)),
