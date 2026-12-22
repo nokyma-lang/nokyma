@@ -263,8 +263,7 @@ impl PgTxInner {
     }
 
     pub fn can_rollback(&self) -> bool {
-        matches!(self.state, PgTxState::Active | PgTxState::Aborted)
-            && self.conn.is_some()
+        matches!(self.state, PgTxState::Active | PgTxState::Aborted) && self.conn.is_some()
     }
 }
 
