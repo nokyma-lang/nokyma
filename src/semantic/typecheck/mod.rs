@@ -148,7 +148,7 @@ impl TypeChecker {
                 }
                 Ok(())
             }
-            TypeExpr::Channel(inner) => Self::validate_no_borrow_storage_type(inner, context, span)
+            TypeExpr::Channel(inner) => Self::validate_no_borrow_storage_type(inner, context, span),
             TypeExpr::Fn { ret, .. } => {
                 // Borrow parameters are valid call contracts; a borrow return has no
                 // lifetime relationship available in the current type system.
