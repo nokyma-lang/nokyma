@@ -712,7 +712,6 @@ mod typed_wire_tests {
         assert_eq!(error.retry, RetryDisposition::Unknown);
         assert_eq!(conn.transaction_status(), None);
     }
-}
 
     fn tx_with_status(status: Option<ReadyForQueryStatus>) -> crate::PgTxInner {
         let (mut conn, server) = connection_pair();
