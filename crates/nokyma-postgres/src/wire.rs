@@ -704,7 +704,9 @@ mod typed_wire_tests {
         let (mut conn, server) = connection_pair();
         drop(server);
 
-        let error = conn.simple_exec("UPDATE accounts SET balance = 1").unwrap_err();
+        let error = conn
+            .simple_exec("UPDATE accounts SET balance = 1")
+            .unwrap_err();
 
         assert_eq!(error.phase, FailurePhase::AwaitingResponse);
         assert_eq!(error.retry, RetryDisposition::Unknown);
