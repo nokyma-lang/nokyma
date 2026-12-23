@@ -58,10 +58,9 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
             Err(e) => Err(e),
         }),
         "queue_msg_body" => Some(borrow_msg(args.first(), "queue_msg_body").and_then(|m| {
-            let guard = m
-                .0
-                .lock()
-                .map_err(|_| "Mutex QueueMsg envenenado".to_string())?;
+            let guard =
+                m.0.lock()
+                    .map_err(|_| "Mutex QueueMsg envenenado".to_string())?;
             guard
                 .item
                 .as_ref()
@@ -70,10 +69,9 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
         })),
         "queue_msg_attempts" => Some(borrow_msg(args.first(), "queue_msg_attempts").and_then(
             |m| {
-                let guard = m
-                    .0
-                    .lock()
-                    .map_err(|_| "Mutex QueueMsg envenenado".to_string())?;
+                let guard =
+                    m.0.lock()
+                        .map_err(|_| "Mutex QueueMsg envenenado".to_string())?;
                 guard
                     .item
                     .as_ref()
@@ -120,26 +118,34 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
                 .map_err(|_| "Mutex QueueCap envenenado".to_string())
                 .map(|guard| Value::Int(guard.dlq.len() as i64))
         })),
-        "queue_acked_count" => Some(borrow_queue(args.first(), "queue_acked_count").and_then(|q| {
-            q.0.lock()
-                .map_err(|_| "Mutex QueueCap envenenado".to_string())
-                .map(|guard| Value::Int(guard.acked as i64))
-        })),
-        "queue_requeued_count" => {
-            Some(borrow_queue(args.first(), "queue_requeued_count").and_then(|q| {
+        "queue_acked_count" => Some(borrow_queue(args.first(), "queue_acked_count").and_then(
+            |q| {
+                q.0.lock()
+                    .map_err(|_| "Mutex QueueCap envenenado".to_string())
+                    .map(|guard| Value::Int(guard.acked as i64))
+            },
+        )),
+        "queue_requeued_count" => Some(
+            borrow_queue(args.first(), "queue_requeued_count").and_then(|q| {
                 q.0.lock()
                     .map_err(|_| "Mutex QueueCap envenenado".to_string())
                     .map(|guard| Value::Int(guard.requeued as i64))
-            }))
-        }
+            }),
+        ),
         "queue_lease_try" => {
-            use super::failure::{DriverFailure, ErrorKind, into_result_value, option_none, option_some};
+            use super::failure::{
+                DriverFailure, ErrorKind, into_result_value, option_none, option_some,
+            };
             let outcome = match borrow_queue(args.first(), "queue_lease_try") {
                 Ok(q) => match q.lease() {
                     Some(msg) => Ok(option_some(Value::Handle(NativeHandle::QueueMsg(msg)))),
                     None => Ok(option_none()),
                 },
-                Err(e) => Err(DriverFailure::new(ErrorKind::InvalidInput, "queue_lease_try", e)),
+                Err(e) => Err(DriverFailure::new(
+                    ErrorKind::InvalidInput,
+                    "queue_lease_try",
+                    e,
+                )),
             };
             Some(Ok(into_result_value(outcome)))
         }

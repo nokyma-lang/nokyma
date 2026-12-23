@@ -59,11 +59,13 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
                 .map_err(|_| "Mutex KvStore envenenado".to_string())
                 .map(|guard| Value::Int(guard.commits as i64))
         })),
-        "kv_rollback_count" => Some(borrow_store(args.first(), "kv_rollback_count").and_then(|s| {
-            s.0.lock()
-                .map_err(|_| "Mutex KvStore envenenado".to_string())
-                .map(|guard| Value::Int(guard.rollbacks as i64))
-        })),
+        "kv_rollback_count" => Some(borrow_store(args.first(), "kv_rollback_count").and_then(
+            |s| {
+                s.0.lock()
+                    .map_err(|_| "Mutex KvStore envenenado".to_string())
+                    .map(|guard| Value::Int(guard.rollbacks as i64))
+            },
+        )),
         "kv_begin" => Some(
             borrow_store(args.first(), "kv_begin")
                 .and_then(|s| s.begin())
@@ -203,7 +205,10 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
                 _ => Err("kv_load_snapshot espera (FsCap, String)".into()),
             }
         }),
-        "kv_begin_try" | "kv_commit_try" | "kv_rollback_try" | "kv_save_snapshot_try"
+        "kv_begin_try"
+        | "kv_commit_try"
+        | "kv_rollback_try"
+        | "kv_save_snapshot_try"
         | "kv_load_snapshot_try" => {
             use super::failure::{DriverFailure, ErrorKind, into_result_value};
             let base = func_name.strip_suffix("_try").unwrap();

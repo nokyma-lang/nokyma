@@ -1543,29 +1543,17 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
         },
         StdlibSignature {
             name: "mongo_find_one_try",
-            params: vec![
-                t_borrow("MongoCap"),
-                t_simple("String"),
-                t_simple("String"),
-            ],
+            params: vec![t_borrow("MongoCap"), t_simple("String"), t_simple("String")],
             return_type: t_driver_result(t_option(t_simple("String"))),
         },
         StdlibSignature {
             name: "mongo_find_all_try",
-            params: vec![
-                t_borrow("MongoCap"),
-                t_simple("String"),
-                t_simple("String"),
-            ],
+            params: vec![t_borrow("MongoCap"), t_simple("String"), t_simple("String")],
             return_type: t_driver_result(t_simple("String")),
         },
         StdlibSignature {
             name: "mongo_delete_one_try",
-            params: vec![
-                t_borrow("MongoCap"),
-                t_simple("String"),
-                t_simple("String"),
-            ],
+            params: vec![t_borrow("MongoCap"), t_simple("String"), t_simple("String")],
             return_type: t_driver_result(t_simple("Bool")),
         },
         StdlibSignature {

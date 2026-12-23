@@ -458,8 +458,9 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                         ));
                     }
                 };
-                let params = extract_string_list(args.get(2), "pg_tx_exec_try")
-                    .map_err(|e| DriverFailure::new(ErrorKind::InvalidInput, "pg_tx_exec_try", e))?;
+                let params = extract_string_list(args.get(2), "pg_tx_exec_try").map_err(|e| {
+                    DriverFailure::new(ErrorKind::InvalidInput, "pg_tx_exec_try", e)
+                })?;
                 let mut guard = tx_ref.0.lock().map_err(|_| {
                     DriverFailure::new(ErrorKind::Internal, "pg_tx_exec_try", "PgTx mutex poisoned")
                 })?;

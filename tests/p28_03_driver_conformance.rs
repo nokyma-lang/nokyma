@@ -633,6 +633,10 @@ fn main() -> String {{
             "Authorization: Bearer {secret_tok} password={secret_pw} mongodb://u:{secret_pw}@db:27017/a"
         ),
     );
-    assert!(!f.detail().contains(secret_tok), "JWT leaked: {}", f.detail());
+    assert!(
+        !f.detail().contains(secret_tok),
+        "JWT leaked: {}",
+        f.detail()
+    );
     assert!(!f.detail().contains(secret_pw), "pw leaked: {}", f.detail());
 }

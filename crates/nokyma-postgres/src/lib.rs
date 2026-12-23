@@ -156,11 +156,7 @@ impl PgCapData {
     ) -> Result<u64, nokyma_driver_error::DriverError> {
         use nokyma_driver_error::{DriverError, FailurePhase};
         let mut conn = self.acquire_conn().map_err(|e| {
-            DriverError::new(
-                classify_pg_connect_err(&e),
-                FailurePhase::Connecting,
-                e,
-            )
+            DriverError::new(classify_pg_connect_err(&e), FailurePhase::Connecting, e)
         })?;
         let res = if params.is_empty() {
             conn.simple_exec(sql)
@@ -192,11 +188,7 @@ impl PgCapData {
     ) -> Result<Vec<JsonVal>, nokyma_driver_error::DriverError> {
         use nokyma_driver_error::{DriverError, FailurePhase};
         let mut conn = self.acquire_conn().map_err(|e| {
-            DriverError::new(
-                classify_pg_connect_err(&e),
-                FailurePhase::Connecting,
-                e,
-            )
+            DriverError::new(classify_pg_connect_err(&e), FailurePhase::Connecting, e)
         })?;
         match conn.query_params(sql, params) {
             Ok((_, rows)) => {
@@ -227,11 +219,7 @@ impl PgCapData {
     pub fn begin_tx_typed(&self) -> Result<PgTxHandle, nokyma_driver_error::DriverError> {
         use nokyma_driver_error::{DriverError, ErrorKind, FailurePhase};
         let mut conn = self.acquire_conn().map_err(|e| {
-            DriverError::new(
-                classify_pg_connect_err(&e),
-                FailurePhase::Connecting,
-                e,
-            )
+            DriverError::new(classify_pg_connect_err(&e), FailurePhase::Connecting, e)
         })?;
         // If the BEGIN response is lost, the transaction state on the server is
         // unknown. Discard this connection; do not issue BEGIN a second time.
@@ -265,11 +253,15 @@ pub fn classify_pg_connect_err(msg: &str) -> nokyma_driver_error::ErrorKind {
         || lower.contains("password")
     {
         ErrorKind::AuthFailed
-    } else if lower.contains("timed out") || lower.contains("timeout") || lower.contains("wouldblock") {
+    } else if lower.contains("timed out")
+        || lower.contains("timeout")
+        || lower.contains("wouldblock")
+    {
         ErrorKind::Timeout
-    } else if lower.contains("tls") || lower.contains("ssl") || lower.contains("pem") {
-        ErrorKind::Unavailable
-    } else if lower.contains("refused")
+    } else if lower.contains("tls")
+        || lower.contains("ssl")
+        || lower.contains("pem")
+        || lower.contains("refused")
         || lower.contains("reset")
         || lower.contains("conectando")
         || lower.contains("resolviendo")

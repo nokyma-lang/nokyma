@@ -448,19 +448,17 @@ impl<'a> RustEmitter<'a> {
             let before = linear_type_names.len();
             for decl in &program.declarations {
                 match &decl.node {
-                    TopLevelDecl::Type(td) => {
-                        if type_expr_has_linear_payload(&td.type_expr, &linear_type_names) {
-                            linear_type_names.insert(td.name.clone());
-                        }
+                    TopLevelDecl::Type(td)
+                        if type_expr_has_linear_payload(&td.type_expr, &linear_type_names) =>
+                    {
+                        linear_type_names.insert(td.name.clone());
                     }
-                    TopLevelDecl::Struct(sd) => {
-                        if sd
-                            .fields
-                            .iter()
-                            .any(|f| type_expr_has_linear_payload(&f.type_expr, &linear_type_names))
-                        {
-                            linear_type_names.insert(sd.name.clone());
-                        }
+                    TopLevelDecl::Struct(sd)
+                        if sd.fields.iter().any(|f| {
+                            type_expr_has_linear_payload(&f.type_expr, &linear_type_names)
+                        }) =>
+                    {
+                        linear_type_names.insert(sd.name.clone());
                     }
                     _ => {}
                 }
@@ -846,7 +844,11 @@ impl<'a> RustEmitter<'a> {
             rust_name, gens, params_str, sig_ret
         ));
         self.indent += 1;
-        let let_types = self.fn_let_types.get(&ir_fn.name).cloned().unwrap_or_default();
+        let let_types = self
+            .fn_let_types
+            .get(&ir_fn.name)
+            .cloned()
+            .unwrap_or_default();
         self.emit_ir_stmts(&ir_fn.body, &let_types, false);
         self.indent -= 1;
         self.line("}");
@@ -899,7 +901,11 @@ impl<'a> RustEmitter<'a> {
                 }
                 IrStmt::Return(Some(e)) => self.scan_mut_and_linear_expr(e),
                 IrStmt::Sync(body) => self.scan_mut_and_linear_stmts(body),
-                IrStmt::Break | IrStmt::Continue | IrStmt::Return(None) | IrStmt::Dup(_) | IrStmt::Drop(_) => {}
+                IrStmt::Break
+                | IrStmt::Continue
+                | IrStmt::Return(None)
+                | IrStmt::Dup(_)
+                | IrStmt::Drop(_) => {}
             }
         }
     }
@@ -926,7 +932,11 @@ impl<'a> RustEmitter<'a> {
             IrExpr::FieldAccess { base, .. } | IrExpr::Unary { operand: base, .. } => {
                 self.scan_mut_and_linear_expr(base);
             }
-            IrExpr::Binary { left, right, .. } | IrExpr::Index { base: left, index: right } => {
+            IrExpr::Binary { left, right, .. }
+            | IrExpr::Index {
+                base: left,
+                index: right,
+            } => {
                 self.scan_mut_and_linear_expr(left);
                 self.scan_mut_and_linear_expr(right);
             }
@@ -988,7 +998,10 @@ impl<'a> RustEmitter<'a> {
         let len = stmts.len();
         for (i, stmt) in stmts.iter().enumerate() {
             let is_last = i + 1 == len;
-            if is_expr_block && is_last && let IrStmt::Expr(e) = stmt {
+            if is_expr_block
+                && is_last
+                && let IrStmt::Expr(e) = stmt
+            {
                 let s = self.emit_ir_expr(e, false);
                 self.line(&s);
                 continue;
@@ -1592,8 +1605,7 @@ fn write_cargo_project(
     fs::write(src_dir.join("nokyma_rt.rs"), NOKYMA_RT_RS)
         .map_err(|e| format!("Failed to write src/nokyma_rt.rs: {}", e))?;
     let main_rs_path = src_dir.join("main.rs");
-    fs::write(&main_rs_path, main_rs)
-        .map_err(|e| format!("Failed to write src/main.rs: {}", e))?;
+    fs::write(&main_rs_path, main_rs).map_err(|e| format!("Failed to write src/main.rs: {}", e))?;
 
     Ok(RustEmitReport {
         project_dir: out_dir.to_path_buf(),

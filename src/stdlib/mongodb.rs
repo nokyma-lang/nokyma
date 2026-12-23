@@ -142,7 +142,9 @@ pub fn try_call_mongodb(func_name: &str, args: &[Value]) -> Option<Result<Value,
             Ok(into_result_value(res))
         }),
         "mongo_find_one_try" => Some({
-            use super::failure::{DriverFailure, ErrorKind, into_result_value, option_none, option_some};
+            use super::failure::{
+                DriverFailure, ErrorKind, into_result_value, option_none, option_some,
+            };
             let res = (|| {
                 let mongo = borrow_mongo(args.first(), "mongo_find_one_try").map_err(|e| {
                     DriverFailure::new(ErrorKind::InvalidInput, "mongo_find_one_try", e)

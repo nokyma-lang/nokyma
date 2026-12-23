@@ -92,18 +92,42 @@ fn uncoded_driver_and_task_errors_classify_with_category_and_redact_secrets() {
         assert_eq!(loc_en.category, expected_cat, "raw: {raw}");
         assert_eq!(loc_es.code, expected_code, "raw: {raw}");
         assert!(loc_en.help.is_some() && loc_es.help.is_some());
-        assert!(!loc_en.message.contains("SuperPw123"), "leaked: {}", loc_en.message);
-        assert!(!loc_en.message.contains("hunter2"), "leaked: {}", loc_en.message);
-        assert!(!loc_es.message.contains("SuperPw123"), "leaked: {}", loc_es.message);
-        assert!(!loc_es.message.contains("hunter2"), "leaked: {}", loc_es.message);
+        assert!(
+            !loc_en.message.contains("SuperPw123"),
+            "leaked: {}",
+            loc_en.message
+        );
+        assert!(
+            !loc_en.message.contains("hunter2"),
+            "leaked: {}",
+            loc_en.message
+        );
+        assert!(
+            !loc_es.message.contains("SuperPw123"),
+            "leaked: {}",
+            loc_es.message
+        );
+        assert!(
+            !loc_es.message.contains("hunter2"),
+            "leaked: {}",
+            loc_es.message
+        );
     }
 
     let bearer = i18n::localize_runtime_error(
         "http_get: Authorization: Bearer eyJhbGci.SECRET_TOKEN.SIG failed connection refused",
         Lang::En,
     );
-    assert!(!bearer.message.contains("SECRET_TOKEN"), "{}", bearer.message);
-    assert!(!bearer.message_en.contains("SECRET_TOKEN"), "{}", bearer.message_en);
+    assert!(
+        !bearer.message.contains("SECRET_TOKEN"),
+        "{}",
+        bearer.message
+    );
+    assert!(
+        !bearer.message_en.contains("SECRET_TOKEN"),
+        "{}",
+        bearer.message_en
+    );
 }
 
 #[test]
@@ -124,9 +148,15 @@ fn main() -> Int {
         .expect("run --json");
     assert!(!json_out.status.success());
     let stdout = String::from_utf8_lossy(&json_out.stdout);
-    assert!(stdout.contains("\"category\""), "missing category: {stdout}");
+    assert!(
+        stdout.contains("\"category\""),
+        "missing category: {stdout}"
+    );
     assert!(stdout.contains("\"help\""), "missing help: {stdout}");
-    assert!(!stdout.contains("ULTRA_SECRET_XYZ"), "secret leaked: {stdout}");
+    assert!(
+        !stdout.contains("ULTRA_SECRET_XYZ"),
+        "secret leaked: {stdout}"
+    );
 
     let human_out = Command::new(env!("CARGO_BIN_EXE_nokymac"))
         .args(["run", "--lang", "es", tmp.to_str().unwrap()])
@@ -134,9 +164,18 @@ fn main() -> Int {
         .expect("run human");
     assert!(!human_out.status.success());
     let stderr = String::from_utf8_lossy(&human_out.stderr);
-    assert!(stderr.contains("[NK"), "missing NK code in human stderr: {stderr}");
-    assert!(stderr.contains("help:"), "missing help line in human stderr: {stderr}");
-    assert!(!stderr.contains("ULTRA_SECRET_XYZ"), "secret leaked: {stderr}");
+    assert!(
+        stderr.contains("[NK"),
+        "missing NK code in human stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("help:"),
+        "missing help line in human stderr: {stderr}"
+    );
+    assert!(
+        !stderr.contains("ULTRA_SECRET_XYZ"),
+        "secret leaked: {stderr}"
+    );
 
     let _ = std::fs::remove_file(&tmp);
 }

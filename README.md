@@ -33,7 +33,7 @@ Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)**
 | **Exhaustive `match`, Generic ADTs & `?`** | **Compile time** (`TypeChecker`) | No `try/catch/throw`; user-defined generic ADTs (`type Res[T] = Ok(T) \| Err(String)`) and builtin results (`PgCommitResult`, `JsonParseResult`, `HttpResult`) are checked for exhaustiveness. |
 | **Package signatures (`Ed25519`) & `allow_caps`** | **Compile time** (`pkg verify` / `nokyma.policy.json`) | Uses audited `ed25519-dalek` + `zeroize` by default. *(An experimental, unaudited `--features zero-dep-crypto` module exists opt-in only and is not enabled in production builds.)* |
 | **TLS / HTTPS, PostgreSQL & MongoDB Auth** | **Runtime** (`nokymac run`) | In-process audited `rustls 0.23` (`ring`) + `webpki-roots` for HTTPS, PostgreSQL `SSLRequest` + `SCRAM-SHA-256`, and MongoDB TLS + `SCRAM-SHA-256`. *(Experimental `--features zero-dep-tls` is opt-in/unaudited only.)* |
-| **C11 AOT (`--native`) vs Bytecode VM (`run`)** | **Explicit Runtime Boundary** | **AOT (`--native`)** compiles compute, `Map`, zero-copy JSON, SIMD `Matrix`, and `pthreads` concurrency (with `setjmp` task isolation) to ~50 KB `-O3` ELFs — it does **not** support full enterprise I/O (`pg_*`, `mongo_*`, `http_respond`, closures). **Bytecode VM (`run`)** executes all 219 enterprise I/O primitives and closures (non-JIT interpreter: slower than Python on pure CPU loops, fast on JSON/HTTP I/O). For native full-stack codegen, use `--emit-rust`. |
+| **C11 AOT (`--native`) vs Bytecode VM (`run`)** | **Explicit Runtime Boundary** | **AOT (`--native`)** compiles compute, `Map`, zero-copy JSON, SIMD `Matrix`, and `pthreads` concurrency (with `setjmp` task isolation) to ~50 KB `-O3` ELFs — it does **not** support full enterprise I/O (`pg_*`, `mongo_*`, `http_respond`, closures). **Bytecode VM (`run`)** executes all 264 enterprise I/O primitives and closures (non-JIT interpreter: slower than Python on pure CPU loops, fast on JSON/HTTP I/O). For native full-stack codegen, use `--emit-rust`. |
 
 ---
 
@@ -44,8 +44,8 @@ Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)**
 3. **Structured LLM-to-LLM Interface Extraction**: `nokymac inspect --json` and `nokymac mcp` emit typed module manifests (signatures, contracts, and capability profiles) so an agent can inspect interfaces with far fewer tokens than reading full implementations. *(Note: interface extraction reduces context size and isolates untrusted code from full source ingestion, but is **not** a formal defense against prompt injection in comments or strings.)*
 4. **AST-Derived Documentation & LLM Corpus**: `nokymac doc` generates the API Portal, OpenAPI 3.1 spec, and `llms.txt` directly from parsed ASTs and the stdlib catalog.
 5. **Declarative Package Policy (`nokyma.policy.json`)**: Ed25519 signatures over canonical AST hashes verify provenance, while `allow_caps` restricts which capabilities an imported package may require or mint.
-6. **Batteries-Included Workspace & Self-Hosted `std/*.nk`**: **219 stdlib primitives** across 13 workspace members (including the root compiler) (plus `logos` and `serde` in `nokymac`) + **10 self-hosted `std/*.nk` modules** (`std/auth.nk`, `std/collections.nk`, `std/concurrency.nk`, `std/context.nk`, `std/http_client.nk`, `std/http_router.nk`, `std/resp.nk`, `std/result.nk`, `std/session.nk`, `std/validation.nk`).
-7. **Unified Developer & Operations CLI**: 44 stable diagnostic codes (`NK0001`–`NK2900`) in **8 languages**, `nokymac explain --json`, `nokymac fmt`, `nokymac lsp`, `nokymac test` (`--json`/`--junit`), `nokymac migrate` (SQL migrations with SHA-256 drift detection), and `nokymac run --profile`.
+6. **Batteries-Included Workspace & Self-Hosted `std/*.nk`**: **264 stdlib primitives** across 13 workspace members (including the root compiler) (plus `logos` and `serde` in `nokymac`) + **11 self-hosted `std/*.nk` modules** (`std/auth.nk`, `std/collections.nk`, `std/concurrency.nk`, `std/context.nk`, `std/http_client.nk`, `std/http_router.nk`, `std/resp.nk`, `std/result.nk`, `std/session.nk`, `std/validation.nk`).
+7. **Unified Developer & Operations CLI**: 53 stable diagnostic codes (`NK0001`–`NK2900`) in **8 languages**, `nokymac explain --json`, `nokymac fmt`, `nokymac lsp`, `nokymac test` (`--json`/`--junit`), `nokymac migrate` (SQL migrations with SHA-256 drift detection), and `nokymac run --profile`.
 
 ---
 
@@ -53,7 +53,7 @@ Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)**
 
 | Repository | Role |
 | :--- | :--- |
-| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(this repo)* | Core compiler (`nokymac`), 13 workspace members, 10 self-hosted `std/*.nk` modules, `fmt`/`lsp`/`test`/`migrate`, Ed25519 package tooling, IDE plugins (VS Code & IntelliJ), MCP server, Versioned API Portal, and GitHub Releases. |
+| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(this repo)* | Core compiler (`nokymac`), 13 workspace members, 11 self-hosted `std/*.nk` modules, `fmt`/`lsp`/`test`/`migrate`, Ed25519 package tooling, IDE plugins (VS Code & IntelliJ), MCP server, Versioned API Portal, and GitHub Releases. |
 | [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) | Standalone 8-language interactive Web Playground & capability-audited execution server consuming pinned `nokymac` releases. |
 | [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) | Showcase `.nk` applications (PetShop CQRS with PostgreSQL 16 + Outbox + MongoDB 7 + i18n, Multi-Threaded Worker Pool, Ed25519 signed packages, AOT benchmarks). |
 
@@ -72,7 +72,7 @@ flowchart LR
 
 ## Documentation, Versioned API Portal & LLM Corpus
 
-- [**Interactive Versioned API Portal (6 Domains + 10 Guides + `Ctrl+K` + EN/ES + Version Switcher)**](https://nokyma-lang.github.io/nokyma/) — Browse all **219 stdlib primitives**, 10 Language & Architecture Guides, and 10 self-hosted `std/*.nk` modules across releases.
+- [**Interactive Versioned API Portal (6 Domains + 10 Guides + `Ctrl+K` + EN/ES + Version Switcher)**](https://nokyma-lang.github.io/nokyma/) — Browse all **264 stdlib primitives**, 10 Language & Architecture Guides, and 11 self-hosted `std/*.nk` modules across releases.
 - [**Compiler Internals (Rustdoc)**](https://nokyma-lang.github.io/nokyma/rustdoc/nokymac/index.html) — Full Rust API documentation for `nokymac` and all 13 workspace members.
 - [**LLM RAG / SFT Corpus (`llms.txt`, `llms-full.txt`, `llm_training_examples.jsonl`)**](https://nokyma-lang.github.io/nokyma/llms.txt) — Compiler-verified training dataset.
 - **Human Guides**: [`docs/human_ready/`](docs/human_ready/) ([Philosophy](docs/human_ready/philosophy.md) · [Tutorial](docs/human_ready/tutorial.md) · [LRM](docs/human_ready/language_reference.md) · [Benchmarks](docs/human_ready/benchmarks.md) · [Security Evidence](docs/human_ready/security_checklist_v1_1.md) · [Neutral LLM Evals v2](evals/v2/RESULTS.md) · [60-Task Evals v1](evals/RESULTS.md)).

@@ -256,14 +256,8 @@ pub fn try_call_http(
                             Some(Value::String(t)) => Some(t.as_str()),
                             _ => None,
                         };
-                        match send_http_request(
-                            cap,
-                            "POST",
-                            url,
-                            Some(json_body),
-                            token,
-                            max_bytes,
-                        ) {
+                        match send_http_request(cap, "POST", url, Some(json_body), token, max_bytes)
+                        {
                             HttpClientOutcome::Ok { body, .. } => Ok(Value::String(body)),
                             HttpClientOutcome::Err(reason) => {
                                 Err(DriverFailure::from_message("http_post_json_try", &reason))

@@ -240,8 +240,7 @@ fn main() -> Int {
 "#;
     let (ast, ir) = parse_check_lower(src);
     let dir = make_temp_dir("p28_05_linear_tensor");
-    let rep =
-        emit_rust_cargo_project_with_ir(&ast, &ir, "linear_tensor", &dir).expect("emit rust");
+    let rep = emit_rust_cargo_project_with_ir(&ast, &ir, "linear_tensor", &dir).expect("emit rust");
     let main_rs = fs::read_to_string(&rep.main_rs_path).unwrap();
     assert!(!main_rs.contains("pub enum ErrorKind"));
     assert!(!main_rs.contains("pub enum DriverError"));

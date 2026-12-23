@@ -703,7 +703,9 @@ pub fn classify_mongo_error(msg: &str, connecting: bool) -> nokyma_driver_error:
         || lower.contains("credencial")
     {
         (ErrorKind::AuthFailed, RetryDisposition::Never)
-    } else if lower.contains("timed out") || lower.contains("timeout") || lower.contains("wouldblock")
+    } else if lower.contains("timed out")
+        || lower.contains("timeout")
+        || lower.contains("wouldblock")
     {
         (
             ErrorKind::Timeout,
