@@ -219,5 +219,50 @@
     "t": "Erro em tempo de execução",
     "m": "Erro em tempo de execução: {0}",
     "h": "Verifique a mensagem de erro e os dados de entrada."
+  },
+  "NK2501": {
+    "t": "Timeout do driver",
+    "m": "Operação do driver expirou (timeout): {0}",
+    "h": "Verifique conectividade e timeouts, ou use '*_try' com Result[T, DriverError]."
+  },
+  "NK2502": {
+    "t": "Driver indisponível",
+    "m": "Endpoint do driver indisponível: {0}",
+    "h": "Confirme se o serviço está ativo ou trate ErrorKind::Unavailable via '*_try'."
+  },
+  "NK2503": {
+    "t": "Falha de autenticação no driver",
+    "m": "Falha de autenticação no driver: {0}",
+    "h": "Verifique as credenciais configuradas e trate ErrorKind::AuthFailed via '*_try'."
+  },
+  "NK2504": {
+    "t": "Permissão negada no driver",
+    "m": "Permissão negada pelo driver: {0}",
+    "h": "Garanta que a capacidade (NetCap, FsCap, allowlist) conceda acesso."
+  },
+  "NK2505": {
+    "t": "Recurso não encontrado",
+    "m": "Recurso não encontrado no driver: {0}",
+    "h": "Verifique se o recurso existe ou use '*_try' com ErrorKind::NotFound."
+  },
+  "NK2506": {
+    "t": "Entrada inválida ou malformada",
+    "m": "Entrada inválida ou dados malformados: {0}",
+    "h": "Valide URLs, argumentos e JSON/BSON antes de chamar o driver."
+  },
+  "NK2507": {
+    "t": "Conflito ou escrita ambígua",
+    "m": "Conflito ou escrita ambígua: {0}",
+    "h": "Não repita escritas ambíguas sem reconciliar o estado primeiro."
+  },
+  "NK2508": {
+    "t": "Recurso esgotado",
+    "m": "Limite de recursos esgotado no driver: {0}",
+    "h": "Reduza o payload ou aumente o limite configurado."
+  },
+  "NK2509": {
+    "t": "Tarefa cancelada",
+    "m": "Tarefa abortada ou cancelada: {0}",
+    "h": "Verifique o CancellationToken e trate o cancelamento corretamente."
   }
 }

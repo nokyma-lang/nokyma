@@ -219,5 +219,50 @@
     "t": "Error en tiempo de ejecución",
     "m": "Error en tiempo de ejecución: {0}",
     "h": "Revisa el detalle del error y las entradas."
+  },
+  "NK2501": {
+    "t": "Timeout de driver",
+    "m": "La operación del driver expiró (timeout): {0}",
+    "h": "Verifica la conectividad y los timeouts, o usa la variante '*_try' con Result[T, DriverError] para reintentar de forma segura."
+  },
+  "NK2502": {
+    "t": "Driver no disponible",
+    "m": "Endpoint del driver no disponible: {0}",
+    "h": "Confirma que el servicio destino esté activo y accesible, o gestiona ErrorKind::Unavailable con '*_try'."
+  },
+  "NK2503": {
+    "t": "Fallo de autenticación del driver",
+    "m": "Autenticación del driver fallida: {0}",
+    "h": "Revisa las credenciales/tokens configurados (sin secretos embebidos) y gestiona ErrorKind::AuthFailed con '*_try'."
+  },
+  "NK2504": {
+    "t": "Permiso denegado en driver",
+    "m": "Permiso denegado por el driver: {0}",
+    "h": "Asegura que la capacidad requerida (NetCap, FsCap, allowlist) conceda acceso y no sea de solo lectura."
+  },
+  "NK2505": {
+    "t": "Recurso no encontrado en driver",
+    "m": "Recurso no encontrado en el driver: {0}",
+    "h": "Comprueba que el archivo, clave o registro exista, o usa '*_try' y trata ErrorKind::NotFound / Option::None."
+  },
+  "NK2506": {
+    "t": "Entrada inválida o datos malformados",
+    "m": "Entrada inválida o payload malformado en el driver: {0}",
+    "h": "Valida URLs, argumentos, payloads JSON/BSON y el formato de protocolo antes de llamar al driver."
+  },
+  "NK2507": {
+    "t": "Conflicto o escritura ambigua",
+    "m": "Conflicto o escritura ambigua en el driver: {0}",
+    "h": "No reintentes a ciegas escrituras ambiguas; reconcilia el estado y revierte/finaliza las transacciones activas."
+  },
+  "NK2508": {
+    "t": "Recurso agotado en driver",
+    "m": "Límite de recursos agotado en el driver: {0}",
+    "h": "Reduce el tamaño del payload o lote, o amplía el límite configurado."
+  },
+  "NK2509": {
+    "t": "Tarea abortada o cancelada",
+    "m": "Tarea abortada o cancelada: {0}",
+    "h": "Comprueba el CancellationToken y gestiona la cancelación mediante 'sync' y canales cancelables."
   }
 }

@@ -219,5 +219,50 @@
     "t": "Laufzeitfehler",
     "m": "Laufzeitfehler: {0}",
     "h": "Prüfen Sie die Fehlermeldung und Eingabewerte."
+  },
+  "NK2501": {
+    "t": "Treiber-Zeitüberschreitung",
+    "m": "Zeitüberschreitung bei Treiberoperation: {0}",
+    "h": "Prüfen Sie Netzwerk und Timeouts oder nutzen Sie '*_try' mit Result[T, DriverError]."
+  },
+  "NK2502": {
+    "t": "Treiber nicht verfügbar",
+    "m": "Treiber-Endpunkt nicht verfügbar: {0}",
+    "h": "Prüfen Sie, ob der Zieldienst läuft, oder behandeln Sie ErrorKind::Unavailable mit '*_try'."
+  },
+  "NK2503": {
+    "t": "Treiber-Authentifizierung fehlgeschlagen",
+    "m": "Authentifizierung beim Treiber fehlgeschlagen: {0}",
+    "h": "Prüfen Sie die Zugangsdaten und behandeln Sie ErrorKind::AuthFailed mit '*_try'."
+  },
+  "NK2504": {
+    "t": "Treiber-Berechtigung verweigert",
+    "m": "Zugriff durch Treiber verweigert: {0}",
+    "h": "Stellen Sie sicher, dass die Capability (NetCap, FsCap, Allowlist) den Zugriff erlaubt."
+  },
+  "NK2505": {
+    "t": "Treiber-Ressource nicht gefunden",
+    "m": "Ressource im Treiber nicht gefunden: {0}",
+    "h": "Prüfen Sie, ob die Ressource existiert, oder nutzen Sie '*_try' mit ErrorKind::NotFound."
+  },
+  "NK2506": {
+    "t": "Ungültige Eingabe oder fehlerhafte Daten",
+    "m": "Ungültige Eingabe oder beschädigtes Format: {0}",
+    "h": "Validieren Sie URLs, Argumente und JSON/BSON-Daten vor dem Aufruf."
+  },
+  "NK2507": {
+    "t": "Konflikt oder unsicheres Schreiben",
+    "m": "Konflikt oder unklarer Schreibzustand: {0}",
+    "h": "Wiederholen Sie unsichere Schreibvorgänge nicht blind; gleichen Sie zuerst den Zustand ab."
+  },
+  "NK2508": {
+    "t": "Treiber-Ressource erschöpft",
+    "m": "Ressourcenlimit im Treiber erreicht: {0}",
+    "h": "Verkleinern Sie die Datenmenge oder erhöhen Sie das konfigurierte Limit."
+  },
+  "NK2509": {
+    "t": "Task abgebrochen",
+    "m": "Task abgebrochen oder storniert: {0}",
+    "h": "Prüfen Sie das CancellationToken und behandeln Sie den Abbruch sauber."
   }
 }
