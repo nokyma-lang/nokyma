@@ -227,7 +227,18 @@ impl TypeChecker {
                     | (ArgumentProvenance::Consumed, ArgumentProvenance::Consumed) => true,
                     _ => false,
                 };
-                if overlaps && (places[left].1 == 2 || places[right].1 == 2) {
+                let invalidated_during_evaluation = matches!(
+                    places[left].0,
+                    ArgumentProvenance::Consumed
+                ) || matches!(
+                    places[right].0,
+                    ArgumentProvenance::Consumed
+                );
+                if overlaps
+                    && (invalidated_during_evaluation
+                        || places[left].1 == 2
+                        || places[right].1 == 2)
+                {
                     return Err(TypeError {
                         message: "Conflicto de ownership: la misma raíz de recurso no puede moverse y prestarse, ni moverse dos veces, en una misma llamada.".into(),
                         span: span.clone(),
