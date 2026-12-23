@@ -203,11 +203,7 @@ impl TypeChecker {
                         )?;
                     }
                 }
-                _ => Self::validate_no_borrow_storage_type(
-                    &ty,
-                    "el tipo de un parámetro",
-                    span,
-                )?,
+                _ => Self::validate_no_borrow_storage_type(&ty, "el tipo de un parámetro", span)?,
             }
         }
         Ok(())
