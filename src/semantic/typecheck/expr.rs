@@ -1,9 +1,35 @@
 use super::interfaces::mangle_method_name;
-use super::{TypeChecker, TypeError, VarBinding};
+use super::{PlacePath, PlaceProjection, TypeChecker, TypeError, VarBinding};
 use crate::frontend::ast::*;
 use std::collections::HashMap;
 
 impl TypeChecker {
+    /// Resolves an expression to its stable storage identity and conservative projections.
+    /// Computed values have no place; dynamic indices intentionally remain overlapping.
+    pub(super) fn place_path(
+        &self,
+        expr: &Expr,
+        env: &HashMap<String, VarBinding>,
+    ) -> Option<PlacePath> {
+        match expr {
+            Expr::Variable(name) => env.get(name).map(|binding| PlacePath {
+                root: binding.id,
+                projections: Vec::new(),
+            }),
+            Expr::FieldAccess { base, field } => {
+                let mut path = self.place_path(base, env)?;
+                path.projections.push(PlaceProjection::Field(field.clone()));
+                Some(path)
+            }
+            Expr::Index { base, .. } => {
+                let mut path = self.place_path(base, env)?;
+                path.projections.push(PlaceProjection::Index);
+                Some(path)
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn infer_expr(
         &self,
         expr: &Expr,
@@ -723,6 +749,7 @@ impl TypeChecker {
                     lambda_env.insert(
                         p.name.clone(),
                         VarBinding {
+                            id: self.fresh_binding_id(),
                             ty,
                             mutable: false,
                             moved: false,
