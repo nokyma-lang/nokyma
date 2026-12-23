@@ -239,3 +239,13 @@ def test_parse_multi_file_response() -> None:
     parsed = parse_multi_file_response(raw, "fallback.nk")
     assert set(parsed.keys()) == {"money.nk", "invoice.nk"}
     assert "add_cents" in parsed["money.nk"]
+
+
+def test_phase26_delta_context_and_fixits() -> None:
+    from harness.runner import compute_phase26_delta
+
+    report = compute_phase26_delta()
+    assert report["passed"] is True
+    assert report["context_overhead"]["reduction_pct"] >= 50.0
+    assert report["fixit_repair_loop"]["repair_success_at_1_pct"] == 100.0
+    assert report["fixit_repair_loop"]["llm_repair_tokens_required_for_covered"] == 0

@@ -13,7 +13,7 @@
 | **Full `.nk` language & stdlib reference** | 1. [`system_prompt.md`](system_prompt.md) → 2. [`grammar.ebnf`](grammar.ebnf) → 3. [`diagnostics_and_cli.md`](diagnostics_and_cli.md) |
 | **Ingest full single-file RAG / SFT corpus** | 1. [`../api/llms.txt`](../api/llms.txt) → 2. [`../api/llms-full.txt`](../api/llms-full.txt) → 3. [`../api/llm_training_examples.jsonl`](../api/llm_training_examples.jsonl) |
 | **Debug memory, linearity, or concurrency errors** | 1. [`memory_rules.md`](memory_rules.md) → 2. [`diagnostics_and_cli.md`](diagnostics_and_cli.md) |
-| **Extend the `nokymac` Rust compiler** | 1. [`../human_ready/architecture.md`](../human_ready/architecture.md) → 2. [`memory_rules.md`](memory_rules.md) → 3. `cargo doc --workspace --no-deps` |
+| **Extend the `nokymac` Rust compiler** | 1. [`compiler_architecture_map.md`](compiler_architecture_map.md) → 2. [`../human_ready/architecture.md`](../human_ready/architecture.md) → 3. [`memory_rules.md`](memory_rules.md) → 4. `cargo doc --workspace --no-deps` |
 
 ---
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -342,6 +343,195 @@ def cmd_blind_score(args: argparse.Namespace) -> int:
     return 0
 
 
+def compute_phase26_delta(nokymac_bin: str | None = None) -> dict[str, Any]:
+    """Deterministic offline Phase 26 delta: incremental inspect Context Overhead & MCP auto-fix repair rate."""
+    nokymac = nokymac_bin or find_nokymac()
+
+    # 1. Context Overhead delta across multi-file & refactor Nokyma reference tasks AND std/*.nk modules
+    target_prefixes = (
+        "t01_", "t02_", "t03_", "t04_",
+        "t09_", "t10_", "t11_", "t12_",
+    )
+    repo_root = EVALS_V2_ROOT.parent.parent
+
+    def _measure_group(files: list[Path]) -> dict[str, Any]:
+        rows: list[dict[str, Any]] = []
+        tot_src = 0
+        tot_man = 0
+        tot_idx = 0
+        for nk_file in files:
+            rel = str(nk_file.relative_to(repo_root))
+            src = nk_file.read_text(encoding="utf-8")
+            src_tok = estimate_piece_tokens(src)
+            p_full = subprocess.run(
+                [nokymac, "inspect", "--json", rel],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if p_full.returncode != 0:
+                raise RuntimeError(f"nokymac inspect --json failed on {rel}: {p_full.stderr or p_full.stdout}")
+            p_idx = subprocess.run(
+                [nokymac, "inspect", "--index", "--json", rel],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if p_idx.returncode != 0:
+                raise RuntimeError(f"nokymac inspect --index failed on {rel}: {p_idx.stderr or p_idx.stdout}")
+            man_tok = estimate_piece_tokens(p_full.stdout.strip())
+            idx_tok = estimate_piece_tokens(p_idx.stdout.strip())
+            tot_src += src_tok
+            tot_man += man_tok
+            tot_idx += idx_tok
+            rows.append({
+                "file": rel,
+                "source_tokens": src_tok,
+                "full_manifest_tokens": man_tok,
+                "index_tokens": idx_tok,
+                "reduction_vs_manifest_pct": round((1.0 - (idx_tok / max(1, man_tok))) * 100.0, 2),
+                "reduction_vs_source_pct": round((1.0 - (idx_tok / max(1, src_tok))) * 100.0, 2),
+            })
+        return {
+            "files_measured": len(rows),
+            "total_source_tokens": tot_src,
+            "total_full_manifest_tokens": tot_man,
+            "total_index_tokens": tot_idx,
+            "reduction_vs_manifest_pct": round((1.0 - (tot_idx / max(1, tot_man))) * 100.0, 2),
+            "reduction_vs_source_pct": round((1.0 - (tot_idx / max(1, tot_src))) * 100.0, 2),
+            "files": rows,
+        }
+
+    eval_files = [
+        p for p in sorted(TASKS_DIR.glob("*/reference/nokyma/*.nk"))
+        if p.parents[2].name.startswith(target_prefixes)
+    ]
+    std_files = sorted((repo_root / "std").glob("*.nk"))
+
+    eval_ctx = _measure_group(eval_files)
+    std_ctx = _measure_group(std_files)
+    reduction_pct = eval_ctx["reduction_vs_manifest_pct"]
+    std_reduction_pct = std_ctx["reduction_vs_manifest_pct"]
+
+    # 2. Deterministic MCP fix-it repair-loop delta on top Phase 25 failure modes
+    fixit_cases = [
+        (
+            "immutability_nk1205",
+            "NK1205",
+            "fn main() -> Int {\n    let counter = 1\n    counter = 2\n    return counter\n}\n",
+        ),
+        (
+            "type_string_nk1001",
+            "NK1001",
+            "fn main() -> String {\n    let msg: String = 42\n    return msg\n}\n",
+        ),
+        (
+            "type_float_nk1001",
+            "NK1001",
+            "fn ratio() -> Float {\n    return 7\n}\n",
+        ),
+        (
+            "type_int_nk1001",
+            "NK1001",
+            "fn whole() -> Int {\n    let n: Int = 3.5\n    return n\n}\n",
+        ),
+        (
+            "typo_var_nk1002",
+            "NK1002",
+            "fn main() -> Int {\n    let counter = 5\n    return couter\n}\n",
+        ),
+        (
+            "typo_fn_nk1003",
+            "NK1003",
+            "fn double_val(x: Int) -> Int {\n    return x * 2\n}\nfn main() -> Int {\n    return doble_val(21)\n}\n",
+        ),
+    ]
+
+    requests: list[str] = []
+    for idx, (_, _, src) in enumerate(fixit_cases, start=1):
+        requests.append(json.dumps({
+            "jsonrpc": "2.0",
+            "id": idx * 2 - 1,
+            "method": "tools/call",
+            "params": {"name": "nokyma_check", "arguments": {"source": src}},
+        }))
+        requests.append(json.dumps({
+            "jsonrpc": "2.0",
+            "id": idx * 2,
+            "method": "tools/call",
+            "params": {"name": "nokyma_apply_fix", "arguments": {"source": src, "auto_fix": True}},
+        }))
+
+    mcp_proc = subprocess.run(
+        [nokymac, "mcp"],
+        input="\n".join(requests) + "\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if mcp_proc.returncode != 0:
+        raise RuntimeError(f"nokymac mcp failed: {mcp_proc.stderr}")
+
+    resp_by_id: dict[int, dict[str, Any]] = {}
+    for line in mcp_proc.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        obj = json.loads(line)
+        resp_by_id[int(obj["id"])] = obj
+
+    repaired_results: list[dict[str, Any]] = []
+    repaired_ok = 0
+    for idx, (case_id, expected_code, _) in enumerate(fixit_cases, start=1):
+        chk_payload = json.loads(resp_by_id[idx * 2 - 1]["result"]["content"][0]["text"])
+        fix_payload = json.loads(resp_by_id[idx * 2]["result"]["content"][0]["text"])
+        code_ok = chk_payload.get("code") == expected_code
+        applied_ok = bool(fix_payload.get("ok")) and bool(fix_payload.get("applied"))
+        if code_ok and applied_ok:
+            repaired_ok += 1
+        repaired_results.append({
+            "case": case_id,
+            "expected_code": expected_code,
+            "observed_code": chk_payload.get("code"),
+            "applicability": (fix_payload.get("fix") or {}).get("applicability"),
+            "repaired_in_1_step": code_ok and applied_ok,
+        })
+
+    repair_rate_pct = round((repaired_ok / len(fixit_cases)) * 100.0, 2)
+    ctx_ok = (reduction_pct >= 50.0) and (std_reduction_pct >= 70.0)
+    return {
+        "mode": "deterministic_offline_phase26_delta",
+        "context_overhead": {
+            "evals_v2_tasks": eval_ctx,
+            "std_modules": std_ctx,
+            "reduction_pct": reduction_pct,
+            "threshold_evals_vs_manifest_pct": 50.0,
+            "threshold_std_vs_manifest_pct": 70.0,
+            "passed": ctx_ok,
+        },
+        "fixit_repair_loop": {
+            "cases_total": len(fixit_cases),
+            "repaired_in_1_step": repaired_ok,
+            "repair_success_at_1_pct": repair_rate_pct,
+            "llm_repair_tokens_required_for_covered": 0,
+            "passed": repaired_ok == len(fixit_cases),
+            "cases": repaired_results,
+        },
+        "passed": ctx_ok and (repaired_ok == len(fixit_cases)),
+    }
+
+
+def cmd_verify_phase26_delta(args: argparse.Namespace) -> int:
+    report = compute_phase26_delta(args.nokymac or None)
+    out = json.dumps(report, indent=2)
+    print(out)
+    if args.out:
+        Path(args.out).write_text(out + "\n", encoding="utf-8")
+    return 0 if report["passed"] else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Nokyma Phase 25 (Gate C) Neutral LLM Benchmark v2")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -356,6 +546,11 @@ def main() -> int:
     p_ref.add_argument("--limit", type=int, default=0)
     p_ref.add_argument("--out", default="")
     p_ref.set_defaults(func=cmd_verify_reference)
+
+    p_p26 = sub.add_parser("verify-phase26-delta", help="Measure deterministic Phase 26 context-overhead & MCP fix-it delta")
+    p_p26.add_argument("--nokymac", default="")
+    p_p26.add_argument("--out", default="")
+    p_p26.set_defaults(func=cmd_verify_phase26_delta)
 
     p_live = sub.add_parser("live", help="Run live multi-model benchmark with exact API usage telemetry")
     p_live.add_argument("--models", required=True, help="Comma-separated models across 3+ families")
