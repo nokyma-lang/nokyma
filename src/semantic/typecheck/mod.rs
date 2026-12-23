@@ -152,12 +152,7 @@ impl TypeChecker {
                 TypeExpr::Product(fields) => {
                     let mut classes = Vec::new();
                     for field in fields {
-                        classes.push(classify(
-                            checker,
-                            &field.type_expr,
-                            substitutions,
-                            visiting,
-                        ));
+                        classes.push(classify(checker, &field.type_expr, substitutions, visiting));
                     }
                     combine(classes)
                 }
@@ -225,12 +220,7 @@ impl TypeChecker {
                         if !visiting.insert(name.clone()) {
                             return IdentityClass::Unknown;
                         }
-                        let result = classify(
-                            checker,
-                            &refined.base_type,
-                            substitutions,
-                            visiting,
-                        );
+                        let result = classify(checker, &refined.base_type, substitutions, visiting);
                         visiting.remove(name);
                         return result;
                     }
@@ -547,10 +537,8 @@ impl TypeChecker {
                             return_type,
                         },
                     );
-                    self.return_provenance.insert(
-                        f.name.clone(),
-                        Self::summarize_fn_return_provenance(f),
-                    );
+                    self.return_provenance
+                        .insert(f.name.clone(), Self::summarize_fn_return_provenance(f));
                 }
                 TopLevelDecl::Task(t) => {
                     Self::validate_param_qualifiers(&t.params, &decl.span)?;
@@ -994,7 +982,8 @@ impl TypeChecker {
                     && let Some(bound) = subst.get(name)
                 {
                     let mut out = bound.clone();
-                    if let (Some(q), TypeExpr::Simple { qualifier: oq, .. }) = (qualifier, &mut out) {
+                    if let (Some(q), TypeExpr::Simple { qualifier: oq, .. }) = (qualifier, &mut out)
+                    {
                         match q {
                             LinearQualifier::Borrow => *oq = Some(LinearQualifier::Borrow),
                             LinearQualifier::Unique if oq.is_none() => {
@@ -1107,11 +1096,10 @@ fn bad(unique matrix: Matrix) {
     use_both(matrix, matrix)
 }
 "#;
-        let conflicting_ast = crate::frontend::parser::Parser::new(
-            crate::frontend::lexer::tokenize(conflicting).unwrap(),
-        )
-        .parse_program()
-        .unwrap();
+        let conflicting_ast =
+            crate::frontend::parser::Parser::new(crate::frontend::lexer::tokenize(conflicting).unwrap())
+                .parse_program()
+                .unwrap();
         let error = TypeChecker::new()
             .check_program(&conflicting_ast)
             .expect_err("a move must not overlap a shared borrow of the same resource");
@@ -1123,11 +1111,10 @@ fn good(borrow matrix: Matrix) {
     read_both(matrix, matrix)
 }
 "#;
-        let shared_ast = crate::frontend::parser::Parser::new(
-            crate::frontend::lexer::tokenize(shared).unwrap(),
-        )
-        .parse_program()
-        .unwrap();
+        let shared_ast =
+            crate::frontend::parser::Parser::new(crate::frontend::lexer::tokenize(shared).unwrap())
+                .parse_program()
+                .unwrap();
         TypeChecker::new()
             .check_program(&shared_ast)
             .expect("multiple shared borrows of one resource are valid");
@@ -1144,11 +1131,10 @@ fn good(unique first: Matrix, borrow second: Matrix) {
     consume_pair(passthrough(first), second)
 }
 "#;
-        let ast = crate::frontend::parser::Parser::new(
-            crate::frontend::lexer::tokenize(source).unwrap(),
-        )
-        .parse_program()
-        .unwrap();
+        let ast =
+            crate::frontend::parser::Parser::new(crate::frontend::lexer::tokenize(source).unwrap())
+                .parse_program()
+                .unwrap();
         TypeChecker::new()
             .check_program(&ast)
             .expect("distinct resources remain non-aliasing through a pass-through function");
@@ -1299,7 +1285,9 @@ fn conflict(unique matrix: Matrix) {
     #[test]
     fn identity_class_propagates_through_user_adts_and_generic_payloads() {
         let mut checker = TypeChecker::new();
-        checker.struct_generics.insert("Envelope".into(), vec!["T".into()]);
+        checker
+            .struct_generics
+            .insert("Envelope".into(), vec!["T".into()]);
         checker.structs.insert(
             "Envelope".into(),
             vec![FieldDecl {
@@ -1317,7 +1305,10 @@ fn conflict(unique matrix: Matrix) {
             name: "Envelope".into(),
             generics: vec![TypeChecker::simple_type("QueueMsg")],
         };
-        assert_eq!(checker.identity_class(&envelope), IdentityClass::IdentityBearing);
+        assert_eq!(
+            checker.identity_class(&envelope),
+            IdentityClass::IdentityBearing
+        );
     }
 
     #[test]
