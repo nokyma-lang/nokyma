@@ -371,8 +371,8 @@ impl TypeChecker {
         ty: &TypeExpr,
         env: &HashMap<String, VarBinding>,
     ) -> bool {
-        self.identity_class(ty).may_alias()
-            && self.expr_uses_borrowed_binding(expr, env)
+        self.expr_uses_borrowed_binding(expr, env)
+            && self.identity_class(ty).may_alias()
             && !matches!(
                 self.argument_provenance(expr, ty, env, false),
                 ArgumentProvenance::Fresh
