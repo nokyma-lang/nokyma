@@ -1077,7 +1077,7 @@ mod binding_identity_tests {
             name: "Matrix".into(),
             generics: vec![],
         };
-        let span = Span { start: 0, end: 0 };
+        let span = 0..0;
 
         assert!(checker
             .validate_call_aliasing(&[&resource, &resource], &[shared.clone(), shared.clone()], &env, &span)
