@@ -1,4 +1,4 @@
-use super::{TypeChecker, TypeError, VarBinding};
+use super::{ArgumentProvenance, TypeChecker, TypeError, VarBinding};
 use crate::frontend::ast::*;
 use std::collections::HashMap;
 
