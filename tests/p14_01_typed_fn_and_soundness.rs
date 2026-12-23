@@ -357,3 +357,18 @@ fn main() -> Int { return 0 }
     let err = check_src(spawned).expect_err("mutable loans cannot cross task boundaries");
     assert!(err.contains("borrow") || err.contains("Share-Nothing"), "unexpected error: {err}");
 }
+
+
+#[test]
+fn p14_01_borrow_mut_exclusivity_also_applies_to_value_places() {
+    let bad = r#"
+fn conflict(borrow mut first: Int, borrow mut second: Int) {}
+fn bad() {
+    let value = 7
+    conflict(value, value)
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(bad).expect_err("mutable loans of the same scalar place must conflict");
+    assert!(err.contains("ownership"), "unexpected error: {err}");
+}

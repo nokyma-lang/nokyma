@@ -65,7 +65,10 @@ impl TypeChecker {
                 return ArgumentProvenance::Consumed;
             }
             return match root_binding {
-                Some(binding) if self.identity_class(&binding.ty).may_alias() => {
+                Some(binding)
+                    if Self::is_mutable_borrow_type(expected)
+                        || self.identity_class(&binding.ty).may_alias() =>
+                {
                     ArgumentProvenance::Place(path)
                 }
                 _ => ArgumentProvenance::None,
