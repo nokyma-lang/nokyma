@@ -267,7 +267,8 @@ impl TypeChecker {
                     if matches!(
                         binding.ty,
                         TypeExpr::Simple {
-                            qualifier: Some(LinearQualifier::Borrow),
+                            qualifier:
+                                Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
                             ..
                         }
                     ) {
