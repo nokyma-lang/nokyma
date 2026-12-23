@@ -45,10 +45,6 @@ impl TypeChecker {
         env: &HashMap<String, VarBinding>,
         allow_moved_source: bool,
     ) -> ArgumentProvenance {
-        if !self.identity_class(expected).may_alias() {
-            return ArgumentProvenance::None;
-        }
-
         if let Some(path) = self.place_path(expr, env) {
             let root_binding = env.values().find(|binding| binding.id == path.root);
             if !allow_moved_source && root_binding.is_some_and(|binding| binding.moved) {
@@ -60,6 +56,10 @@ impl TypeChecker {
                 }
                 _ => ArgumentProvenance::None,
             };
+        }
+
+        if !self.identity_class(expected).may_alias() {
+            return ArgumentProvenance::None;
         }
 
         match expr {
