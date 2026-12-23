@@ -11,6 +11,16 @@ enum ArgumentProvenance {
     None,
 }
 
+struct CallContext<'a> {
+    arguments: &'a [&'a Expr],
+    expected_types: &'a [TypeExpr],
+    generic_params: &'a [String],
+    precomputed_first: Option<&'a TypeExpr>,
+    fn_return_type: &'a TypeExpr,
+    loop_depth: usize,
+    span: &'a Span,
+}
+
 impl TypeChecker {
     fn is_borrow_type(ty: &TypeExpr) -> bool {
         matches!(
@@ -118,15 +128,18 @@ impl TypeChecker {
     /// Generic substitutions are resolved first so inferred unique payloads participate in alias checks.
     pub(super) fn check_call_arguments(
         &self,
-        arguments: &[&Expr],
-        expected_types: &[TypeExpr],
-        generic_params: &[String],
-        precomputed_first: Option<&TypeExpr>,
+        call: CallContext<'_>,
         env: &mut HashMap<String, VarBinding>,
-        fn_return_type: &TypeExpr,
-        loop_depth: usize,
-        span: &Span,
     ) -> Result<HashMap<String, TypeExpr>, TypeError> {
+        let CallContext {
+            arguments,
+            expected_types,
+            generic_params,
+            precomputed_first,
+            fn_return_type,
+            loop_depth,
+            span,
+        } = call;
         if arguments.len() != expected_types.len() {
             return Err(TypeError {
                 message: format!(
