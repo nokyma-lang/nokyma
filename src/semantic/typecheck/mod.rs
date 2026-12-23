@@ -156,7 +156,14 @@ impl TypeChecker {
                     }
                     combine(classes)
                 }
-                TypeExpr::Simple { name, generics, .. } => {
+                TypeExpr::Simple {
+                    qualifier,
+                    name,
+                    generics,
+                } => {
+                    if matches!(qualifier, Some(LinearQualifier::Unique)) {
+                        return IdentityClass::IdentityBearing;
+                    }
                     if let Some(actual) = substitutions.get(name) {
                         return classify(checker, actual, substitutions, visiting);
                     }
