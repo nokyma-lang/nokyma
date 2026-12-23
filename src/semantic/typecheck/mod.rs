@@ -1087,6 +1087,38 @@ mod binding_identity_tests {
     }
 
     #[test]
+    fn field_and_index_places_keep_their_root_binding_identity() {
+        let checker = TypeChecker::new();
+        let id = checker.fresh_binding_id();
+        let mut env = HashMap::new();
+        env.insert(
+            "matrix".to_string(),
+            VarBinding {
+                id,
+                ty: TypeChecker::simple_type("Matrix"),
+                mutable: false,
+                moved: false,
+            },
+        );
+
+        let variable = Expr::Variable("matrix".into());
+        let field = Expr::FieldAccess {
+            base: Box::new(variable.clone()),
+            field: "rows".into(),
+        };
+        let index = Expr::Index {
+            base: Box::new(variable),
+            index: Box::new(Expr::Literal(Literal::Int(0))),
+        };
+        let field_path = checker.place_path(&field, &env).unwrap();
+        let index_path = checker.place_path(&index, &env).unwrap();
+
+        assert_eq!(field_path.root, id);
+        assert_eq!(index_path.root, id);
+        assert!(field_path.overlaps(&index_path));
+    }
+
+    #[test]
     fn complete_call_analysis_allows_shared_borrows_but_rejects_move_aliases() {
         let checker = TypeChecker::new();
         let mut env = HashMap::new();
