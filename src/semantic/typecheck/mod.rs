@@ -1100,10 +1100,11 @@ fn bad(unique matrix: Matrix) {
     use_both(matrix, matrix)
 }
 "#;
-        let conflicting_ast =
-            crate::frontend::parser::Parser::new(crate::frontend::lexer::tokenize(conflicting).unwrap())
-                .parse_program()
-                .unwrap();
+        let conflicting_ast = crate::frontend::parser::Parser::new(
+            crate::frontend::lexer::tokenize(conflicting).unwrap(),
+        )
+        .parse_program()
+        .unwrap();
         let error = TypeChecker::new()
             .check_program(&conflicting_ast)
             .expect_err("a move must not overlap a shared borrow of the same resource");
