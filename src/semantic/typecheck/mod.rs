@@ -1349,6 +1349,30 @@ fn conflict(unique matrix: Matrix) {
             .consume_expr_if_unique(&field, &mut env, &(0..0))
             .unwrap();
         assert!(env["matrix"].moved);
+
+        let borrowed_id = checker.fresh_binding_id();
+        env.insert(
+            "borrowed".to_string(),
+            VarBinding {
+                id: borrowed_id,
+                ty: TypeExpr::Simple {
+                    qualifier: Some(LinearQualifier::Borrow),
+                    name: "Holder".into(),
+                    generics: vec![],
+                },
+                mutable: false,
+                moved: false,
+            },
+        );
+        let borrowed_field = Expr::FieldAccess {
+            base: Box::new(Expr::Variable("borrowed".into())),
+            field: "resource".into(),
+        };
+        assert!(
+            checker
+                .consume_expr_if_unique(&borrowed_field, &mut env, &(0..0))
+                .is_err()
+        );
     }
 
     #[test]
