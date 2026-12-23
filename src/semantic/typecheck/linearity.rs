@@ -365,7 +365,6 @@ impl TypeChecker {
         false
     }
 
-
     pub(super) fn expression_is_borrowed_identity(
         &self,
         expr: &Expr,
