@@ -42,6 +42,7 @@ impl TypeChecker {
                         env.insert(
                             name.clone(),
                             VarBinding {
+                                id: self.fresh_binding_id(),
                                 ty: bound_type,
                                 mutable: *mutable,
                                 moved: false,
