@@ -469,7 +469,7 @@ impl TypeChecker {
                 TopLevelDecl::Interface(iface) => {
                     for m in &iface.methods {
                         Self::validate_param_qualifiers(&m.params, &decl.span)?;
-                        let param_env = Self::build_base_env(&m.params);
+                        let param_env = self.build_base_env(&m.params);
                         let expected_ret = m
                             .return_type
                             .clone()
@@ -583,7 +583,7 @@ impl TypeChecker {
 
     fn check_fn(&self, f: &FnDecl, fn_span: &Span) -> Result<(), TypeError> {
         Self::validate_param_qualifiers(&f.params, fn_span)?;
-        let mut local_env = Self::build_base_env(&f.params);
+        let mut local_env = self.build_base_env(&f.params);
 
         let expected_ret = f
             .return_type
@@ -606,7 +606,7 @@ impl TypeChecker {
     }
 
     fn check_task(&self, t: &TaskDecl) -> Result<(), TypeError> {
-        let mut local_env = Self::build_base_env(&t.params);
+        let mut local_env = self.build_base_env(&t.params);
         let unit_ty = Self::simple_type("Unit");
         self.check_block(&t.body, &mut local_env, &unit_ty, 0)?;
         Ok(())
