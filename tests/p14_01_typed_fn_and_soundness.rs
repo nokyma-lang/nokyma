@@ -276,3 +276,82 @@ fn main() -> Int { return 0 }
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn p14_01_borrow_mut_allows_exclusive_call_and_preserves_owner() {
+    let valid = r#"
+fn mutate(borrow mut matrix: Matrix) {}
+fn use_again(unique matrix: Matrix) {
+    mutate(matrix)
+    let rows = matrix.rows
+}
+fn main() -> Int { return 0 }
+"#;
+    check_src(valid).expect("borrow mut is temporary and must not consume its owner");
+}
+
+#[test]
+fn p14_01_borrow_mut_rejects_shared_to_mutable_upgrade() {
+    let bad = r#"
+fn mutate(borrow mut matrix: Matrix) {}
+fn bad(borrow matrix: Matrix) { mutate(matrix) }
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(bad).expect_err("shared borrow cannot be upgraded to mutable");
+    assert!(err.contains("borrow") || err.contains("ownership"), "unexpected error: {err}");
+}
+
+#[test]
+fn p14_01_borrow_mut_rejects_aliasing_with_shared_and_mutable_loans() {
+    let shared_alias = r#"
+fn conflict(borrow mut first: Matrix, borrow second: Matrix) {}
+fn bad(unique matrix: Matrix) { conflict(matrix, matrix) }
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(shared_alias).expect_err("mutable and shared loans of one root must conflict");
+    assert!(err.contains("ownership"), "unexpected error: {err}");
+    let mutable_alias = r#"
+fn conflict(borrow mut first: Matrix, borrow mut second: Matrix) {}
+fn bad(unique matrix: Matrix) { conflict(matrix, matrix) }
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(mutable_alias).expect_err("two mutable loans of one root must conflict");
+    assert!(err.contains("ownership"), "unexpected error: {err}");
+}
+
+#[test]
+fn p14_01_borrow_mut_supports_call_scoped_reborrow() {
+    let valid = r#"
+fn inspect(borrow value: Matrix) {}
+fn mutate_child(borrow mut value: Matrix) { inspect(value) }
+fn mutate_again(borrow mut value: Matrix) { mutate_child(value) }
+fn main() -> Int { return 0 }
+"#;
+    check_src(valid).expect("a mutable parent may be temporarily reborrowed");
+}
+
+#[test]
+fn p14_01_borrow_mut_cannot_escape_or_cross_concurrency() {
+    let stored = r#"
+struct Holder { value: borrow mut Matrix }
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(stored).expect_err("mutable loans cannot be stored");
+    assert!(err.contains("ownership") || err.contains("borrow"), "unexpected error: {err}");
+    let captured = r#"
+fn make_reader(borrow mut matrix: Matrix) -> Fn(Int) -> Int {
+    return (x: Int) => matrix.rows + x
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(captured).expect_err("mutable loans cannot escape through closures");
+    assert!(err.contains("ownership") || err.contains("borrow"), "unexpected error: {err}");
+    let spawned = r#"
+fn spawn_borrow(borrow mut matrix: Matrix) {
+    sync { spawn ((x: Int) => matrix.rows + x)(1) }
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(spawned).expect_err("mutable loans cannot cross task boundaries");
+    assert!(err.contains("borrow") || err.contains("Share-Nothing"), "unexpected error: {err}");
+}

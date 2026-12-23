@@ -708,6 +708,7 @@ pub fn type_to_string(ty: &crate::frontend::ast::TypeExpr) -> String {
             let q = match qualifier {
                 Some(LinearQualifier::Unique) => "unique ",
                 Some(LinearQualifier::Borrow) => "borrow ",
+                Some(LinearQualifier::MutableBorrow) => "borrow mut ",
                 None => "",
             };
             if generics.is_empty() {

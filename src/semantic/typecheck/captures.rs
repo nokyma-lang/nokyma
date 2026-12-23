@@ -41,7 +41,7 @@ impl TypeChecker {
                 if let Some(VarBinding {
                     ty:
                         TypeExpr::Simple {
-                            qualifier: Some(LinearQualifier::Borrow),
+                            qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
                             ..
                         },
                     ..

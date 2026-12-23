@@ -139,6 +139,7 @@ impl LoweringContext {
                 match qualifier {
                     Some(LinearQualifier::Unique) => IrType::Unique(Box::new(base)),
                     Some(LinearQualifier::Borrow) => IrType::Borrow(Box::new(base)),
+                    Some(LinearQualifier::MutableBorrow) => IrType::BorrowMut(Box::new(base)),
                     None => base,
                 }
             }

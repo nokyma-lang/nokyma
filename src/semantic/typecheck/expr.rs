@@ -26,10 +26,14 @@ impl TypeChecker {
         matches!(
             ty,
             TypeExpr::Simple {
-                qualifier: Some(LinearQualifier::Borrow),
+                qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
                 ..
             }
         )
+    }
+
+    fn is_mutable_borrow_type(ty: &TypeExpr) -> bool {
+        matches!(ty, TypeExpr::Simple { qualifier: Some(LinearQualifier::MutableBorrow), .. })
     }
 
     fn known_return_provenance(name: &str) -> ReturnProvenance {
@@ -209,7 +213,8 @@ impl TypeChecker {
         let mut places = Vec::with_capacity(arguments.len());
         for (argument, expected) in arguments.iter().zip(expected_types) {
             let argument = *argument;
-            let mode = if Self::is_borrow_type(expected) {
+            let mode = if Self::is_mutable_borrow_type(expected) { 3_u8 // exclusive mutable loan
+            } else if Self::is_borrow_type(expected) {
                 1_u8 // shared loan
             } else if Self::is_unique_type(expected) {
                 2_u8 // ownership move
@@ -243,11 +248,11 @@ impl TypeChecker {
                         || matches!(&places[right].0, ArgumentProvenance::Consumed);
                 if overlaps
                     && (invalidated_during_evaluation
-                        || places[left].1 == 2
-                        || places[right].1 == 2)
+                        || matches!(places[left].1, 2 | 3)
+                        || matches!(places[right].1, 2 | 3))
                 {
                     return Err(TypeError {
-                        message: "Conflicto de ownership: la misma raíz de recurso no puede moverse y prestarse, ni moverse dos veces, en una misma llamada.".into(),
+                        message: "Conflicto de ownership: un préstamo mutable o un movimiento requiere acceso exclusivo y no puede solaparse con otro préstamo o movimiento de la misma raíz.".into(),
                         span: span.clone(),
                     });
                 }

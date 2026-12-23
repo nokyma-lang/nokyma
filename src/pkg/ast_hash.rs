@@ -131,6 +131,7 @@ fn write_qual(out: &mut String, q: &LinearQualifier) {
     match q {
         LinearQualifier::Unique => out.push_str("unique"),
         LinearQualifier::Borrow => out.push_str("borrow"),
+        LinearQualifier::MutableBorrow => out.push_str("borrow_mut"),
     }
 }
 
