@@ -1281,7 +1281,6 @@ fn conflict(unique matrix: Matrix) {
             },
         );
 
-        TypeChecker::merge_branch_moves(&mut before.clone(), &[(&shadowed, false)]);
         let mut parent = before.clone();
         TypeChecker::merge_branch_moves(&mut parent, &[(&shadowed, false)]);
         assert!(!parent["resource"].moved);
