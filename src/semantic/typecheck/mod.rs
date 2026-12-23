@@ -111,6 +111,123 @@ impl TypeChecker {
         }
     }
 
+    /// Rejects borrow-qualified types in positions whose values can outlive a call.
+    fn validate_no_borrow_storage_type(
+        ty: &TypeExpr,
+        context: &str,
+        span: &Span,
+    ) -> Result<(), TypeError> {
+        match ty {
+            TypeExpr::Simple {
+                qualifier: Some(LinearQualifier::Borrow),
+                name,
+                ..
+            } => Err(TypeError {
+                message: format!(
+                    "Error de ownership: no se puede almacenar un tipo prestado ('borrow {name}') en {context}."
+                ),
+                span: span.clone(),
+            }),
+            TypeExpr::Simple { generics, .. } => {
+                for generic in generics {
+                    Self::validate_no_borrow_storage_type(generic, context, span)?;
+                }
+                Ok(())
+            }
+            TypeExpr::Sum(variants) => {
+                for variant in variants {
+                    for parameter in &variant.parameters {
+                        Self::validate_no_borrow_storage_type(parameter, context, span)?;
+                    }
+                }
+                Ok(())
+            }
+            TypeExpr::Product(fields) => {
+                for field in fields {
+                    Self::validate_no_borrow_storage_type(&field.type_expr, context, span)?;
+                }
+                Ok(())
+            }
+            TypeExpr::Channel(inner) => Self::validate_no_borrow_storage_type(inner, context, span),
+            TypeExpr::Fn { ret, .. } => {
+                // Borrow parameters are valid call contracts; a borrow return has no
+                // lifetime relationship available in the current type system.
+                Self::validate_no_borrow_storage_type(ret, context, span)
+            }
+        }
+    }
+
+    fn validate_param_qualifiers(params: &[Param], span: &Span) -> Result<(), TypeError> {
+        for param in params {
+            if param.qualifier.is_some()
+                && matches!(
+                    param.type_expr,
+                    TypeExpr::Simple {
+                        qualifier: Some(_),
+                        ..
+                    }
+                )
+            {
+                return Err(TypeError {
+                    message: format!(
+                        "Error de ownership: el parámetro '{}' declara dos calificadores; especifica el modo de préstamo una sola vez.",
+                        param.name
+                    ),
+                    span: span.clone(),
+                });
+            }
+
+            // A direct borrow parameter is a valid call-scoped loan. A borrow nested
+            // inside a container/type argument would make that parameter a carrier
+            // for stored references, which the current type system cannot track.
+            let mut ty = param.type_expr.clone();
+            if let Some(qualifier) = &param.qualifier
+                && let TypeExpr::Simple {
+                    qualifier: ref mut type_qualifier,
+                    ..
+                } = ty
+            {
+                *type_qualifier = Some(qualifier.clone());
+            }
+            match &ty {
+                TypeExpr::Simple {
+                    qualifier: Some(LinearQualifier::Borrow),
+                    generics,
+                    ..
+                } => {
+                    for generic in generics {
+                        Self::validate_no_borrow_storage_type(
+                            generic,
+                            "un argumento genérico de un parámetro",
+                            span,
+                        )?;
+                    }
+                }
+                _ => Self::validate_no_borrow_storage_type(&ty, "el tipo de un parámetro", span)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn contains_borrow_type(ty: &TypeExpr) -> bool {
+        match ty {
+            TypeExpr::Simple {
+                qualifier: Some(LinearQualifier::Borrow),
+                ..
+            } => true,
+            TypeExpr::Simple { generics, .. } => generics.iter().any(Self::contains_borrow_type),
+            TypeExpr::Sum(variants) => variants
+                .iter()
+                .flat_map(|variant| &variant.parameters)
+                .any(Self::contains_borrow_type),
+            TypeExpr::Product(fields) => fields
+                .iter()
+                .any(|field| Self::contains_borrow_type(&field.type_expr)),
+            TypeExpr::Channel(inner) => Self::contains_borrow_type(inner),
+            TypeExpr::Fn { ret, .. } => Self::contains_borrow_type(ret),
+        }
+    }
+
     /// Resuelve alias o tipos refinados hacia su tipo base subyacente preservando calificadores lineales.
     pub(super) fn resolve_base_type(&self, ty: &TypeExpr) -> TypeExpr {
         let mut current = ty.clone();
@@ -150,6 +267,7 @@ impl TypeChecker {
         for decl in &prog.declarations {
             match &decl.node {
                 TopLevelDecl::Fn(f) => {
+                    Self::validate_param_qualifiers(&f.params, &decl.span)?;
                     if !seen_fns.insert(f.name.clone()) {
                         return Err(TypeError {
                             message: format!(
@@ -175,6 +293,7 @@ impl TypeChecker {
                     );
                 }
                 TopLevelDecl::Task(t) => {
+                    Self::validate_param_qualifiers(&t.params, &decl.span)?;
                     if !seen_fns.insert(t.name.clone()) {
                         return Err(TypeError {
                             message: format!(
@@ -215,6 +334,13 @@ impl TypeChecker {
                     );
                 }
                 TopLevelDecl::Struct(s) => {
+                    for field in &s.fields {
+                        Self::validate_no_borrow_storage_type(
+                            &field.type_expr,
+                            "un campo de struct",
+                            &decl.span,
+                        )?;
+                    }
                     if !seen_structs.insert(s.name.clone()) {
                         return Err(TypeError {
                             message: format!(
@@ -234,6 +360,11 @@ impl TypeChecker {
                     self.register_interface(iface, &decl.span)?;
                 }
                 TopLevelDecl::Type(t) => {
+                    Self::validate_no_borrow_storage_type(
+                        &t.type_expr,
+                        "la definición de un tipo",
+                        &decl.span,
+                    )?;
                     if !seen_types.insert(t.name.clone()) {
                         return Err(TypeError {
                             message: format!(
@@ -305,11 +436,21 @@ impl TypeChecker {
                 }
                 TopLevelDecl::Interface(iface) => {
                     for m in &iface.methods {
+                        Self::validate_param_qualifiers(&m.params, &decl.span)?;
                         let param_env = Self::build_base_env(&m.params);
                         let expected_ret = m
                             .return_type
                             .clone()
                             .unwrap_or_else(|| Self::simple_type("Unit"));
+                        if Self::contains_borrow_type(&expected_ret) {
+                            return Err(TypeError {
+                                message: format!(
+                                    "Error de ownership: el método de interfaz '{}' no puede devolver un tipo prestado ('borrow').",
+                                    m.name
+                                ),
+                                span: decl.span.clone(),
+                            });
+                        }
                         self.check_contract_clauses(
                             &m.contracts,
                             &param_env,
@@ -407,12 +548,22 @@ impl TypeChecker {
     }
 
     fn check_fn(&self, f: &FnDecl, fn_span: &Span) -> Result<(), TypeError> {
+        Self::validate_param_qualifiers(&f.params, fn_span)?;
         let mut local_env = Self::build_base_env(&f.params);
 
         let expected_ret = f
             .return_type
             .clone()
             .unwrap_or_else(|| Self::simple_type("Unit"));
+        if Self::contains_borrow_type(&expected_ret) {
+            return Err(TypeError {
+                message: format!(
+                    "Error de ownership: la función '{}' no puede devolver un tipo prestado ('borrow').",
+                    f.name
+                ),
+                span: fn_span.clone(),
+            });
+        }
 
         self.check_contract_clauses(&f.contracts, &local_env, &expected_ret, fn_span)?;
         self.check_block(&f.body, &mut local_env, &expected_ret, 0)?;
@@ -525,6 +676,14 @@ impl TypeChecker {
             {
                 return Err(TypeError {
                     message: "Error de linealidad: no se puede usar una referencia prestada ('borrow') donde se exige propiedad exclusiva ('unique').".into(),
+                    span: span.clone(),
+                });
+            }
+            if matches!(act_qual, Some(LinearQualifier::Borrow))
+                && !matches!(exp_qual, Some(LinearQualifier::Borrow))
+            {
+                return Err(TypeError {
+                    message: "Error de ownership: no se puede promover una referencia prestada ('borrow') a un valor propio.".into(),
                     span: span.clone(),
                 });
             }

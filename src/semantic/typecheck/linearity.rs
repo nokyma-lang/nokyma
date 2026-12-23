@@ -189,15 +189,31 @@ impl TypeChecker {
             Expr::Variable(name) => {
                 if !bound.contains(&name.as_str())
                     && let Some(binding) = outer_env.get(name)
-                    && Self::is_unique_type(&binding.ty)
                 {
-                    return Err(TypeError {
-                        message: format!(
-                            "Error de linealidad: el closure no puede capturar la variable 'unique' '{}' porque un closure puede invocarse múltiples veces.",
-                            name
-                        ),
-                        span: span.clone(),
-                    });
+                    if Self::is_unique_type(&binding.ty) {
+                        return Err(TypeError {
+                            message: format!(
+                                "Error de linealidad: el closure no puede capturar la variable 'unique' '{}' porque un closure puede invocarse múltiples veces.",
+                                name
+                            ),
+                            span: span.clone(),
+                        });
+                    }
+                    if matches!(
+                        binding.ty,
+                        TypeExpr::Simple {
+                            qualifier: Some(LinearQualifier::Borrow),
+                            ..
+                        }
+                    ) {
+                        return Err(TypeError {
+                            message: format!(
+                                "Error de ownership: el closure no puede capturar la referencia prestada ('borrow') '{}' porque puede escapar de su ámbito.",
+                                name
+                            ),
+                            span: span.clone(),
+                        });
+                    }
                 }
             }
             Expr::Pipeline { left, right } | Expr::Binary { left, right, .. } => {
