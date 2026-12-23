@@ -1053,6 +1053,44 @@ mod binding_identity_tests {
     }
 
     #[test]
+    fn complete_call_analysis_allows_shared_borrows_but_rejects_move_aliases() {
+        let checker = TypeChecker::new();
+        let mut env = HashMap::new();
+        let resource_id = checker.fresh_binding_id();
+        env.insert(
+            "resource".to_string(),
+            VarBinding {
+                id: resource_id,
+                ty: TypeChecker::simple_type("Matrix"),
+                mutable: false,
+                moved: false,
+            },
+        );
+        let resource = Expr::Variable("resource".into());
+        let shared = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Borrow),
+            name: "Matrix".into(),
+            generics: vec![],
+        };
+        let unique = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "Matrix".into(),
+            generics: vec![],
+        };
+        let span = Span { start: 0, end: 0 };
+
+        assert!(checker
+            .validate_call_aliasing(&[&resource, &resource], &[shared.clone(), shared.clone()], &env, &span)
+            .is_ok());
+        assert!(checker
+            .validate_call_aliasing(&[&resource, &resource], &[unique.clone(), shared.clone()], &env, &span)
+            .is_err());
+        assert!(checker
+            .validate_call_aliasing(&[&resource, &resource], &[unique.clone(), unique], &env, &span)
+            .is_err());
+    }
+
+    #[test]
     fn place_paths_conservatively_overlap_by_root_identity() {
         let checker = TypeChecker::new();
         let root = checker.fresh_binding_id();
