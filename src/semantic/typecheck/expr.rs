@@ -417,6 +417,12 @@ impl TypeChecker {
                             span: span.clone(),
                         });
                     }
+                    self.validate_call_aliasing(
+                        &provided.iter().collect::<Vec<_>>(),
+                        &signature.params,
+                        env,
+                        span,
+                    )?;
                     for (arg_expr, expected_ty) in provided.iter().zip(&signature.params) {
                         let arg_ty =
                             self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
@@ -686,6 +692,17 @@ impl TypeChecker {
                     full_args.push((**left).clone());
                     full_args.extend(args.iter().cloned());
 
+                    if let Some(signature) = self.functions.get(func_name).cloned()
+                        && signature.params.len() == full_args.len()
+                    {
+                        self.validate_call_aliasing(
+                            &full_args.iter().collect::<Vec<_>>(),
+                            &signature.params,
+                            env,
+                            span,
+                        )?;
+                    }
+
                     if let Some(res) = self.try_check_polymorphic_builtin(
                         func_name,
                         &full_args,
@@ -933,6 +950,17 @@ impl TypeChecker {
 
                 // 2. Llamadas directas `funcion(...)` (polimórficas, stdlib, genéricas o closures)
                 if let Expr::Variable(func_name) = &**callee {
+                    if let Some(signature) = self.functions.get(func_name).cloned()
+                        && signature.params.len() == args.len()
+                    {
+                        self.validate_call_aliasing(
+                            &args.iter().collect::<Vec<_>>(),
+                            &signature.params,
+                            env,
+                            span,
+                        )?;
+                    }
+
                     if let Some(res) = self.try_check_polymorphic_builtin(
                         func_name,
                         args,
