@@ -1,5 +1,5 @@
 use super::interfaces::mangle_method_name;
-use super::{PlacePath, PlaceProjection, TypeChecker, TypeError, VarBinding};
+use super::{PlacePath, PlaceProjection, ReturnProvenance, TypeChecker, TypeError, VarBinding};
 use crate::frontend::ast::*;
 use std::collections::HashMap;
 
@@ -11,12 +11,6 @@ enum ArgumentProvenance {
     None,
 }
 
-enum ReturnProvenance {
-    Fresh,
-    FromParam(usize),
-    Value,
-    Unknown,
-}
 
 impl TypeChecker {
     fn is_borrow_type(ty: &TypeExpr) -> bool {
@@ -80,7 +74,11 @@ impl TypeChecker {
         match expr {
             Expr::Call { callee, args } => {
                 if let Expr::Variable(name) = &**callee {
-                    match Self::known_return_provenance(name) {
+                    match self
+                        .return_provenance
+                        .get(name)
+                        .copied()
+                        .unwrap_or_else(|| Self::known_return_provenance(name)) {
                         ReturnProvenance::Fresh => ArgumentProvenance::Fresh,
                         ReturnProvenance::Value => ArgumentProvenance::None,
                         ReturnProvenance::FromParam(index) => args
