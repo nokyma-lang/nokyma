@@ -521,21 +521,17 @@ impl TypeChecker {
                             span: span.clone(),
                         });
                     }
-                    self.validate_call_aliasing(
+                    let substitutions = self.check_call_arguments(
                         &provided.iter().collect::<Vec<_>>(),
                         &signature.params,
+                        &signature.generics,
+                        None,
                         env,
+                        fn_return_type,
+                        loop_depth,
                         span,
                     )?;
-                    for (arg_expr, expected_ty) in provided.iter().zip(&signature.params) {
-                        let arg_ty =
-                            self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
-                        self.expect_type(expected_ty, &arg_ty, span)?;
-                        if Self::is_unique_type(expected_ty) {
-                            self.consume_expr_if_unique(arg_expr, env, span)?;
-                        }
-                    }
-                    return Ok(signature.return_type);
+                    return Ok(Self::substitute_type(&signature.return_type, &substitutions));
                 }
 
                 if self.enums.contains_key(type_name) {
@@ -835,43 +831,17 @@ impl TypeChecker {
                         let mut call_arguments = Vec::with_capacity(args.len() + 1);
                         call_arguments.push(left.as_ref());
                         call_arguments.extend(args.iter());
-                        self.validate_call_aliasing(
+                        let substitutions = self.check_call_arguments(
                             &call_arguments,
                             &signature.params,
+                            &signature.generics,
+                            Some(&left_ty),
                             env,
+                            fn_return_type,
+                            loop_depth,
                             span,
                         )?;
-
-                        let mut subst: HashMap<String, TypeExpr> = HashMap::new();
-                        Self::unify_generic_type(
-                            &signature.params[0],
-                            &left_ty,
-                            &signature.generics,
-                            &mut subst,
-                        );
-                        let exp0 = Self::substitute_type(&signature.params[0], &subst);
-                        self.expect_type(&exp0, &left_ty, span)?;
-                        if Self::is_unique_type(&exp0) {
-                            self.consume_expr_if_unique(left, env, span)?;
-                        }
-                        for (arg_expr, expected_type) in
-                            args.iter().zip(signature.params.iter().skip(1))
-                        {
-                            let arg_type =
-                                self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
-                            Self::unify_generic_type(
-                                expected_type,
-                                &arg_type,
-                                &signature.generics,
-                                &mut subst,
-                            );
-                            let resolved_exp = Self::substitute_type(expected_type, &subst);
-                            self.expect_type(&resolved_exp, &arg_type, span)?;
-                            if Self::is_unique_type(&resolved_exp) {
-                                self.consume_expr_if_unique(arg_expr, env, span)?;
-                            }
-                        }
-                        return Ok(Self::substitute_type(&signature.return_type, &subst));
+                        return Ok(Self::substitute_type(&signature.return_type, &substitutions));
                     }
 
                     if let Some(binding) = env.get(func_name).cloned() {
@@ -889,34 +859,21 @@ impl TypeChecker {
                                     span: span.clone(),
                                 });
                             }
+                            let left_ty =
+                                self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
                             let mut call_arguments = Vec::with_capacity(args.len() + 1);
                             call_arguments.push(left.as_ref());
                             call_arguments.extend(args.iter());
-                            self.validate_call_aliasing(
+                            self.check_call_arguments(
                                 &call_arguments,
                                 &params,
+                                &[],
+                                Some(&left_ty),
                                 env,
+                                fn_return_type,
+                                loop_depth,
                                 span,
                             )?;
-                            let left_ty =
-                                self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
-                            self.expect_type(&params[0], &left_ty, span)?;
-                            if Self::is_unique_type(&params[0]) {
-                                self.consume_expr_if_unique(left, env, span)?;
-                            }
-                            for (arg_expr, expected_ty) in args.iter().zip(params.iter().skip(1)) {
-                                let arg_ty = self.infer_expr(
-                                    arg_expr,
-                                    env,
-                                    fn_return_type,
-                                    loop_depth,
-                                    span,
-                                )?;
-                                self.expect_type(expected_ty, &arg_ty, span)?;
-                                if Self::is_unique_type(expected_ty) {
-                                    self.consume_expr_if_unique(arg_expr, env, span)?;
-                                }
-                            }
                             return Ok(*ret);
                         }
                     }
@@ -1026,30 +983,17 @@ impl TypeChecker {
                     let mut call_arguments = Vec::with_capacity(args.len() + 1);
                     call_arguments.push(base.as_ref());
                     call_arguments.extend(args.iter());
-                    self.validate_call_aliasing(
+                    let substitutions = self.check_call_arguments(
                         &call_arguments,
                         &signature.params,
+                        &signature.generics,
+                        Some(&raw_base_ty),
                         env,
+                        fn_return_type,
+                        loop_depth,
                         span,
                     )?;
-
-                    self.expect_type(&signature.params[0], &raw_base_ty, span)?;
-                    if Self::is_unique_type(&signature.params[0]) {
-                        self.consume_expr_if_unique(base, env, span)?;
-                    }
-
-                    for (arg_expr, expected_type) in
-                        args.iter().zip(signature.params.iter().skip(1))
-                    {
-                        let arg_type =
-                            self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
-                        self.expect_type(expected_type, &arg_type, span)?;
-                        if Self::is_unique_type(expected_type) {
-                            self.consume_expr_if_unique(arg_expr, env, span)?;
-                        }
-                    }
-
-                    return Ok(signature.return_type);
+                    return Ok(Self::substitute_type(&signature.return_type, &substitutions));
                 }
 
                 // 2. Llamadas directas `funcion(...)` (polimórficas, stdlib, genéricas o closures)
@@ -1088,28 +1032,17 @@ impl TypeChecker {
                                 span: span.clone(),
                             });
                         }
-                        let mut subst: HashMap<String, TypeExpr> = HashMap::new();
-                        for (arg_expr, expected_type) in args.iter().zip(&signature.params) {
-                            let arg_type =
-                                self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
-                            Self::unify_generic_type(
-                                expected_type,
-                                &arg_type,
-                                &signature.generics,
-                                &mut subst,
-                            );
-                            let resolved_exp = Self::substitute_type(expected_type, &subst);
-                            self.expect_type(&resolved_exp, &arg_type, span)?;
-                            if Self::is_unique_type(&resolved_exp) {
-                                self.consume_expr_if_unique(arg_expr, env, span)?;
-                            }
-                        }
-                        for gp in &signature.generics {
-                            subst
-                                .entry(gp.clone())
-                                .or_insert_with(|| Self::simple_type("Unknown"));
-                        }
-                        return Ok(Self::substitute_type(&signature.return_type, &subst));
+                        let substitutions = self.check_call_arguments(
+                            &args.iter().collect::<Vec<_>>(),
+                            &signature.params,
+                            &signature.generics,
+                            None,
+                            env,
+                            fn_return_type,
+                            loop_depth,
+                            span,
+                        )?;
+                        return Ok(Self::substitute_type(&signature.return_type, &substitutions));
                     }
 
                     if let Some(binding) = env.get(func_name).cloned() {
@@ -1135,25 +1068,16 @@ impl TypeChecker {
                                     span: span.clone(),
                                 });
                             }
-                            self.validate_call_aliasing(
+                            self.check_call_arguments(
                                 &args.iter().collect::<Vec<_>>(),
                                 &params,
+                                &[],
+                                None,
                                 env,
+                                fn_return_type,
+                                loop_depth,
                                 span,
                             )?;
-                            for (arg_expr, expected_ty) in args.iter().zip(params.iter()) {
-                                let arg_ty = self.infer_expr(
-                                    arg_expr,
-                                    env,
-                                    fn_return_type,
-                                    loop_depth,
-                                    span,
-                                )?;
-                                self.expect_type(expected_ty, &arg_ty, span)?;
-                                if Self::is_unique_type(expected_ty) {
-                                    self.consume_expr_if_unique(arg_expr, env, span)?;
-                                }
-                            }
                             return Ok(*ret);
                         }
                     }
