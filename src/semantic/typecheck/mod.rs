@@ -935,10 +935,14 @@ impl TypeChecker {
                     && let Some(bound) = subst.get(name)
                 {
                     let mut out = bound.clone();
-                    if let (Some(q), TypeExpr::Simple { qualifier: oq, .. }) = (qualifier, &mut out)
-                        && oq.is_none()
-                    {
-                        *oq = Some(q.clone());
+                    if let (Some(q), TypeExpr::Simple { qualifier: oq, .. }) = (qualifier, &mut out) {
+                        match q {
+                            LinearQualifier::Borrow => *oq = Some(LinearQualifier::Borrow),
+                            LinearQualifier::Unique if oq.is_none() => {
+                                *oq = Some(LinearQualifier::Unique);
+                            }
+                            LinearQualifier::Unique => {}
+                        }
                     }
                     return out;
                 }
