@@ -128,7 +128,7 @@ impl TypeChecker {
                                 self.infer_expr(expr, env, fn_return_type, loop_depth, &stmt.span)?;
                             if self.expression_is_borrowed_identity(expr, &ty, env) {
                                 return Err(TypeError {
-                                    message: "Error de ownership: no se puede devolver un recurso derivado de un préstamo.".into(),
+                                    message: "Error de linealidad: no se puede devolver un recurso derivado de un préstamo.".into(),
                                     span: stmt.span.clone(),
                                 });
                             }
