@@ -169,8 +169,14 @@ impl TypeChecker {
         for (expected, actual) in resolved_expected.iter().zip(&actual_types) {
             self.expect_type(expected, actual, span)?;
         }
-        for (argument, actual) in arguments.iter().zip(&actual_types) {
-            self.consume_expr_if_unique_typed(argument, actual, env, span)?;
+        for ((argument, expected), actual) in arguments
+            .iter()
+            .zip(&resolved_expected)
+            .zip(&actual_types)
+        {
+            if Self::is_unique_type(expected) {
+                self.consume_expr_if_unique_typed(argument, actual, env, span)?;
+            }
         }
 
         Ok(substitutions)
