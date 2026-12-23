@@ -150,8 +150,11 @@ fn format_sig(sig: &StdlibSignature) -> StdlibFnDoc {
     let ret_str = format_type_expr(&sig.return_type);
     let full = format!("fn {}({}) -> {}", sig.name, params_str.join(", "), ret_str);
     let has_unique = full.contains("unique ");
+    let has_mutable_borrow = full.contains("borrow mut ");
     let linear_note = if has_unique {
         "Linear (`unique` — moved/consumed or automatic Perceus Drop)"
+    } else if has_mutable_borrow {
+        "Mutable borrowed (`borrow mut` — exclusive call-scoped loan)"
     } else if full.contains("borrow ") {
         "Borrowed (`borrow` — no ownership transfer)"
     } else {

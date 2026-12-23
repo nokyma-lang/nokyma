@@ -319,6 +319,7 @@ impl Formatter {
         match q {
             LinearQualifier::Unique => self.out.push_str("unique"),
             LinearQualifier::Borrow => self.out.push_str("borrow"),
+            LinearQualifier::MutableBorrow => self.out.push_str("borrow mut"),
         }
     }
 

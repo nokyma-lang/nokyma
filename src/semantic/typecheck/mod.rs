@@ -349,7 +349,7 @@ impl TypeChecker {
     ) -> Result<(), TypeError> {
         match ty {
             TypeExpr::Simple {
-                qualifier: Some(LinearQualifier::Borrow),
+                qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
                 name,
                 ..
             } => Err(TypeError {
@@ -421,7 +421,7 @@ impl TypeChecker {
             }
             match &ty {
                 TypeExpr::Simple {
-                    qualifier: Some(LinearQualifier::Borrow),
+                    qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
                     generics,
                     ..
                 } => {
@@ -442,7 +442,7 @@ impl TypeChecker {
     fn contains_borrow_type(ty: &TypeExpr) -> bool {
         match ty {
             TypeExpr::Simple {
-                qualifier: Some(LinearQualifier::Borrow),
+                qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
                 ..
             } => true,
             TypeExpr::Simple { generics, .. } => generics.iter().any(Self::contains_borrow_type),
@@ -563,18 +563,14 @@ impl TypeChecker {
                         });
                     }
                     for p in &t.params {
-                        let is_borrow = matches!(p.qualifier, Some(LinearQualifier::Borrow))
-                            || matches!(
-                                p.type_expr,
-                                TypeExpr::Simple {
-                                    qualifier: Some(LinearQualifier::Borrow),
-                                    ..
-                                }
-                            );
+                        let is_borrow = matches!(
+                            p.qualifier,
+                            Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow)
+                        ) || Self::contains_borrow_type(&p.type_expr);
                         if is_borrow {
                             return Err(TypeError {
                                 message: format!(
-                                    "Concurrencia Share-Nothing violada: la task '{}' no puede recibir el parámetro prestado (borrow) '{}'.",
+                                    "Concurrencia Share-Nothing violada: la task '{}' no puede recibir el parámetro prestado ('borrow' o 'borrow mut') '{}'.",
                                     t.name, p.name
                                 ),
                                 span: decl.span.clone(),
@@ -934,23 +930,35 @@ impl TypeChecker {
             },
         ) = (&resolved_exp, &resolved_act)
         {
-            if matches!(exp_qual, Some(LinearQualifier::Unique))
-                && matches!(act_qual, Some(LinearQualifier::Borrow))
-            {
+            let expected_loan = matches!(
+                exp_qual,
+                Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow)
+            );
+            let actual_loan = matches!(
+                act_qual,
+                Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow)
+            );
+            if matches!(exp_qual, Some(LinearQualifier::Unique)) && actual_loan {
                 return Err(TypeError {
                     message: "Error de linealidad: no se puede usar una referencia prestada ('borrow') donde se exige propiedad exclusiva ('unique').".into(),
                     span: span.clone(),
                 });
             }
-            if matches!(act_qual, Some(LinearQualifier::Borrow))
-                && !matches!(exp_qual, Some(LinearQualifier::Borrow))
-            {
+            if actual_loan && !expected_loan {
                 return Err(TypeError {
                     message: "Error de ownership: no se puede promover una referencia prestada ('borrow') a un valor propio.".into(),
                     span: span.clone(),
                 });
             }
 
+            if matches!(exp_qual, Some(LinearQualifier::MutableBorrow))
+                && matches!(act_qual, Some(LinearQualifier::Borrow))
+            {
+                return Err(TypeError {
+                    message: "Error de ownership: no se puede convertir un préstamo compartido ('borrow') en un préstamo mutable exclusivo ('borrow mut').".into(),
+                    span: span.clone(),
+                });
+            }
             if act_name == "Unknown" || exp_name == "Unknown" {
                 return Ok(());
             }
@@ -997,6 +1005,9 @@ impl TypeChecker {
                     {
                         match q {
                             LinearQualifier::Borrow => *oq = Some(LinearQualifier::Borrow),
+                            LinearQualifier::MutableBorrow => {
+                                *oq = Some(LinearQualifier::MutableBorrow);
+                            }
                             LinearQualifier::Unique if oq.is_none() => {
                                 *oq = Some(LinearQualifier::Unique);
                             }

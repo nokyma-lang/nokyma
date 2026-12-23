@@ -993,7 +993,7 @@ fn demo_stringify(e: Evento) -&gt; String {
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn send(channel: Channel[T], msg: unique T) -&gt; Unit">
         <div class="fn-sig-row"><span class="fn-sig">fn send(channel: Channel[T], msg: unique T) -&gt; Unit</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn send(channel: Channel[T], msg: unique T) -&gt; Unit">Copy</button></div>
-        <div class="fn-desc">Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).</div>
+        <div class="fn-desc">Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow` y `borrow mut`).</div>
         <div class="fn-note">Transfers ownership into channel</div>
         <details><summary>Verified .nk example</summary><pre>fn demo_send(ch: Channel[String]) {
     send(ch, &quot;listo&quot;)

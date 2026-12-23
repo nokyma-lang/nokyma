@@ -78,6 +78,7 @@ pub fn format_type_expr(ty: &TypeExpr) -> String {
             let qual_prefix = match qualifier {
                 Some(LinearQualifier::Unique) => "unique ",
                 Some(LinearQualifier::Borrow) => "borrow ",
+                Some(LinearQualifier::MutableBorrow) => "borrow mut ",
                 None => "",
             };
             if generics.is_empty() {

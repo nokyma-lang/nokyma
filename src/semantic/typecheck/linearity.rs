@@ -1,13 +1,14 @@
+use super::expr::ArgumentProvenance;
 use super::{TypeChecker, TypeError, VarBinding};
 use crate::frontend::ast::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 impl TypeChecker {
     /// Verifica si un tipo lleva el calificador lineal `unique`.
     pub(super) fn is_unique_type(ty: &TypeExpr) -> bool {
         match ty {
             TypeExpr::Simple {
-                qualifier: Some(LinearQualifier::Borrow),
+                qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
                 ..
             } => false,
             TypeExpr::Simple {
@@ -91,7 +92,7 @@ impl TypeChecker {
         let borrowed_root = matches!(
             &binding.ty,
             TypeExpr::Simple {
-                qualifier: Some(LinearQualifier::Borrow),
+                qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
                 ..
             }
         );
@@ -240,6 +241,172 @@ impl TypeChecker {
         Ok(())
     }
 
+    /// Detects expressions that derive identity-bearing values from a borrowed binding.
+    /// Such values cannot be materialized locally unless the expression is proven Fresh.
+    pub(super) fn expr_uses_borrowed_binding(
+        &self,
+        expr: &Expr,
+        env: &HashMap<String, VarBinding>,
+    ) -> bool {
+        let mut bound = HashSet::new();
+        self.expr_uses_borrowed_binding_inner(expr, env, &mut bound)
+    }
+
+    fn expr_uses_borrowed_binding_inner(
+        &self,
+        expr: &Expr,
+        env: &HashMap<String, VarBinding>,
+        bound: &mut HashSet<String>,
+    ) -> bool {
+        match expr {
+            Expr::Variable(name) => {
+                !bound.contains(name)
+                    && env
+                        .get(name)
+                        .is_some_and(|binding| Self::contains_borrow_type(&binding.ty))
+            }
+            Expr::Call { callee, args } => {
+                self.expr_uses_borrowed_binding_inner(callee, env, bound)
+                    || args
+                        .iter()
+                        .any(|arg| self.expr_uses_borrowed_binding_inner(arg, env, bound))
+            }
+            Expr::FieldAccess { base, .. } => {
+                self.expr_uses_borrowed_binding_inner(base, env, bound)
+            }
+            Expr::Pipeline { left, right } | Expr::Binary { left, right, .. } => {
+                self.expr_uses_borrowed_binding_inner(left, env, bound)
+                    || self.expr_uses_borrowed_binding_inner(right, env, bound)
+            }
+            Expr::Match { target, arms } => {
+                if self.expr_uses_borrowed_binding_inner(target, env, bound) {
+                    return true;
+                }
+                arms.iter().any(|arm| {
+                    let mut arm_bound = bound.clone();
+                    Self::collect_pattern_names(&arm.pattern, &mut arm_bound);
+                    self.expr_uses_borrowed_binding_inner(&arm.body, env, &mut arm_bound)
+                })
+            }
+            Expr::Unary { operand, .. } | Expr::Try(operand) => {
+                self.expr_uses_borrowed_binding_inner(operand, env, bound)
+            }
+            Expr::Block(block) => self.block_uses_borrowed_binding(block, env, bound),
+            Expr::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                self.expr_uses_borrowed_binding_inner(condition, env, bound)
+                    || self.block_uses_borrowed_binding(then_branch, env, &mut bound.clone())
+                    || else_branch.as_ref().is_some_and(|block| {
+                        self.block_uses_borrowed_binding(block, env, &mut bound.clone())
+                    })
+            }
+            Expr::StructInit { fields, .. } => fields
+                .iter()
+                .any(|(_, value)| self.expr_uses_borrowed_binding_inner(value, env, bound)),
+            Expr::ListLiteral(elements) => elements
+                .iter()
+                .any(|element| self.expr_uses_borrowed_binding_inner(element, env, bound)),
+            Expr::Index { base, index } => {
+                self.expr_uses_borrowed_binding_inner(base, env, bound)
+                    || self.expr_uses_borrowed_binding_inner(index, env, bound)
+            }
+            Expr::Path {
+                args: Some(args), ..
+            } => args
+                .iter()
+                .any(|arg| self.expr_uses_borrowed_binding_inner(arg, env, bound)),
+            Expr::Lambda { params, body } => {
+                let mut lambda_bound = bound.clone();
+                for param in params {
+                    lambda_bound.insert(param.name.clone());
+                }
+                self.expr_uses_borrowed_binding_inner(body, env, &mut lambda_bound)
+            }
+            Expr::Literal(_) | Expr::Path { args: None, .. } => false,
+        }
+    }
+
+    fn block_uses_borrowed_binding(
+        &self,
+        block: &Block,
+        env: &HashMap<String, VarBinding>,
+        bound: &mut HashSet<String>,
+    ) -> bool {
+        let mut local_bound = bound.clone();
+        for statement in &block.statements {
+            let uses_borrowed = match &statement.node {
+                Statement::Let { name, value, .. } => {
+                    let uses = self.expr_uses_borrowed_binding_inner(value, env, &mut local_bound);
+                    local_bound.insert(name.clone());
+                    uses
+                }
+                Statement::Assignment { value, .. }
+                | Statement::Expr(value)
+                | Statement::Return(Some(value))
+                | Statement::Spawn(value) => {
+                    self.expr_uses_borrowed_binding_inner(value, env, &mut local_bound)
+                }
+                Statement::Sync(inner) => {
+                    self.block_uses_borrowed_binding(inner, env, &mut local_bound.clone())
+                }
+                Statement::While { condition, body } => {
+                    self.expr_uses_borrowed_binding_inner(condition, env, &mut local_bound)
+                        || self.block_uses_borrowed_binding(body, env, &mut local_bound.clone())
+                }
+                Statement::Return(None) | Statement::Break | Statement::Continue => false,
+            };
+            if uses_borrowed {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(super) fn expression_is_borrowed_identity(
+        &self,
+        expr: &Expr,
+        ty: &TypeExpr,
+        env: &HashMap<String, VarBinding>,
+    ) -> bool {
+        if !self.expr_uses_borrowed_binding(expr, env) || !self.identity_class(ty).may_alias() {
+            return false;
+        }
+
+        // These constructors validate each stored field/element before producing the container.
+        if matches!(
+            expr,
+            Expr::StructInit { .. } | Expr::ListLiteral(_) | Expr::Path { args: Some(_), .. }
+        ) {
+            return false;
+        }
+
+        match self.argument_provenance(expr, ty, env, false) {
+            ArgumentProvenance::Place(path) => env
+                .values()
+                .find(|binding| binding.id == path.root)
+                .is_some_and(|binding| Self::contains_borrow_type(&binding.ty)),
+            ArgumentProvenance::Unknown | ArgumentProvenance::Consumed => true,
+            ArgumentProvenance::Fresh | ArgumentProvenance::None => false,
+        }
+    }
+
+    fn collect_pattern_names(pattern: &Pattern, bound: &mut HashSet<String>) {
+        match pattern {
+            Pattern::Variable(name) => {
+                bound.insert(name.clone());
+            }
+            Pattern::Variant { subpatterns, .. } => {
+                for pattern in subpatterns {
+                    Self::collect_pattern_names(pattern, bound);
+                }
+            }
+            Pattern::Wildcard | Pattern::Literal(_) => {}
+        }
+    }
+
     /// Prohibe que un closure reutilizable capture variables `unique` del entorno exterior.
     pub(super) fn forbid_unique_captures_in_lambda(
         &self,
@@ -265,7 +432,9 @@ impl TypeChecker {
                     if matches!(
                         binding.ty,
                         TypeExpr::Simple {
-                            qualifier: Some(LinearQualifier::Borrow),
+                            qualifier: Some(
+                                LinearQualifier::Borrow | LinearQualifier::MutableBorrow
+                            ),
                             ..
                         }
                     ) {

@@ -3,7 +3,7 @@ use super::{PlacePath, PlaceProjection, ReturnProvenance, TypeChecker, TypeError
 use crate::frontend::ast::*;
 use std::collections::HashMap;
 
-enum ArgumentProvenance {
+pub(super) enum ArgumentProvenance {
     Place(PlacePath),
     Fresh,
     Unknown,
@@ -26,7 +26,17 @@ impl TypeChecker {
         matches!(
             ty,
             TypeExpr::Simple {
-                qualifier: Some(LinearQualifier::Borrow),
+                qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
+                ..
+            }
+        )
+    }
+
+    fn is_mutable_borrow_type(ty: &TypeExpr) -> bool {
+        matches!(
+            ty,
+            TypeExpr::Simple {
+                qualifier: Some(LinearQualifier::MutableBorrow),
                 ..
             }
         )
@@ -35,20 +45,19 @@ impl TypeChecker {
     fn known_return_provenance(name: &str) -> ReturnProvenance {
         match name {
             // In-place Matrix operations return the same resource as their first argument.
-            "matrix_scale" | "matrix_add" | "matrix_relu" | "matrix_set" => {
-                ReturnProvenance::FromParam(0)
-            }
+            "matrix_scale" | "matrix_add" | "matrix_sub" | "matrix_hadamard" | "matrix_relu"
+            | "matrix_set" => ReturnProvenance::FromParam(0),
             // Constructors and allocating transforms produce a distinct resource.
-            "pg_connect" | "pg_begin" | "kv_open" | "kv_begin" | "queue_open" | "mongo_connect"
-            | "tcp_connect" | "http_listen" | "sftp_connect" | "email_sandbox" | "matrix_zeros"
-            | "matrix_fill" | "matrix_identity" | "matrix_from_list" | "matrix_matmul"
-            | "matrix_transpose" => ReturnProvenance::Fresh,
+            "http_accept_req" | "pg_connect" | "pg_begin" | "kv_open" | "kv_begin"
+            | "queue_open" | "mongo_connect" | "tcp_connect" | "http_listen" | "sftp_connect"
+            | "email_sandbox" | "matrix_zeros" | "matrix_fill" | "matrix_identity"
+            | "matrix_from_list" | "matrix_matmul" | "matrix_transpose" => ReturnProvenance::Fresh,
             "matrix_sum" | "matrix_dot" => ReturnProvenance::Value,
             _ => ReturnProvenance::Unknown,
         }
     }
 
-    fn argument_provenance(
+    pub(super) fn argument_provenance(
         &self,
         expr: &Expr,
         expected: &TypeExpr,
@@ -61,7 +70,10 @@ impl TypeChecker {
                 return ArgumentProvenance::Consumed;
             }
             return match root_binding {
-                Some(binding) if self.identity_class(&binding.ty).may_alias() => {
+                Some(binding)
+                    if Self::is_mutable_borrow_type(expected)
+                        || self.identity_class(&binding.ty).may_alias() =>
+                {
                     ArgumentProvenance::Place(path)
                 }
                 _ => ArgumentProvenance::None,
@@ -209,13 +221,36 @@ impl TypeChecker {
         let mut places = Vec::with_capacity(arguments.len());
         for (argument, expected) in arguments.iter().zip(expected_types) {
             let argument = *argument;
-            let mode = if Self::is_borrow_type(expected) {
+            let mode = if Self::is_mutable_borrow_type(expected) {
+                3_u8 // exclusive mutable loan
+            } else if Self::is_borrow_type(expected) {
                 1_u8 // shared loan
             } else if Self::is_unique_type(expected) {
                 2_u8 // ownership move
             } else {
                 0_u8
             };
+            let expected_is_loan = matches!(
+                expected,
+                TypeExpr::Simple {
+                    qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
+                    ..
+                }
+            );
+            let is_direct_borrow = matches!(
+                argument,
+                Expr::Variable(name)
+                    if env.get(name).is_some_and(|binding| Self::contains_borrow_type(&binding.ty))
+            );
+            if !expected_is_loan
+                && !is_direct_borrow
+                && self.expression_is_borrowed_identity(argument, expected, env)
+            {
+                return Err(TypeError {
+                    message: "Error de ownership: un recurso derivado de un préstamo no puede promocionarse a un argumento propietario; usa borrow/borrow mut o una operación Fresh.".into(),
+                    span: span.clone(),
+                });
+            }
             let provenance = if mode == 0 {
                 ArgumentProvenance::None
             } else {
@@ -243,11 +278,11 @@ impl TypeChecker {
                         || matches!(&places[right].0, ArgumentProvenance::Consumed);
                 if overlaps
                     && (invalidated_during_evaluation
-                        || places[left].1 == 2
-                        || places[right].1 == 2)
+                        || matches!(places[left].1, 2 | 3)
+                        || matches!(places[right].1, 2 | 3))
                 {
                     return Err(TypeError {
-                        message: "Conflicto de ownership: la misma raíz de recurso no puede moverse y prestarse, ni moverse dos veces, en una misma llamada.".into(),
+                        message: "Conflicto de ownership: un préstamo mutable o un movimiento requiere acceso exclusivo y no puede solaparse con otro préstamo o movimiento de la misma raíz.".into(),
                         span: span.clone(),
                     });
                 }
@@ -381,8 +416,20 @@ impl TypeChecker {
 
                 let first_ty =
                     self.infer_expr(&elements[0], env, fn_return_type, loop_depth, span)?;
+                if self.expression_is_borrowed_identity(&elements[0], &first_ty, env) {
+                    return Err(TypeError {
+                        message: "Error de ownership: no se puede almacenar en una colección un recurso derivado de un préstamo.".into(),
+                        span: span.clone(),
+                    });
+                }
                 for elem in &elements[1..] {
                     let elem_ty = self.infer_expr(elem, env, fn_return_type, loop_depth, span)?;
+                    if self.expression_is_borrowed_identity(elem, &elem_ty, env) {
+                        return Err(TypeError {
+                            message: "Error de ownership: no se puede almacenar en una colección un recurso derivado de un préstamo.".into(),
+                            span: span.clone(),
+                        });
+                    }
                     self.expect_type(&first_ty, &elem_ty, span)?;
                 }
 
@@ -560,6 +607,12 @@ impl TypeChecker {
                     for (arg_expr, expected_ty) in provided.iter().zip(&variant.parameters) {
                         let arg_ty =
                             self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
+                        if self.expression_is_borrowed_identity(arg_expr, &arg_ty, env) {
+                            return Err(TypeError {
+                                message: "Error de ownership: no se puede almacenar en un ADT un recurso derivado de un préstamo.".into(),
+                                span: span.clone(),
+                            });
+                        }
                         Self::unify_generic_type(expected_ty, &arg_ty, &gparams, &mut subst);
                         let resolved_exp = Self::substitute_type(expected_ty, &subst);
                         self.expect_type(&resolved_exp, &arg_ty, span)?;
@@ -827,6 +880,12 @@ impl TypeChecker {
 
                     let actual_field_type =
                         self.infer_expr(field_expr, env, fn_return_type, loop_depth, span)?;
+                    if self.expression_is_borrowed_identity(field_expr, &actual_field_type, env) {
+                        return Err(TypeError {
+                            message: "Error de ownership: no se puede almacenar en un struct un recurso derivado de un préstamo.".into(),
+                            span: span.clone(),
+                        });
+                    }
                     Self::unify_generic_type(
                         &expected_field.type_expr,
                         &actual_field_type,

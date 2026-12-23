@@ -324,7 +324,7 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
     PrimitiveDocMeta {
         name: "send",
         param_names: &["canal", "mensaje"],
-        summary: "Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).",
+        summary: "Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow` y `borrow mut`).",
         example: "fn demo_send(ch: Channel[String]) {\n    send(ch, \"listo\")\n}",
     },
     PrimitiveDocMeta {

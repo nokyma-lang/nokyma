@@ -131,7 +131,11 @@ impl Parser {
         let qualifier = if self.match_token(Token::KwUnique) {
             Some(LinearQualifier::Unique)
         } else if self.match_token(Token::KwBorrow) {
-            Some(LinearQualifier::Borrow)
+            if self.match_token(Token::KwMut) {
+                Some(LinearQualifier::MutableBorrow)
+            } else {
+                Some(LinearQualifier::Borrow)
+            }
         } else {
             None
         };
@@ -384,7 +388,11 @@ impl Parser {
         let qualifier = if self.match_token(Token::KwUnique) {
             Some(LinearQualifier::Unique)
         } else if self.match_token(Token::KwBorrow) {
-            Some(LinearQualifier::Borrow)
+            if self.match_token(Token::KwMut) {
+                Some(LinearQualifier::MutableBorrow)
+            } else {
+                Some(LinearQualifier::Borrow)
+            }
         } else {
             None
         };

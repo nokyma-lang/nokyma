@@ -44,6 +44,7 @@ pub enum IrType {
     Named(String),
     Unique(Box<IrType>),
     Borrow(Box<IrType>),
+    BorrowMut(Box<IrType>),
     Unit,
 }
 

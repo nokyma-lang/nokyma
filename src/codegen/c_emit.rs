@@ -156,7 +156,9 @@ fn resolve_scalar_type(ty: &IrType, aliases: &HashMap<String, IrType>) -> Option
                 .get(other)
                 .and_then(|base| resolve_scalar_type(base, aliases)),
         },
-        IrType::Unique(inner) | IrType::Borrow(inner) => resolve_scalar_type(inner, aliases),
+        IrType::Unique(inner) | IrType::Borrow(inner) | IrType::BorrowMut(inner) => {
+            resolve_scalar_type(inner, aliases)
+        }
         IrType::Unit => None,
     }
 }

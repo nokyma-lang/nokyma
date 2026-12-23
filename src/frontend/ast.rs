@@ -84,6 +84,7 @@ pub struct TypeDecl {
 pub enum LinearQualifier {
     Unique,
     Borrow,
+    MutableBorrow,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
