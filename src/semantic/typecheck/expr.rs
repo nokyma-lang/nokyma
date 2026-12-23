@@ -3,6 +3,13 @@ use super::{PlacePath, PlaceProjection, TypeChecker, TypeError, VarBinding};
 use crate::frontend::ast::*;
 use std::collections::HashMap;
 
+enum ArgumentProvenance {
+    Place(PlacePath),
+    Fresh,
+    Unknown,
+    None,
+}
+
 impl TypeChecker {
     fn is_borrow_type(ty: &TypeExpr) -> bool {
         matches!(
@@ -36,28 +43,61 @@ impl TypeChecker {
             } else {
                 0_u8
             };
-            let place = if mode == 0 {
-                None
+            let provenance = if mode == 0
+                || !self.identity_class(expected).may_alias()
+            {
+                ArgumentProvenance::None
+            } else if let Some(path) = self.place_path(argument, env) {
+                let root_ty = env
+                    .values()
+                    .find(|binding| binding.id == path.root)
+                    .map(|binding| binding.ty.clone());
+                if root_ty.is_some_and(|ty| self.identity_class(&ty).may_alias()) {
+                    ArgumentProvenance::Place(path)
+                } else {
+                    ArgumentProvenance::None
+                }
             } else {
-                self.place_path(argument, env).and_then(|path| {
-                    let root_ty = env.values().find(|binding| binding.id == path.root)?.ty.clone();
-                    self.identity_class(&root_ty).may_alias().then_some(path)
-                })
+                match argument {
+                    Expr::Call { callee, .. }
+                        if matches!(
+                            &**callee,
+                            Expr::Variable(name)
+                                if matches!(
+                                    name.as_str(),
+                                    "pg_begin"
+                                        | "kv_begin"
+                                        | "queue_open"
+                                        | "mongo_open"
+                                        | "tcp_connect"
+                                        | "http_listen"
+                                        | "matrix_new"
+                                        | "matrix_zeros"
+                                )
+                        ) =>
+                    {
+                        ArgumentProvenance::Fresh
+                    }
+                    Expr::Path { args: None, .. } => ArgumentProvenance::Fresh,
+                    Expr::Literal(_) => ArgumentProvenance::None,
+                    _ => ArgumentProvenance::Unknown,
+                }
             };
-            places.push((place, mode));
+            places.push((provenance, mode));
         }
 
         for left in 0..places.len() {
-            let Some(left_place) = &places[left].0 else {
-                continue;
-            };
             for right in (left + 1)..places.len() {
-                let Some(right_place) = &places[right].0 else {
-                    continue;
+                let overlaps = match (&places[left].0, &places[right].0) {
+                    (ArgumentProvenance::Place(a), ArgumentProvenance::Place(b)) => {
+                        a.overlaps(b)
+                    }
+                    (ArgumentProvenance::Unknown, ArgumentProvenance::Place(_))
+                    | (ArgumentProvenance::Place(_), ArgumentProvenance::Unknown)
+                    | (ArgumentProvenance::Unknown, ArgumentProvenance::Unknown) => true,
+                    _ => false,
                 };
-                if left_place.overlaps(right_place)
-                    && (places[left].1 == 2 || places[right].1 == 2)
-                {
+                if overlaps && (places[left].1 == 2 || places[right].1 == 2) {
                     return Err(TypeError {
                         message: "Conflicto de ownership: la misma raíz de recurso no puede moverse y prestarse, ni moverse dos veces, en una misma llamada.".into(),
                         span: span.clone(),
