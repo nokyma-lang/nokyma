@@ -28,6 +28,12 @@ impl TypeChecker {
                     } else {
                         inferred_type
                     };
+                    if Self::contains_borrow_type(&bound_type) {
+                        return Err(TypeError {
+                            message: "Error de ownership: un préstamo ('borrow' o 'borrow mut') no puede materializarse en una variable local; pásalo directamente como argumento de una llamada para mantenerlo call-scoped.".into(),
+                            span: stmt.span.clone(),
+                        });
+                    }
                     if name == "_" {
                         if Self::is_unique_type(&bound_type) {
                             return Err(TypeError {

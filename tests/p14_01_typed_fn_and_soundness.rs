@@ -571,3 +571,30 @@ fn main() -> Int { return inspect(5) }
         "unexpected Rust emitter error: {rust_error}"
     );
 }
+
+#[test]
+fn p14_01_borrows_cannot_be_materialized_as_local_values() {
+    let mutable = r#"
+fn bad(borrow mut matrix: Matrix) {
+    let alias = matrix
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(mutable).expect_err("mutable loans cannot be duplicated into local bindings");
+    assert!(
+        err.contains("borrow") || err.contains("ownership"),
+        "unexpected error: {err}"
+    );
+
+    let shared = r#"
+fn bad(borrow matrix: Matrix) {
+    let alias = matrix
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(shared).expect_err("shared loans remain call-scoped and cannot be stored locally");
+    assert!(
+        err.contains("borrow") || err.contains("ownership"),
+        "unexpected error: {err}"
+    );
+}
