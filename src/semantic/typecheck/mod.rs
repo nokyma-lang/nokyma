@@ -1178,11 +1178,10 @@ fn bad(unique holder: Holder) {
     borrow_move(holder.left, holder.right)
 }
 "#;
-        let ast = crate::frontend::parser::Parser::new(
-            crate::frontend::lexer::tokenize(source).unwrap(),
-        )
-        .parse_program()
-        .unwrap();
+        let ast =
+            crate::frontend::parser::Parser::new(crate::frontend::lexer::tokenize(source).unwrap())
+                .parse_program()
+                .unwrap();
         let error = TypeChecker::new()
             .check_program(&ast)
             .expect_err("distinct fields of one resource root overlap in v1");
@@ -1518,12 +1517,7 @@ fn conflict(unique matrix: Matrix) {
         };
         assert!(
             checker
-                .consume_expr_if_unique_typed(
-                    &borrowed_field,
-                    &unique_matrix,
-                    &mut env,
-                    &(0..0),
-                )
+                .consume_expr_if_unique_typed(&borrowed_field, &unique_matrix, &mut env, &(0..0),)
                 .is_err()
         );
     }
