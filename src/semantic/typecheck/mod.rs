@@ -111,7 +111,7 @@ impl TypeChecker {
     /// Classifies storage identity independently from opacity and representation.
     /// Unknown external types stay conservative; user ADTs inherit their payload identity.
     pub(super) fn identity_class(&self, ty: &TypeExpr) -> IdentityClass {
-        fn combine(classes: impl IntoIterator<Item = IdentityClass>) -> IdentityClass {
+        fn combine(classes: Vec<IdentityClass>) -> IdentityClass {
             let mut result = IdentityClass::Value;
             for class in classes {
                 match class {
@@ -131,14 +131,27 @@ impl TypeChecker {
         ) -> IdentityClass {
             match ty {
                 TypeExpr::Channel(_) | TypeExpr::Fn { .. } => IdentityClass::IdentityBearing,
-                TypeExpr::Sum(variants) => combine(variants.iter().flat_map(|variant| {
-                    variant.parameters.iter().map(|payload| {
-                        classify(checker, payload, substitutions, visiting)
-                    })
-                })),
-                TypeExpr::Product(fields) => combine(fields.iter().map(|field| {
-                    classify(checker, &field.type_expr, substitutions, visiting)
-                })),
+                TypeExpr::Sum(variants) => {
+                    let mut classes = Vec::new();
+                    for variant in variants {
+                        for payload in &variant.parameters {
+                            classes.push(classify(checker, payload, substitutions, visiting));
+                        }
+                    }
+                    combine(classes)
+                }
+                TypeExpr::Product(fields) => {
+                    let mut classes = Vec::new();
+                    for field in fields {
+                        classes.push(classify(
+                            checker,
+                            &field.type_expr,
+                            substitutions,
+                            visiting,
+                        ));
+                    }
+                    combine(classes)
+                }
                 TypeExpr::Simple { name, generics, .. } => {
                     if let Some(actual) = substitutions.get(name) {
                         return classify(checker, actual, substitutions, visiting);
@@ -158,16 +171,17 @@ impl TypeChecker {
                         for (generic, actual) in generic_names.iter().zip(generics) {
                             nested_substitutions.insert(generic.clone(), actual.clone());
                         }
-                        let result = combine(fields.iter().map(|field| {
-                            classify(
+                        let mut classes = Vec::new();
+                        for field in fields {
+                            classes.push(classify(
                                 checker,
                                 &field.type_expr,
                                 &nested_substitutions,
                                 visiting,
-                            )
-                        }));
+                            ));
+                        }
                         visiting.remove(name);
-                        return result;
+                        return combine(classes);
                     }
 
                     if let Some(variants) = checker.enums.get(name) {
@@ -183,27 +197,30 @@ impl TypeChecker {
                         for (generic, actual) in generic_names.iter().zip(generics) {
                             nested_substitutions.insert(generic.clone(), actual.clone());
                         }
-                        let result = combine(variants.iter().flat_map(|variant| {
-                            variant.parameters.iter().map(|payload| {
-                                classify(
+                        let mut classes = Vec::new();
+                        for variant in variants {
+                            for payload in &variant.parameters {
+                                classes.push(classify(
                                     checker,
                                     payload,
                                     &nested_substitutions,
                                     visiting,
-                                )
-                            })
-                        }));
+                                ));
+                            }
+                        }
                         visiting.remove(name);
-                        return result;
+                        return combine(classes);
                     }
 
                     if matches!(
                         name.as_str(),
                         "Int" | "Float" | "Bool" | "String" | "Unit" | "Money" | "JsonDoc"
                     ) {
-                        return combine(generics.iter().map(|arg| {
-                            classify(checker, arg, substitutions, visiting)
-                        }));
+                        let mut classes = Vec::new();
+                        for arg in generics {
+                            classes.push(classify(checker, arg, substitutions, visiting));
+                        }
+                        return combine(classes);
                     }
 
                     if matches!(
@@ -233,9 +250,11 @@ impl TypeChecker {
                     }
 
                     if matches!(name.as_str(), "List" | "Map") {
-                        return combine(generics.iter().map(|arg| {
-                            classify(checker, arg, substitutions, visiting)
-                        }));
+                        let mut classes = Vec::new();
+                        for arg in generics {
+                            classes.push(classify(checker, arg, substitutions, visiting));
+                        }
+                        return combine(classes);
                     }
 
                     IdentityClass::Unknown
