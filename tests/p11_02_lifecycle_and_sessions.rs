@@ -21,8 +21,8 @@ struct AppContext {
 fn handle_admin_action(app: AppContext, ctx: RequestContext, bearer: String) -> String {
     let auth_res = auth_verify_hs256(app.jwt_secret, bearer, app.clk)
     return match auth_res {
-        AuthResult::AuthErr(code) => auth_error_json_i18n(401, code, ctx.lang),
-        AuthResult::AuthOk(p) => {
+        Result::Err(code) => auth_error_json_i18n(401, code, ctx.lang),
+        Result::Ok(p) => {
             if not auth_has_role(p, "ADMIN") {
                 return auth_error_json_i18n(403, "FORBIDDEN", ctx.lang)
             }

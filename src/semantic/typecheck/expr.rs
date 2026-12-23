@@ -561,11 +561,26 @@ impl TypeChecker {
                     .find(|v| v.name == output_protocol.error_variant)
                     .expect("resolved return error variant");
 
-                let input_error_ty =
-                    Self::substitute_type(&input_error.parameters[0], &inner_subst);
-                let output_error_ty =
-                    Self::substitute_type(&output_error.parameters[0], &ret_subst);
-                self.expect_type(&output_error_ty, &input_error_ty, span)?;
+                if input_protocol.error_has_payload != output_protocol.error_has_payload {
+                    return Err(TypeError {
+                        message: format!(
+                            "Operator '?' cannot propagate '{}' (error variant '{}') inside a function returning '{}' (error variant '{}')",
+                            enum_name,
+                            input_protocol.error_variant,
+                            ret_enum,
+                            output_protocol.error_variant
+                        ),
+                        span: span.clone(),
+                    });
+                }
+
+                if input_protocol.error_has_payload {
+                    let input_error_ty =
+                        Self::substitute_type(&input_error.parameters[0], &inner_subst);
+                    let output_error_ty =
+                        Self::substitute_type(&output_error.parameters[0], &ret_subst);
+                    self.expect_type(&output_error_ty, &input_error_ty, span)?;
+                }
 
                 Ok(Self::substitute_type(
                     &input_success.parameters[0],

@@ -16,6 +16,7 @@ pub(crate) fn pattern_matches(pattern: &IrPattern, value: &Value) -> bool {
         IrPattern::Variant {
             variant,
             subpatterns,
+            ..
         } => match value {
             Value::Enum {
                 variant: value_variant,
@@ -64,6 +65,7 @@ mod tests {
     #[test]
     fn variant_pattern_binds_payload_by_move_without_cloning() {
         let pattern = IrPattern::Variant {
+            enum_name: Some("Option".into()),
             variant: "Some".into(),
             subpatterns: vec![IrPattern::Variable("payload".into())],
         };
@@ -84,6 +86,7 @@ mod tests {
     #[test]
     fn variant_mismatch_does_not_claim_payload() {
         let pattern = IrPattern::Variant {
+            enum_name: Some("Option".into()),
             variant: "None".into(),
             subpatterns: Vec::new(),
         };

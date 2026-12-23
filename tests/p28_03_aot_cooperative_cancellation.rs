@@ -323,6 +323,7 @@ fn aot_negative_cancelable_timeout_returns_result_error() {
                     arms: vec![
                         IrMatchArm {
                             pattern: IrPattern::Variant {
+                                enum_name: Some("ChannelRecvOutcome".into()),
                                 variant: "Ok".into(),
                                 subpatterns: vec![IrPattern::Wildcard],
                             },
@@ -335,6 +336,7 @@ fn aot_negative_cancelable_timeout_returns_result_error() {
                         },
                         IrMatchArm {
                             pattern: IrPattern::Variant {
+                                enum_name: Some("ChannelRecvOutcome".into()),
                                 variant: "Err".into(),
                                 subpatterns: vec![IrPattern::Variable("message".into())],
                             },

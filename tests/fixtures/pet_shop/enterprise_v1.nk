@@ -22,11 +22,11 @@ fn validate_pet_payload_i18n(pet_id: String, name: String, owner_email: String, 
 fn authorize_admin_request(clock: ClockCap, token: String, jwt_secret: String, accept_lang: String, trace_id: String) -> String {
     let ctx = req_ctx_new(trace_id, accept_lang, "POST", "/v1/pets")
     match auth_verify_hs256(jwt_secret, token, clock) {
-        AuthResult::AuthErr(code) => {
+        Result::Err(code) => {
             let _ = req_log(ctx, "warn", "petshop.auth.rejected", map_new())
             return auth_error_json_i18n(401, code, ctx.lang)
         },
-        AuthResult::AuthOk(principal) => {
+        Result::Ok(principal) => {
             let authed_ctx = req_ctx_with_principal(ctx, principal.sub, principal.roles)
             if not auth_has_role(principal, "admin") {
                 let _ = req_log(authed_ctx, "warn", "petshop.rbac.denied", map_new())

@@ -1342,6 +1342,7 @@ impl<'a> GeneralEmitter<'a> {
             IrPattern::Variant {
                 variant,
                 subpatterns,
+                ..
             } => {
                 let mut conds = vec![format!(
                     "({s}.tag == NK_ENUM && {s}.u.en->argc == {n} && strcmp({s}.u.en->variant, {v}) == 0)",
