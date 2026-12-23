@@ -54,7 +54,7 @@ impl TypeChecker {
             return Ok(());
         };
         let borrowed_root = matches!(
-            binding.ty,
+            &binding.ty,
             TypeExpr::Simple {
                 qualifier: Some(LinearQualifier::Borrow),
                 ..
