@@ -597,6 +597,200 @@ impl ModuleManifest {
         self.render_json(true)
     }
 
+    /// Compact index listing only symbol names and capability profile to minimize agent Context Overhead.
+    pub fn to_index_json(&self) -> String {
+        let caps = join_json_strs(&self.capabilities_required);
+        let minted = join_json_strs(&self.capabilities_minted);
+        let type_names: Vec<String> = self.types.iter().map(|t| t.name.clone()).collect();
+        let iface_names: Vec<String> = self.interfaces.iter().map(|i| i.name.clone()).collect();
+        let fn_names: Vec<String> = self.functions.iter().map(|f| f.name.clone()).collect();
+        let impls_json: Vec<String> = self
+            .implementations
+            .iter()
+            .map(|imp| {
+                let iname = match &imp.interface_name {
+                    Some(s) => escape_json_str(s),
+                    None => "null".into(),
+                };
+                format!(
+                    "{{\"interface\":{},\"target_type\":{}}}",
+                    iname,
+                    escape_json_str(&imp.target_type)
+                )
+            })
+            .collect();
+
+        format!(
+            "{{\"capabilities_minted\":[{}],\"capabilities_required\":[{}],\"file\":{},\"functions\":[{}],\"implementations\":[{}],\"interfaces\":[{}],\"mode\":\"index\",\"pure_computation\":{},\"types\":[{}]}}",
+            minted,
+            caps,
+            escape_json_str(&self.file),
+            join_json_strs(&fn_names),
+            impls_json.join(","),
+            join_json_strs(&iface_names),
+            self.pure_computation,
+            join_json_strs(&type_names)
+        )
+    }
+
+    /// Compact index in plain text.
+    pub fn to_index_text(&self) -> String {
+        let mut out = format!("# Index: {}\n", self.file);
+        out.push_str(&format!(
+            "profile: {} (required=[{}], minted=[{}])\n",
+            if self.pure_computation {
+                "PURE_COMPUTATION"
+            } else {
+                "CAPABILITY_GATED"
+            },
+            self.capabilities_required.join(", "),
+            self.capabilities_minted.join(", ")
+        ));
+        if !self.types.is_empty() {
+            let names: Vec<&str> = self.types.iter().map(|t| t.name.as_str()).collect();
+            out.push_str(&format!("types: {}\n", names.join(", ")));
+        }
+        if !self.interfaces.is_empty() {
+            let names: Vec<&str> = self.interfaces.iter().map(|i| i.name.as_str()).collect();
+            out.push_str(&format!("interfaces: {}\n", names.join(", ")));
+        }
+        if !self.functions.is_empty() {
+            let names: Vec<&str> = self.functions.iter().map(|f| f.name.as_str()).collect();
+            out.push_str(&format!("functions: {}\n", names.join(", ")));
+        }
+        out
+    }
+
+    /// Returns only refined types and functions with `requires`/`ensures` contracts or capability usage.
+    pub fn to_contracts_json(&self) -> String {
+        let caps = join_json_strs(&self.capabilities_required);
+        let minted = join_json_strs(&self.capabilities_minted);
+        let refined_types: Vec<String> = self
+            .types
+            .iter()
+            .filter(|t| t.refinement.is_some())
+            .map(|t| {
+                let ref_j = match &t.refinement {
+                    Some(r) => escape_json_str(r),
+                    None => "null".into(),
+                };
+                format!(
+                    "{{\"detail\":{},\"kind\":{},\"name\":{},\"refinement\":{}}}",
+                    escape_json_str(&t.detail),
+                    escape_json_str(&t.kind),
+                    escape_json_str(&t.name),
+                    ref_j
+                )
+            })
+            .collect();
+        let contract_fns: Vec<String> = self
+            .functions
+            .iter()
+            .filter(|f| {
+                !f.requires.is_empty() || !f.ensures.is_empty() || !f.capabilities.is_empty()
+            })
+            .map(|f| fn_summary_to_json(f, false))
+            .collect();
+
+        format!(
+            "{{\"capabilities_minted\":[{}],\"capabilities_required\":[{}],\"file\":{},\"functions\":[{}],\"mode\":\"contracts\",\"pure_computation\":{},\"types\":[{}]}}",
+            minted,
+            caps,
+            escape_json_str(&self.file),
+            contract_fns.join(","),
+            self.pure_computation,
+            refined_types.join(",")
+        )
+    }
+
+    /// Incremental symbol lookup: exact name match first, then case-insensitive substring fallback.
+    pub fn query_symbol_json(&self, symbol: &str, with_docs: bool) -> String {
+        let q = symbol.trim();
+        let ql = q.to_ascii_lowercase();
+
+        let exact_fns: Vec<&FunctionSummary> =
+            self.functions.iter().filter(|f| f.name == q).collect();
+        let exact_types: Vec<&TypeSummary> = self.types.iter().filter(|t| t.name == q).collect();
+        let exact_ifaces: Vec<&InterfaceSummary> =
+            self.interfaces.iter().filter(|i| i.name == q).collect();
+        let exact_impls: Vec<&ImplSummary> = self
+            .implementations
+            .iter()
+            .filter(|imp| imp.target_type == q || imp.interface_name.as_deref() == Some(q))
+            .collect();
+
+        let has_exact = !exact_fns.is_empty()
+            || !exact_types.is_empty()
+            || !exact_ifaces.is_empty()
+            || !exact_impls.is_empty();
+
+        let fns: Vec<String> = if has_exact {
+            exact_fns
+                .into_iter()
+                .map(|f| fn_summary_to_json(f, with_docs))
+                .collect()
+        } else {
+            self.functions
+                .iter()
+                .filter(|f| f.name.to_ascii_lowercase().contains(&ql))
+                .map(|f| fn_summary_to_json(f, with_docs))
+                .collect()
+        };
+
+        let types: Vec<String> = if has_exact {
+            exact_types
+                .into_iter()
+                .map(|t| type_summary_to_json(t, with_docs))
+                .collect()
+        } else {
+            self.types
+                .iter()
+                .filter(|t| t.name.to_ascii_lowercase().contains(&ql))
+                .map(|t| type_summary_to_json(t, with_docs))
+                .collect()
+        };
+
+        let ifaces: Vec<String> = if has_exact {
+            exact_ifaces
+                .into_iter()
+                .map(|i| iface_summary_to_json(i, with_docs))
+                .collect()
+        } else {
+            self.interfaces
+                .iter()
+                .filter(|i| i.name.to_ascii_lowercase().contains(&ql))
+                .map(|i| iface_summary_to_json(i, with_docs))
+                .collect()
+        };
+
+        let impls: Vec<String> = if has_exact {
+            exact_impls.into_iter().map(impl_summary_to_json).collect()
+        } else {
+            self.implementations
+                .iter()
+                .filter(|imp| {
+                    imp.target_type.to_ascii_lowercase().contains(&ql)
+                        || imp
+                            .interface_name
+                            .as_deref()
+                            .map(|n| n.to_ascii_lowercase().contains(&ql))
+                            .unwrap_or(false)
+                })
+                .map(impl_summary_to_json)
+                .collect()
+        };
+
+        format!(
+            "{{\"ok\":true,\"file\":{},\"mode\":\"symbol\",\"query\":{},\"matches\":{{\"functions\":[{}],\"implementations\":[{}],\"interfaces\":[{}],\"types\":[{}]}}}}",
+            escape_json_str(&self.file),
+            escape_json_str(q),
+            fns.join(","),
+            impls.join(","),
+            ifaces.join(","),
+            types.join(",")
+        )
+    }
+
     fn render_json(&self, include_docs: bool) -> String {
         let caps = join_json_strs(&self.capabilities_required);
         let minted = join_json_strs(&self.capabilities_minted);
@@ -701,6 +895,58 @@ fn fn_summary_to_json(f: &FunctionSummary, include_docs: bool) -> String {
         join_json_strs(&f.params),
         join_json_strs(&f.requires),
         escape_json_str(&f.return_type)
+    )
+}
+
+fn type_summary_to_json(t: &TypeSummary, include_docs: bool) -> String {
+    let ref_j = match &t.refinement {
+        Some(r) => escape_json_str(r),
+        None => "null".into(),
+    };
+    let docs_field = if include_docs {
+        format!(",\"docs\":[{}]", join_json_strs(&t.docs))
+    } else {
+        String::new()
+    };
+    format!(
+        "{{\"detail\":{}{},\"kind\":{},\"name\":{},\"refinement\":{}}}",
+        escape_json_str(&t.detail),
+        docs_field,
+        escape_json_str(&t.kind),
+        escape_json_str(&t.name),
+        ref_j
+    )
+}
+
+fn iface_summary_to_json(i: &InterfaceSummary, include_docs: bool) -> String {
+    let ms: Vec<String> = i
+        .methods
+        .iter()
+        .map(|m| fn_summary_to_json(m, include_docs))
+        .collect();
+    let docs_field = if include_docs {
+        format!("\"docs\":[{}],", join_json_strs(&i.docs))
+    } else {
+        String::new()
+    };
+    format!(
+        "{{{}\"methods\":[{}],\"name\":{}}}",
+        docs_field,
+        ms.join(","),
+        escape_json_str(&i.name)
+    )
+}
+
+fn impl_summary_to_json(imp: &ImplSummary) -> String {
+    let iname = match &imp.interface_name {
+        Some(s) => escape_json_str(s),
+        None => "null".into(),
+    };
+    format!(
+        "{{\"interface\":{},\"methods\":[{}],\"target_type\":{}}}",
+        iname,
+        join_json_strs(&imp.methods),
+        escape_json_str(&imp.target_type)
     )
 }
 

@@ -1013,6 +1013,9 @@ fn main() {
 
     let mut json_mode = false;
     let mut with_docs = false;
+    let mut inspect_index = false;
+    let mut inspect_contracts = false;
+    let mut inspect_symbol: Option<String> = None;
     let mut use_ir_vm = false;
     let mut profile_mode = false;
     let mut emit_c_only = false;
@@ -1026,6 +1029,16 @@ fn main() {
         match args[i].as_str() {
             "--json" => json_mode = true,
             "--with-docs" => with_docs = true,
+            "--index" => inspect_index = true,
+            "--contracts" => inspect_contracts = true,
+            "--symbol" => {
+                i += 1;
+                let sym = args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("❌ '--symbol' requires a symbol name.");
+                    process::exit(1);
+                });
+                inspect_symbol = Some(sym);
+            }
             "--ir" => use_ir_vm = true,
             "--profile" => profile_mode = true,
             "--native" => {}
@@ -1150,11 +1163,23 @@ fn main() {
 
     if command == "inspect" {
         let manifest = mcp::inspect_program(&filename, &ast);
-        match (json_mode, with_docs) {
-            (true, false) => println!("{}", manifest.to_json()),
-            (true, true) => println!("{}", manifest.to_json_with_docs()),
-            (false, false) => print!("{}", manifest.to_compact_text()),
-            (false, true) => print!("{}", manifest.to_compact_text_with_docs()),
+        if let Some(ref sym) = inspect_symbol {
+            println!("{}", manifest.query_symbol_json(sym, with_docs));
+        } else if inspect_index {
+            if json_mode {
+                println!("{}", manifest.to_index_json());
+            } else {
+                print!("{}", manifest.to_index_text());
+            }
+        } else if inspect_contracts {
+            println!("{}", manifest.to_contracts_json());
+        } else {
+            match (json_mode, with_docs) {
+                (true, false) => println!("{}", manifest.to_json()),
+                (true, true) => println!("{}", manifest.to_json_with_docs()),
+                (false, false) => print!("{}", manifest.to_compact_text()),
+                (false, true) => print!("{}", manifest.to_compact_text_with_docs()),
+            }
         }
         return;
     }

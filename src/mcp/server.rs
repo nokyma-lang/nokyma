@@ -164,7 +164,33 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
         "nokyma_inspect" => match load_and_check(&args, lang) {
             Ok((label, prog)) => {
                 let manifest = inspect_program(&label, &prog);
-                (false, manifest.to_json())
+                let with_docs = matches!(args.get("with_docs"), Some(JsonVal::Bool(true)));
+                let mode = match args.get("mode") {
+                    Some(JsonVal::Str(m)) => m.as_str(),
+                    _ if args.contains_key("symbol") => "symbol",
+                    _ => "full",
+                };
+                match mode {
+                    "index" => (false, manifest.to_index_json()),
+                    "contracts" => (false, manifest.to_contracts_json()),
+                    "symbol" => match args.get("symbol") {
+                        Some(JsonVal::Str(sym)) if !sym.trim().is_empty() => {
+                            (false, manifest.query_symbol_json(sym, with_docs))
+                        }
+                        _ => (
+                            true,
+                            "{\"ok\":false,\"phase\":\"mcp\",\"message\":\"mode='symbol' requires a non-empty 'symbol' argument\"}".into(),
+                        ),
+                    },
+                    _ => {
+                        let out = if with_docs {
+                            manifest.to_json_with_docs()
+                        } else {
+                            manifest.to_json()
+                        };
+                        (false, out)
+                    }
+                }
             }
             Err(diag_json) => (true, diag_json),
         },
@@ -611,8 +637,8 @@ fn tools_list_json() -> &'static str {
         "{\"description\":\"Statically validates Nokyma (.nk) modules, interfaces, refined types, Perceus linearity, and Share-Nothing concurrency with localized NKxxxx diagnostics. Inline source resolves std/* imports.\",",
         "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_check\"},",
-        "{\"description\":\"Extracts the AI-First Manifest (interfaces, requires/ensures contracts, refined types, and required capabilities) without bodies or comments.\",",
-        "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "{\"description\":\"Extracts the AI-First Manifest (interfaces, requires/ensures contracts, refined types, and required capabilities) without bodies or comments. Supports incremental mode (full|index|contracts|symbol) to minimize Context Overhead.\",",
+        "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"mode\":{\"enum\":[\"full\",\"index\",\"contracts\",\"symbol\"],\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"},\"symbol\":{\"type\":\"string\"},\"with_docs\":{\"type\":\"boolean\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_inspect\"},",
         "{\"description\":\"Compiles and runs a 0-argument fn main() on BytecodeVm with mandatory safety quotas (max_steps, max_alloc), capturing stdout and returning the result and Perceus metrics.\",",
         "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"max_alloc\":{\"type\":\"integer\"},\"max_steps\":{\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
