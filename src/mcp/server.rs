@@ -1,16 +1,20 @@
 use super::introspect::inspect_program;
 use crate::diagnostics::Diagnostic;
 use crate::frontend::ast::Program;
-use crate::frontend::{lexer, loader, parser};
+use crate::frontend::loader;
 use crate::ir::{lower, perceus};
 use crate::runtime::bytecode::{BytecodeCompiler, BytecodeVm, disassemble};
-use crate::runtime::vm::{Value, VmLimits};
+use crate::runtime::vm::VmLimits;
 use crate::semantic::typecheck::TypeChecker;
-use crate::stdlib::core::format_value;
+use crate::stdlib::core::{begin_stdout_capture, finish_stdout_capture, format_value};
+use crate::stdlib::docs_catalog::lookup_primitive_doc;
+use crate::stdlib::fixed_signatures;
 use crate::stdlib::json::{JsonVal, escape_json_str, parse_json_str};
+use crate::test_runner::{run_tests_from_source, run_tests_with_limits};
 use std::collections::BTreeMap;
+use std::fs;
 use std::io::{self, BufRead, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const DEFAULT_MCP_MAX_STEPS: u64 = 100_000;
 const DEFAULT_MCP_MAX_ALLOC: usize = 65_536;
@@ -207,6 +211,9 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
             }
         },
         "nokyma_run" => execute_sandboxed(&args, lang),
+        "nokyma_test" => handle_nokyma_test(&args),
+        "nokyma_fmt" => handle_nokyma_fmt(&args),
+        "nokyma_stdlib" => handle_nokyma_stdlib(&args),
         unknown => {
             return jsonrpc_error(
                 id_json,
@@ -255,17 +262,14 @@ fn load_and_check(
 
     if let Some(JsonVal::Str(source)) = args.get("source") {
         let label = "<inline.nk>".to_string();
-        let tokens = lexer::tokenize(source).map_err(|(msg, sp)| {
-            localized_diag_json("lex", &label, msg, lang, Some(source), Some(&sp))
-        })?;
-        let prog = parser::Parser::new(tokens).parse_program().map_err(|err| {
+        let prog = loader::load_program_from_source(source, &label).map_err(|err| {
             localized_diag_json(
-                "parse",
-                &label,
+                err.phase,
+                &err.file.display().to_string(),
                 err.message,
                 lang,
-                Some(source),
-                Some(&err.span),
+                err.source.as_deref(),
+                err.span.as_ref(),
             )
         })?;
         let mut checker = TypeChecker::new();
@@ -292,12 +296,7 @@ fn load_and_check(
     .to_json())
 }
 
-fn execute_sandboxed(args: &BTreeMap<String, JsonVal>, lang: crate::i18n::Lang) -> (bool, String) {
-    let (_label, prog) = match load_and_check(args, lang) {
-        Ok(pair) => pair,
-        Err(diag_json) => return (true, diag_json),
-    };
-
+fn parse_vm_limits(args: &BTreeMap<String, JsonVal>) -> VmLimits {
     let max_steps = match args.get("max_steps") {
         Some(JsonVal::Num(n)) if *n > 0.0 => *n as u64,
         _ => DEFAULT_MCP_MAX_STEPS,
@@ -306,6 +305,204 @@ fn execute_sandboxed(args: &BTreeMap<String, JsonVal>, lang: crate::i18n::Lang) 
         Some(JsonVal::Num(n)) if *n > 0.0 => *n as usize,
         _ => DEFAULT_MCP_MAX_ALLOC,
     };
+    VmLimits {
+        max_steps: Some(max_steps),
+        max_collection_items: Some(max_alloc),
+    }
+}
+
+fn handle_nokyma_test(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
+    let filter = match args.get("filter") {
+        Some(JsonVal::Str(s)) if !s.is_empty() => Some(s.as_str()),
+        _ => None,
+    };
+    let limits = parse_vm_limits(args);
+
+    let report_res = if let Some(JsonVal::Str(path)) = args.get("path") {
+        run_tests_with_limits(&[PathBuf::from(path)], filter, limits)
+    } else if let Some(JsonVal::Str(source)) = args.get("source") {
+        run_tests_from_source(source, "<inline.nk>", filter, limits)
+    } else {
+        return (
+            true,
+            Diagnostic::error(
+                "mcp",
+                "<none>",
+                "Provide either 'path' or 'source'".into(),
+                None,
+                None,
+            )
+            .to_json(),
+        );
+    };
+
+    match report_res {
+        Ok(report) => (report.failed > 0, report.to_json()),
+        Err(msg) => (
+            true,
+            format!(
+                "{{\"ok\":false,\"phase\":\"test\",\"message\":{}}}",
+                escape_json_str(&msg)
+            ),
+        ),
+    }
+}
+
+fn handle_nokyma_fmt(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
+    let check_only = matches!(args.get("check"), Some(JsonVal::Bool(true)));
+    let (label, source) = if let Some(JsonVal::Str(path)) = args.get("path") {
+        match fs::read_to_string(path) {
+            Ok(s) => (path.clone(), s),
+            Err(e) => {
+                return (
+                    true,
+                    format!(
+                        "{{\"ok\":false,\"phase\":\"io\",\"file\":{},\"message\":{}}}",
+                        escape_json_str(path),
+                        escape_json_str(&format!("Could not read '{}': {}", path, e))
+                    ),
+                );
+            }
+        }
+    } else if let Some(JsonVal::Str(src)) = args.get("source") {
+        ("<inline.nk>".to_string(), src.clone())
+    } else {
+        return (
+            true,
+            Diagnostic::error(
+                "mcp",
+                "<none>",
+                "Provide either 'path' or 'source'".into(),
+                None,
+                None,
+            )
+            .to_json(),
+        );
+    };
+
+    match crate::fmt::format_source(&source) {
+        Ok(formatted) => {
+            let changed = formatted != source;
+            if check_only && changed {
+                return (
+                    true,
+                    format!(
+                        "{{\"ok\":false,\"file\":{},\"changed\":true,\"formatted\":{}}}",
+                        escape_json_str(&label),
+                        escape_json_str(&formatted)
+                    ),
+                );
+            }
+            (
+                false,
+                format!(
+                    "{{\"ok\":true,\"file\":{},\"changed\":{},\"formatted\":{}}}",
+                    escape_json_str(&label),
+                    changed,
+                    escape_json_str(&formatted)
+                ),
+            )
+        }
+        Err(msg) => (
+            true,
+            format!(
+                "{{\"ok\":false,\"phase\":\"fmt\",\"file\":{},\"message\":{}}}",
+                escape_json_str(&label),
+                escape_json_str(&msg)
+            ),
+        ),
+    }
+}
+
+fn handle_nokyma_stdlib(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
+    let query = match args.get("query") {
+        Some(JsonVal::Str(s)) => s.trim().to_ascii_lowercase(),
+        _ => String::new(),
+    };
+    let module_filter = match args.get("module") {
+        Some(JsonVal::Str(s)) => Some(s.trim().to_ascii_lowercase()),
+        _ => None,
+    };
+    let limit = match args.get("limit") {
+        Some(JsonVal::Num(n)) if *n >= 1.0 => (*n as usize).min(300),
+        _ => 25,
+    };
+
+    let mut matched_prims = Vec::new();
+    for sig in fixed_signatures() {
+        let doc = lookup_primitive_doc(sig.name);
+        let summary = doc.map(|d| d.summary).unwrap_or("");
+        if !query.is_empty() {
+            let in_name = sig.name.to_ascii_lowercase().contains(&query);
+            let in_sum = summary.to_ascii_lowercase().contains(&query);
+            if !in_name && !in_sum {
+                continue;
+            }
+        }
+        if module_filter.is_some() && query.is_empty() {
+            // When filtering specifically by a std/*.nk module, keep primitive list empty unless queried.
+            continue;
+        }
+        let param_names = doc.map(|d| d.param_names).unwrap_or(&[]);
+        let params: Vec<String> = sig
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let pname = param_names.get(i).copied().unwrap_or("arg");
+                format!("{}: {}", pname, super::introspect::format_type_expr(p))
+            })
+            .collect();
+        let signature_str = format!(
+            "fn {}({}) -> {}",
+            sig.name,
+            params.join(", "),
+            super::introspect::format_type_expr(&sig.return_type)
+        );
+        matched_prims.push(format!(
+            "{{\"name\":{},\"signature\":{},\"summary\":{}}}",
+            escape_json_str(sig.name),
+            escape_json_str(&signature_str),
+            escape_json_str(summary)
+        ));
+    }
+
+    let total_prims = matched_prims.len();
+    let returned_prims: Vec<String> = matched_prims.into_iter().take(limit).collect();
+
+    let mut std_modules_json = Vec::new();
+    for mod_path in loader::EMBEDDED_STD_MODULES {
+        if let Some(ref mf) = module_filter
+            && !mod_path.to_ascii_lowercase().contains(mf)
+        {
+            continue;
+        }
+        if !query.is_empty()
+            && module_filter.is_none()
+            && !mod_path.to_ascii_lowercase().contains(&query)
+        {
+            continue;
+        }
+        std_modules_json.push(escape_json_str(mod_path));
+    }
+
+    let payload = format!(
+        "{{\"ok\":true,\"total\":{},\"returned\":{},\"primitives\":[{}],\"std_modules\":[{}]}}",
+        total_prims,
+        returned_prims.len(),
+        returned_prims.join(","),
+        std_modules_json.join(",")
+    );
+    (false, payload)
+}
+
+fn execute_sandboxed(args: &BTreeMap<String, JsonVal>, lang: crate::i18n::Lang) -> (bool, String) {
+    let (_label, prog) = match load_and_check(args, lang) {
+        Ok(pair) => pair,
+        Err(diag_json) => return (true, diag_json),
+    };
+
+    let limits = parse_vm_limits(args);
 
     let mut lowerer = lower::LoweringContext::new();
     let mut ir = lowerer.lower_program(&prog);
@@ -316,15 +513,22 @@ fn execute_sandboxed(args: &BTreeMap<String, JsonVal>, lang: crate::i18n::Lang) 
         None => {
             return (
                 true,
-                "{\"ok\":false,\"phase\":\"link\",\"message\":\"No se encontró 'main'\"}".into(),
+                "{\"ok\":false,\"phase\":\"link\",\"code\":\"NK2403\",\"message\":\"Entry point 'fn main()' was not found. Use 'nokyma_test' to run test blocks.\"}".into(),
             );
         }
     };
-    let input_args = if main_fn.params.is_empty() {
-        vec![]
-    } else {
-        vec![Value::Tensor(100)]
-    };
+    if !main_fn.params.is_empty() {
+        return (
+            true,
+            format!(
+                "{{\"ok\":false,\"phase\":\"link\",\"code\":\"NK2403\",\"message\":{}}}",
+                escape_json_str(&format!(
+                    "Entry point 'main' declares {} parameter(s); 'nokyma_run' requires a 0-argument 'fn main()'. Use 'nokyma_test' to test parameterized functions.",
+                    main_fn.params.len()
+                ))
+            ),
+        );
+    }
 
     let compiled = match BytecodeCompiler::compile_module(&ir) {
         Ok(c) => c,
@@ -339,17 +543,20 @@ fn execute_sandboxed(args: &BTreeMap<String, JsonVal>, lang: crate::i18n::Lang) 
         }
     };
 
-    let mut vm = BytecodeVm::new(compiled).with_limits(VmLimits {
-        max_steps: Some(max_steps),
-        max_collection_items: Some(max_alloc),
-    });
+    let mut vm = BytecodeVm::new(compiled).with_limits(limits);
 
-    match vm.execute_function("main", input_args) {
+    begin_stdout_capture();
+    let exec_res = vm.execute_function("main", vec![]);
+    let stdout_lines = finish_stdout_capture();
+    let stdout_json: Vec<String> = stdout_lines.iter().map(|s| escape_json_str(s)).collect();
+
+    match exec_res {
         Ok(val) => {
             let st = vm.memory_stats();
             let ok_payload = format!(
-                "{{\"ok\":true,\"result\":{},\"stats\":{{\"drops\":{},\"dups\":{},\"in_place_reuses\":{},\"moves\":{},\"spawns\":{},\"steps\":{}}}}}",
+                "{{\"ok\":true,\"result\":{},\"stdout\":[{}],\"stats\":{{\"drops\":{},\"dups\":{},\"in_place_reuses\":{},\"moves\":{},\"spawns\":{},\"steps\":{}}}}}",
                 escape_json_str(&format_value(&val)),
+                stdout_json.join(","),
                 st.drops,
                 st.dups,
                 st.in_place_reuses,
@@ -368,13 +575,14 @@ fn execute_sandboxed(args: &BTreeMap<String, JsonVal>, lang: crate::i18n::Lang) 
             (
                 true,
                 format!(
-                    "{{\"ok\":false,\"phase\":\"runtime\",\"code\":{},\"category\":{},\"lang\":\"{}\",\"message\":{},\"message_en\":{},\"help\":{}}}",
+                    "{{\"ok\":false,\"phase\":\"runtime\",\"code\":{},\"category\":{},\"lang\":\"{}\",\"message\":{},\"message_en\":{},\"help\":{},\"stdout\":[{}]}}",
                     escape_json_str(&loc.code),
                     escape_json_str(loc.category),
                     lang.tag(),
                     escape_json_str(&loc.message),
                     escape_json_str(&loc.message_en),
-                    help_json
+                    help_json,
+                    stdout_json.join(",")
                 ),
             )
         }
@@ -400,15 +608,24 @@ fn jsonrpc_error(id_json: &str, code: i64, message: &str) -> String {
 fn tools_list_json() -> &'static str {
     concat!(
         "{\"tools\":[",
-        "{\"description\":\"Statically validates Nokyma (.nk) modules, interfaces, refined types, Perceus linearity, and Share-Nothing concurrency with localized NKxxxx diagnostics.\",",
+        "{\"description\":\"Statically validates Nokyma (.nk) modules, interfaces, refined types, Perceus linearity, and Share-Nothing concurrency with localized NKxxxx diagnostics. Inline source resolves std/* imports.\",",
         "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_check\"},",
         "{\"description\":\"Extracts the AI-First Manifest (interfaces, requires/ensures contracts, refined types, and required capabilities) without bodies or comments.\",",
         "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_inspect\"},",
-        "{\"description\":\"Compiles and runs Nokyma code on BytecodeVm with mandatory safety quotas (max_steps, max_alloc), returning the result and Perceus metrics.\",",
+        "{\"description\":\"Compiles and runs a 0-argument fn main() on BytecodeVm with mandatory safety quotas (max_steps, max_alloc), capturing stdout and returning the result and Perceus metrics.\",",
         "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"max_alloc\":{\"type\":\"integer\"},\"max_steps\":{\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_run\"},",
+        "{\"description\":\"Executes native Nokyma test blocks from a file/directory path or inline source (resolving std/* imports) with optional substring filter and safety quotas.\",",
+        "\"inputSchema\":{\"properties\":{\"filter\":{\"type\":\"string\"},\"lang\":{\"type\":\"string\"},\"max_alloc\":{\"type\":\"integer\"},\"max_steps\":{\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "\"name\":\"nokyma_test\"},",
+        "{\"description\":\"Formats Nokyma (.nk) source code canonically from path or inline source, optionally checking compliance without failing on clean input.\",",
+        "\"inputSchema\":{\"properties\":{\"check\":{\"type\":\"boolean\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "\"name\":\"nokyma_fmt\"},",
+        "{\"description\":\"Searches Nokyma stdlib primitive signatures, summaries, and embedded std/*.nk module names without loading the entire docs catalog into context.\",",
+        "\"inputSchema\":{\"properties\":{\"limit\":{\"type\":\"integer\"},\"module\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "\"name\":\"nokyma_stdlib\"},",
         "{\"description\":\"Disassembles a Nokyma program showing stack opcodes and deterministic Perceus instructions (PERCEUS_DUP, PERCEUS_DROP, MOVE_VAR).\",",
         "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_disasm\"},",

@@ -3,8 +3,8 @@
 //! Discovers `test "name" { ... }` declarations across `.nk` files, executes each test
 //! in an isolated Share-Nothing `BytecodeVm`, and supports human, `--json`, and `--junit` XML reports.
 
-use crate::frontend::ast::TopLevelDecl;
-use crate::frontend::loader::load_program_from_file;
+use crate::frontend::ast::{Program, TopLevelDecl};
+use crate::frontend::loader::{load_program_from_file, load_program_from_source};
 use crate::ir::{lower, perceus};
 use crate::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
 use crate::runtime::vm::VmLimits;
@@ -113,6 +113,15 @@ fn esc_xml(s: &str) -> String {
 
 /// Discovers and runs all `test "..." { ... }` blocks under `paths`.
 pub fn run_tests(paths: &[PathBuf], filter: Option<&str>) -> Result<TestRunReport, String> {
+    run_tests_with_limits(paths, filter, VmLimits::default())
+}
+
+/// Discovers and runs all `test "..." { ... }` blocks under `paths` with explicit `VmLimits`.
+pub fn run_tests_with_limits(
+    paths: &[PathBuf],
+    filter: Option<&str>,
+    limits: VmLimits,
+) -> Result<TestRunReport, String> {
     let mut files = Vec::new();
     for p in paths {
         collect_nk_files(p, &mut files)?;
@@ -125,94 +134,22 @@ pub fn run_tests(paths: &[PathBuf], filter: Option<&str>) -> Result<TestRunRepor
 
     for file in files {
         let display = file.to_string_lossy().replace('\\', "/");
-        let (program, _src) = load_program_from_file(&file)
-            .map_err(|e| format!("Failed loading '{}': {}", display, e.message))?;
-
-        let test_names: Vec<(usize, String)> = program
-            .declarations
-            .iter()
-            .filter_map(|d| match &d.node {
-                TopLevelDecl::Test(t) => Some(t.name.clone()),
-                _ => None,
-            })
-            .enumerate()
-            .collect();
-
-        if test_names.is_empty() {
-            continue;
-        }
-
-        let selected: Vec<(usize, String)> = test_names
-            .into_iter()
-            .filter(|(_, name)| filter.map(|f| name.contains(f)).unwrap_or(true))
-            .collect();
-
-        if selected.is_empty() {
-            continue;
-        }
-
-        let mut checker = TypeChecker::new();
-        if let Err(e) = checker.check_program(&program) {
-            for (_, name) in selected {
+        let (program, _src) = match load_program_from_file(&file) {
+            Ok(pair) => pair,
+            Err(e) => {
                 cases.push(TestCaseResult {
                     file: display.clone(),
-                    name,
+                    name: "<load>".to_string(),
                     passed: false,
-                    error: Some(format!("Type error: {}", e.message)),
+                    error: Some(format!("Failed loading '{}': {}", display, e.message)),
                     stdout: Vec::new(),
                     elapsed_us: 0,
                 });
-            }
-            continue;
-        }
-
-        let mut ir = lower::LoweringContext::new().lower_program(&program);
-        perceus::PerceusPass::transform_module(&mut ir);
-        let chunk = match BytecodeCompiler::compile_module(&ir) {
-            Ok(c) => c,
-            Err(e) => {
-                for (_, name) in selected {
-                    cases.push(TestCaseResult {
-                        file: display.clone(),
-                        name,
-                        passed: false,
-                        error: Some(format!("Bytecode compile error: {}", e)),
-                        stdout: Vec::new(),
-                        elapsed_us: 0,
-                    });
-                }
                 continue;
             }
         };
 
-        for (idx, name) in selected {
-            let fn_name = format!("__nokyma_test_{}", idx);
-            let t0 = Instant::now();
-            begin_stdout_capture();
-            let mut vm = BytecodeVm::new(chunk.clone()).with_limits(VmLimits::default());
-            let exec_res = vm.execute_function(&fn_name, vec![]);
-            let stdout = finish_stdout_capture();
-            let elapsed_us = t0.elapsed().as_micros();
-
-            match exec_res {
-                Ok(_) => cases.push(TestCaseResult {
-                    file: display.clone(),
-                    name,
-                    passed: true,
-                    error: None,
-                    stdout,
-                    elapsed_us,
-                }),
-                Err(msg) => cases.push(TestCaseResult {
-                    file: display.clone(),
-                    name,
-                    passed: false,
-                    error: Some(msg),
-                    stdout,
-                    elapsed_us,
-                }),
-            }
-        }
+        run_program_tests(&display, &program, filter, limits, &mut cases);
     }
 
     let passed = cases.iter().filter(|c| c.passed).count();
@@ -225,6 +162,144 @@ pub fn run_tests(paths: &[PathBuf], filter: Option<&str>) -> Result<TestRunRepor
         elapsed_us: suite_start.elapsed().as_micros(),
         cases,
     })
+}
+
+/// Runs `test "..." { ... }` blocks from an inline Nokyma source string (resolving `std/*` imports).
+pub fn run_tests_from_source(
+    source: &str,
+    label: &str,
+    filter: Option<&str>,
+    limits: VmLimits,
+) -> Result<TestRunReport, String> {
+    let suite_start = Instant::now();
+    let mut cases = Vec::new();
+    let program = match load_program_from_source(source, label) {
+        Ok(p) => p,
+        Err(e) => {
+            cases.push(TestCaseResult {
+                file: label.to_string(),
+                name: "<load>".to_string(),
+                passed: false,
+                error: Some(format!("{}: {}", e.phase, e.message)),
+                stdout: Vec::new(),
+                elapsed_us: 0,
+            });
+            return Ok(TestRunReport {
+                total: 1,
+                passed: 0,
+                failed: 1,
+                elapsed_us: suite_start.elapsed().as_micros(),
+                cases,
+            });
+        }
+    };
+
+    run_program_tests(label, &program, filter, limits, &mut cases);
+
+    let passed = cases.iter().filter(|c| c.passed).count();
+    let failed = cases.len() - passed;
+
+    Ok(TestRunReport {
+        total: cases.len(),
+        passed,
+        failed,
+        elapsed_us: suite_start.elapsed().as_micros(),
+        cases,
+    })
+}
+
+fn run_program_tests(
+    display: &str,
+    program: &Program,
+    filter: Option<&str>,
+    limits: VmLimits,
+    cases: &mut Vec<TestCaseResult>,
+) {
+    let test_names: Vec<(usize, String)> = program
+        .declarations
+        .iter()
+        .filter_map(|d| match &d.node {
+            TopLevelDecl::Test(t) => Some(t.name.clone()),
+            _ => None,
+        })
+        .enumerate()
+        .collect();
+
+    if test_names.is_empty() {
+        return;
+    }
+
+    let selected: Vec<(usize, String)> = test_names
+        .into_iter()
+        .filter(|(_, name)| filter.map(|f| name.contains(f)).unwrap_or(true))
+        .collect();
+
+    if selected.is_empty() {
+        return;
+    }
+
+    let mut checker = TypeChecker::new();
+    if let Err(e) = checker.check_program(program) {
+        for (_, name) in selected {
+            cases.push(TestCaseResult {
+                file: display.to_string(),
+                name,
+                passed: false,
+                error: Some(format!("Type error: {}", e.message)),
+                stdout: Vec::new(),
+                elapsed_us: 0,
+            });
+        }
+        return;
+    }
+
+    let mut ir = lower::LoweringContext::new().lower_program(program);
+    perceus::PerceusPass::transform_module(&mut ir);
+    let chunk = match BytecodeCompiler::compile_module(&ir) {
+        Ok(c) => c,
+        Err(e) => {
+            for (_, name) in selected {
+                cases.push(TestCaseResult {
+                    file: display.to_string(),
+                    name,
+                    passed: false,
+                    error: Some(format!("Bytecode compile error: {}", e)),
+                    stdout: Vec::new(),
+                    elapsed_us: 0,
+                });
+            }
+            return;
+        }
+    };
+
+    for (idx, name) in selected {
+        let fn_name = format!("__nokyma_test_{}", idx);
+        let t0 = Instant::now();
+        begin_stdout_capture();
+        let mut vm = BytecodeVm::new(chunk.clone()).with_limits(limits);
+        let exec_res = vm.execute_function(&fn_name, vec![]);
+        let stdout = finish_stdout_capture();
+        let elapsed_us = t0.elapsed().as_micros();
+
+        match exec_res {
+            Ok(_) => cases.push(TestCaseResult {
+                file: display.to_string(),
+                name,
+                passed: true,
+                error: None,
+                stdout,
+                elapsed_us,
+            }),
+            Err(msg) => cases.push(TestCaseResult {
+                file: display.to_string(),
+                name,
+                passed: false,
+                error: Some(msg),
+                stdout,
+                elapsed_us,
+            }),
+        }
+    }
 }
 
 fn collect_nk_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
