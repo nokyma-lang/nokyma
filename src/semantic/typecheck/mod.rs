@@ -563,18 +563,14 @@ impl TypeChecker {
                         });
                     }
                     for p in &t.params {
-                        let is_borrow = matches!(p.qualifier, Some(LinearQualifier::Borrow))
-                            || matches!(
-                                p.type_expr,
-                                TypeExpr::Simple {
-                                    qualifier: Some(LinearQualifier::Borrow),
-                                    ..
-                                }
-                            );
+                        let is_borrow = matches!(
+                            p.qualifier,
+                            Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow)
+                        ) || Self::contains_borrow_type(&p.type_expr);
                         if is_borrow {
                             return Err(TypeError {
                                 message: format!(
-                                    "Concurrencia Share-Nothing violada: la task '{}' no puede recibir el parámetro prestado (borrow) '{}'.",
+                                    "Concurrencia Share-Nothing violada: la task '{}' no puede recibir el parámetro prestado ('borrow' o 'borrow mut') '{}'.",
                                     t.name, p.name
                                 ),
                                 span: decl.span.clone(),

@@ -497,3 +497,28 @@ fn main() -> Int { return 0 }
         "the canonical AST hash must include the loan mutability contract"
     );
 }
+
+#[test]
+fn p14_01_borrow_mut_cannot_cross_task_or_channel_boundaries() {
+    let task = r#"
+task process(value: borrow mut Matrix) {}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(task).expect_err("tasks cannot receive mutable loans");
+    assert!(
+        err.contains("Share-Nothing") || err.contains("borrow"),
+        "unexpected error: {err}"
+    );
+
+    let channel = r#"
+fn send_borrow(ch: Channel[Matrix], borrow mut matrix: Matrix) {
+    send(ch, matrix)
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(channel).expect_err("mutable loans cannot be transferred into channels");
+    assert!(
+        err.contains("borrow") || err.contains("ownership"),
+        "unexpected error: {err}"
+    );
+}
