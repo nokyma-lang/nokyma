@@ -1355,7 +1355,12 @@ fn conflict(unique matrix: Matrix) {
             name: "PgCap".into(),
             generics: vec![],
         };
-        let unique = TypeExpr::Simple {
+        let unique_cap = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "PgCap".into(),
+            generics: vec![],
+        };
+        let unique_tx = TypeExpr::Simple {
             qualifier: Some(LinearQualifier::Unique),
             name: "PgTx".into(),
             generics: vec![],
@@ -1366,10 +1371,10 @@ fn conflict(unique matrix: Matrix) {
             .validate_call_aliasing(&[&resource, &resource], &[shared.clone(), shared.clone()], &env, &span)
             .is_ok());
         assert!(checker
-            .validate_call_aliasing(&[&resource, &resource], &[unique.clone(), shared.clone()], &env, &span)
+            .validate_call_aliasing(&[&resource, &resource], &[unique_cap.clone(), shared.clone()], &env, &span)
             .is_err());
         assert!(checker
-            .validate_call_aliasing(&[&resource, &resource], &[unique.clone(), unique.clone()], &env, &span)
+            .validate_call_aliasing(&[&resource, &resource], &[unique_cap.clone(), unique_cap.clone()], &env, &span)
             .is_err());
 
         let unknown_result = Expr::Call {
@@ -1379,7 +1384,7 @@ fn conflict(unique matrix: Matrix) {
         assert!(checker
             .validate_call_aliasing(
                 &[&unknown_result, &resource],
-                &[unique.clone(), shared.clone()],
+                &[unique_tx.clone(), shared.clone()],
                 &env,
                 &span,
             )
@@ -1392,7 +1397,7 @@ fn conflict(unique matrix: Matrix) {
         assert!(checker
             .validate_call_aliasing(
                 &[&fresh_result, &resource],
-                &[unique, shared],
+                &[unique_tx, shared],
                 &env,
                 &span,
             )
