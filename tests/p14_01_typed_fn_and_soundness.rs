@@ -580,7 +580,8 @@ fn bad(borrow mut matrix: Matrix) {
 }
 fn main() -> Int { return 0 }
 "#;
-    let err = check_src(mutable).expect_err("mutable loans cannot be duplicated into local bindings");
+    let err =
+        check_src(mutable).expect_err("mutable loans cannot be duplicated into local bindings");
     assert!(
         err.contains("borrow") || err.contains("ownership"),
         "unexpected error: {err}"
@@ -592,7 +593,8 @@ fn bad(borrow matrix: Matrix) {
 }
 fn main() -> Int { return 0 }
 "#;
-    let err = check_src(shared).expect_err("shared loans remain call-scoped and cannot be stored locally");
+    let err = check_src(shared)
+        .expect_err("shared loans remain call-scoped and cannot be stored locally");
     assert!(
         err.contains("borrow") || err.contains("ownership"),
         "unexpected error: {err}"
@@ -624,8 +626,8 @@ fn bad(borrow mut boxed: Boxed) -> Int {
 }
 fn main() -> Int { return 0 }
 "#;
-    let err = check_src(matched)
-        .expect_err("borrowed identity-bearing ADTs cannot be destructured");
+    let err =
+        check_src(matched).expect_err("borrowed identity-bearing ADTs cannot be destructured");
     assert!(
         err.contains("ownership") || err.contains("borrow"),
         "unexpected error: {err}"

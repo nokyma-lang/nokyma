@@ -238,7 +238,13 @@ impl TypeChecker {
                     ..
                 }
             );
+            let is_direct_borrow = matches!(
+                argument,
+                Expr::Variable(name)
+                    if env.get(name).is_some_and(|binding| Self::contains_borrow_type(&binding.ty))
+            );
             if !expected_is_loan
+                && !is_direct_borrow
                 && self.expression_is_borrowed_identity(argument, expected, env)
             {
                 return Err(TypeError {

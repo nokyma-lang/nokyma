@@ -241,7 +241,6 @@ impl TypeChecker {
         Ok(())
     }
 
-
     /// Detects expressions that derive identity-bearing values from a borrowed binding.
     /// Such values cannot be materialized locally unless the expression is proven Fresh.
     pub(super) fn expr_uses_borrowed_binding(
@@ -268,9 +267,9 @@ impl TypeChecker {
             }
             Expr::Call { callee, args } => {
                 self.expr_uses_borrowed_binding_inner(callee, env, bound)
-                    || args.iter().any(|arg| {
-                        self.expr_uses_borrowed_binding_inner(arg, env, bound)
-                    })
+                    || args
+                        .iter()
+                        .any(|arg| self.expr_uses_borrowed_binding_inner(arg, env, bound))
             }
             Expr::FieldAccess { base, .. } => {
                 self.expr_uses_borrowed_binding_inner(base, env, bound)
@@ -299,30 +298,26 @@ impl TypeChecker {
                 else_branch,
             } => {
                 self.expr_uses_borrowed_binding_inner(condition, env, bound)
-                    || self.block_uses_borrowed_binding(
-                        then_branch,
-                        env,
-                        &mut bound.clone(),
-                    )
+                    || self.block_uses_borrowed_binding(then_branch, env, &mut bound.clone())
                     || else_branch.as_ref().is_some_and(|block| {
                         self.block_uses_borrowed_binding(block, env, &mut bound.clone())
                     })
             }
-            Expr::StructInit { fields, .. } => fields.iter().any(|(_, value)| {
-                self.expr_uses_borrowed_binding_inner(value, env, bound)
-            }),
-            Expr::ListLiteral(elements) => elements.iter().any(|element| {
-                self.expr_uses_borrowed_binding_inner(element, env, bound)
-            }),
+            Expr::StructInit { fields, .. } => fields
+                .iter()
+                .any(|(_, value)| self.expr_uses_borrowed_binding_inner(value, env, bound)),
+            Expr::ListLiteral(elements) => elements
+                .iter()
+                .any(|element| self.expr_uses_borrowed_binding_inner(element, env, bound)),
             Expr::Index { base, index } => {
                 self.expr_uses_borrowed_binding_inner(base, env, bound)
                     || self.expr_uses_borrowed_binding_inner(index, env, bound)
             }
             Expr::Path {
                 args: Some(args), ..
-            } => args.iter().any(|arg| {
-                self.expr_uses_borrowed_binding_inner(arg, env, bound)
-            }),
+            } => args
+                .iter()
+                .any(|arg| self.expr_uses_borrowed_binding_inner(arg, env, bound)),
             Expr::Lambda { params, body } => {
                 let mut lambda_bound = bound.clone();
                 for param in params {
