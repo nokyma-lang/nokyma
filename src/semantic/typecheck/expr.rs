@@ -3,7 +3,7 @@ use super::{PlacePath, PlaceProjection, ReturnProvenance, TypeChecker, TypeError
 use crate::frontend::ast::*;
 use std::collections::HashMap;
 
-enum ArgumentProvenance {
+pub(super) enum ArgumentProvenance {
     Place(PlacePath),
     Fresh,
     Unknown,

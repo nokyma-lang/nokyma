@@ -1,3 +1,4 @@
+use super::expr::ArgumentProvenance;
 use super::{TypeChecker, TypeError, VarBinding};
 use crate::frontend::ast::*;
 use std::collections::{HashMap, HashSet};

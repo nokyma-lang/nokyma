@@ -26,7 +26,7 @@ impl TypeChecker {
                         self.expect_type(declared_type, &inferred_type, &stmt.span)?;
                         declared_type.clone()
                     } else {
-                        inferred_type
+                        inferred_type.clone()
                     };
                     if Self::contains_borrow_type(&bound_type) {
                         return Err(TypeError {
