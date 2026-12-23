@@ -1149,6 +1149,29 @@ fn bad(unique holder: Holder) {
     }
 
     #[test]
+    fn projected_value_borrow_overlaps_resource_move_at_the_same_root() {
+        let source = r#"
+struct Mixed {
+    scalar: Int,
+    resource: Matrix,
+}
+fn borrow_and_move(borrow scalar: Int, unique resource: Matrix) {}
+fn bad(unique mixed: Mixed) {
+    borrow_and_move(mixed.scalar, mixed.resource)
+}
+"#;
+        let ast = crate::frontend::parser::Parser::new(
+            crate::frontend::lexer::tokenize(source).unwrap(),
+        )
+        .parse_program()
+        .unwrap();
+        let error = TypeChecker::new()
+            .check_program(&ast)
+            .expect_err("projections of one identity-bearing root overlap in v1");
+        assert!(error.message.contains("ownership"));
+    }
+
+    #[test]
     fn user_function_returning_its_parameter_preserves_place_provenance() {
         let source = r#"
 fn passthrough(unique value: Matrix) -> unique Matrix {
