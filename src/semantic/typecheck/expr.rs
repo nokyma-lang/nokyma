@@ -113,10 +113,14 @@ impl TypeChecker {
             {
                 ArgumentProvenance::None
             } else if let Some(path) = self.place_path(argument, env) {
-                let root_ty = env
-                    .values()
-                    .find(|binding| binding.id == path.root)
-                    .map(|binding| binding.ty.clone());
+                let root_binding = env.values().find(|binding| binding.id == path.root);
+                if root_binding.is_some_and(|binding| binding.moved) {
+                    return Err(TypeError {
+                        message: "Conflicto de ownership: un argumento consume un recurso que otro argumento de la misma llamada necesita prestar o mover.".into(),
+                        span: span.clone(),
+                    });
+                }
+                let root_ty = root_binding.map(|binding| binding.ty.clone());
                 if root_ty.is_some_and(|ty| self.identity_class(&ty).may_alias()) {
                     ArgumentProvenance::Place(path)
                 } else {
