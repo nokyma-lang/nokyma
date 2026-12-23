@@ -169,10 +169,8 @@ impl TypeChecker {
         for (expected, actual) in resolved_expected.iter().zip(&actual_types) {
             self.expect_type(expected, actual, span)?;
         }
-        for ((argument, expected), actual) in arguments
-            .iter()
-            .zip(&resolved_expected)
-            .zip(&actual_types)
+        for ((argument, expected), actual) in
+            arguments.iter().zip(&resolved_expected).zip(&actual_types)
         {
             if Self::is_unique_type(expected) {
                 self.consume_expr_if_unique_typed(argument, actual, env, span)?;
@@ -827,7 +825,12 @@ impl TypeChecker {
                         Self::substitute_type(&expected_field.type_expr, &subst);
                     self.expect_type(&resolved_field_ty, &actual_field_type, span)?;
                     if Self::is_unique_type(&resolved_field_ty) {
-                        self.consume_expr_if_unique_typed(field_expr, &actual_field_type, env, span)?;
+                        self.consume_expr_if_unique_typed(
+                            field_expr,
+                            &actual_field_type,
+                            env,
+                            span,
+                        )?;
                     }
                     seen_fields.insert(field_name.clone(), true);
                 }
