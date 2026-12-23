@@ -281,9 +281,10 @@ fn main() -> Int { return 0 }
 fn p14_01_borrow_mut_allows_exclusive_call_and_preserves_owner() {
     let valid = r#"
 fn mutate(borrow mut matrix: Matrix) {}
+fn inspect(borrow matrix: Matrix) {}
 fn use_again(unique matrix: Matrix) {
     mutate(matrix)
-    let rows = matrix.rows
+    inspect(matrix)
 }
 fn main() -> Int { return 0 }
 "#;
@@ -341,16 +342,18 @@ fn main() -> Int { return 0 }
     let err = check_src(stored).expect_err("mutable loans cannot be stored");
     assert!(err.contains("ownership") || err.contains("borrow"), "unexpected error: {err}");
     let captured = r#"
+fn matrix_length(borrow matrix: Matrix) -> Int { return 0 }
 fn make_reader(borrow mut matrix: Matrix) -> Fn(Int) -> Int {
-    return (x: Int) => matrix.rows + x
+    return (x: Int) => matrix_length(matrix) + x
 }
 fn main() -> Int { return 0 }
 "#;
     let err = check_src(captured).expect_err("mutable loans cannot escape through closures");
     assert!(err.contains("ownership") || err.contains("borrow"), "unexpected error: {err}");
     let spawned = r#"
+fn matrix_length(borrow matrix: Matrix) -> Int { return 0 }
 fn spawn_borrow(borrow mut matrix: Matrix) {
-    sync { spawn ((x: Int) => matrix.rows + x)(1) }
+    sync { spawn ((x: Int) => matrix_length(matrix) + x)(1) }
 }
 fn main() -> Int { return 0 }
 "#;

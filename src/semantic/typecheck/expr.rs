@@ -33,7 +33,13 @@ impl TypeChecker {
     }
 
     fn is_mutable_borrow_type(ty: &TypeExpr) -> bool {
-        matches!(ty, TypeExpr::Simple { qualifier: Some(LinearQualifier::MutableBorrow), .. })
+        matches!(
+            ty,
+            TypeExpr::Simple {
+                qualifier: Some(LinearQualifier::MutableBorrow),
+                ..
+            }
+        )
     }
 
     fn known_return_provenance(name: &str) -> ReturnProvenance {
