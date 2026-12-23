@@ -1075,6 +1075,30 @@ fn good(borrow matrix: Matrix) {
     }
 
     #[test]
+    fn generic_borrow_does_not_consume_unique_argument_and_aliases_are_rejected() {
+        let source = r#"
+fn inspect[T](borrow value: T) {}
+fn bad[T](borrow view: T, unique owned: T) {}
+fn good(unique matrix: Matrix) {
+    inspect(matrix)
+    let rows = matrix.length
+}
+fn conflict(unique matrix: Matrix) {
+    bad(matrix, matrix)
+}
+"#;
+        let ast = crate::frontend::parser::Parser::new(
+            crate::frontend::lexer::tokenize(source).unwrap(),
+        )
+        .parse_program()
+        .unwrap();
+        let error = TypeChecker::new()
+            .check_program(&ast)
+            .expect_err("generic borrow and move of the same identity must conflict");
+        assert!(error.message.contains("ownership"));
+    }
+
+    #[test]
     fn shadowing_gets_a_new_identity_while_environment_clones_preserve_it() {
         let checker = TypeChecker::new();
         let original_id = checker.fresh_binding_id();
