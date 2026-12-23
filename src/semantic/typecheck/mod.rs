@@ -1145,6 +1145,42 @@ fn good(borrow matrix: Matrix) {
     }
 
     #[test]
+    fn generic_substitution_preserves_borrow_and_unique_parameter_intent() {
+        let unique_matrix = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "Matrix".into(),
+            generics: vec![],
+        };
+        let borrowed_matrix = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Borrow),
+            name: "Matrix".into(),
+            generics: vec![],
+        };
+        let substitutions = HashMap::from([("T".to_string(), unique_matrix)]);
+        let borrow_t = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Borrow),
+            name: "T".into(),
+            generics: vec![],
+        };
+        let unique_t = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "T".into(),
+            generics: vec![],
+        };
+
+        assert_eq!(
+            TypeChecker::substitute_type(&borrow_t, &substitutions),
+            borrowed_matrix
+        );
+
+        let borrowed_substitutions = HashMap::from([("T".to_string(), borrowed_matrix.clone())]);
+        assert_eq!(
+            TypeChecker::substitute_type(&unique_t, &borrowed_substitutions),
+            borrowed_matrix
+        );
+    }
+
+    #[test]
     fn identity_class_propagates_through_user_adts_and_generic_payloads() {
         let mut checker = TypeChecker::new();
         checker.struct_generics.insert("Envelope".into(), vec!["T".into()]);
