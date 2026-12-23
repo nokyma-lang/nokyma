@@ -130,6 +130,31 @@
     "m": "Error de inmutabilidad: no se puede mutar la variable inmutable '{0}'",
     "h": "Declárala con 'let mut {0} = ...' si necesita cambiar de valor."
   },
+  "NK1206": {
+    "t": "Escape o almacenamiento inválido de préstamo",
+    "m": "Error de ownership: un préstamo ('borrow'/'borrow mut') o recurso derivado no puede escapar ni almacenarse ({0})",
+    "h": "Mantén los préstamos limitados a la llamada: pásalos directamente como argumentos en lugar de guardarlos en variables locales, structs, ADTs, colecciones, closures o valores de retorno."
+  },
+  "NK1207": {
+    "t": "Promoción o escalado inválido de préstamo",
+    "m": "Error de ownership: no se puede promover un préstamo ni escalar su mutabilidad ({0})",
+    "h": "No conviertas un valor prestado en propio ni un 'borrow' en 'borrow mut'; declara el calificador necesario en el origen."
+  },
+  "NK1208": {
+    "t": "Movimiento o match inválido desde préstamo",
+    "m": "Error de ownership: no se puede mover un campo/índice ni desestructurar con 'match' un recurso prestado ('{0}')",
+    "h": "Pasa el préstamo directamente a una llamada que acepte 'borrow'/'borrow mut', o usa un valor propio al mover o desestructurar."
+  },
+  "NK1209": {
+    "t": "Calificador de ownership duplicado",
+    "m": "Error de ownership: el parámetro '{0}' declara múltiples calificadores de ownership",
+    "h": "Especifica un único calificador ('unique', 'borrow' o 'borrow mut') por parámetro."
+  },
+  "NK1210": {
+    "t": "Captura de variable unique en closure",
+    "m": "Error de linealidad: el closure no puede capturar la variable unique '{0}'",
+    "h": "Pasa el recurso unique como parámetro o consúmelo fuera del closure."
+  },
   "NK1301": {
     "t": "Violación Share-Nothing",
     "m": "Concurrencia Share-Nothing violada: la variable prestada '{0}' no puede cruzar a 'spawn', 'task' ni 'Channel'",

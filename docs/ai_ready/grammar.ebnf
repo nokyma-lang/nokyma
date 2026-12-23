@@ -2,27 +2,30 @@
 (* Note: NO semicolons exist in Nokyma. Statements are delimited by structure/newlines. *)
 
 Program         ::= Decl*
-Decl            ::= DocComment* (ImportDecl | InterfaceDecl | ImplDecl | FnDecl | TaskDecl | StructDecl | TypeDecl)
+Decl            ::= DocComment* (ImportDecl | InterfaceDecl | ImplDecl | FnDecl | TaskDecl | StructDecl | TypeDecl | TestDecl)
 DocComment      ::= "///" [^\n]*
 
-ImportDecl      ::= "import" StringLiteral
+ImportDecl      ::= "import" StringLiteral ("as" Ident)?
+TestDecl        ::= "test" StringLiteral Block
+TypeParams      ::= ("[" Ident ("," Ident)* "]")?
 InterfaceDecl   ::= "interface" Ident "{" (DocComment* InterfaceMethod)* "}"
-InterfaceMethod ::= "fn" Ident "(" ParamList ")" ("->" TypeExpr)? ContractClause*
+InterfaceMethod ::= "fn" Ident TypeParams "(" ParamList ")" ("->" TypeExpr)? ContractClause*
 ImplDecl        ::= "impl" (Ident "for")? Ident "{" (DocComment* FnDecl)* "}"
-TaskDecl        ::= "task" Ident "(" ParamList ")" Block
-FnDecl          ::= "fn" Ident "(" ParamList ")" ("->" TypeExpr)? ContractClause* Block
-StructDecl      ::= "struct" Ident "{" (FieldDecl ("," FieldDecl)* ","?)? "}"
-FieldDecl       ::= Ident ":" TypeExpr
-TypeDecl        ::= "type" Ident "=" (SumType | TypeExpr ("where" Expr)?)
+TaskDecl        ::= "task" Ident TypeParams "(" ParamList ")" Block
+FnDecl          ::= "fn" Ident TypeParams "(" ParamList ")" ("->" TypeExpr)? ContractClause* Block
+StructDecl      ::= "struct" Ident TypeParams "{" (FieldDecl ("," FieldDecl)* ","?)? "}"
+FieldDecl       ::= Ident ":" TypeExpr ("where" Expr)?
+TypeDecl        ::= "type" Ident TypeParams "=" (SumType | TypeExpr ("where" Expr)?)
 SumType         ::= Variant ("|" Variant)+
 Variant         ::= Ident ("(" TypeExpr ("," TypeExpr)* ")")?
 
 ParamList       ::= (Param ("," Param)*)?
 Param           ::= Qualifier? Ident ":" TypeExpr
-Qualifier       ::= "unique" | "borrow"
+Qualifier       ::= "unique" | "borrow" "mut" | "borrow"
 ContractClause  ::= "requires" Expr | "ensures" Expr
 
 TypeExpr        ::= "Channel" "[" TypeExpr "]"
+                  | "Fn" "(" (TypeExpr ("," TypeExpr)*)? ")" "->" TypeExpr
                   | Qualifier? Ident ("[" TypeExpr ("," TypeExpr)* "]")?
 
 Block           ::= "{" Stmt* "}"
@@ -52,6 +55,7 @@ PostfixExpr     ::= PrimaryExpr (
                       "(" ArgList ")"
                     | "." Ident
                     | "[" Expr "]"
+                    | "?"
                   )*
 
 PrimaryExpr     ::= Literal
@@ -61,8 +65,10 @@ PrimaryExpr     ::= Literal
                   | ListLiteral
                   | StructInit
                   | PathExpr
+                  | LambdaExpr
                   | Ident
                   | "(" Expr ")"
+LambdaExpr      ::= "(" ParamList ")" "=>" (Block | Expr)
 
 IfExpr          ::= "if" Expr Block ("else" (IfExpr | Block))?
 MatchExpr       ::= "match" Expr "{" (MatchArm ","?)* "}"

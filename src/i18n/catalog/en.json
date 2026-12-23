@@ -130,6 +130,31 @@
     "m": "Immutability error: cannot mutate immutable variable '{0}'",
     "h": "Declare the variable as 'let mut {0} = ...' if it needs to be mutated."
   },
+  "NK1206": {
+    "t": "Borrow escape or storage violation",
+    "m": "Ownership error: a borrowed ('borrow'/'borrow mut') or borrow-derived resource cannot escape or be stored ({0})",
+    "h": "Keep borrows call-scoped: pass them directly as call arguments instead of storing them in locals, structs, ADTs, collections, closures, or return values."
+  },
+  "NK1207": {
+    "t": "Invalid borrow promotion or upgrade",
+    "m": "Ownership error: invalid borrow promotion or mutability upgrade ({0})",
+    "h": "Do not promote a borrowed value to owned or upgrade 'borrow' to 'borrow mut'; request the required qualifier explicitly at the source."
+  },
+  "NK1208": {
+    "t": "Invalid move or match from borrow",
+    "m": "Ownership error: cannot move a field/index or 'match'-destructure a borrowed resource ('{0}')",
+    "h": "Pass the borrowed resource directly to a call accepting 'borrow'/'borrow mut', or use an owned value when moving or destructuring."
+  },
+  "NK1209": {
+    "t": "Duplicate ownership qualifier",
+    "m": "Ownership error: parameter '{0}' declares multiple ownership qualifiers",
+    "h": "Specify exactly one qualifier ('unique', 'borrow', or 'borrow mut') per parameter."
+  },
+  "NK1210": {
+    "t": "Unique capture in closure",
+    "m": "Linearity error: closure cannot capture unique variable '{0}'",
+    "h": "Pass the unique resource as a parameter or consume it outside the closure."
+  },
   "NK1301": {
     "t": "Share-Nothing violation",
     "m": "Share-Nothing concurrency violated: borrowed variable '{0}' cannot cross into 'spawn', 'task', or 'Channel'",

@@ -130,6 +130,31 @@
     "m": "Unveränderlichkeitsfehler: Variable '{0}' ist unveränderlich",
     "h": "Deklarieren Sie sie mit 'let mut {0} = ...'."
   },
+  "NK1206": {
+    "t": "Unzulässiges Entkommen oder Speichern einer Ausleihe",
+    "m": "Ownership-Fehler: eine Ausleihe ('borrow'/'borrow mut') oder abgeleitete Ressource darf nicht entkommen oder gespeichert werden ({0})",
+    "h": "Halte Ausleihen auf den Aufruf beschränkt: übergebe sie direkt als Argumente statt sie in lokalen Variablen, Structs, ADTs, Sammlungen, Closures oder Rückgabewerten zu speichern."
+  },
+  "NK1207": {
+    "t": "Unzulässige Promotion oder Aufwertung einer Ausleihe",
+    "m": "Ownership-Fehler: unzulässige Promotion oder Aufwertung einer Ausleihe ({0})",
+    "h": "Wandle eine Ausleihe nicht in einen eigenen Wert um und stufe 'borrow' nicht zu 'borrow mut' hoch."
+  },
+  "NK1208": {
+    "t": "Unzulässiges Verschieben oder Match aus Ausleihe",
+    "m": "Ownership-Fehler: Feld/Index kann nicht aus Ausleihe verschoben oder per 'match' destrukturiert werden ('{0}')",
+    "h": "Übergebe die Ausleihe direkt an einen Aufruf mit 'borrow'/'borrow mut' oder nutze einen eigenen Wert."
+  },
+  "NK1209": {
+    "t": "Doppelter Ownership-Qualifizierer",
+    "m": "Ownership-Fehler: Parameter '{0}' deklariert mehrere Ownership-Qualifizierer",
+    "h": "Gib genau einen Qualifizierer ('unique', 'borrow' oder 'borrow mut') pro Parameter an."
+  },
+  "NK1210": {
+    "t": "Erfassung einer unique-Variable in Closure",
+    "m": "Linearitätsfehler: Closure darf die unique-Variable '{0}' nicht erfassen",
+    "h": "Übergebe die unique-Ressource als Parameter oder verbrauche sie außerhalb der Closure."
+  },
   "NK1301": {
     "t": "Share-Nothing-Verletzung",
     "m": "Share-Nothing-Nebenläufigkeit verletzt: 'borrow'-Variable '{0}' darf nicht in 'spawn', 'task' oder 'Channel' gelangen",
