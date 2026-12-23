@@ -166,20 +166,6 @@ impl TypeChecker {
                         return classify(checker, actual, substitutions, visiting);
                     }
 
-                    if let Some(refined) = checker.refined_types.get(name) {
-                        if !visiting.insert(name.clone()) {
-                            return IdentityClass::Unknown;
-                        }
-                        let result = classify(
-                            checker,
-                            &refined.base_type,
-                            substitutions,
-                            visiting,
-                        );
-                        visiting.remove(name);
-                        return result;
-                    }
-
                     // User declarations shadow prelude names.
                     if let Some(fields) = checker.structs.get(name) {
                         if !visiting.insert(name.clone()) {
@@ -233,6 +219,20 @@ impl TypeChecker {
                         }
                         visiting.remove(name);
                         return combine(classes);
+                    }
+
+                    if let Some(refined) = checker.refined_types.get(name) {
+                        if !visiting.insert(name.clone()) {
+                            return IdentityClass::Unknown;
+                        }
+                        let result = classify(
+                            checker,
+                            &refined.base_type,
+                            substitutions,
+                            visiting,
+                        );
+                        visiting.remove(name);
+                        return result;
                     }
 
                     if matches!(
