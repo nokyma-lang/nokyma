@@ -1200,11 +1200,10 @@ fn bad(unique mixed: Mixed) {
     borrow_and_move(mixed.scalar, mixed.resource)
 }
 "#;
-        let ast = crate::frontend::parser::Parser::new(
-            crate::frontend::lexer::tokenize(source).unwrap(),
-        )
-        .parse_program()
-        .unwrap();
+        let ast =
+            crate::frontend::parser::Parser::new(crate::frontend::lexer::tokenize(source).unwrap())
+                .parse_program()
+                .unwrap();
         let error = TypeChecker::new()
             .check_program(&ast)
             .expect_err("projections of one identity-bearing root overlap in v1");
