@@ -4,6 +4,70 @@ use crate::frontend::ast::*;
 use std::collections::HashMap;
 
 impl TypeChecker {
+    fn is_borrow_type(ty: &TypeExpr) -> bool {
+        matches!(
+            ty,
+            TypeExpr::Simple {
+                qualifier: Some(LinearQualifier::Borrow),
+                ..
+            }
+        )
+    }
+
+    /// Checks the complete argument set before any unique argument is consumed.
+    /// Shared borrows may alias; a move may not overlap any other loan or move.
+    pub(super) fn validate_call_aliasing(
+        &self,
+        arguments: &[&Expr],
+        expected_types: &[TypeExpr],
+        env: &HashMap<String, VarBinding>,
+        span: &Span,
+    ) -> Result<(), TypeError> {
+        if arguments.len() != expected_types.len() {
+            return Ok(());
+        }
+
+        let mut places = Vec::with_capacity(arguments.len());
+        for (argument, expected) in arguments.iter().zip(expected_types) {
+            let mode = if Self::is_borrow_type(expected) {
+                1_u8 // shared loan
+            } else if Self::is_unique_type(expected) {
+                2_u8 // ownership move
+            } else {
+                0_u8
+            };
+            let place = if mode == 0 {
+                None
+            } else {
+                self.place_path(argument, env).and_then(|path| {
+                    let root_ty = env.values().find(|binding| binding.id == path.root)?.ty.clone();
+                    self.identity_class(&root_ty).may_alias().then_some(path)
+                })
+            };
+            places.push((place, mode));
+        }
+
+        for left in 0..places.len() {
+            let Some(left_place) = &places[left].0 else {
+                continue;
+            };
+            for right in (left + 1)..places.len() {
+                let Some(right_place) = &places[right].0 else {
+                    continue;
+                };
+                if left_place.overlaps(right_place)
+                    && (places[left].1 == 2 || places[right].1 == 2)
+                {
+                    return Err(TypeError {
+                        message: "Conflicto de ownership: la misma raíz de recurso no puede moverse y prestarse, ni moverse dos veces, en una misma llamada.".into(),
+                        span: span.clone(),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Resolves an expression to its stable storage identity and conservative projections.
     /// Computed values have no place; dynamic indices intentionally remain overlapping.
     pub(super) fn place_path(
@@ -647,6 +711,16 @@ impl TypeChecker {
                                 span: span.clone(),
                             });
                         }
+                        let mut call_arguments = Vec::with_capacity(args.len() + 1);
+                        call_arguments.push(left.as_ref());
+                        call_arguments.extend(args.iter());
+                        self.validate_call_aliasing(
+                            &call_arguments,
+                            &signature.params,
+                            env,
+                            span,
+                        )?;
+
                         let mut subst: HashMap<String, TypeExpr> = HashMap::new();
                         Self::unify_generic_type(
                             &signature.params[0],
@@ -694,6 +768,15 @@ impl TypeChecker {
                                     span: span.clone(),
                                 });
                             }
+                            let mut call_arguments = Vec::with_capacity(args.len() + 1);
+                            call_arguments.push(left.as_ref());
+                            call_arguments.extend(args.iter());
+                            self.validate_call_aliasing(
+                                &call_arguments,
+                                &params,
+                                env,
+                                span,
+                            )?;
                             let left_ty =
                                 self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
                             self.expect_type(&params[0], &left_ty, span)?;
@@ -819,6 +902,16 @@ impl TypeChecker {
                         });
                     }
 
+                    let mut call_arguments = Vec::with_capacity(args.len() + 1);
+                    call_arguments.push(base.as_ref());
+                    call_arguments.extend(args.iter());
+                    self.validate_call_aliasing(
+                        &call_arguments,
+                        &signature.params,
+                        env,
+                        span,
+                    )?;
+
                     self.expect_type(&signature.params[0], &raw_base_ty, span)?;
                     if Self::is_unique_type(&signature.params[0]) {
                         self.consume_expr_if_unique(base, env, span)?;
@@ -863,6 +956,12 @@ impl TypeChecker {
                                 span: span.clone(),
                             });
                         }
+                        self.validate_call_aliasing(
+                            &args.iter().collect::<Vec<_>>(),
+                            &signature.params,
+                            env,
+                            span,
+                        )?;
                         let mut subst: HashMap<String, TypeExpr> = HashMap::new();
                         for (arg_expr, expected_type) in args.iter().zip(&signature.params) {
                             let arg_type =
@@ -910,6 +1009,12 @@ impl TypeChecker {
                                     span: span.clone(),
                                 });
                             }
+                            self.validate_call_aliasing(
+                                &args.iter().collect::<Vec<_>>(),
+                                &params,
+                                env,
+                                span,
+                            )?;
                             for (arg_expr, expected_ty) in args.iter().zip(params.iter()) {
                                 let arg_ty = self.infer_expr(
                                     arg_expr,
