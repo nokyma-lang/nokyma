@@ -84,6 +84,7 @@ pub mod lsp;
 pub mod mcp;
 pub mod migrate;
 pub mod pkg;
+pub mod repro;
 pub mod stdlib;
 pub mod test_runner;
 

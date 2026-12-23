@@ -240,6 +240,8 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
         "nokyma_test" => handle_nokyma_test(&args),
         "nokyma_fmt" => handle_nokyma_fmt(&args),
         "nokyma_stdlib" => handle_nokyma_stdlib(&args),
+        "nokyma_apply_fix" => handle_nokyma_apply_fix(&args, lang),
+        "nokyma_repro" => handle_nokyma_repro(&args, lang),
         unknown => {
             return jsonrpc_error(
                 id_json,
@@ -522,6 +524,265 @@ fn handle_nokyma_stdlib(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
     (false, payload)
 }
 
+fn handle_nokyma_apply_fix(
+    args: &BTreeMap<String, JsonVal>,
+    lang: crate::i18n::Lang,
+) -> (bool, String) {
+    let (label, source, path_opt) = if let Some(JsonVal::Str(path)) = args.get("path") {
+        match fs::read_to_string(path) {
+            Ok(s) => (path.clone(), s, Some(path.clone())),
+            Err(e) => {
+                return (
+                    true,
+                    format!(
+                        "{{\"ok\":false,\"phase\":\"io\",\"file\":{},\"message\":{}}}",
+                        escape_json_str(path),
+                        escape_json_str(&format!("Could not read '{}': {}", path, e))
+                    ),
+                );
+            }
+        }
+    } else if let Some(JsonVal::Str(src)) = args.get("source") {
+        ("<inline.nk>".to_string(), src.clone(), None)
+    } else {
+        return (
+            true,
+            Diagnostic::error(
+                "mcp",
+                "<none>",
+                "Provide either 'path' or 'source'".into(),
+                None,
+                None,
+            )
+            .to_json(),
+        );
+    };
+
+    let explicit_fix = match (
+        args.get("span_start"),
+        args.get("span_end"),
+        args.get("replacement"),
+    ) {
+        (Some(JsonVal::Num(s)), Some(JsonVal::Num(e)), Some(JsonVal::Str(r)))
+            if *s >= 0.0 && *e >= *s =>
+        {
+            Some(crate::diagnostics::SuggestedFix {
+                title: "Apply explicit patch".into(),
+                applicability: "machine_applicable",
+                span: (*s as usize)..(*e as usize),
+                replacement: r.clone(),
+            })
+        }
+        _ => None,
+    };
+
+    let fix = if let Some(f) = explicit_fix {
+        f
+    } else {
+        let diag = check_source_to_diagnostic(&label, &source, lang);
+        if diag.ok {
+            return (
+                false,
+                format!(
+                    "{{\"ok\":true,\"applied\":false,\"file\":{},\"patched_source\":{},\"check\":{}}}",
+                    escape_json_str(&label),
+                    escape_json_str(&source),
+                    diag.to_json()
+                ),
+            );
+        }
+        let Some(sf) = diag.suggested_fix.clone() else {
+            return (
+                true,
+                format!(
+                    "{{\"ok\":false,\"applied\":false,\"file\":{},\"message\":\"No machine-applicable suggested_fix available\",\"check\":{}}}",
+                    escape_json_str(&label),
+                    diag.to_json()
+                ),
+            );
+        };
+        sf
+    };
+
+    let Some(patched) = crate::diagnostics::apply_suggested_fix(&source, &fix) else {
+        return (
+            true,
+            format!(
+                "{{\"ok\":false,\"applied\":false,\"file\":{},\"message\":\"Invalid patch span [{}, {}] for source length {}\"}}",
+                escape_json_str(&label),
+                fix.span.start,
+                fix.span.end,
+                source.len()
+            ),
+        );
+    };
+
+    let write_disk = matches!(args.get("write"), Some(JsonVal::Bool(true)));
+    if write_disk
+        && let Some(ref p) = path_opt
+        && let Err(e) = fs::write(p, &patched)
+    {
+        return (
+            true,
+            format!(
+                "{{\"ok\":false,\"applied\":false,\"phase\":\"io\",\"file\":{},\"message\":{}}}",
+                escape_json_str(p),
+                escape_json_str(&format!("Could not write '{}': {}", p, e))
+            ),
+        );
+    }
+
+    let recheck = check_source_to_diagnostic(&label, &patched, lang);
+    let ok = recheck.ok;
+    let payload = format!(
+        "{{\"ok\":{},\"applied\":true,\"file\":{},\"fix\":{{\"span\":[{},{}],\"replacement\":{},\"title\":{},\"applicability\":{}}},\"patched_source\":{},\"check\":{}}}",
+        ok,
+        escape_json_str(&label),
+        fix.span.start,
+        fix.span.end,
+        escape_json_str(&fix.replacement),
+        escape_json_str(&fix.title),
+        escape_json_str(fix.applicability),
+        escape_json_str(&patched),
+        recheck.to_json()
+    );
+    (!ok, payload)
+}
+
+fn check_source_to_diagnostic(label: &str, source: &str, lang: crate::i18n::Lang) -> Diagnostic {
+    let prog = match loader::load_program_from_source(source, label) {
+        Ok(p) => p,
+        Err(err) => {
+            let (code, cargs) = match crate::i18n::classify_static_error(err.phase, &err.message) {
+                Some((c, a)) => (Some(c), a),
+                None => (None, vec![]),
+            };
+            return Diagnostic::error_localized(
+                err.phase,
+                &err.file.display().to_string(),
+                code,
+                &cargs,
+                err.message,
+                None,
+                lang,
+                err.source.as_deref().or(Some(source)),
+                err.span.as_ref(),
+            );
+        }
+    };
+    let mut checker = TypeChecker::new();
+    if let Err(e) = checker.check_program(&prog) {
+        let (code, cargs) = match crate::i18n::classify_static_error("typecheck", &e.message) {
+            Some((c, a)) => (Some(c), a),
+            None => (None, vec![]),
+        };
+        return Diagnostic::error_localized(
+            "typecheck",
+            label,
+            code,
+            &cargs,
+            e.message,
+            None,
+            lang,
+            Some(source),
+            Some(&e.span),
+        );
+    }
+    Diagnostic::ok_with_lang(label, crate::i18n::check_ok_message(lang), lang)
+}
+
+fn handle_nokyma_repro(
+    args: &BTreeMap<String, JsonVal>,
+    lang: crate::i18n::Lang,
+) -> (bool, String) {
+    let out_dir = match args.get("out_dir") {
+        Some(JsonVal::Str(d)) if !d.trim().is_empty() => PathBuf::from(d),
+        _ => {
+            return (
+                true,
+                "{\"ok\":false,\"phase\":\"mcp\",\"message\":\"Provide a non-empty 'out_dir'\"}"
+                    .into(),
+            );
+        }
+    };
+    let mode = match args.get("mode") {
+        Some(JsonVal::Str(m)) => m.as_str(),
+        _ => "check",
+    };
+    let filter = match args.get("filter") {
+        Some(JsonVal::Str(s)) if !s.is_empty() => Some(s.as_str()),
+        _ => None,
+    };
+    let (label, source) = if let Some(JsonVal::Str(path)) = args.get("path") {
+        match fs::read_to_string(path) {
+            Ok(s) => (path.clone(), s),
+            Err(e) => {
+                return (
+                    true,
+                    format!(
+                        "{{\"ok\":false,\"phase\":\"io\",\"file\":{},\"message\":{}}}",
+                        escape_json_str(path),
+                        escape_json_str(&format!("Could not read '{}': {}", path, e))
+                    ),
+                );
+            }
+        }
+    } else if let Some(JsonVal::Str(src)) = args.get("source") {
+        ("<inline.nk>".to_string(), src.clone())
+    } else {
+        return (
+            true,
+            Diagnostic::error(
+                "mcp",
+                "<none>",
+                "Provide either 'path' or 'source'".into(),
+                None,
+                None,
+            )
+            .to_json(),
+        );
+    };
+
+    let diag_json = if mode == "test" {
+        let limits = parse_vm_limits(args);
+        match run_tests_from_source(&source, &label, filter, limits) {
+            Ok(report) => report.to_json(),
+            Err(e) => {
+                return (
+                    true,
+                    format!(
+                        "{{\"ok\":false,\"phase\":\"test\",\"message\":{}}}",
+                        escape_json_str(&e)
+                    ),
+                );
+            }
+        }
+    } else {
+        check_source_to_diagnostic(&label, &source, lang).to_json()
+    };
+
+    match crate::repro::write_repro_bundle(&out_dir, mode, &label, &source, &diag_json, filter) {
+        Ok(dir) => (
+            false,
+            format!(
+                "{{\"ok\":true,\"bundle_dir\":{},\"files\":[{},{},{},{}]}}",
+                escape_json_str(&dir.display().to_string()),
+                escape_json_str(&dir.join("repro.nk").display().to_string()),
+                escape_json_str(&dir.join("diagnostic.json").display().to_string()),
+                escape_json_str(&dir.join("metadata.json").display().to_string()),
+                escape_json_str(&dir.join("repro.sh").display().to_string()),
+            ),
+        ),
+        Err(msg) => (
+            true,
+            format!(
+                "{{\"ok\":false,\"phase\":\"repro\",\"message\":{}}}",
+                escape_json_str(&msg)
+            ),
+        ),
+    }
+}
+
 fn execute_sandboxed(args: &BTreeMap<String, JsonVal>, lang: crate::i18n::Lang) -> (bool, String) {
     let (_label, prog) = match load_and_check(args, lang) {
         Ok(pair) => pair,
@@ -652,6 +913,12 @@ fn tools_list_json() -> &'static str {
         "{\"description\":\"Searches Nokyma stdlib primitive signatures, summaries, and embedded std/*.nk module names without loading the entire docs catalog into context.\",",
         "\"inputSchema\":{\"properties\":{\"limit\":{\"type\":\"integer\"},\"module\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_stdlib\"},",
+        "{\"description\":\"Applies a machine-applicable suggested_fix patch (auto_fix or explicit span/replacement) and immediately re-checks the patched code.\",",
+        "\"inputSchema\":{\"properties\":{\"auto_fix\":{\"type\":\"boolean\"},\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"replacement\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"},\"span_end\":{\"type\":\"integer\"},\"span_start\":{\"type\":\"integer\"},\"write\":{\"type\":\"boolean\"}},\"type\":\"object\"},",
+        "\"name\":\"nokyma_apply_fix\"},",
+        "{\"description\":\"Generates a deterministic minimal reproduction bundle (repro.nk, diagnostic.json, metadata.json, repro.sh) for a check or test failure.\",",
+        "\"inputSchema\":{\"properties\":{\"filter\":{\"type\":\"string\"},\"lang\":{\"type\":\"string\"},\"mode\":{\"enum\":[\"check\",\"test\"],\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"required\":[\"out_dir\"],\"type\":\"object\"},",
+        "\"name\":\"nokyma_repro\"},",
         "{\"description\":\"Disassembles a Nokyma program showing stack opcodes and deterministic Perceus instructions (PERCEUS_DUP, PERCEUS_DROP, MOVE_VAR).\",",
         "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_disasm\"},",

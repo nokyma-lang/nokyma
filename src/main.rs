@@ -15,13 +15,19 @@ use std::time::Instant;
 fn print_usage() {
     eprintln!("Uso: nokymac [--lang <en|es|fr|de|pt|it|ja|zh>] <comando> [opciones] [archivo.nk]");
     eprintln!(
-        "  check [--json] <archivo.nk>                        : Valida módulos, interfaces, tipos, linealidad y contratos."
+        "  check [--json] [--fix] [--repro-dir <dir>] <f.nk>  : Valida tipos, linealidad y contratos (--fix aplica suggested_fix)."
     );
     eprintln!(
-        "  inspect [--json] [--with-docs] <archivo.nk>        : Extrae el Manifiesto AI-First (interfaces, contratos y capacidades)."
+        "  inspect [--json] [--with-docs] [--index|--contracts|--symbol <name>] <f.nk> : Extrae Manifiesto AI-First completo o incremental."
     );
     eprintln!(
         "  run [--json] [--ir] [--max-steps N] [--max-alloc N] <f.nk> : Ejecuta en Bytecode VM (o --ir) con cuotas opcionales."
+    );
+    eprintln!(
+        "  test [--json] [--junit <f>] [--filter <pat>] [--max-steps N] [--max-alloc N] [--repro-dir <dir>] [rutas...] : Ejecuta tests nativos."
+    );
+    eprintln!(
+        "  fmt [--check] [--stdout] <archivo_o_dir...>        : Formatea código .nk de forma canónica."
     );
     eprintln!(
         "  build [--native] [--emit-c] [--emit-rust] [-o <bin|dir>] <archivo.nk>: Compila Nokyma a binario nativo AOT (-O3) o proyecto Rust legible (--emit-rust)."
@@ -835,6 +841,8 @@ fn main() {
         let mut json_mode = false;
         let mut junit_out: Option<String> = None;
         let mut filter: Option<String> = None;
+        let mut repro_dir: Option<String> = None;
+        let mut limits = vm::VmLimits::default();
         let mut targets: Vec<std::path::PathBuf> = Vec::new();
         let mut i = 2;
         while i < args.len() {
@@ -848,6 +856,18 @@ fn main() {
                     i += 1;
                     filter = args.get(i).cloned();
                 }
+                "--repro-dir" => {
+                    i += 1;
+                    repro_dir = args.get(i).cloned();
+                }
+                "--max-steps" => {
+                    i += 1;
+                    limits.max_steps = args.get(i).and_then(|s| s.parse::<u64>().ok());
+                }
+                "--max-alloc" => {
+                    i += 1;
+                    limits.max_collection_items = args.get(i).and_then(|s| s.parse::<usize>().ok());
+                }
                 other if other.starts_with('-') => {
                     eprintln!("❌ Unknown option for 'test': {}", other);
                     process::exit(1);
@@ -859,7 +879,7 @@ fn main() {
         if targets.is_empty() {
             targets.push(std::path::PathBuf::from("."));
         }
-        match nokymac::test_runner::run_tests(&targets, filter.as_deref()) {
+        match nokymac::test_runner::run_tests_with_limits(&targets, filter.as_deref(), limits) {
             Ok(report) => {
                 if let Some(jpath) = junit_out
                     && let Err(e) = std::fs::write(&jpath, report.to_junit_xml())
@@ -867,8 +887,23 @@ fn main() {
                     eprintln!("❌ Could not write JUnit XML '{}': {}", jpath, e);
                     process::exit(1);
                 }
+                let report_json = report.to_json();
+                if report.failed > 0
+                    && let Some(ref rdir) = repro_dir
+                    && let Some(first_fail) = report.cases.iter().find(|c| !c.passed)
+                {
+                    let src = std::fs::read_to_string(&first_fail.file).unwrap_or_default();
+                    let _ = nokymac::repro::write_repro_bundle(
+                        Path::new(rdir),
+                        "test",
+                        &first_fail.file,
+                        &src,
+                        &report_json,
+                        filter.as_deref(),
+                    );
+                }
                 if json_mode {
-                    println!("{}", report.to_json());
+                    println!("{}", report_json);
                 } else {
                     for c in &report.cases {
                         if c.passed {
@@ -892,7 +927,14 @@ fn main() {
                 }
             }
             Err(e) => {
-                eprintln!("❌ {}", e);
+                if json_mode {
+                    println!(
+                        "{{\"ok\":false,\"phase\":\"test\",\"message\":{}}}",
+                        nokyma_json::escape_json_str(&e)
+                    );
+                } else {
+                    eprintln!("❌ {}", e);
+                }
                 process::exit(1);
             }
         }
@@ -1013,6 +1055,8 @@ fn main() {
 
     let mut json_mode = false;
     let mut with_docs = false;
+    let mut fix_mode = false;
+    let mut repro_dir: Option<String> = None;
     let mut inspect_index = false;
     let mut inspect_contracts = false;
     let mut inspect_symbol: Option<String> = None;
@@ -1029,6 +1073,14 @@ fn main() {
         match args[i].as_str() {
             "--json" => json_mode = true,
             "--with-docs" => with_docs = true,
+            "--fix" => fix_mode = true,
+            "--repro-dir" => {
+                i += 1;
+                repro_dir = Some(args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("❌ '--repro-dir' requires a directory path.");
+                    process::exit(1);
+                }));
+            }
             "--index" => inspect_index = true,
             "--contracts" => inspect_contracts = true,
             "--symbol" => {
@@ -1129,6 +1181,17 @@ fn main() {
                 err.span.as_ref(),
             );
             emit_diagnostic(&diag, json_mode);
+            if let Some(ref rdir) = repro_dir {
+                let src = err.source.as_deref().unwrap_or("");
+                let _ = nokymac::repro::write_repro_bundle(
+                    Path::new(rdir),
+                    "check",
+                    &filename,
+                    src,
+                    &diag.to_json(),
+                    None,
+                );
+            }
             process::exit(1);
         }
     };
@@ -1151,7 +1214,47 @@ fn main() {
             Some(&entry_source),
             Some(&e.span),
         );
+        if command == "check"
+            && fix_mode
+            && let Some(ref fix) = diag.suggested_fix
+            && let Some(patched) = nokymac::diagnostics::apply_suggested_fix(&entry_source, fix)
+            && std::fs::write(&filename, &patched).is_ok()
+            && let Ok((patched_ast, patched_src)) =
+                loader::load_program_from_file(Path::new(&filename))
+        {
+            let mut rechecker = typecheck::TypeChecker::new();
+            if rechecker.check_program(&patched_ast).is_ok() {
+                let ok_diag =
+                    Diagnostic::ok_with_lang(&filename, i18n::check_ok_message(lang), lang);
+                if json_mode {
+                    println!(
+                        "{{\"ok\":true,\"fixed\":true,\"file\":{},\"fix\":{{\"span\":[{},{}],\"replacement\":{},\"title\":{},\"applicability\":{}}},\"check\":{}}}",
+                        nokyma_json::escape_json_str(&filename),
+                        fix.span.start,
+                        fix.span.end,
+                        nokyma_json::escape_json_str(&fix.replacement),
+                        nokyma_json::escape_json_str(&fix.title),
+                        nokyma_json::escape_json_str(fix.applicability),
+                        ok_diag.to_json()
+                    );
+                } else {
+                    println!("✅ Applied fix ({}): {}", fix.title, filename);
+                }
+                let _ = patched_src;
+                return;
+            }
+        }
         emit_diagnostic(&diag, json_mode);
+        if let Some(ref rdir) = repro_dir {
+            let _ = nokymac::repro::write_repro_bundle(
+                Path::new(rdir),
+                "check",
+                &filename,
+                &entry_source,
+                &diag.to_json(),
+                None,
+            );
+        }
         process::exit(1);
     }
 
