@@ -34,6 +34,18 @@ impl TypeChecker {
                             span: stmt.span.clone(),
                         });
                     }
+                    if self.identity_class(&inferred_type).may_alias()
+                        && self.expr_uses_borrowed_binding(value, env)
+                        && !matches!(
+                            self.argument_provenance(value, &inferred_type, env, false),
+                            ArgumentProvenance::Fresh
+                        )
+                    {
+                        return Err(TypeError {
+                            message: "Error de ownership: no se puede materializar en una variable local un recurso derivado de un préstamo; usa una llamada directa o una operación que garantice un resultado Fresh.".into(),
+                            span: stmt.span.clone(),
+                        });
+                    }
                     if name == "_" {
                         if Self::is_unique_type(&bound_type) {
                             return Err(TypeError {

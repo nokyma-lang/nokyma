@@ -598,3 +598,47 @@ fn main() -> Int { return 0 }
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn p14_01_borrowed_identity_cannot_escape_through_projection_or_match() {
+    let projection = r#"
+struct Holder { item: Matrix, count: Int }
+fn bad(borrow mut holder: Holder) {
+    let alias = holder.item
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(projection)
+        .expect_err("identity-bearing projections of a borrowed root cannot be stored locally");
+    assert!(
+        err.contains("ownership") || err.contains("borrow"),
+        "unexpected error: {err}"
+    );
+
+    let matched = r#"
+enum Boxed { Item(Matrix) }
+fn bad(borrow mut boxed: Boxed) -> Int {
+    return match boxed {
+        Item(item) => 0
+    }
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(matched)
+        .expect_err("borrowed identity-bearing ADTs cannot be destructured");
+    assert!(
+        err.contains("ownership") || err.contains("borrow"),
+        "unexpected error: {err}"
+    );
+
+    let scalar_match = r#"
+fn inspect(borrow flag: Bool) -> Int {
+    return match flag {
+        true => 1,
+        false => 0
+    }
+}
+fn main() -> Int { return inspect(true) }
+"#;
+    check_src(scalar_match).expect("value-only borrowed matches remain safe");
+}

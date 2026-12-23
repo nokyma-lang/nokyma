@@ -58,7 +58,7 @@ impl TypeChecker {
         }
     }
 
-    fn argument_provenance(
+    pub(super) fn argument_provenance(
         &self,
         expr: &Expr,
         expected: &TypeExpr,

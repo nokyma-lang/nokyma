@@ -20,6 +20,18 @@ impl TypeChecker {
         }
 
         let raw_target_ty = self.infer_expr(target, env, fn_return_type, loop_depth, span)?;
+        if self.identity_class(&raw_target_ty).may_alias()
+            && self.expr_uses_borrowed_binding(target, env)
+            && !matches!(
+                self.argument_provenance(target, &raw_target_ty, env, false),
+                super::ArgumentProvenance::Fresh
+            )
+        {
+            return Err(TypeError {
+                message: "Error de ownership: no se puede desestructurar con 'match' un recurso derivado de un préstamo; la v1 conserva la identidad solo a través de llamadas directas.".into(),
+                span: span.clone(),
+            });
+        }
         // Matching transfers ownership of a linear scrutinee into its selected pattern.
         // Consume before cloning branch environments so no arm can leave the container reusable.
         if Self::is_unique_type(&raw_target_ty) {

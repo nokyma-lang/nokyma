@@ -13,7 +13,7 @@ This file specifies the exact static and runtime invariants enforced by `src/sem
 | `borrow mut` | Exclusive, mutable call-scoped loan | Read/mutate through APIs requiring `borrow mut`; temporarily reborrow as `borrow` or `borrow mut` for a nested call; owner remains available after the call | Aliasing any other loan or move of the same place (including scalar places); upgrading from `borrow`; moving, storing, returning, sending, spawning, or capturing in an escaping closure |
 | *(unqualified)* | Owned value (`Int`, `Float`, `Bool`, `String`, `List`, `Map`, `Struct`, `Enum`, `Channel`) | Copy/share via Perceus `Dup`, move on final use | Reassigning without `let mut` (`NK1205`) |
 
-**Loan rules:** A mutable reborrow suspends the parent loan for the duration of the nested call; the parent resumes when that call returns. All projections of one root are conservatively treated as overlapping in v1. Loans are call-scoped; the checker does not infer general escaping lifetimes.
+**Loan rules:** A mutable reborrow suspends the parent loan for the duration of the nested call; the parent resumes when that call returns. All projections of one root are conservatively treated as overlapping in v1. Identity-bearing resources derived from a borrowed root cannot be stored in locals or destructured with `match` unless the expression is proven `Fresh`; value-only matches remain allowed. Loans are call-scoped; the checker does not infer general escaping lifetimes.
 
 ### Control-Flow Linearity Rules
 - **Branch Divergence Guard:** If an `if` branch diverges (`return`, `break`, `continue`), moves inside that branch do NOT poison the post-`if` environment.
