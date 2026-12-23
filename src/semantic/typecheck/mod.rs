@@ -132,8 +132,8 @@ impl TypeChecker {
             match ty {
                 TypeExpr::Channel(_) | TypeExpr::Fn { .. } => IdentityClass::IdentityBearing,
                 TypeExpr::Sum(variants) => combine(variants.iter().flat_map(|variant| {
-                    variant.parameters.iter().map(|ty| {
-                        classify(checker, ty, substitutions, visiting)
+                    variant.parameters.iter().map(|payload| {
+                        classify(checker, payload, substitutions, visiting)
                     })
                 })),
                 TypeExpr::Product(fields) => combine(fields.iter().map(|field| {
@@ -144,91 +144,98 @@ impl TypeChecker {
                         return classify(checker, actual, substitutions, visiting);
                     }
 
-                    // User declarations shadow prelude names, so resolve declared ADTs first.
+                    // User declarations shadow prelude names.
                     if let Some(fields) = checker.structs.get(name) {
                         if !visiting.insert(name.clone()) {
                             return IdentityClass::Value;
                         }
-                        let generic_names = checker.struct_generics.get(name).map(Vec::as_slice).unwrap_or(&[]);
+                        let generic_names = checker
+                            .struct_generics
+                            .get(name)
+                            .map(Vec::as_slice)
+                            .unwrap_or(&[]);
                         let mut nested_substitutions = substitutions.clone();
                         for (generic, actual) in generic_names.iter().zip(generics) {
                             nested_substitutions.insert(generic.clone(), actual.clone());
                         }
                         let result = combine(fields.iter().map(|field| {
-                            classify(checker, &field.type_expr, &nested_substitutions, visiting)
+                            classify(
+                                checker,
+                                &field.type_expr,
+                                &nested_substitutions,
+                                visiting,
+                            )
                         }));
                         visiting.remove(name);
                         return result;
                     }
+
                     if let Some(variants) = checker.enums.get(name) {
                         if !visiting.insert(name.clone()) {
                             return IdentityClass::Value;
                         }
-                        let generic_names = checker.enum_generics.get(name).map(Vec::as_slice).unwrap_or(&[]);
+                        let generic_names = checker
+                            .enum_generics
+                            .get(name)
+                            .map(Vec::as_slice)
+                            .unwrap_or(&[]);
                         let mut nested_substitutions = substitutions.clone();
                         for (generic, actual) in generic_names.iter().zip(generics) {
                             nested_substitutions.insert(generic.clone(), actual.clone());
                         }
                         let result = combine(variants.iter().flat_map(|variant| {
                             variant.parameters.iter().map(|payload| {
-                                classify(checker, payload, &nested_substitutions, visiting)
+                                classify(
+                                    checker,
+                                    payload,
+                                    &nested_substitutions,
+                                    visiting,
+                                )
                             })
                         }));
                         visiting.remove(name);
                         return result;
-                    }
-
-                    if matches!(name.as_str(), "Int" | "Float" | "Bool" | "String" | "Unit" | "Money" | "JsonDoc") {
-                        return combine(generics.iter().map(|arg| classify(checker, arg, substitutions, visiting)));
                     }
 
                     if matches!(
                         name.as_str(),
-                        "FsCap" | "NetCap" | "EnvCap" | "ConfigCap" | "ClockCap"
-                            | "Matrix" | "KvStore" | "KvTx" | "HttpListener" | "HttpReply"
-                            | "QueueCap" | "QueueMsg" | "SftpCap" | "EmailCap" | "PgCap"
-                            | "PgTx" | "MongoCap" | "TcpConn" | "CancellationToken" | "Fn"
+                        "Int" | "Float" | "Bool" | "String" | "Unit" | "Money" | "JsonDoc"
+                    ) {
+                        return combine(generics.iter().map(|arg| {
+                            classify(checker, arg, substitutions, visiting)
+                        }));
+                    }
+
+                    if matches!(
+                        name.as_str(),
+                        "FsCap"
+                            | "NetCap"
+                            | "EnvCap"
+                            | "ConfigCap"
+                            | "ClockCap"
+                            | "Matrix"
+                            | "KvStore"
+                            | "KvTx"
+                            | "HttpListener"
+                            | "HttpReply"
+                            | "QueueCap"
+                            | "QueueMsg"
+                            | "SftpCap"
+                            | "EmailCap"
+                            | "PgCap"
+                            | "PgTx"
+                            | "MongoCap"
+                            | "TcpConn"
+                            | "CancellationToken"
+                            | "Fn"
                     ) {
                         return IdentityClass::IdentityBearing;
                     }
 
-                    if let Some(fields) = checker.structs.get(name) {
-                        if !visiting.insert(name.clone()) {
-                            return IdentityClass::Value;
-                        }
-                        let nested = checker.struct_generics.get(name).map(Vec::as_slice).unwrap_or(&[]);
-                        let mut nested_substitutions = substitutions.clone();
-                        for (generic, actual) in nested.iter().zip(generics) {
-                            nested_substitutions.insert(generic.clone(), actual.clone());
-                        }
-                        let result = combine(fields.iter().map(|field| {
-                            classify(checker, &field.type_expr, &nested_substitutions, visiting)
+                    if matches!(name.as_str(), "List" | "Map") {
+                        return combine(generics.iter().map(|arg| {
+                            classify(checker, arg, substitutions, visiting)
                         }));
-                        visiting.remove(name);
-                        return result;
-                    }
-
-                    if let Some(variants) = checker.enums.get(name) {
-                        if !visiting.insert(name.clone()) {
-                            return IdentityClass::Value;
-                        }
-                        let nested = checker.enum_generics.get(name).map(Vec::as_slice).unwrap_or(&[]);
-                        let mut nested_substitutions = substitutions.clone();
-                        for (generic, actual) in nested.iter().zip(generics) {
-                            nested_substitutions.insert(generic.clone(), actual.clone());
-                        }
-                        let result = combine(variants.iter().flat_map(|variant| {
-                            variant.parameters.iter().map(|payload| {
-                                classify(checker, payload, &nested_substitutions, visiting)
-                            })
-                        }));
-                        visiting.remove(name);
-                        return result;
-                    }
-
-                    // Standard generic containers inherit identity from their payload.
-                    if matches!(name.as_str(), "List" | "Map" | "Option" | "Result" | "QueueLease" | "ChannelRecvOutcome") {
-                        return combine(generics.iter().map(|arg| classify(checker, arg, substitutions, visiting)));
                     }
 
                     IdentityClass::Unknown
