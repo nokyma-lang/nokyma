@@ -1153,11 +1153,10 @@ fn conflict(unique matrix: Matrix) {
     bad(matrix, matrix)
 }
 "#;
-        let ast = crate::frontend::parser::Parser::new(
-            crate::frontend::lexer::tokenize(source).unwrap(),
-        )
-        .parse_program()
-        .unwrap();
+        let ast =
+            crate::frontend::parser::Parser::new(crate::frontend::lexer::tokenize(source).unwrap())
+                .parse_program()
+                .unwrap();
         let error = TypeChecker::new()
             .check_program(&ast)
             .expect_err("generic borrow and move of the same identity must conflict");
