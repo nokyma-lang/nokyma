@@ -371,12 +371,26 @@ impl TypeChecker {
         ty: &TypeExpr,
         env: &HashMap<String, VarBinding>,
     ) -> bool {
-        self.expr_uses_borrowed_binding(expr, env)
-            && self.identity_class(ty).may_alias()
-            && !matches!(
-                self.argument_provenance(expr, ty, env, false),
-                ArgumentProvenance::Fresh
-            )
+        if !self.expr_uses_borrowed_binding(expr, env) || !self.identity_class(ty).may_alias() {
+            return false;
+        }
+
+        // These constructors validate each stored field/element before producing the container.
+        if matches!(
+            expr,
+            Expr::StructInit { .. } | Expr::ListLiteral(_) | Expr::Path { args: Some(_), .. }
+        ) {
+            return false;
+        }
+
+        match self.argument_provenance(expr, ty, env, false) {
+            ArgumentProvenance::Place(path) => env
+                .values()
+                .find(|binding| binding.id == path.root)
+                .is_some_and(|binding| Self::contains_borrow_type(&binding.ty)),
+            ArgumentProvenance::Unknown | ArgumentProvenance::Consumed => true,
+            ArgumentProvenance::Fresh | ArgumentProvenance::None => false,
+        }
     }
 
     fn collect_pattern_names(pattern: &Pattern, bound: &mut HashSet<String>) {
