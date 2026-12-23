@@ -354,7 +354,10 @@ fn make_reader(borrow mut matrix: Matrix) -> Fn(Int) -> Int {
 fn main() -> Int { return 0 }
 "#;
     let err = check_src(captured).expect_err("mutable loans cannot escape through closures");
-    assert!(err.contains("ownership") || err.contains("borrow"), "unexpected error: {err}");
+    assert!(
+        err.contains("ownership") || err.contains("borrow"),
+        "unexpected error: {err}"
+    );
     let spawned = r#"
 fn matrix_length(borrow matrix: Matrix) -> Int { return 0 }
 fn spawn_borrow(borrow mut matrix: Matrix) {
@@ -469,7 +472,10 @@ fn p14_01_borrow_mut_is_preserved_in_type_formatting_and_ast_hash() {
         generics: vec![],
     };
     assert_eq!(nokymac::i18n::type_to_string(&ty), "borrow mut Matrix");
-    assert_eq!(nokymac::mcp::introspect::format_type_expr(&ty), "borrow mut Matrix");
+    assert_eq!(
+        nokymac::mcp::introspect::format_type_expr(&ty),
+        "borrow mut Matrix"
+    );
 
     let shared = r#"
 fn inspect(value: borrow Matrix) {}

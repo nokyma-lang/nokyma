@@ -502,8 +502,7 @@ impl TypeChecker {
         if matches!(
             val_ty,
             TypeExpr::Simple {
-                qualifier:
-                    Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
+                qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
                 ..
             }
         ) {
@@ -579,8 +578,7 @@ impl TypeChecker {
         if matches!(
             value_ty,
             TypeExpr::Simple {
-                qualifier:
-                    Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
+                qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
                 ..
             }
         ) {

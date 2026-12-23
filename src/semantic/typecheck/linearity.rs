@@ -7,8 +7,7 @@ impl TypeChecker {
     pub(super) fn is_unique_type(ty: &TypeExpr) -> bool {
         match ty {
             TypeExpr::Simple {
-                qualifier:
-                    Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
+                qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
                 ..
             } => false,
             TypeExpr::Simple {
@@ -92,8 +91,7 @@ impl TypeChecker {
         let borrowed_root = matches!(
             &binding.ty,
             TypeExpr::Simple {
-                qualifier:
-                    Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
+                qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
                 ..
             }
         );
@@ -267,8 +265,9 @@ impl TypeChecker {
                     if matches!(
                         binding.ty,
                         TypeExpr::Simple {
-                            qualifier:
-                                Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
+                            qualifier: Some(
+                                LinearQualifier::Borrow | LinearQualifier::MutableBorrow
+                            ),
                             ..
                         }
                     ) {
