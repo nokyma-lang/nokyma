@@ -48,10 +48,10 @@ impl TypeChecker {
             "matrix_scale" | "matrix_add" | "matrix_sub" | "matrix_hadamard" | "matrix_relu"
             | "matrix_set" => ReturnProvenance::FromParam(0),
             // Constructors and allocating transforms produce a distinct resource.
-            "http_accept_req" | "pg_connect" | "pg_begin" | "kv_open" | "kv_begin" | "queue_open" | "mongo_connect"
-            | "tcp_connect" | "http_listen" | "sftp_connect" | "email_sandbox" | "matrix_zeros"
-            | "matrix_fill" | "matrix_identity" | "matrix_from_list" | "matrix_matmul"
-            | "matrix_transpose" => ReturnProvenance::Fresh,
+            "http_accept_req" | "pg_connect" | "pg_begin" | "kv_open" | "kv_begin"
+            | "queue_open" | "mongo_connect" | "tcp_connect" | "http_listen" | "sftp_connect"
+            | "email_sandbox" | "matrix_zeros" | "matrix_fill" | "matrix_identity"
+            | "matrix_from_list" | "matrix_matmul" | "matrix_transpose" => ReturnProvenance::Fresh,
             "matrix_sum" | "matrix_dot" => ReturnProvenance::Value,
             _ => ReturnProvenance::Unknown,
         }
