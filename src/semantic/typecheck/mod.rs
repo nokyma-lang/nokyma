@@ -491,7 +491,8 @@ impl TypeChecker {
         let mut summary = None;
         for statement in &function.body.statements {
             let Statement::Return(value) = &statement.node else {
-                continue;
+                // Nested or effectful control flow needs a richer CFG summary.
+                return ReturnProvenance::Unknown;
             };
             let current = match value {
                 Some(Expr::Variable(name)) => function
