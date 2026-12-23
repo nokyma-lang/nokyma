@@ -1133,6 +1133,40 @@ fn good(borrow matrix: Matrix) {
     }
 
     #[test]
+    fn moving_a_value_index_does_not_consume_the_value_container() {
+        let checker = TypeChecker::new();
+        let id = checker.fresh_binding_id();
+        let mut env = HashMap::new();
+        env.insert(
+            "inputs".to_string(),
+            VarBinding {
+                id,
+                ty: TypeExpr::Simple {
+                    qualifier: None,
+                    name: "List".into(),
+                    generics: vec![TypeChecker::simple_type("Int")],
+                },
+                mutable: false,
+                moved: false,
+            },
+        );
+        let index = Expr::Index {
+            base: Box::new(Expr::Variable("inputs".into())),
+            index: Box::new(Expr::Literal(Literal::Int(0))),
+        };
+        let unique_int = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "Int".into(),
+            generics: vec![],
+        };
+
+        checker
+            .consume_expr_if_unique_typed(&index, &unique_int, &mut env, &(0..0))
+            .unwrap();
+        assert!(!env["inputs"].moved);
+    }
+
+    #[test]
     fn field_projection_aliasing_is_conservative_by_root() {
         let source = r#"
 struct Holder {
