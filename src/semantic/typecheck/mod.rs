@@ -1126,6 +1126,29 @@ fn good(borrow matrix: Matrix) {
     }
 
     #[test]
+    fn field_projection_aliasing_is_conservative_by_root() {
+        let source = r#"
+struct Holder {
+    left: Matrix,
+    right: Matrix
+}
+fn borrow_move(borrow view: Matrix, unique owned: Matrix) {}
+fn bad(unique holder: Holder) {
+    borrow_move(holder.left, holder.right)
+}
+"#;
+        let ast = crate::frontend::parser::Parser::new(
+            crate::frontend::lexer::tokenize(source).unwrap(),
+        )
+        .parse_program()
+        .unwrap();
+        let error = TypeChecker::new()
+            .check_program(&ast)
+            .expect_err("distinct fields of one resource root overlap in v1");
+        assert!(error.message.contains("ownership"));
+    }
+
+    #[test]
     fn user_function_returning_its_parameter_preserves_place_provenance() {
         let source = r#"
 fn passthrough(unique value: Matrix) -> unique Matrix {
