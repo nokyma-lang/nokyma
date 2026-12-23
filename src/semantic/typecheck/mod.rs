@@ -160,10 +160,14 @@ impl TypeChecker {
                     if let Some(actual) = substitutions.get(name) {
                         return classify(checker, actual, substitutions, visiting);
                     }
+                    if visiting.len() >= 64 {
+                        return IdentityClass::Unknown;
+                    }
+                    let visit_key = format!("{name}<{generics:?}>");
 
                     // User declarations shadow prelude names.
                     if let Some(fields) = checker.structs.get(name) {
-                        if !visiting.insert(name.clone()) {
+                        if !visiting.insert(visit_key.clone()) {
                             return IdentityClass::Value;
                         }
                         let generic_names = checker
@@ -184,7 +188,7 @@ impl TypeChecker {
                                 visiting,
                             ));
                         }
-                        visiting.remove(name);
+                        visiting.remove(&visit_key);
                         return combine(classes);
                     }
 
@@ -217,7 +221,7 @@ impl TypeChecker {
                     }
 
                     if let Some(refined) = checker.refined_types.get(name) {
-                        if !visiting.insert(name.clone()) {
+                        if !visiting.insert(visit_key.clone()) {
                             return IdentityClass::Unknown;
                         }
                         let result = classify(checker, &refined.base_type, substitutions, visiting);
