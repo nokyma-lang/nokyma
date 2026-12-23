@@ -272,7 +272,11 @@ impl TypeChecker {
                         return IdentityClass::IdentityBearing;
                     }
 
-                    if matches!(name.as_str(), "List" | "Map") {
+                    if name == "List" || name == "Map" {
+                        let expected_arity = if name == "List" { 1 } else { 2 };
+                        if generics.len() != expected_arity {
+                            return IdentityClass::Unknown;
+                        }
                         let mut classes = Vec::new();
                         for arg in generics {
                             classes.push(classify(checker, arg, substitutions, visiting));
