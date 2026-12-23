@@ -399,6 +399,7 @@ impl TypeChecker {
         for (name, before_binding) in before {
             if !before_binding.moved
                 && let Some(after_binding) = after.get(name)
+                && after_binding.id == before_binding.id
                 && after_binding.moved
             {
                 return Err(TypeError {
@@ -425,6 +426,7 @@ impl TypeChecker {
             for (branch_env, diverges) in branches {
                 if !diverges
                     && let Some(b) = branch_env.get(name)
+                    && b.id == binding.id
                     && b.moved
                 {
                     binding.moved = true;
