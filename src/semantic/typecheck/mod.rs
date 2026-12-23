@@ -1115,6 +1115,27 @@ fn good(borrow matrix: Matrix) {
     }
 
     #[test]
+    fn user_function_returning_its_parameter_preserves_place_provenance() {
+        let source = r#"
+fn passthrough(unique value: Matrix) -> unique Matrix {
+    return value
+}
+fn consume_pair(unique owned: Matrix, borrow view: Matrix) {}
+fn good(unique first: Matrix, borrow second: Matrix) {
+    consume_pair(passthrough(first), second)
+}
+"#;
+        let ast = crate::frontend::parser::Parser::new(
+            crate::frontend::lexer::tokenize(source).unwrap(),
+        )
+        .parse_program()
+        .unwrap();
+        TypeChecker::new()
+            .check_program(&ast)
+            .expect("distinct resources remain non-aliasing through a pass-through function");
+    }
+
+    #[test]
     fn generic_borrow_does_not_consume_unique_argument_and_aliases_are_rejected() {
         let source = r#"
 fn inspect[T](borrow value: T) {}
