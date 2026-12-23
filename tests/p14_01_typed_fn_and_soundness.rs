@@ -299,7 +299,10 @@ fn bad(borrow matrix: Matrix) { mutate(matrix) }
 fn main() -> Int { return 0 }
 "#;
     let err = check_src(bad).expect_err("shared borrow cannot be upgraded to mutable");
-    assert!(err.contains("borrow") || err.contains("ownership"), "unexpected error: {err}");
+    assert!(
+        err.contains("borrow") || err.contains("ownership"),
+        "unexpected error: {err}"
+    );
 }
 
 #[test]
@@ -348,7 +351,8 @@ fn make_reader(borrow mut matrix: Matrix) -> Fn(Int) -> Int {
 }
 fn main() -> Int { return 0 }
 "#;
-    let err = check_src(captured).expect_err("mutable loans cannot escape through closures");
+    let err =
+        check_src(captured).expect_err("mutable loans cannot escape through closures");
     assert!(err.contains("ownership") || err.contains("borrow"), "unexpected error: {err}");
     let spawned = r#"
 fn matrix_length(borrow matrix: Matrix) -> Int { return 0 }
@@ -358,9 +362,11 @@ fn spawn_borrow(borrow mut matrix: Matrix) {
 fn main() -> Int { return 0 }
 "#;
     let err = check_src(spawned).expect_err("mutable loans cannot cross task boundaries");
-    assert!(err.contains("borrow") || err.contains("Share-Nothing"), "unexpected error: {err}");
+    assert!(
+        err.contains("borrow") || err.contains("Share-Nothing"),
+        "unexpected error: {err}"
+    );
 }
-
 
 #[test]
 fn p14_01_borrow_mut_exclusivity_also_applies_to_value_places() {
@@ -372,6 +378,22 @@ fn bad() {
 }
 fn main() -> Int { return 0 }
 "#;
-    let err = check_src(bad).expect_err("mutable loans of the same scalar place must conflict");
+    let err = check_src(bad)
+        .expect_err("mutable loans of the same scalar place must conflict");
     assert!(err.contains("ownership"), "unexpected error: {err}");
+}
+
+#[test]
+fn p14_01_borrow_mut_cannot_be_returned_as_a_loan() {
+    let bad = r#"
+fn leak(borrow mut value: Matrix) -> borrow mut Matrix {
+    return value
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(bad).expect_err("mutable loans cannot escape through function returns");
+    assert!(
+        err.contains("borrow") || err.contains("ownership"),
+        "unexpected error: {err}"
+    );
 }
