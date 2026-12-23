@@ -249,3 +249,31 @@ fn main() -> Int { return 0 }
         "unexpected error: {err}"
     );
 }
+
+
+#[test]
+fn p14_01_borrow_block_a_allows_borrowed_container_parameter() {
+    let valid = r#"
+fn list_length(borrow items: List[String]) -> Int {
+    return items.length
+}
+fn main() -> Int { return 0 }
+"#;
+    check_src(valid).expect("borrowing a container itself must remain valid");
+}
+
+#[test]
+fn p14_01_borrow_block_a_rejects_borrow_nested_in_parameter_container() {
+    let bad = r#"
+fn retain_borrowed_items(items: List[borrow String]) -> Int {
+    return items.length
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(bad)
+        .expect_err("must reject a container parameter whose element type is borrowed");
+    assert!(
+        err.contains("borrow") || err.contains("ownership"),
+        "unexpected error: {err}"
+    );
+}
