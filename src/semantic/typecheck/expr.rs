@@ -21,6 +21,68 @@ impl TypeChecker {
         )
     }
 
+    /// Infers and validates a complete call argument set before consuming any unique value.
+    /// Generic substitutions are resolved first so inferred unique payloads participate in alias checks.
+    pub(super) fn check_call_arguments(
+        &self,
+        arguments: &[&Expr],
+        expected_types: &[TypeExpr],
+        generic_params: &[String],
+        precomputed_first: Option<&TypeExpr>,
+        env: &mut HashMap<String, VarBinding>,
+        fn_return_type: &TypeExpr,
+        loop_depth: usize,
+        span: &Span,
+    ) -> Result<HashMap<String, TypeExpr>, TypeError> {
+        if arguments.len() != expected_types.len() {
+            return Err(TypeError {
+                message: format!(
+                    "Número incorrecto de argumentos: esperados {}, encontrados {}",
+                    expected_types.len(),
+                    arguments.len()
+                ),
+                span: span.clone(),
+            });
+        }
+
+        let mut substitutions = HashMap::new();
+        let mut actual_types = Vec::with_capacity(arguments.len());
+        for (index, (argument, expected)) in arguments.iter().zip(expected_types).enumerate() {
+            let actual = if index == 0 {
+                precomputed_first.cloned().unwrap_or(
+                    self.infer_expr(argument, env, fn_return_type, loop_depth, span)?,
+                )
+            } else {
+                self.infer_expr(argument, env, fn_return_type, loop_depth, span)?
+            };
+            Self::unify_generic_type(expected, &actual, generic_params, &mut substitutions);
+            actual_types.push(actual);
+        }
+
+        for generic in generic_params {
+            substitutions
+                .entry(generic.clone())
+                .or_insert_with(|| Self::simple_type("Unknown"));
+        }
+
+        let resolved_expected: Vec<TypeExpr> = expected_types
+            .iter()
+            .map(|ty| Self::substitute_type(ty, &substitutions))
+            .collect();
+        self.validate_call_aliasing(arguments, &resolved_expected, env, span)?;
+
+        for (expected, actual) in resolved_expected.iter().zip(&actual_types) {
+            self.expect_type(expected, actual, span)?;
+        }
+        for (argument, expected) in arguments.iter().zip(&resolved_expected) {
+            if Self::is_unique_type(expected) {
+                self.consume_expr_if_unique(argument, env, span)?;
+            }
+        }
+
+        Ok(substitutions)
+    }
+
     /// Checks the complete argument set before any unique argument is consumed.
     /// Shared borrows may alias; a move may not overlap any other loan or move.
     pub(super) fn validate_call_aliasing(
