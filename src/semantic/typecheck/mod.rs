@@ -1344,6 +1344,11 @@ fn conflict(unique matrix: Matrix) {
         assert_eq!(field_path.root, id);
         assert_eq!(index_path.root, id);
         assert!(field_path.overlaps(&index_path));
+
+        checker
+            .consume_expr_if_unique(&field, &mut env, &(0..0))
+            .unwrap();
+        assert!(env["matrix"].moved);
     }
 
     #[test]
