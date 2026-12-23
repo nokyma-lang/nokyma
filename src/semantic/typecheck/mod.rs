@@ -1410,27 +1410,31 @@ fn conflict(unique matrix: Matrix) {
             callee: Box::new(Expr::Variable("external_factory".into())),
             args: vec![],
         };
-        assert!(checker
-            .validate_call_aliasing(
-                &[&unknown_result, &resource],
-                &[unique_tx.clone(), shared.clone()],
-                &env,
-                &span,
-            )
-            .is_err());
+        assert!(
+            checker
+                .validate_call_aliasing(
+                    &[&unknown_result, &resource],
+                    &[unique_tx.clone(), shared.clone()],
+                    &env,
+                    &span,
+                )
+                .is_err()
+        );
 
         let fresh_result = Expr::Call {
             callee: Box::new(Expr::Variable("pg_begin".into())),
             args: vec![resource.clone()],
         };
-        assert!(checker
-            .validate_call_aliasing(
-                &[&fresh_result, &resource],
-                &[unique_tx, shared],
-                &env,
-                &span,
-            )
-            .is_ok());
+        assert!(
+            checker
+                .validate_call_aliasing(
+                    &[&fresh_result, &resource],
+                    &[unique_tx, shared],
+                    &env,
+                    &span,
+                )
+                .is_ok()
+        );
     }
 
     #[test]
