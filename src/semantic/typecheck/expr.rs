@@ -105,7 +105,7 @@ impl TypeChecker {
                         }
                         ReturnProvenance::FromParam(index) => args
                             .get(index - 1)
-                            .map(|arg| self.argument_provenance(arg, expected, env))
+                            .map(|arg| self.argument_provenance(arg, expected, env, true))
                             .unwrap_or(ArgumentProvenance::Unknown),
                         ReturnProvenance::Unknown => ArgumentProvenance::Unknown,
                     }
