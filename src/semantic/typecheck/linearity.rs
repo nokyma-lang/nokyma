@@ -64,7 +64,7 @@ impl TypeChecker {
         }
     }
 
-    /// Consume una proyección completa solo cuando el tipo esperado es unique.
+    /// Consume una proyección completa solo cuando el tipo inferido es unique.
     /// En v1, si la raíz contiene identidad, mover cualquier proyección consume la raíz.
     pub(super) fn consume_expr_if_unique_typed(
         &self,
