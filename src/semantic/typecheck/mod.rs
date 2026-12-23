@@ -28,6 +28,7 @@ mod stmt;
 
 use crate::frontend::ast::*;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Error estático con rango exacto de bytes (`Span`) en el archivo fuente.
 #[derive(Debug, Clone)]
@@ -46,6 +47,8 @@ pub struct TypeChecker {
     pub(super) refined_types: HashMap<String, RefinedTypeInfo>,
     pub(super) interfaces: HashMap<String, InterfaceDecl>,
     pub(super) implemented_interfaces: HashSet<(String, String)>,
+    return_provenance: HashMap<String, ReturnProvenance>,
+    next_binding_id: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -61,14 +64,239 @@ pub(super) struct RefinedTypeInfo {
     pub(super) refinement: Option<Expr>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) struct BindingId(u64);
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(super) enum PlaceProjection {
+    Field(String),
+    Index,
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(super) struct PlacePath {
+    pub(super) root: BindingId,
+    pub(super) projections: Vec<PlaceProjection>,
+}
+
+impl PlacePath {
+    /// V1 is deliberately conservative: every projection of one identity-bearing
+    /// root overlaps until field-sensitive aliasing can be proven sound.
+    pub(super) fn overlaps(&self, other: &Self) -> bool {
+        self.root == other.root
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct VarBinding {
+    pub(super) id: BindingId,
     pub(super) ty: TypeExpr,
     pub(super) mutable: bool,
     pub(super) moved: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ReturnProvenance {
+    Fresh,
+    FromParam(usize),
+    Value,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum IdentityClass {
+    Value,
+    IdentityBearing,
+    Unknown,
+}
+
+impl IdentityClass {
+    pub(super) fn may_alias(self) -> bool {
+        !matches!(self, Self::Value)
+    }
+}
+
 impl TypeChecker {
+    /// Classifies storage identity independently from opacity and representation.
+    /// Unknown external types stay conservative; user ADTs inherit their payload identity.
+    pub(super) fn identity_class(&self, ty: &TypeExpr) -> IdentityClass {
+        fn combine(classes: Vec<IdentityClass>) -> IdentityClass {
+            let mut result = IdentityClass::Value;
+            for class in classes {
+                match class {
+                    IdentityClass::IdentityBearing => return IdentityClass::IdentityBearing,
+                    IdentityClass::Unknown => result = IdentityClass::Unknown,
+                    IdentityClass::Value => {}
+                }
+            }
+            result
+        }
+
+        fn classify(
+            checker: &TypeChecker,
+            ty: &TypeExpr,
+            substitutions: &HashMap<String, TypeExpr>,
+            visiting: &mut HashSet<String>,
+        ) -> IdentityClass {
+            match ty {
+                TypeExpr::Channel(_) | TypeExpr::Fn { .. } => IdentityClass::IdentityBearing,
+                TypeExpr::Sum(variants) => {
+                    let mut classes = Vec::new();
+                    for variant in variants {
+                        for payload in &variant.parameters {
+                            classes.push(classify(checker, payload, substitutions, visiting));
+                        }
+                    }
+                    combine(classes)
+                }
+                TypeExpr::Product(fields) => {
+                    let mut classes = Vec::new();
+                    for field in fields {
+                        classes.push(classify(checker, &field.type_expr, substitutions, visiting));
+                    }
+                    combine(classes)
+                }
+                TypeExpr::Simple {
+                    qualifier,
+                    name,
+                    generics,
+                } => {
+                    if matches!(qualifier, Some(LinearQualifier::Unique)) {
+                        return IdentityClass::IdentityBearing;
+                    }
+                    if let Some(actual) = substitutions.get(name) {
+                        return classify(checker, actual, substitutions, visiting);
+                    }
+                    if visiting.len() >= 64 {
+                        return IdentityClass::Unknown;
+                    }
+                    let visit_key = format!("{name}<{generics:?}>");
+
+                    // User declarations shadow prelude names.
+                    if let Some(fields) = checker.structs.get(name) {
+                        if !visiting.insert(visit_key.clone()) {
+                            return IdentityClass::Value;
+                        }
+                        let generic_names = checker
+                            .struct_generics
+                            .get(name)
+                            .map(Vec::as_slice)
+                            .unwrap_or(&[]);
+                        let mut nested_substitutions = substitutions.clone();
+                        for (generic, actual) in generic_names.iter().zip(generics) {
+                            nested_substitutions.insert(generic.clone(), actual.clone());
+                        }
+                        let mut classes = Vec::new();
+                        for field in fields {
+                            classes.push(classify(
+                                checker,
+                                &field.type_expr,
+                                &nested_substitutions,
+                                visiting,
+                            ));
+                        }
+                        visiting.remove(&visit_key);
+                        return combine(classes);
+                    }
+
+                    if let Some(variants) = checker.enums.get(name) {
+                        if !visiting.insert(visit_key.clone()) {
+                            return IdentityClass::Value;
+                        }
+                        let generic_names = checker
+                            .enum_generics
+                            .get(name)
+                            .map(Vec::as_slice)
+                            .unwrap_or(&[]);
+                        let mut nested_substitutions = substitutions.clone();
+                        for (generic, actual) in generic_names.iter().zip(generics) {
+                            nested_substitutions.insert(generic.clone(), actual.clone());
+                        }
+                        let mut classes = Vec::new();
+                        for variant in variants {
+                            for payload in &variant.parameters {
+                                classes.push(classify(
+                                    checker,
+                                    payload,
+                                    &nested_substitutions,
+                                    visiting,
+                                ));
+                            }
+                        }
+                        visiting.remove(&visit_key);
+                        return combine(classes);
+                    }
+
+                    if let Some(refined) = checker.refined_types.get(name) {
+                        if !visiting.insert(visit_key.clone()) {
+                            return IdentityClass::Unknown;
+                        }
+                        let result = classify(checker, &refined.base_type, substitutions, visiting);
+                        visiting.remove(&visit_key);
+                        return result;
+                    }
+
+                    if matches!(
+                        name.as_str(),
+                        "Int" | "Float" | "Bool" | "String" | "Unit" | "Money" | "JsonDoc"
+                    ) {
+                        let mut classes = Vec::new();
+                        for arg in generics {
+                            classes.push(classify(checker, arg, substitutions, visiting));
+                        }
+                        return combine(classes);
+                    }
+
+                    if matches!(
+                        name.as_str(),
+                        "FsCap"
+                            | "NetCap"
+                            | "EnvCap"
+                            | "ConfigCap"
+                            | "ClockCap"
+                            | "Matrix"
+                            | "KvStore"
+                            | "KvTx"
+                            | "HttpListener"
+                            | "HttpReply"
+                            | "QueueCap"
+                            | "QueueMsg"
+                            | "SftpCap"
+                            | "EmailCap"
+                            | "PgCap"
+                            | "PgTx"
+                            | "MongoCap"
+                            | "TcpConn"
+                            | "CancellationToken"
+                            | "Fn"
+                    ) {
+                        return IdentityClass::IdentityBearing;
+                    }
+
+                    if name == "List" || name == "Map" {
+                        let expected_arity = if name == "List" { 1 } else { 2 };
+                        if generics.len() != expected_arity {
+                            return IdentityClass::Unknown;
+                        }
+                        let mut classes = Vec::new();
+                        for arg in generics {
+                            classes.push(classify(checker, arg, substitutions, visiting));
+                        }
+                        return combine(classes);
+                    }
+
+                    IdentityClass::Unknown
+                }
+            }
+        }
+
+        classify(self, ty, &HashMap::new(), &mut HashSet::new())
+    }
+
+    pub(super) fn fresh_binding_id(&self) -> BindingId {
+        BindingId(self.next_binding_id.fetch_add(1, Ordering::Relaxed))
+    }
+
     pub fn new() -> Self {
         let mut functions = HashMap::new();
         for sig in crate::stdlib::fixed_signatures() {
@@ -100,6 +328,8 @@ impl TypeChecker {
             refined_types: HashMap::new(),
             interfaces: HashMap::new(),
             implemented_interfaces: HashSet::new(),
+            return_provenance: HashMap::new(),
+            next_binding_id: AtomicU64::new(1),
         }
     }
 
@@ -258,6 +488,33 @@ impl TypeChecker {
         current
     }
 
+    fn summarize_fn_return_provenance(function: &FnDecl) -> ReturnProvenance {
+        let mut summary = None;
+        for statement in &function.body.statements {
+            let Statement::Return(value) = &statement.node else {
+                // Nested or effectful control flow needs a richer CFG summary.
+                return ReturnProvenance::Unknown;
+            };
+            let current = match value {
+                Some(Expr::Variable(name)) => function
+                    .params
+                    .iter()
+                    .position(|param| &param.name == name)
+                    .map(ReturnProvenance::FromParam)
+                    .unwrap_or(ReturnProvenance::Unknown),
+                Some(Expr::Path { args: None, .. }) => ReturnProvenance::Fresh,
+                Some(Expr::Literal(_)) | None => ReturnProvenance::Value,
+                _ => ReturnProvenance::Unknown,
+            };
+            match summary {
+                None => summary = Some(current),
+                Some(previous) if previous == current => {}
+                Some(_) => return ReturnProvenance::Unknown,
+            }
+        }
+        summary.unwrap_or(ReturnProvenance::Unknown)
+    }
+
     pub fn check_program(&mut self, prog: &Program) -> Result<(), TypeError> {
         let mut seen_fns: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut seen_structs: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -291,6 +548,8 @@ impl TypeChecker {
                             return_type,
                         },
                     );
+                    self.return_provenance
+                        .insert(f.name.clone(), Self::summarize_fn_return_provenance(f));
                 }
                 TopLevelDecl::Task(t) => {
                     Self::validate_param_qualifiers(&t.params, &decl.span)?;
@@ -419,10 +678,11 @@ impl TypeChecker {
             match &decl.node {
                 TopLevelDecl::Type(t) => {
                     if let Some(ref pred) = t.refinement {
-                        let mut ref_env = Self::build_base_env(&[]);
+                        let mut ref_env = self.build_base_env(&[]);
                         ref_env.insert(
                             "value".into(),
                             VarBinding {
+                                id: self.fresh_binding_id(),
                                 ty: t.type_expr.clone(),
                                 mutable: false,
                                 moved: false,
@@ -437,7 +697,7 @@ impl TypeChecker {
                 TopLevelDecl::Interface(iface) => {
                     for m in &iface.methods {
                         Self::validate_param_qualifiers(&m.params, &decl.span)?;
-                        let param_env = Self::build_base_env(&m.params);
+                        let param_env = self.build_base_env(&m.params);
                         let expected_ret = m
                             .return_type
                             .clone()
@@ -508,7 +768,7 @@ impl TypeChecker {
             .collect()
     }
 
-    pub(super) fn build_base_env(params: &[Param]) -> HashMap<String, VarBinding> {
+    pub(super) fn build_base_env(&self, params: &[Param]) -> HashMap<String, VarBinding> {
         let mut local_env: HashMap<String, VarBinding> = HashMap::new();
 
         for param in params {
@@ -525,6 +785,7 @@ impl TypeChecker {
             local_env.insert(
                 param.name.clone(),
                 VarBinding {
+                    id: self.fresh_binding_id(),
                     ty,
                     mutable: false,
                     moved: false,
@@ -537,6 +798,7 @@ impl TypeChecker {
             local_env.insert(
                 builtin.into(),
                 VarBinding {
+                    id: self.fresh_binding_id(),
                     ty: fn_ty.clone(),
                     mutable: false,
                     moved: false,
@@ -549,7 +811,7 @@ impl TypeChecker {
 
     fn check_fn(&self, f: &FnDecl, fn_span: &Span) -> Result<(), TypeError> {
         Self::validate_param_qualifiers(&f.params, fn_span)?;
-        let mut local_env = Self::build_base_env(&f.params);
+        let mut local_env = self.build_base_env(&f.params);
 
         let expected_ret = f
             .return_type
@@ -572,7 +834,7 @@ impl TypeChecker {
     }
 
     fn check_task(&self, t: &TaskDecl) -> Result<(), TypeError> {
-        let mut local_env = Self::build_base_env(&t.params);
+        let mut local_env = self.build_base_env(&t.params);
         let unit_ty = Self::simple_type("Unit");
         self.check_block(&t.body, &mut local_env, &unit_ty, 0)?;
         Ok(())
@@ -599,6 +861,7 @@ impl TypeChecker {
                     ensures_env.insert(
                         "result".into(),
                         VarBinding {
+                            id: self.fresh_binding_id(),
                             ty: expected_ret.clone(),
                             mutable: false,
                             moved: false,
@@ -731,9 +994,14 @@ impl TypeChecker {
                 {
                     let mut out = bound.clone();
                     if let (Some(q), TypeExpr::Simple { qualifier: oq, .. }) = (qualifier, &mut out)
-                        && oq.is_none()
                     {
-                        *oq = Some(q.clone());
+                        match q {
+                            LinearQualifier::Borrow => *oq = Some(LinearQualifier::Borrow),
+                            LinearQualifier::Unique if oq.is_none() => {
+                                *oq = Some(LinearQualifier::Unique);
+                            }
+                            LinearQualifier::Unique => {}
+                        }
                     }
                     return out;
                 }
@@ -824,5 +1092,592 @@ impl TypeChecker {
 impl Default for TypeChecker {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod binding_identity_tests {
+    use super::*;
+
+    #[test]
+    fn call_sites_reject_move_aliasing_but_allow_multiple_shared_borrows() {
+        let conflicting = r#"
+fn use_both(borrow view: Matrix, unique owned: Matrix) {}
+fn bad(unique matrix: Matrix) {
+    use_both(matrix, matrix)
+}
+"#;
+        let conflicting_ast = crate::frontend::parser::Parser::new(
+            crate::frontend::lexer::tokenize(conflicting).unwrap(),
+        )
+        .parse_program()
+        .unwrap();
+        let error = TypeChecker::new()
+            .check_program(&conflicting_ast)
+            .expect_err("a move must not overlap a shared borrow of the same resource");
+        assert!(error.message.contains("ownership"));
+
+        let shared = r#"
+fn read_both(borrow first: Matrix, borrow second: Matrix) {}
+fn good(borrow matrix: Matrix) {
+    read_both(matrix, matrix)
+}
+"#;
+        let shared_ast =
+            crate::frontend::parser::Parser::new(crate::frontend::lexer::tokenize(shared).unwrap())
+                .parse_program()
+                .unwrap();
+        TypeChecker::new()
+            .check_program(&shared_ast)
+            .expect("multiple shared borrows of one resource are valid");
+    }
+
+    #[test]
+    fn moving_a_value_index_does_not_consume_the_value_container() {
+        let checker = TypeChecker::new();
+        let id = checker.fresh_binding_id();
+        let mut env = HashMap::new();
+        env.insert(
+            "inputs".to_string(),
+            VarBinding {
+                id,
+                ty: TypeExpr::Simple {
+                    qualifier: None,
+                    name: "List".into(),
+                    generics: vec![TypeChecker::simple_type("Int")],
+                },
+                mutable: false,
+                moved: false,
+            },
+        );
+        let index = Expr::Index {
+            base: Box::new(Expr::Variable("inputs".into())),
+            index: Box::new(Expr::Literal(Literal::Int(0))),
+        };
+        let unique_int = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "Int".into(),
+            generics: vec![],
+        };
+
+        checker
+            .consume_expr_if_unique_typed(&index, &unique_int, &mut env, &(0..0))
+            .unwrap();
+        assert!(!env["inputs"].moved);
+    }
+
+    #[test]
+    fn field_projection_aliasing_is_conservative_by_root() {
+        let source = r#"
+struct Holder {
+    left: Matrix,
+    right: Matrix,
+}
+fn borrow_move(borrow view: Matrix, unique owned: Matrix) {}
+fn bad(unique holder: Holder) {
+    borrow_move(holder.left, holder.right)
+}
+"#;
+        let ast =
+            crate::frontend::parser::Parser::new(crate::frontend::lexer::tokenize(source).unwrap())
+                .parse_program()
+                .unwrap();
+        let error = TypeChecker::new()
+            .check_program(&ast)
+            .expect_err("distinct fields of one resource root overlap in v1");
+        assert!(error.message.contains("ownership"));
+    }
+
+    #[test]
+    fn projected_value_borrow_overlaps_resource_move_at_the_same_root() {
+        let source = r#"
+struct Mixed {
+    scalar: Int,
+    resource: Matrix,
+}
+fn borrow_and_move(borrow scalar: Int, unique resource: Matrix) {}
+fn bad(unique mixed: Mixed) {
+    borrow_and_move(mixed.scalar, mixed.resource)
+}
+"#;
+        let ast =
+            crate::frontend::parser::Parser::new(crate::frontend::lexer::tokenize(source).unwrap())
+                .parse_program()
+                .unwrap();
+        let error = TypeChecker::new()
+            .check_program(&ast)
+            .expect_err("projections of one identity-bearing root overlap in v1");
+        assert!(error.message.contains("ownership"));
+    }
+
+    #[test]
+    fn user_function_returning_its_parameter_preserves_place_provenance() {
+        let source = r#"
+fn passthrough(unique value: Matrix) -> unique Matrix {
+    return value
+}
+fn consume_pair(unique owned: Matrix, borrow view: Matrix) {}
+fn good(unique first: Matrix, borrow second: Matrix) {
+    consume_pair(passthrough(first), second)
+}
+"#;
+        let ast =
+            crate::frontend::parser::Parser::new(crate::frontend::lexer::tokenize(source).unwrap())
+                .parse_program()
+                .unwrap();
+        TypeChecker::new()
+            .check_program(&ast)
+            .expect("distinct resources remain non-aliasing through a pass-through function");
+    }
+
+    #[test]
+    fn generic_borrow_does_not_consume_unique_argument_and_aliases_are_rejected() {
+        let source = r#"
+fn inspect[T](borrow value: T) {}
+fn bad[T](borrow view: T, unique owned: T) {}
+fn good(unique matrix: Matrix) {
+    inspect(matrix)
+    let rows = matrix.length
+}
+fn conflict(unique matrix: Matrix) {
+    bad(matrix, matrix)
+}
+"#;
+        let ast =
+            crate::frontend::parser::Parser::new(crate::frontend::lexer::tokenize(source).unwrap())
+                .parse_program()
+                .unwrap();
+        let error = TypeChecker::new()
+            .check_program(&ast)
+            .expect_err("generic borrow and move of the same identity must conflict");
+        assert!(error.message.contains("ownership"));
+    }
+
+    #[test]
+    fn branch_and_loop_move_merging_ignore_shadowed_bindings() {
+        let checker = TypeChecker::new();
+        let original_id = checker.fresh_binding_id();
+        let mut before = HashMap::new();
+        before.insert(
+            "resource".to_string(),
+            VarBinding {
+                id: original_id,
+                ty: TypeChecker::simple_type("Matrix"),
+                mutable: false,
+                moved: false,
+            },
+        );
+
+        let mut shadowed = before.clone();
+        shadowed.insert(
+            "resource".to_string(),
+            VarBinding {
+                id: checker.fresh_binding_id(),
+                ty: TypeChecker::simple_type("Matrix"),
+                mutable: false,
+                moved: true,
+            },
+        );
+
+        let mut parent = before.clone();
+        TypeChecker::merge_branch_moves(&mut parent, &[(&shadowed, false)]);
+        assert!(!parent["resource"].moved);
+        assert!(TypeChecker::check_loop_moves(&before, &shadowed, &(0..0)).is_ok());
+
+        let mut moved_same_binding = before.clone();
+        moved_same_binding.get_mut("resource").unwrap().moved = true;
+        let mut parent = before.clone();
+        TypeChecker::merge_branch_moves(&mut parent, &[(&moved_same_binding, false)]);
+        assert!(parent["resource"].moved);
+        assert!(TypeChecker::check_loop_moves(&before, &moved_same_binding, &(0..0)).is_err());
+    }
+
+    #[test]
+    fn shadowing_gets_a_new_identity_while_environment_clones_preserve_it() {
+        let checker = TypeChecker::new();
+        let original_id = checker.fresh_binding_id();
+        let mut env = HashMap::new();
+        env.insert(
+            "resource".to_string(),
+            VarBinding {
+                id: original_id,
+                ty: TypeChecker::simple_type("Matrix"),
+                mutable: false,
+                moved: false,
+            },
+        );
+
+        let branch_env = env.clone();
+        assert_eq!(branch_env["resource"].id, original_id);
+
+        let shadow_id = checker.fresh_binding_id();
+        env.insert(
+            "resource".to_string(),
+            VarBinding {
+                id: shadow_id,
+                ty: TypeChecker::simple_type("Matrix"),
+                mutable: false,
+                moved: false,
+            },
+        );
+        assert_ne!(env["resource"].id, branch_env["resource"].id);
+    }
+
+    #[test]
+    fn identity_class_is_not_derived_from_opacity() {
+        let checker = TypeChecker::new();
+        assert_eq!(
+            checker.identity_class(&TypeChecker::simple_type("Money")),
+            IdentityClass::Value
+        );
+        assert_eq!(
+            checker.identity_class(&TypeChecker::simple_type("JsonDoc")),
+            IdentityClass::Value
+        );
+        assert_eq!(
+            checker.identity_class(&TypeChecker::simple_type("Matrix")),
+            IdentityClass::IdentityBearing
+        );
+        assert_eq!(
+            checker.identity_class(&TypeChecker::simple_type("ExternalHandle")),
+            IdentityClass::Unknown
+        );
+        assert_eq!(
+            checker.identity_class(&TypeChecker::simple_type("QueueLease")),
+            IdentityClass::IdentityBearing
+        );
+        assert_eq!(
+            checker.identity_class(&TypeChecker::simple_type("Map")),
+            IdentityClass::Unknown
+        );
+        assert_eq!(
+            checker.identity_class(&TypeExpr::Simple {
+                qualifier: None,
+                name: "List".into(),
+                generics: vec![TypeChecker::simple_type("QueueMsg")],
+            }),
+            IdentityClass::IdentityBearing
+        );
+
+        let mut shadowing_checker = TypeChecker::new();
+        shadowing_checker.structs.insert(
+            "Money".into(),
+            vec![FieldDecl {
+                name: "resource".into(),
+                type_expr: TypeChecker::simple_type("Matrix"),
+                constraint: None,
+            }],
+        );
+        assert_eq!(
+            shadowing_checker.identity_class(&TypeChecker::simple_type("Money")),
+            IdentityClass::IdentityBearing
+        );
+        shadowing_checker.structs.insert(
+            "LinearBox".into(),
+            vec![FieldDecl {
+                name: "value".into(),
+                type_expr: TypeExpr::Simple {
+                    qualifier: Some(LinearQualifier::Unique),
+                    name: "Int".into(),
+                    generics: vec![],
+                },
+                constraint: None,
+            }],
+        );
+        assert_eq!(
+            shadowing_checker.identity_class(&TypeChecker::simple_type("LinearBox")),
+            IdentityClass::IdentityBearing
+        );
+    }
+
+    #[test]
+    fn generic_substitution_preserves_borrow_and_unique_parameter_intent() {
+        let unique_matrix = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "Matrix".into(),
+            generics: vec![],
+        };
+        let borrowed_matrix = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Borrow),
+            name: "Matrix".into(),
+            generics: vec![],
+        };
+        let substitutions = HashMap::from([("T".to_string(), unique_matrix)]);
+        let borrow_t = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Borrow),
+            name: "T".into(),
+            generics: vec![],
+        };
+        let unique_t = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "T".into(),
+            generics: vec![],
+        };
+
+        assert_eq!(
+            TypeChecker::substitute_type(&borrow_t, &substitutions),
+            borrowed_matrix
+        );
+
+        let borrowed_substitutions = HashMap::from([("T".to_string(), borrowed_matrix.clone())]);
+        assert_eq!(
+            TypeChecker::substitute_type(&unique_t, &borrowed_substitutions),
+            borrowed_matrix
+        );
+    }
+
+    #[test]
+    fn identity_class_propagates_through_user_adts_and_generic_payloads() {
+        let mut checker = TypeChecker::new();
+        checker
+            .struct_generics
+            .insert("Envelope".into(), vec!["T".into()]);
+        checker.structs.insert(
+            "Envelope".into(),
+            vec![FieldDecl {
+                name: "payload".into(),
+                type_expr: TypeExpr::Simple {
+                    qualifier: None,
+                    name: "T".into(),
+                    generics: vec![],
+                },
+                constraint: None,
+            }],
+        );
+        let envelope = TypeExpr::Simple {
+            qualifier: None,
+            name: "Envelope".into(),
+            generics: vec![TypeChecker::simple_type("QueueMsg")],
+        };
+        assert_eq!(
+            checker.identity_class(&envelope),
+            IdentityClass::IdentityBearing
+        );
+    }
+
+    #[test]
+    fn field_and_index_places_keep_their_root_binding_identity() {
+        let checker = TypeChecker::new();
+        let id = checker.fresh_binding_id();
+        let mut env = HashMap::new();
+        env.insert(
+            "matrix".to_string(),
+            VarBinding {
+                id,
+                ty: TypeChecker::simple_type("Matrix"),
+                mutable: false,
+                moved: false,
+            },
+        );
+
+        let variable = Expr::Variable("matrix".into());
+        let field = Expr::FieldAccess {
+            base: Box::new(variable.clone()),
+            field: "rows".into(),
+        };
+        let index = Expr::Index {
+            base: Box::new(variable),
+            index: Box::new(Expr::Literal(Literal::Int(0))),
+        };
+        let field_path = checker.place_path(&field, &env).unwrap();
+        let index_path = checker.place_path(&index, &env).unwrap();
+
+        assert_eq!(field_path.root, id);
+        assert_eq!(index_path.root, id);
+        assert!(field_path.overlaps(&index_path));
+    }
+
+    #[test]
+    fn projected_unique_move_consumes_identity_root_and_rejects_borrowed_root() {
+        let mut checker = TypeChecker::new();
+        let unique_matrix = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "Matrix".into(),
+            generics: vec![],
+        };
+        checker.structs.insert(
+            "Holder".into(),
+            vec![FieldDecl {
+                name: "resource".into(),
+                type_expr: unique_matrix.clone(),
+                constraint: None,
+            }],
+        );
+        let holder_id = checker.fresh_binding_id();
+        let mut env = HashMap::new();
+        env.insert(
+            "holder".to_string(),
+            VarBinding {
+                id: holder_id,
+                ty: TypeChecker::simple_type("Holder"),
+                mutable: false,
+                moved: false,
+            },
+        );
+        let field = Expr::FieldAccess {
+            base: Box::new(Expr::Variable("holder".into())),
+            field: "resource".into(),
+        };
+        checker
+            .consume_expr_if_unique_typed(&field, &unique_matrix, &mut env, &(0..0))
+            .unwrap();
+        assert!(env["holder"].moved);
+
+        let borrowed_id = checker.fresh_binding_id();
+        env.insert(
+            "borrowed".to_string(),
+            VarBinding {
+                id: borrowed_id,
+                ty: TypeExpr::Simple {
+                    qualifier: Some(LinearQualifier::Borrow),
+                    name: "Holder".into(),
+                    generics: vec![],
+                },
+                mutable: false,
+                moved: false,
+            },
+        );
+        let borrowed_field = Expr::FieldAccess {
+            base: Box::new(Expr::Variable("borrowed".into())),
+            field: "resource".into(),
+        };
+        assert!(
+            checker
+                .consume_expr_if_unique_typed(&borrowed_field, &unique_matrix, &mut env, &(0..0),)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn complete_call_analysis_allows_shared_borrows_but_rejects_move_aliases() {
+        let checker = TypeChecker::new();
+        let mut env = HashMap::new();
+        let resource_id = checker.fresh_binding_id();
+        env.insert(
+            "resource".to_string(),
+            VarBinding {
+                id: resource_id,
+                ty: TypeChecker::simple_type("PgCap"),
+                mutable: false,
+                moved: false,
+            },
+        );
+        let resource = Expr::Variable("resource".into());
+        let shared = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Borrow),
+            name: "PgCap".into(),
+            generics: vec![],
+        };
+        let unique_cap = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "PgCap".into(),
+            generics: vec![],
+        };
+        let unique_tx = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "PgTx".into(),
+            generics: vec![],
+        };
+        let span = 0..0;
+
+        assert!(
+            checker
+                .validate_call_aliasing(
+                    &[&resource, &resource],
+                    &[shared.clone(), shared.clone()],
+                    &env,
+                    &span,
+                )
+                .is_ok()
+        );
+        let mut consumed_env = env.clone();
+        consumed_env.get_mut("resource").unwrap().moved = true;
+        assert!(
+            checker
+                .validate_call_aliasing(
+                    &[&resource, &resource],
+                    &[shared.clone(), shared.clone()],
+                    &consumed_env,
+                    &span,
+                )
+                .is_err()
+        );
+        assert!(
+            checker
+                .validate_call_aliasing(
+                    &[&resource, &resource],
+                    &[unique_cap.clone(), shared.clone()],
+                    &env,
+                    &span,
+                )
+                .is_err()
+        );
+        assert!(
+            checker
+                .validate_call_aliasing(
+                    &[&resource, &resource],
+                    &[unique_cap.clone(), unique_cap.clone()],
+                    &env,
+                    &span,
+                )
+                .is_err()
+        );
+
+        let unknown_result = Expr::Call {
+            callee: Box::new(Expr::Variable("external_factory".into())),
+            args: vec![],
+        };
+        assert!(
+            checker
+                .validate_call_aliasing(
+                    &[&unknown_result, &resource],
+                    &[unique_tx.clone(), shared.clone()],
+                    &env,
+                    &span,
+                )
+                .is_err()
+        );
+
+        let fresh_result = Expr::Call {
+            callee: Box::new(Expr::Variable("pg_begin".into())),
+            args: vec![resource.clone()],
+        };
+        assert!(
+            checker
+                .validate_call_aliasing(
+                    &[&fresh_result, &resource],
+                    &[unique_tx, shared],
+                    &env,
+                    &span,
+                )
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn place_paths_conservatively_overlap_by_root_identity() {
+        let checker = TypeChecker::new();
+        let root = checker.fresh_binding_id();
+        let other_root = checker.fresh_binding_id();
+        let left_field = PlacePath {
+            root,
+            projections: vec![PlaceProjection::Field("left".into())],
+        };
+        let right_field = PlacePath {
+            root,
+            projections: vec![PlaceProjection::Field("right".into())],
+        };
+        let indexed = PlacePath {
+            root,
+            projections: vec![PlaceProjection::Index],
+        };
+        let unrelated = PlacePath {
+            root: other_root,
+            projections: Vec::new(),
+        };
+
+        assert!(left_field.overlaps(&right_field));
+        assert!(left_field.overlaps(&indexed));
+        assert!(!left_field.overlaps(&unrelated));
     }
 }

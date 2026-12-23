@@ -42,6 +42,7 @@ impl TypeChecker {
                         env.insert(
                             name.clone(),
                             VarBinding {
+                                id: self.fresh_binding_id(),
                                 ty: bound_type,
                                 mutable: *mutable,
                                 moved: false,
@@ -108,7 +109,7 @@ impl TypeChecker {
                             let ty =
                                 self.infer_expr(expr, env, fn_return_type, loop_depth, &stmt.span)?;
                             if Self::is_unique_type(fn_return_type) {
-                                self.consume_expr_if_unique(expr, env, &stmt.span)?;
+                                self.consume_expr_if_unique_typed(expr, &ty, env, &stmt.span)?;
                             }
                             ty
                         }

@@ -1,9 +1,287 @@
 use super::interfaces::mangle_method_name;
-use super::{TypeChecker, TypeError, VarBinding};
+use super::{PlacePath, PlaceProjection, ReturnProvenance, TypeChecker, TypeError, VarBinding};
 use crate::frontend::ast::*;
 use std::collections::HashMap;
 
+enum ArgumentProvenance {
+    Place(PlacePath),
+    Fresh,
+    Unknown,
+    Consumed,
+    None,
+}
+
+struct CallContext<'a> {
+    arguments: &'a [&'a Expr],
+    expected_types: &'a [TypeExpr],
+    generic_params: &'a [String],
+    precomputed_first: Option<&'a TypeExpr>,
+    fn_return_type: &'a TypeExpr,
+    loop_depth: usize,
+    span: &'a Span,
+}
+
 impl TypeChecker {
+    fn is_borrow_type(ty: &TypeExpr) -> bool {
+        matches!(
+            ty,
+            TypeExpr::Simple {
+                qualifier: Some(LinearQualifier::Borrow),
+                ..
+            }
+        )
+    }
+
+    fn known_return_provenance(name: &str) -> ReturnProvenance {
+        match name {
+            // In-place Matrix operations return the same resource as their first argument.
+            "matrix_scale" | "matrix_add" | "matrix_relu" | "matrix_set" => {
+                ReturnProvenance::FromParam(0)
+            }
+            // Constructors and allocating transforms produce a distinct resource.
+            "pg_connect" | "pg_begin" | "kv_open" | "kv_begin" | "queue_open" | "mongo_connect"
+            | "tcp_connect" | "http_listen" | "sftp_connect" | "email_sandbox" | "matrix_zeros"
+            | "matrix_fill" | "matrix_identity" | "matrix_from_list" | "matrix_matmul"
+            | "matrix_transpose" => ReturnProvenance::Fresh,
+            "matrix_sum" | "matrix_dot" => ReturnProvenance::Value,
+            _ => ReturnProvenance::Unknown,
+        }
+    }
+
+    fn argument_provenance(
+        &self,
+        expr: &Expr,
+        expected: &TypeExpr,
+        env: &HashMap<String, VarBinding>,
+        allow_moved_source: bool,
+    ) -> ArgumentProvenance {
+        if let Some(path) = self.place_path(expr, env) {
+            let root_binding = env.values().find(|binding| binding.id == path.root);
+            if !allow_moved_source && root_binding.is_some_and(|binding| binding.moved) {
+                return ArgumentProvenance::Consumed;
+            }
+            return match root_binding {
+                Some(binding) if self.identity_class(&binding.ty).may_alias() => {
+                    ArgumentProvenance::Place(path)
+                }
+                _ => ArgumentProvenance::None,
+            };
+        }
+
+        if !self.identity_class(expected).may_alias() {
+            return ArgumentProvenance::None;
+        }
+
+        match expr {
+            Expr::Call { callee, args } => {
+                if let Expr::Variable(name) = &**callee {
+                    match self
+                        .return_provenance
+                        .get(name)
+                        .copied()
+                        .unwrap_or_else(|| Self::known_return_provenance(name))
+                    {
+                        ReturnProvenance::Fresh => ArgumentProvenance::Fresh,
+                        ReturnProvenance::Value => ArgumentProvenance::None,
+                        ReturnProvenance::FromParam(index) => args
+                            .get(index)
+                            .map(|arg| self.argument_provenance(arg, expected, env, true))
+                            .unwrap_or(ArgumentProvenance::Unknown),
+                        ReturnProvenance::Unknown => ArgumentProvenance::Unknown,
+                    }
+                } else {
+                    ArgumentProvenance::Unknown
+                }
+            }
+            Expr::Pipeline { left, right } => {
+                if let Expr::Call { callee, args } = &**right
+                    && let Expr::Variable(name) = &**callee
+                {
+                    match self
+                        .return_provenance
+                        .get(name)
+                        .copied()
+                        .unwrap_or_else(|| Self::known_return_provenance(name))
+                    {
+                        ReturnProvenance::Fresh => ArgumentProvenance::Fresh,
+                        ReturnProvenance::Value => ArgumentProvenance::None,
+                        ReturnProvenance::FromParam(0) => {
+                            self.argument_provenance(left, expected, env, true)
+                        }
+                        ReturnProvenance::FromParam(index) => args
+                            .get(index - 1)
+                            .map(|arg| self.argument_provenance(arg, expected, env, true))
+                            .unwrap_or(ArgumentProvenance::Unknown),
+                        ReturnProvenance::Unknown => ArgumentProvenance::Unknown,
+                    }
+                } else {
+                    ArgumentProvenance::Unknown
+                }
+            }
+            Expr::Path { args: None, .. } => ArgumentProvenance::Fresh,
+            Expr::Literal(_) => ArgumentProvenance::None,
+            _ => ArgumentProvenance::Unknown,
+        }
+    }
+
+    /// Infers and validates a complete call argument set before consuming any unique value.
+    /// Generic substitutions are resolved first so inferred unique payloads participate in alias checks.
+    fn check_call_arguments(
+        &self,
+        call: CallContext<'_>,
+        env: &mut HashMap<String, VarBinding>,
+    ) -> Result<HashMap<String, TypeExpr>, TypeError> {
+        let CallContext {
+            arguments,
+            expected_types,
+            generic_params,
+            precomputed_first,
+            fn_return_type,
+            loop_depth,
+            span,
+        } = call;
+        if arguments.len() != expected_types.len() {
+            return Err(TypeError {
+                message: format!(
+                    "Número incorrecto de argumentos: esperados {}, encontrados {}",
+                    expected_types.len(),
+                    arguments.len()
+                ),
+                span: span.clone(),
+            });
+        }
+
+        let mut substitutions = HashMap::new();
+        let mut actual_types = Vec::with_capacity(arguments.len());
+        for (index, (argument, expected)) in arguments.iter().zip(expected_types).enumerate() {
+            let actual = if index == 0 {
+                if let Some(precomputed) = precomputed_first {
+                    precomputed.clone()
+                } else {
+                    self.infer_expr(argument, env, fn_return_type, loop_depth, span)?
+                }
+            } else {
+                self.infer_expr(argument, env, fn_return_type, loop_depth, span)?
+            };
+            Self::unify_generic_type(expected, &actual, generic_params, &mut substitutions);
+            actual_types.push(actual);
+        }
+
+        for generic in generic_params {
+            substitutions
+                .entry(generic.clone())
+                .or_insert_with(|| Self::simple_type("Unknown"));
+        }
+
+        let resolved_expected: Vec<TypeExpr> = expected_types
+            .iter()
+            .map(|ty| Self::substitute_type(ty, &substitutions))
+            .collect();
+        self.validate_call_aliasing(arguments, &resolved_expected, env, span)?;
+
+        for (expected, actual) in resolved_expected.iter().zip(&actual_types) {
+            self.expect_type(expected, actual, span)?;
+        }
+        for ((argument, expected), actual) in
+            arguments.iter().zip(&resolved_expected).zip(&actual_types)
+        {
+            if Self::is_unique_type(expected) {
+                self.consume_expr_if_unique_typed(argument, actual, env, span)?;
+            }
+        }
+
+        Ok(substitutions)
+    }
+
+    /// Checks the complete argument set before any unique argument is consumed.
+    /// Shared borrows may alias; a move may not overlap any other loan or move.
+    pub(super) fn validate_call_aliasing(
+        &self,
+        arguments: &[&Expr],
+        expected_types: &[TypeExpr],
+        env: &HashMap<String, VarBinding>,
+        span: &Span,
+    ) -> Result<(), TypeError> {
+        if arguments.len() != expected_types.len() {
+            return Ok(());
+        }
+
+        let mut places = Vec::with_capacity(arguments.len());
+        for (argument, expected) in arguments.iter().zip(expected_types) {
+            let argument = *argument;
+            let mode = if Self::is_borrow_type(expected) {
+                1_u8 // shared loan
+            } else if Self::is_unique_type(expected) {
+                2_u8 // ownership move
+            } else {
+                0_u8
+            };
+            let provenance = if mode == 0 {
+                ArgumentProvenance::None
+            } else {
+                self.argument_provenance(argument, expected, env, false)
+            };
+            places.push((provenance, mode));
+        }
+
+        for left in 0..places.len() {
+            for right in (left + 1)..places.len() {
+                let overlaps = match (&places[left].0, &places[right].0) {
+                    (ArgumentProvenance::Place(a), ArgumentProvenance::Place(b)) => a.overlaps(b),
+                    (ArgumentProvenance::Unknown, ArgumentProvenance::Place(_))
+                    | (ArgumentProvenance::Place(_), ArgumentProvenance::Unknown)
+                    | (ArgumentProvenance::Unknown, ArgumentProvenance::Unknown)
+                    | (ArgumentProvenance::Consumed, ArgumentProvenance::Place(_))
+                    | (ArgumentProvenance::Place(_), ArgumentProvenance::Consumed)
+                    | (ArgumentProvenance::Consumed, ArgumentProvenance::Unknown)
+                    | (ArgumentProvenance::Unknown, ArgumentProvenance::Consumed)
+                    | (ArgumentProvenance::Consumed, ArgumentProvenance::Consumed) => true,
+                    _ => false,
+                };
+                let invalidated_during_evaluation =
+                    matches!(&places[left].0, ArgumentProvenance::Consumed)
+                        || matches!(&places[right].0, ArgumentProvenance::Consumed);
+                if overlaps
+                    && (invalidated_during_evaluation
+                        || places[left].1 == 2
+                        || places[right].1 == 2)
+                {
+                    return Err(TypeError {
+                        message: "Conflicto de ownership: la misma raíz de recurso no puede moverse y prestarse, ni moverse dos veces, en una misma llamada.".into(),
+                        span: span.clone(),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Resolves an expression to its stable storage identity and conservative projections.
+    /// Computed values have no place; dynamic indices intentionally remain overlapping.
+    pub(super) fn place_path(
+        &self,
+        expr: &Expr,
+        env: &HashMap<String, VarBinding>,
+    ) -> Option<PlacePath> {
+        match expr {
+            Expr::Variable(name) => env.get(name).map(|binding| PlacePath {
+                root: binding.id,
+                projections: Vec::new(),
+            }),
+            Expr::FieldAccess { base, field } => {
+                let mut path = self.place_path(base, env)?;
+                path.projections.push(PlaceProjection::Field(field.clone()));
+                Some(path)
+            }
+            Expr::Index { base, .. } => {
+                let mut path = self.place_path(base, env)?;
+                path.projections.push(PlaceProjection::Index);
+                Some(path)
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn infer_expr(
         &self,
         expr: &Expr,
@@ -149,7 +427,7 @@ impl TypeChecker {
                 let raw_inner = self.infer_expr(inner, env, fn_return_type, loop_depth, span)?;
                 // '?' consumes a linear Result and transfers its success payload to the caller.
                 if Self::is_unique_type(&raw_inner) {
-                    self.consume_expr_if_unique(inner, env, span)?;
+                    self.consume_expr_if_unique_typed(inner, &raw_inner, env, span)?;
                 }
                 let inner_ty = self.resolve_base_type(&raw_inner);
                 let (enum_name, inner_generics) = match &inner_ty {
@@ -286,7 +564,7 @@ impl TypeChecker {
                         let resolved_exp = Self::substitute_type(expected_ty, &subst);
                         self.expect_type(&resolved_exp, &arg_ty, span)?;
                         if Self::is_unique_type(&resolved_exp) {
-                            self.consume_expr_if_unique(arg_expr, env, span)?;
+                            self.consume_expr_if_unique_typed(arg_expr, &arg_ty, env, span)?;
                         }
                     }
 
@@ -327,15 +605,23 @@ impl TypeChecker {
                             span: span.clone(),
                         });
                     }
-                    for (arg_expr, expected_ty) in provided.iter().zip(&signature.params) {
-                        let arg_ty =
-                            self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
-                        self.expect_type(expected_ty, &arg_ty, span)?;
-                        if Self::is_unique_type(expected_ty) {
-                            self.consume_expr_if_unique(arg_expr, env, span)?;
-                        }
-                    }
-                    return Ok(signature.return_type);
+                    let provided_refs = provided.iter().collect::<Vec<_>>();
+                    let substitutions = self.check_call_arguments(
+                        CallContext {
+                            arguments: &provided_refs,
+                            expected_types: &signature.params,
+                            generic_params: &signature.generics,
+                            precomputed_first: None,
+                            fn_return_type,
+                            loop_depth,
+                            span,
+                        },
+                        env,
+                    )?;
+                    return Ok(Self::substitute_type(
+                        &signature.return_type,
+                        &substitutions,
+                    ));
                 }
 
                 if self.enums.contains_key(type_name) {
@@ -551,7 +837,12 @@ impl TypeChecker {
                         Self::substitute_type(&expected_field.type_expr, &subst);
                     self.expect_type(&resolved_field_ty, &actual_field_type, span)?;
                     if Self::is_unique_type(&resolved_field_ty) {
-                        self.consume_expr_if_unique(field_expr, env, span)?;
+                        self.consume_expr_if_unique_typed(
+                            field_expr,
+                            &actual_field_type,
+                            env,
+                            span,
+                        )?;
                     }
                     seen_fields.insert(field_name.clone(), true);
                 }
@@ -596,6 +887,17 @@ impl TypeChecker {
                     full_args.push((**left).clone());
                     full_args.extend(args.iter().cloned());
 
+                    if let Some(signature) = self.functions.get(func_name).cloned()
+                        && signature.params.len() == full_args.len()
+                    {
+                        self.validate_call_aliasing(
+                            &full_args.iter().collect::<Vec<_>>(),
+                            &signature.params,
+                            env,
+                            span,
+                        )?;
+                    }
+
                     if let Some(res) = self.try_check_polymorphic_builtin(
                         func_name,
                         &full_args,
@@ -621,36 +923,25 @@ impl TypeChecker {
                                 span: span.clone(),
                             });
                         }
-                        let mut subst: HashMap<String, TypeExpr> = HashMap::new();
-                        Self::unify_generic_type(
-                            &signature.params[0],
-                            &left_ty,
-                            &signature.generics,
-                            &mut subst,
-                        );
-                        let exp0 = Self::substitute_type(&signature.params[0], &subst);
-                        self.expect_type(&exp0, &left_ty, span)?;
-                        if Self::is_unique_type(&exp0) {
-                            self.consume_expr_if_unique(left, env, span)?;
-                        }
-                        for (arg_expr, expected_type) in
-                            args.iter().zip(signature.params.iter().skip(1))
-                        {
-                            let arg_type =
-                                self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
-                            Self::unify_generic_type(
-                                expected_type,
-                                &arg_type,
-                                &signature.generics,
-                                &mut subst,
-                            );
-                            let resolved_exp = Self::substitute_type(expected_type, &subst);
-                            self.expect_type(&resolved_exp, &arg_type, span)?;
-                            if Self::is_unique_type(&resolved_exp) {
-                                self.consume_expr_if_unique(arg_expr, env, span)?;
-                            }
-                        }
-                        return Ok(Self::substitute_type(&signature.return_type, &subst));
+                        let mut call_arguments = Vec::with_capacity(args.len() + 1);
+                        call_arguments.push(left.as_ref());
+                        call_arguments.extend(args.iter());
+                        let substitutions = self.check_call_arguments(
+                            CallContext {
+                                arguments: &call_arguments,
+                                expected_types: &signature.params,
+                                generic_params: &signature.generics,
+                                precomputed_first: Some(&left_ty),
+                                fn_return_type,
+                                loop_depth,
+                                span,
+                            },
+                            env,
+                        )?;
+                        return Ok(Self::substitute_type(
+                            &signature.return_type,
+                            &substitutions,
+                        ));
                     }
 
                     if let Some(binding) = env.get(func_name).cloned() {
@@ -670,23 +961,21 @@ impl TypeChecker {
                             }
                             let left_ty =
                                 self.infer_expr(left, env, fn_return_type, loop_depth, span)?;
-                            self.expect_type(&params[0], &left_ty, span)?;
-                            if Self::is_unique_type(&params[0]) {
-                                self.consume_expr_if_unique(left, env, span)?;
-                            }
-                            for (arg_expr, expected_ty) in args.iter().zip(params.iter().skip(1)) {
-                                let arg_ty = self.infer_expr(
-                                    arg_expr,
-                                    env,
+                            let mut call_arguments = Vec::with_capacity(args.len() + 1);
+                            call_arguments.push(left.as_ref());
+                            call_arguments.extend(args.iter());
+                            self.check_call_arguments(
+                                CallContext {
+                                    arguments: &call_arguments,
+                                    expected_types: &params,
+                                    generic_params: &[],
+                                    precomputed_first: Some(&left_ty),
                                     fn_return_type,
                                     loop_depth,
                                     span,
-                                )?;
-                                self.expect_type(expected_ty, &arg_ty, span)?;
-                                if Self::is_unique_type(expected_ty) {
-                                    self.consume_expr_if_unique(arg_expr, env, span)?;
-                                }
-                            }
+                                },
+                                env,
+                            )?;
                             return Ok(*ret);
                         }
                     }
@@ -723,6 +1012,7 @@ impl TypeChecker {
                     lambda_env.insert(
                         p.name.clone(),
                         VarBinding {
+                            id: self.fresh_binding_id(),
                             ty,
                             mutable: false,
                             moved: false,
@@ -792,27 +1082,40 @@ impl TypeChecker {
                         });
                     }
 
-                    self.expect_type(&signature.params[0], &raw_base_ty, span)?;
-                    if Self::is_unique_type(&signature.params[0]) {
-                        self.consume_expr_if_unique(base, env, span)?;
-                    }
-
-                    for (arg_expr, expected_type) in
-                        args.iter().zip(signature.params.iter().skip(1))
-                    {
-                        let arg_type =
-                            self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
-                        self.expect_type(expected_type, &arg_type, span)?;
-                        if Self::is_unique_type(expected_type) {
-                            self.consume_expr_if_unique(arg_expr, env, span)?;
-                        }
-                    }
-
-                    return Ok(signature.return_type);
+                    let mut call_arguments = Vec::with_capacity(args.len() + 1);
+                    call_arguments.push(base.as_ref());
+                    call_arguments.extend(args.iter());
+                    let substitutions = self.check_call_arguments(
+                        CallContext {
+                            arguments: &call_arguments,
+                            expected_types: &signature.params,
+                            generic_params: &signature.generics,
+                            precomputed_first: Some(&raw_base_ty),
+                            fn_return_type,
+                            loop_depth,
+                            span,
+                        },
+                        env,
+                    )?;
+                    return Ok(Self::substitute_type(
+                        &signature.return_type,
+                        &substitutions,
+                    ));
                 }
 
                 // 2. Llamadas directas `funcion(...)` (polimórficas, stdlib, genéricas o closures)
                 if let Expr::Variable(func_name) = &**callee {
+                    if let Some(signature) = self.functions.get(func_name).cloned()
+                        && signature.params.len() == args.len()
+                    {
+                        self.validate_call_aliasing(
+                            &args.iter().collect::<Vec<_>>(),
+                            &signature.params,
+                            env,
+                            span,
+                        )?;
+                    }
+
                     if let Some(res) = self.try_check_polymorphic_builtin(
                         func_name,
                         args,
@@ -836,28 +1139,23 @@ impl TypeChecker {
                                 span: span.clone(),
                             });
                         }
-                        let mut subst: HashMap<String, TypeExpr> = HashMap::new();
-                        for (arg_expr, expected_type) in args.iter().zip(&signature.params) {
-                            let arg_type =
-                                self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
-                            Self::unify_generic_type(
-                                expected_type,
-                                &arg_type,
-                                &signature.generics,
-                                &mut subst,
-                            );
-                            let resolved_exp = Self::substitute_type(expected_type, &subst);
-                            self.expect_type(&resolved_exp, &arg_type, span)?;
-                            if Self::is_unique_type(&resolved_exp) {
-                                self.consume_expr_if_unique(arg_expr, env, span)?;
-                            }
-                        }
-                        for gp in &signature.generics {
-                            subst
-                                .entry(gp.clone())
-                                .or_insert_with(|| Self::simple_type("Unknown"));
-                        }
-                        return Ok(Self::substitute_type(&signature.return_type, &subst));
+                        let args_refs = args.iter().collect::<Vec<_>>();
+                        let substitutions = self.check_call_arguments(
+                            CallContext {
+                                arguments: &args_refs,
+                                expected_types: &signature.params,
+                                generic_params: &signature.generics,
+                                precomputed_first: None,
+                                fn_return_type,
+                                loop_depth,
+                                span,
+                            },
+                            env,
+                        )?;
+                        return Ok(Self::substitute_type(
+                            &signature.return_type,
+                            &substitutions,
+                        ));
                     }
 
                     if let Some(binding) = env.get(func_name).cloned() {
@@ -883,19 +1181,19 @@ impl TypeChecker {
                                     span: span.clone(),
                                 });
                             }
-                            for (arg_expr, expected_ty) in args.iter().zip(params.iter()) {
-                                let arg_ty = self.infer_expr(
-                                    arg_expr,
-                                    env,
+                            let args_refs = args.iter().collect::<Vec<_>>();
+                            self.check_call_arguments(
+                                CallContext {
+                                    arguments: &args_refs,
+                                    expected_types: &params,
+                                    generic_params: &[],
+                                    precomputed_first: None,
                                     fn_return_type,
                                     loop_depth,
                                     span,
-                                )?;
-                                self.expect_type(expected_ty, &arg_ty, span)?;
-                                if Self::is_unique_type(expected_ty) {
-                                    self.consume_expr_if_unique(arg_expr, env, span)?;
-                                }
-                            }
+                                },
+                                env,
+                            )?;
                             return Ok(*ret);
                         }
                     }

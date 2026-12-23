@@ -54,6 +54,69 @@ impl TypeChecker {
         Ok(())
     }
 
+    fn place_root_name(expr: &Expr) -> Option<&str> {
+        match expr {
+            Expr::Variable(name) => Some(name),
+            Expr::FieldAccess { base, .. } | Expr::Index { base, .. } => {
+                Self::place_root_name(base)
+            }
+            _ => None,
+        }
+    }
+
+    /// Consume una proyección completa solo cuando el tipo inferido es unique.
+    /// En v1, si la raíz contiene identidad, mover cualquier proyección consume la raíz.
+    pub(super) fn consume_expr_if_unique_typed(
+        &self,
+        expr: &Expr,
+        actual_type: &TypeExpr,
+        env: &mut HashMap<String, VarBinding>,
+        span: &Span,
+    ) -> Result<(), TypeError> {
+        if !Self::is_unique_type(actual_type) {
+            return Ok(());
+        }
+        let Some(name) = Self::place_root_name(expr) else {
+            return Ok(());
+        };
+        if matches!(expr, Expr::Variable(_)) {
+            return self.consume_expr_if_unique(expr, env, span);
+        }
+        let Some(binding) = env.get_mut(name) else {
+            return Ok(());
+        };
+        if !Self::is_unique_type(&binding.ty) && !self.identity_class(&binding.ty).may_alias() {
+            return Ok(());
+        }
+        let borrowed_root = matches!(
+            &binding.ty,
+            TypeExpr::Simple {
+                qualifier: Some(LinearQualifier::Borrow),
+                ..
+            }
+        );
+        if borrowed_root {
+            return Err(TypeError {
+                message: format!(
+                    "Error de ownership: no se puede mover un campo o índice desde el préstamo '{}'.",
+                    name
+                ),
+                span: span.clone(),
+            });
+        }
+        if binding.moved {
+            return Err(TypeError {
+                message: format!(
+                    "Error de linealidad (use-after-move): la variable '{}' ya fue consumida y no puede volver a moverse.",
+                    name
+                ),
+                span: span.clone(),
+            });
+        }
+        binding.moved = true;
+        Ok(())
+    }
+
     /// En `spawn expr`, cualquier variable `unique` capturada transfiere su propiedad al hilo hijo.
     pub(super) fn consume_spawn_captures(
         &self,
@@ -334,6 +397,7 @@ impl TypeChecker {
         for (name, before_binding) in before {
             if !before_binding.moved
                 && let Some(after_binding) = after.get(name)
+                && after_binding.id == before_binding.id
                 && after_binding.moved
             {
                 return Err(TypeError {
@@ -360,6 +424,7 @@ impl TypeChecker {
             for (branch_env, diverges) in branches {
                 if !diverges
                     && let Some(b) = branch_env.get(name)
+                    && b.id == binding.id
                     && b.moved
                 {
                     binding.moved = true;
