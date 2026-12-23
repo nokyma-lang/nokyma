@@ -187,6 +187,7 @@ impl TypeChecker {
                 arm_env.insert(
                     name.clone(),
                     VarBinding {
+                        id: self.fresh_binding_id(),
                         ty: expected_ty.clone(),
                         mutable: false,
                         moved: false,
