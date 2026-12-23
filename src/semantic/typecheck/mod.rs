@@ -1159,8 +1159,34 @@ mod binding_identity_tests {
             .validate_call_aliasing(&[&resource, &resource], &[unique.clone(), shared.clone()], &env, &span)
             .is_err());
         assert!(checker
-            .validate_call_aliasing(&[&resource, &resource], &[unique.clone(), unique], &env, &span)
+            .validate_call_aliasing(&[&resource, &resource], &[unique.clone(), unique.clone()], &env, &span)
             .is_err());
+
+        let unknown_result = Expr::Call {
+            callee: Box::new(Expr::Variable("external_factory".into())),
+            args: vec![],
+        };
+        assert!(checker
+            .validate_call_aliasing(
+                &[&unknown_result, &resource],
+                &[unique.clone(), shared.clone()],
+                &env,
+                &span,
+            )
+            .is_err());
+
+        let fresh_result = Expr::Call {
+            callee: Box::new(Expr::Variable("pg_begin".into())),
+            args: vec![resource.clone()],
+        };
+        assert!(checker
+            .validate_call_aliasing(
+                &[&fresh_result, &resource],
+                &[unique, shared],
+                &env,
+                &span,
+            )
+            .is_ok());
     }
 
     #[test]
