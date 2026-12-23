@@ -23,7 +23,7 @@ impl TypeChecker {
         // Matching transfers ownership of a linear scrutinee into its selected pattern.
         // Consume before cloning branch environments so no arm can leave the container reusable.
         if Self::is_unique_type(&raw_target_ty) {
-            self.consume_expr_if_unique(target, env, span)?;
+            self.consume_expr_if_unique_typed(target, &raw_target_ty, env, span)?;
         }
         let target_ty = self.resolve_base_type(&raw_target_ty);
         let target_name = match &target_ty {
