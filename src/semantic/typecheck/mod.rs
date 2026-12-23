@@ -1067,6 +1067,24 @@ mod binding_identity_tests {
             checker.identity_class(&TypeChecker::simple_type("ExternalHandle")),
             IdentityClass::Unknown
         );
+        assert_eq!(
+            checker.identity_class(&TypeChecker::simple_type("QueueLease")),
+            IdentityClass::IdentityBearing
+        );
+
+        let mut shadowing_checker = TypeChecker::new();
+        shadowing_checker.structs.insert(
+            "Money".into(),
+            vec![FieldDecl {
+                name: "resource".into(),
+                type_expr: TypeChecker::simple_type("Matrix"),
+                constraint: None,
+            }],
+        );
+        assert_eq!(
+            shadowing_checker.identity_class(&TypeChecker::simple_type("Money")),
+            IdentityClass::IdentityBearing
+        );
     }
 
     #[test]
