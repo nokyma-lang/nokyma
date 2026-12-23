@@ -28,6 +28,7 @@ mod stmt;
 
 use crate::frontend::ast::*;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Error estático con rango exacto de bytes (`Span`) en el archivo fuente.
 #[derive(Debug, Clone)]
@@ -46,6 +47,7 @@ pub struct TypeChecker {
     pub(super) refined_types: HashMap<String, RefinedTypeInfo>,
     pub(super) interfaces: HashMap<String, InterfaceDecl>,
     pub(super) implemented_interfaces: HashSet<(String, String)>,
+    next_binding_id: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -61,14 +63,42 @@ pub(super) struct RefinedTypeInfo {
     pub(super) refinement: Option<Expr>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) struct BindingId(u64);
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(super) enum PlaceProjection {
+    Field(String),
+    Index,
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(super) struct PlacePath {
+    pub(super) root: BindingId,
+    pub(super) projections: Vec<PlaceProjection>,
+}
+
+impl PlacePath {
+    /// V1 is deliberately conservative: every projection of one identity-bearing
+    /// root overlaps until field-sensitive aliasing can be proven sound.
+    pub(super) fn overlaps(&self, other: &Self) -> bool {
+        self.root == other.root
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct VarBinding {
+    pub(super) id: BindingId,
     pub(super) ty: TypeExpr,
     pub(super) mutable: bool,
     pub(super) moved: bool,
 }
 
 impl TypeChecker {
+    pub(super) fn fresh_binding_id(&self) -> BindingId {
+        BindingId(self.next_binding_id.fetch_add(1, Ordering::Relaxed))
+    }
+
     pub fn new() -> Self {
         let mut functions = HashMap::new();
         for sig in crate::stdlib::fixed_signatures() {
@@ -100,6 +130,7 @@ impl TypeChecker {
             refined_types: HashMap::new(),
             interfaces: HashMap::new(),
             implemented_interfaces: HashSet::new(),
+            next_binding_id: AtomicU64::new(1),
         }
     }
 
@@ -419,10 +450,11 @@ impl TypeChecker {
             match &decl.node {
                 TopLevelDecl::Type(t) => {
                     if let Some(ref pred) = t.refinement {
-                        let mut ref_env = Self::build_base_env(&[]);
+                        let mut ref_env = self.build_base_env(&[]);
                         ref_env.insert(
                             "value".into(),
                             VarBinding {
+                                id: self.fresh_binding_id(),
                                 ty: t.type_expr.clone(),
                                 mutable: false,
                                 moved: false,
@@ -508,7 +540,7 @@ impl TypeChecker {
             .collect()
     }
 
-    pub(super) fn build_base_env(params: &[Param]) -> HashMap<String, VarBinding> {
+    pub(super) fn build_base_env(&self, params: &[Param]) -> HashMap<String, VarBinding> {
         let mut local_env: HashMap<String, VarBinding> = HashMap::new();
 
         for param in params {
@@ -537,6 +569,7 @@ impl TypeChecker {
             local_env.insert(
                 builtin.into(),
                 VarBinding {
+                    id: self.fresh_binding_id(),
                     ty: fn_ty.clone(),
                     mutable: false,
                     moved: false,
@@ -599,6 +632,7 @@ impl TypeChecker {
                     ensures_env.insert(
                         "result".into(),
                         VarBinding {
+                            id: self.fresh_binding_id(),
                             ty: expected_ret.clone(),
                             mutable: false,
                             moved: false,
