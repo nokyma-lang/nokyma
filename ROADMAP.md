@@ -17,27 +17,32 @@ Every phase from **Phase 21 onward** is governed by explicit **Continuity Gates 
 ```mermaid
 flowchart LR
     P1_25["Phases 1–25 ✅ COMPLETED<br/>Compiler, VM, AOT, --emit-rust,<br/>Perceus, MCP, LSP, i18n, CQRS,<br/>Gate A, Gate B OS Sandbox,<br/>PetShop Browser UI & Gate C Evals v2"]
-    P26["Phase 26 · Agent UX<br/>Full-Cycle MCP, Incremental<br/>Inspect & Actionable Fix-Its"]
-    P27["Phase 27 · Gate D/E<br/>Backend Parity Matrix<br/>& Workload SLOs"]
-    P28["Phase 28 · Semantic Core<br/>Error Contracts, Concurrency<br/>& Driver Conformance"]
-    P29["Phase 29 · Native Drivers<br/>Progressive .nk Migration<br/>under Shared Contracts"]
+    S0["Step 0 · Immediate Stabilization<br/>Sync AI docs, ownership NK codes,<br/>LSP fix, Playground & Examples fixes"]
+    P28["Step 1 · Finish Phase 28<br/>Driver Result[T,DriverError],<br/>Conformance, Diagnostics & rust_emit IR"]
+    P26["Step 2 · Phase 26 · Agent UX<br/>Full-Cycle MCP, Incremental Inspect,<br/>Fix-Its & Evals v2 Delta"]
+    P27["Step 3 · Phase 27 · Gate D/E<br/>Backend Parity Matrix, Ergonomics<br/>& Workload SLOs"]
+    V12["Milestone · Solid Base v1.2<br/>Build real apps in Nokyma<br/>end-to-end with AI agents"]
+    P29["Phase 29 · DEFERRED / Post-v1.2<br/>Native .nk Drivers (#115)<br/>(after v1.2 field validation)"]
 
-    P1_25 --> P26
+    P1_25 --> S0
+    S0 --> P28
+    P28 --> P26
     P26 --> P27
-    P1_25 --> P28
-    P28 --> P29
+    P27 --> V12
+    V12 -.-> P29
 ```
 
 ---
 
-## Active Roadmap (Phases 26–29 🚧)
+## Active Roadmap (Sequential Execution Order 🚧)
 
-| Phase / Gate | Repository | Milestone & Issues | Exit Criterion |
+| Order / Phase | Repository | Milestone & Issues | Exit Criterion |
 | :--- | :--- | :--- | :--- |
-| **Phase 26** — Full-Cycle Agent Experience | `nokyma` | [Milestone #22](https://github.com/nokyma-lang/nokyma/milestone/22): [#90](https://github.com/nokyma-lang/nokyma/issues/90), [#91](https://github.com/nokyma-lang/nokyma/issues/91), [#92](https://github.com/nokyma-lang/nokyma/issues/92), [#93](https://github.com/nokyma-lang/nokyma/issues/93) | Incremental MCP symbol/contract inspection, machine-applicable `suggested_fix` patches, `nokymac test --filter` + reproduction bundles, and measured `Cost-to-Green` / `repair-success@3` improvement over Phase 25 baseline. |
-| **Phase 27 (Gate D/E)** — Backend Parity & Workload SLOs | `nokyma` | [Milestone #23](https://github.com/nokyma-lang/nokyma/milestone/23): [#94](https://github.com/nokyma-lang/nokyma/issues/94), [#95](https://github.com/nokyma-lang/nokyma/issues/95), [#96](https://github.com/nokyma-lang/nokyma/issues/96), [#97](https://github.com/nokyma-lang/nokyma/issues/97) | Auto-generated `VM`/`IR`/`AOT`/`--emit-rust` matrix with explicit compile-time rejection, expanded differential suite, data-driven ergonomics polish, and multi-run statistical benchmark SLOs per workload. |
-| **Phase 28** — Semantic Core & Failure Guarantees | `nokyma` | [Milestone #24](https://github.com/nokyma-lang/nokyma/milestone/24): [#108](https://github.com/nokyma-lang/nokyma/issues/108) (tracking), [#109](https://github.com/nokyma-lang/nokyma/issues/109) ✅, [#110](https://github.com/nokyma-lang/nokyma/issues/110), [#111](https://github.com/nokyma-lang/nokyma/issues/111), [#112](https://github.com/nokyma-lang/nokyma/issues/112), [#113](https://github.com/nokyma-lang/nokyma/issues/113), [#114](https://github.com/nokyma-lang/nokyma/issues/114) | Audit ([#109](https://github.com/nokyma-lang/nokyma/issues/109)) and `?` propagation (PR [#116](https://github.com/nokyma-lang/nokyma/pull/116)) landed; normative error/Result contracts, task/concurrency failure & cancellation semantics, aligned external driver APIs, implementation-independent conformance suite, and actionable runtime/driver diagnostics. |
-| **Phase 29** — Native Driver Conformance & Migration | `nokyma` | [Milestone #25](https://github.com/nokyma-lang/nokyma/milestone/25): [#115](https://github.com/nokyma-lang/nokyma/issues/115) (tracking) | Progressive migration of external Rust drivers to native `.nk` implementations passing the Phase 28 conformance suite without breaking public contracts (child issues to be scoped after Phase 28 exits). |
+| **Step 0** — Immediate Stabilization | `nokyma`, `nokyma-examples`, `nokyma-playground` | `nokyma`: [#160](https://github.com/nokyma-lang/nokyma/issues/160), [#161](https://github.com/nokyma-lang/nokyma/issues/161)<br/>`examples`: [#14](https://github.com/nokyma-lang/nokyma-examples/issues/14), [#15](https://github.com/nokyma-lang/nokyma-examples/issues/15), [#16](https://github.com/nokyma-lang/nokyma-examples/issues/16)<br/>`playground`: [#16](https://github.com/nokyma-lang/nokyma-playground/issues/16), [#18](https://github.com/nokyma-lang/nokyma-playground/issues/18), [#19](https://github.com/nokyma-lang/nokyma-playground/issues/19) | AI entry-point docs (`llms.txt`, `system_prompt_compact.md`, `grammar.ebnf`) synced with `Result[T,E]`/`Option[T]`/`borrow mut`; ownership errors classified with `NKxxxx` codes and LSP `NK0000` bug fixed; Playground read-only Web UI, proxy limits, dead code, snippets & `nightly_compat.yml` fixed; PetShop security/env/cents hygiene and Examples docs/CI cleaned up. |
+| **Step 1 — Phase 28** — Semantic Core & Failure Guarantees | `nokyma` | [Milestone #24](https://github.com/nokyma-lang/nokyma/milestone/24): [#108](https://github.com/nokyma-lang/nokyma/issues/108) (tracking), [#109](https://github.com/nokyma-lang/nokyma/issues/109) ✅, [#110](https://github.com/nokyma-lang/nokyma/issues/110) ✅, [#111](https://github.com/nokyma-lang/nokyma/issues/111) ✅, [#156](https://github.com/nokyma-lang/nokyma/issues/156) ✅, [#112](https://github.com/nokyma-lang/nokyma/issues/112), [#113](https://github.com/nokyma-lang/nokyma/issues/113), [#114](https://github.com/nokyma-lang/nokyma/issues/114), [#150](https://github.com/nokyma-lang/nokyma/issues/150), [#162](https://github.com/nokyma-lang/nokyma/issues/162) | Audits, normative error/concurrency specs, `Option[T]` (`#148`), linear ADT ownership (`#149`), internal driver-error/PG foundations (`#151`–`#155`), and sound `borrow`/`borrow mut` (`#156`–`#159`) are landed; complete external driver `Result[T, DriverError]` wiring (`#112`), implementation-independent conformance suite (`#113`), actionable diagnostics (`#114`), shared ownership-aware IR for `--emit-rust` (`#150`), and `Option[T]` `?` / `std/option.nk` / unified `Result` ergonomics (`#162`). |
+| **Step 2 — Phase 26** — Full-Cycle Agent Experience | `nokyma` | [Milestone #22](https://github.com/nokyma-lang/nokyma/milestone/22): [#90](https://github.com/nokyma-lang/nokyma/issues/90), [#91](https://github.com/nokyma-lang/nokyma/issues/91), [#92](https://github.com/nokyma-lang/nokyma/issues/92), [#93](https://github.com/nokyma-lang/nokyma/issues/93), [#163](https://github.com/nokyma-lang/nokyma/issues/163) | Fix MCP inline `std/` imports & remove `Tensor(100)` hack while adding `nokyma_test`, `nokyma_fmt` and `nokyma_stdlib` (`#163`); incremental MCP symbol/contract inspection (`#90`), machine-applicable `suggested_fix` patches (`#91`), `nokymac test --filter` + reproduction bundles (`#92`), compact architecture map (`Next.md`), and measured `Cost-to-Green` / `repair-success@3` improvement over Phase 25 baseline (`#93`). |
+| **Step 3 — Phase 27 (Gate D/E)** — Backend Parity, Workload SLOs & `v1.2.0` | `nokyma`, `nokyma-playground` | [Milestone #23](https://github.com/nokyma-lang/nokyma/milestone/23): [#94](https://github.com/nokyma-lang/nokyma/issues/94), [#95](https://github.com/nokyma-lang/nokyma/issues/95), [#96](https://github.com/nokyma-lang/nokyma/issues/96), [#97](https://github.com/nokyma-lang/nokyma/issues/97)<br/>`playground`: [#17](https://github.com/nokyma-lang/nokyma-playground/issues/17) | Auto-generated `VM`/`IR`/`AOT`/`--emit-rust` matrix with explicit compile-time rejection, expanded differential suite, data-driven ergonomics polish, multi-run statistical benchmark SLOs per workload, and Linux `aarch64` seccomp-bpf isolation (`playground#17`, unblocking PR `#14`) aligned on `v1.2.0`. |
+| **Phase 29 (Deferred — Post-`v1.2`)** — Native Driver Conformance & Migration | `nokyma` | [Milestone #25](https://github.com/nokyma-lang/nokyma/milestone/25): [#115](https://github.com/nokyma-lang/nokyma/issues/115) (tracking) | **Intentionally paused until `v1.2` is complete and validated with real-world applications.** Progressive migration of external Rust drivers to native `.nk` implementations passing the Phase 28 conformance suite without breaking public contracts. |
 
 ---
 
