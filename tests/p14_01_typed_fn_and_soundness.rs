@@ -308,14 +308,16 @@ fn conflict(borrow mut first: Matrix, borrow second: Matrix) {}
 fn bad(unique matrix: Matrix) { conflict(matrix, matrix) }
 fn main() -> Int { return 0 }
 "#;
-    let err = check_src(shared_alias).expect_err("mutable and shared loans of one root must conflict");
+    let err = check_src(shared_alias)
+        .expect_err("mutable and shared loans of one root must conflict");
     assert!(err.contains("ownership"), "unexpected error: {err}");
     let mutable_alias = r#"
 fn conflict(borrow mut first: Matrix, borrow mut second: Matrix) {}
 fn bad(unique matrix: Matrix) { conflict(matrix, matrix) }
 fn main() -> Int { return 0 }
 "#;
-    let err = check_src(mutable_alias).expect_err("two mutable loans of one root must conflict");
+    let err = check_src(mutable_alias)
+        .expect_err("two mutable loans of one root must conflict");
     assert!(err.contains("ownership"), "unexpected error: {err}");
 }
 

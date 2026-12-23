@@ -20,7 +20,12 @@ impl PerceusPass {
         let borrowed_params: HashSet<String> = func
             .params
             .iter()
-            .filter(|p| matches!(p.qualifier, Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow)))
+            .filter(|p| {
+                matches!(
+                    p.qualifier,
+                    Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow)
+                )
+            })
             .map(|p| p.name.clone())
             .collect();
 

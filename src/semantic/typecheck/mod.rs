@@ -934,8 +934,14 @@ impl TypeChecker {
             },
         ) = (&resolved_exp, &resolved_act)
         {
-            let expected_loan = matches!(exp_qual, Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow));
-            let actual_loan = matches!(act_qual, Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow));
+            let expected_loan = matches!(
+                exp_qual,
+                Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow)
+            );
+            let actual_loan = matches!(
+                act_qual,
+                Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow)
+            );
             if matches!(exp_qual, Some(LinearQualifier::Unique)) && actual_loan {
                 return Err(TypeError {
                     message: "Error de linealidad: no se puede usar una referencia prestada ('borrow') donde se exige propiedad exclusiva ('unique').".into(),
@@ -949,8 +955,13 @@ impl TypeChecker {
                 });
             }
 
-            if matches!(exp_qual, Some(LinearQualifier::MutableBorrow)) && matches!(act_qual, Some(LinearQualifier::Borrow)) {
-                return Err(TypeError { message: "Error de ownership: no se puede convertir un préstamo compartido ('borrow') en un préstamo mutable exclusivo ('borrow mut').".into(), span: span.clone() });
+            if matches!(exp_qual, Some(LinearQualifier::MutableBorrow))
+                && matches!(act_qual, Some(LinearQualifier::Borrow))
+            {
+                return Err(TypeError {
+                    message: "Error de ownership: no se puede convertir un préstamo compartido ('borrow') en un préstamo mutable exclusivo ('borrow mut').".into(),
+                    span: span.clone(),
+                });
             }
             if act_name == "Unknown" || exp_name == "Unknown" {
                 return Ok(());
@@ -998,7 +1009,11 @@ impl TypeChecker {
                     {
                         match q {
                             LinearQualifier::Borrow => *oq = Some(LinearQualifier::Borrow),
-                            LinearQualifier::MutableBorrow if !matches!(oq, Some(LinearQualifier::Borrow)) => *oq = Some(LinearQualifier::MutableBorrow),
+                            LinearQualifier::MutableBorrow
+                                if !matches!(oq, Some(LinearQualifier::Borrow)) =>
+                            {
+                                *oq = Some(LinearQualifier::MutableBorrow);
+                            }
                             LinearQualifier::MutableBorrow => {}
                             LinearQualifier::Unique if oq.is_none() => {
                                 *oq = Some(LinearQualifier::Unique);

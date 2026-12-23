@@ -213,7 +213,8 @@ impl TypeChecker {
         let mut places = Vec::with_capacity(arguments.len());
         for (argument, expected) in arguments.iter().zip(expected_types) {
             let argument = *argument;
-            let mode = if Self::is_mutable_borrow_type(expected) { 3_u8 // exclusive mutable loan
+            let mode = if Self::is_mutable_borrow_type(expected) {
+                3_u8 // exclusive mutable loan
             } else if Self::is_borrow_type(expected) {
                 1_u8 // shared loan
             } else if Self::is_unique_type(expected) {
