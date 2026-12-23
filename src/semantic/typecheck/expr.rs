@@ -58,6 +58,7 @@ impl TypeChecker {
         expr: &Expr,
         expected: &TypeExpr,
         env: &HashMap<String, VarBinding>,
+        allow_moved_source: bool,
     ) -> ArgumentProvenance {
         if !self.identity_class(expected).may_alias() {
             return ArgumentProvenance::None;
@@ -65,7 +66,7 @@ impl TypeChecker {
 
         if let Some(path) = self.place_path(expr, env) {
             let root_binding = env.values().find(|binding| binding.id == path.root);
-            if root_binding.is_some_and(|binding| binding.moved) {
+            if !allow_moved_source && root_binding.is_some_and(|binding| binding.moved) {
                 return ArgumentProvenance::Consumed;
             }
             return match root_binding {
@@ -84,7 +85,7 @@ impl TypeChecker {
                         ReturnProvenance::Value => ArgumentProvenance::None,
                         ReturnProvenance::FromParam(index) => args
                             .get(index)
-                            .map(|arg| self.argument_provenance(arg, expected, env))
+                            .map(|arg| self.argument_provenance(arg, expected, env, true))
                             .unwrap_or(ArgumentProvenance::Unknown),
                         ReturnProvenance::Unknown => ArgumentProvenance::Unknown,
                     }
@@ -100,7 +101,7 @@ impl TypeChecker {
                         ReturnProvenance::Fresh => ArgumentProvenance::Fresh,
                         ReturnProvenance::Value => ArgumentProvenance::None,
                         ReturnProvenance::FromParam(0) => {
-                            self.argument_provenance(left, expected, env)
+                            self.argument_provenance(left, expected, env, true)
                         }
                         ReturnProvenance::FromParam(index) => args
                             .get(index - 1)
@@ -208,7 +209,7 @@ impl TypeChecker {
             let provenance = if mode == 0 {
                 ArgumentProvenance::None
             } else {
-                self.argument_provenance(argument, expected, env)
+                self.argument_provenance(argument, expected, env, false)
             };
             places.push((provenance, mode));
         }
