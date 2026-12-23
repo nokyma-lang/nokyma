@@ -69,10 +69,9 @@ impl TypeChecker {
                                     "pg_begin"
                                         | "kv_begin"
                                         | "queue_open"
-                                        | "mongo_open"
+                                        | "mongo_connect"
                                         | "tcp_connect"
                                         | "http_listen"
-                                        | "matrix_new"
                                         | "matrix_zeros"
                                 )
                         ) =>
@@ -1025,12 +1024,6 @@ impl TypeChecker {
                                 span: span.clone(),
                             });
                         }
-                        self.validate_call_aliasing(
-                            &args.iter().collect::<Vec<_>>(),
-                            &signature.params,
-                            env,
-                            span,
-                        )?;
                         let mut subst: HashMap<String, TypeExpr> = HashMap::new();
                         for (arg_expr, expected_type) in args.iter().zip(&signature.params) {
                             let arg_type =
