@@ -1415,8 +1415,13 @@ fn conflict(unique matrix: Matrix) {
         assert_eq!(index_path.root, id);
         assert!(field_path.overlaps(&index_path));
 
+        let unique_matrix = TypeExpr::Simple {
+            qualifier: Some(LinearQualifier::Unique),
+            name: "Matrix".into(),
+            generics: vec![],
+        };
         checker
-            .consume_expr_if_unique(&field, &mut env, &(0..0))
+            .consume_expr_if_unique_typed(&field, &unique_matrix, &mut env, &(0..0))
             .unwrap();
         assert!(env["matrix"].moved);
 
@@ -1440,7 +1445,12 @@ fn conflict(unique matrix: Matrix) {
         };
         assert!(
             checker
-                .consume_expr_if_unique(&borrowed_field, &mut env, &(0..0))
+                .consume_expr_if_unique_typed(
+                    &borrowed_field,
+                    &unique_matrix,
+                    &mut env,
+                    &(0..0),
+                )
                 .is_err()
         );
     }
