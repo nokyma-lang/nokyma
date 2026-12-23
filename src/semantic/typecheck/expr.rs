@@ -225,13 +225,9 @@ impl TypeChecker {
                     | (ArgumentProvenance::Consumed, ArgumentProvenance::Consumed) => true,
                     _ => false,
                 };
-                let invalidated_during_evaluation = matches!(
-                    &places[left].0,
-                    ArgumentProvenance::Consumed
-                ) || matches!(
-                    &places[right].0,
-                    ArgumentProvenance::Consumed
-                );
+                let invalidated_during_evaluation =
+                    matches!(&places[left].0, ArgumentProvenance::Consumed)
+                        || matches!(&places[right].0, ArgumentProvenance::Consumed);
                 if overlaps
                     && (invalidated_during_evaluation
                         || places[left].1 == 2
