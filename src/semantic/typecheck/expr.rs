@@ -45,7 +45,7 @@ impl TypeChecker {
     fn known_return_provenance(name: &str) -> ReturnProvenance {
         match name {
             // In-place Matrix operations return the same resource as their first argument.
-            "matrix_scale" | "matrix_add" | "matrix_relu" | "matrix_set" => {
+            "matrix_scale" | "matrix_add" | "matrix_sub" | "matrix_hadamard" | "matrix_relu" | "matrix_set" => {
                 ReturnProvenance::FromParam(0)
             }
             // Constructors and allocating transforms produce a distinct resource.
