@@ -1122,8 +1122,7 @@ fn type_expr_has_unique(ty: &TypeExpr) -> bool {
             matches!(
                 qualifier,
                 Some(LinearQualifier::Unique | LinearQualifier::MutableBorrow)
-            )
-                || generics.iter().any(type_expr_has_unique)
+            ) || generics.iter().any(type_expr_has_unique)
         }
         TypeExpr::Sum(variants) => variants
             .iter()
@@ -1146,8 +1145,7 @@ fn param_has_unique(param: &Param) -> bool {
     matches!(
         param.qualifier.as_ref(),
         Some(LinearQualifier::Unique | LinearQualifier::MutableBorrow)
-    )
-        || type_expr_has_unique(&param.type_expr)
+    ) || type_expr_has_unique(&param.type_expr)
 }
 
 fn block_has_unique(block: &Block) -> bool {

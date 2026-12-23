@@ -536,7 +536,9 @@ fn main() -> Int { return inspect(5) }
 "#;
     let tokens = lexer::tokenize(source).expect("lex");
     let ast = parser::Parser::new(tokens).parse_program().expect("parse");
-    TypeChecker::new().check_program(&ast).expect("static check");
+    TypeChecker::new()
+        .check_program(&ast)
+        .expect("static check");
 
     let mut ir = LoweringContext::new().lower_program(&ast);
     PerceusPass::transform_module(&mut ir);
