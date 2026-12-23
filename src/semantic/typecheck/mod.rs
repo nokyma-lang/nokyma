@@ -1486,15 +1486,43 @@ fn conflict(unique matrix: Matrix) {
         assert_eq!(index_path.root, id);
         assert!(field_path.overlaps(&index_path));
 
+    }
+
+    #[test]
+    fn projected_unique_move_consumes_identity_root_and_rejects_borrowed_root() {
+        let mut checker = TypeChecker::new();
         let unique_matrix = TypeExpr::Simple {
             qualifier: Some(LinearQualifier::Unique),
             name: "Matrix".into(),
             generics: vec![],
         };
+        checker.structs.insert(
+            "Holder".into(),
+            vec![FieldDecl {
+                name: "resource".into(),
+                type_expr: unique_matrix.clone(),
+                constraint: None,
+            }],
+        );
+        let holder_id = checker.fresh_binding_id();
+        let mut env = HashMap::new();
+        env.insert(
+            "holder".to_string(),
+            VarBinding {
+                id: holder_id,
+                ty: TypeChecker::simple_type("Holder"),
+                mutable: false,
+                moved: false,
+            },
+        );
+        let field = Expr::FieldAccess {
+            base: Box::new(Expr::Variable("holder".into())),
+            field: "resource".into(),
+        };
         checker
             .consume_expr_if_unique_typed(&field, &unique_matrix, &mut env, &(0..0))
             .unwrap();
-        assert!(env["matrix"].moved);
+        assert!(env["holder"].moved);
 
         let borrowed_id = checker.fresh_binding_id();
         env.insert(
