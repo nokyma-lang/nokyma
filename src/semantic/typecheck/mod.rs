@@ -1570,6 +1570,18 @@ fn conflict(unique matrix: Matrix) {
                 )
                 .is_ok()
         );
+        let mut consumed_env = env.clone();
+        consumed_env.get_mut("resource").unwrap().moved = true;
+        assert!(
+            checker
+                .validate_call_aliasing(
+                    &[&resource, &resource],
+                    &[shared.clone(), shared.clone()],
+                    &consumed_env,
+                    &span,
+                )
+                .is_err()
+        );
         assert!(
             checker
                 .validate_call_aliasing(
