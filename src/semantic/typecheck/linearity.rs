@@ -30,16 +30,46 @@ impl TypeChecker {
     }
 
     /// Marca una variable como consumida si es `unique` y se transfiere su propiedad.
+    fn place_root_name(expr: &Expr) -> Option<&str> {
+        match expr {
+            Expr::Variable(name) => Some(name),
+            Expr::FieldAccess { base, .. } | Expr::Index { base, .. } => {
+                Self::place_root_name(base)
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn consume_expr_if_unique(
         &self,
         expr: &Expr,
         env: &mut HashMap<String, VarBinding>,
         span: &Span,
     ) -> Result<(), TypeError> {
-        if let Expr::Variable(name) = expr
-            && let Some(binding) = env.get_mut(name)
-            && Self::is_unique_type(&binding.ty)
-        {
+        let Some(name) = Self::place_root_name(expr) else {
+            return Ok(());
+        };
+        let is_projection = !matches!(expr, Expr::Variable(_));
+        let Some(binding) = env.get_mut(name) else {
+            return Ok(());
+        };
+        let borrowed_root = matches!(
+            binding.ty,
+            TypeExpr::Simple {
+                qualifier: Some(LinearQualifier::Borrow),
+                ..
+            }
+        );
+        if is_projection && borrowed_root {
+            return Err(TypeError {
+                message: format!(
+                    "Error de ownership: no se puede mover un campo o índice desde el préstamo '{}'.",
+                    name
+                ),
+                span: span.clone(),
+            });
+        }
+        if Self::is_unique_type(&binding.ty) || is_projection {
             if binding.moved {
                 return Err(TypeError {
                     message: format!(
@@ -49,6 +79,7 @@ impl TypeChecker {
                     span: span.clone(),
                 });
             }
+            // V1 consumes the complete root when moving any projected resource.
             binding.moved = true;
         }
         Ok(())
