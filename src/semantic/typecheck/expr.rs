@@ -605,15 +605,18 @@ impl TypeChecker {
                             span: span.clone(),
                         });
                     }
+                    let provided_refs = provided.iter().collect::<Vec<_>>();
                     let substitutions = self.check_call_arguments(
-                        &provided.iter().collect::<Vec<_>>(),
-                        &signature.params,
-                        &signature.generics,
-                        None,
+                        CallContext {
+                            arguments: &provided_refs,
+                            expected_types: &signature.params,
+                            generic_params: &signature.generics,
+                            precomputed_first: None,
+                            fn_return_type,
+                            loop_depth,
+                            span,
+                        },
                         env,
-                        fn_return_type,
-                        loop_depth,
-                        span,
                     )?;
                     return Ok(Self::substitute_type(
                         &signature.return_type,
@@ -924,14 +927,16 @@ impl TypeChecker {
                         call_arguments.push(left.as_ref());
                         call_arguments.extend(args.iter());
                         let substitutions = self.check_call_arguments(
-                            &call_arguments,
-                            &signature.params,
-                            &signature.generics,
-                            Some(&left_ty),
+                            CallContext {
+                                arguments: &call_arguments,
+                                expected_types: &signature.params,
+                                generic_params: &signature.generics,
+                                precomputed_first: Some(&left_ty),
+                                fn_return_type,
+                                loop_depth,
+                                span,
+                            },
                             env,
-                            fn_return_type,
-                            loop_depth,
-                            span,
                         )?;
                         return Ok(Self::substitute_type(
                             &signature.return_type,
@@ -960,14 +965,16 @@ impl TypeChecker {
                             call_arguments.push(left.as_ref());
                             call_arguments.extend(args.iter());
                             self.check_call_arguments(
-                                &call_arguments,
-                                &params,
-                                &[],
-                                Some(&left_ty),
+                                CallContext {
+                                    arguments: &call_arguments,
+                                    expected_types: &params,
+                                    generic_params: &[],
+                                    precomputed_first: Some(&left_ty),
+                                    fn_return_type,
+                                    loop_depth,
+                                    span,
+                                },
                                 env,
-                                fn_return_type,
-                                loop_depth,
-                                span,
                             )?;
                             return Ok(*ret);
                         }
@@ -1079,14 +1086,16 @@ impl TypeChecker {
                     call_arguments.push(base.as_ref());
                     call_arguments.extend(args.iter());
                     let substitutions = self.check_call_arguments(
-                        &call_arguments,
-                        &signature.params,
-                        &signature.generics,
-                        Some(&raw_base_ty),
+                        CallContext {
+                            arguments: &call_arguments,
+                            expected_types: &signature.params,
+                            generic_params: &signature.generics,
+                            precomputed_first: Some(&raw_base_ty),
+                            fn_return_type,
+                            loop_depth,
+                            span,
+                        },
                         env,
-                        fn_return_type,
-                        loop_depth,
-                        span,
                     )?;
                     return Ok(Self::substitute_type(
                         &signature.return_type,
@@ -1130,15 +1139,18 @@ impl TypeChecker {
                                 span: span.clone(),
                             });
                         }
+                        let args_refs = args.iter().collect::<Vec<_>>();
                         let substitutions = self.check_call_arguments(
-                            &args.iter().collect::<Vec<_>>(),
-                            &signature.params,
-                            &signature.generics,
-                            None,
+                            CallContext {
+                                arguments: &args_refs,
+                                expected_types: &signature.params,
+                                generic_params: &signature.generics,
+                                precomputed_first: None,
+                                fn_return_type,
+                                loop_depth,
+                                span,
+                            },
                             env,
-                            fn_return_type,
-                            loop_depth,
-                            span,
                         )?;
                         return Ok(Self::substitute_type(
                             &signature.return_type,
@@ -1169,15 +1181,18 @@ impl TypeChecker {
                                     span: span.clone(),
                                 });
                             }
+                            let args_refs = args.iter().collect::<Vec<_>>();
                             self.check_call_arguments(
-                                &args.iter().collect::<Vec<_>>(),
-                                &params,
-                                &[],
-                                None,
+                                CallContext {
+                                    arguments: &args_refs,
+                                    expected_types: &params,
+                                    generic_params: &[],
+                                    precomputed_first: None,
+                                    fn_return_type,
+                                    loop_depth,
+                                    span,
+                                },
                                 env,
-                                fn_return_type,
-                                loop_depth,
-                                span,
                             )?;
                             return Ok(*ret);
                         }
