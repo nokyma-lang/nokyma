@@ -176,6 +176,39 @@ impl TypeChecker {
                     span: span.clone(),
                 });
             }
+
+            // A direct borrow parameter is a valid call-scoped loan. A borrow nested
+            // inside a container/type argument would make that parameter a carrier
+            // for stored references, which the current type system cannot track.
+            let mut ty = param.type_expr.clone();
+            if let Some(qualifier) = &param.qualifier
+                && let TypeExpr::Simple {
+                    qualifier: ref mut type_qualifier,
+                    ..
+                } = ty
+            {
+                *type_qualifier = Some(qualifier.clone());
+            }
+            match &ty {
+                TypeExpr::Simple {
+                    qualifier: Some(LinearQualifier::Borrow),
+                    generics,
+                    ..
+                } => {
+                    for generic in generics {
+                        Self::validate_no_borrow_storage_type(
+                            generic,
+                            "un argumento genérico de un parámetro",
+                            span,
+                        )?;
+                    }
+                }
+                _ => Self::validate_no_borrow_storage_type(
+                    &ty,
+                    "el tipo de un parámetro",
+                    span,
+                )?,
+            }
         }
         Ok(())
     }
