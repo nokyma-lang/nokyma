@@ -1344,7 +1344,7 @@ fn conflict(unique matrix: Matrix) {
             "resource".to_string(),
             VarBinding {
                 id: resource_id,
-                ty: TypeChecker::simple_type("Matrix"),
+                ty: TypeChecker::simple_type("PgCap"),
                 mutable: false,
                 moved: false,
             },
@@ -1352,12 +1352,12 @@ fn conflict(unique matrix: Matrix) {
         let resource = Expr::Variable("resource".into());
         let shared = TypeExpr::Simple {
             qualifier: Some(LinearQualifier::Borrow),
-            name: "Matrix".into(),
+            name: "PgCap".into(),
             generics: vec![],
         };
         let unique = TypeExpr::Simple {
             qualifier: Some(LinearQualifier::Unique),
-            name: "Matrix".into(),
+            name: "PgTx".into(),
             generics: vec![],
         };
         let span = 0..0;
