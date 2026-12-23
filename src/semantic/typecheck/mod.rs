@@ -1375,15 +1375,36 @@ fn conflict(unique matrix: Matrix) {
         };
         let span = 0..0;
 
-        assert!(checker
-            .validate_call_aliasing(&[&resource, &resource], &[shared.clone(), shared.clone()], &env, &span)
-            .is_ok());
-        assert!(checker
-            .validate_call_aliasing(&[&resource, &resource], &[unique_cap.clone(), shared.clone()], &env, &span)
-            .is_err());
-        assert!(checker
-            .validate_call_aliasing(&[&resource, &resource], &[unique_cap.clone(), unique_cap.clone()], &env, &span)
-            .is_err());
+        assert!(
+            checker
+                .validate_call_aliasing(
+                    &[&resource, &resource],
+                    &[shared.clone(), shared.clone()],
+                    &env,
+                    &span,
+                )
+                .is_ok()
+        );
+        assert!(
+            checker
+                .validate_call_aliasing(
+                    &[&resource, &resource],
+                    &[unique_cap.clone(), shared.clone()],
+                    &env,
+                    &span,
+                )
+                .is_err()
+        );
+        assert!(
+            checker
+                .validate_call_aliasing(
+                    &[&resource, &resource],
+                    &[unique_cap.clone(), unique_cap.clone()],
+                    &env,
+                    &span,
+                )
+                .is_err()
+        );
 
         let unknown_result = Expr::Call {
             callee: Box::new(Expr::Variable("external_factory".into())),
