@@ -222,7 +222,7 @@ The canonical generic `Result[T, E]`, the `DriverError::Failure(ErrorKind, Strin
 - [x] Early return preserves Perceus and linear-resource guarantees for the tested KV, PostgreSQL and Queue resources and nested `sync` scope.
 - [x] Migration strategy avoids an unannounced breaking change.
 - [x] Every driver adapter is wired to its declared public recoverable result contract (#112).
-- [ ] Implementation-independent driver conformance tests cover all supported adapters/backends (#113).
+- [x] Implementation-independent driver conformance tests cover all supported adapters/backends (#113).
 
 ## 11. Implemented Additive `*_try` Driver Contracts (#112)
 

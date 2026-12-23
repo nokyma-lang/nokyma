@@ -196,6 +196,7 @@ pub fn classify_message(msg: &str) -> ErrorKind {
         || lower.contains("invalid response")
         || lower.contains("respuesta inválida")
         || lower.contains("inválido")
+        || lower.contains("inválida")
         || lower.contains("invalid")
         || lower.contains("json")
         || lower.contains("espera ")
@@ -391,6 +392,7 @@ fn redact_authorization(input: &str) -> String {
 
 fn redact_key_values(input: &str) -> String {
     let lower = input.to_ascii_lowercase();
+    let lower_bytes = lower.as_bytes();
     let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());
     let mut cursor = 0usize;
@@ -398,7 +400,7 @@ fn redact_key_values(input: &str) -> String {
     while i < bytes.len() {
         let mut matched = None;
         for key in SECRET_KEYS {
-            if lower[i..].starts_with(key) {
+            if lower_bytes[i..].starts_with(key.as_bytes()) {
                 let boundary_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
                 if boundary_ok {
                     matched = Some(key.len());

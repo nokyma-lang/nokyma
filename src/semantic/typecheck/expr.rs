@@ -48,10 +48,14 @@ impl TypeChecker {
             "matrix_scale" | "matrix_add" | "matrix_sub" | "matrix_hadamard" | "matrix_relu"
             | "matrix_set" => ReturnProvenance::FromParam(0),
             // Constructors and allocating transforms produce a distinct resource.
-            "http_accept_req" | "pg_connect" | "pg_begin" | "kv_open" | "kv_begin"
-            | "queue_open" | "mongo_connect" | "tcp_connect" | "http_listen" | "sftp_connect"
-            | "email_sandbox" | "matrix_zeros" | "matrix_fill" | "matrix_identity"
-            | "matrix_from_list" | "matrix_matmul" | "matrix_transpose" => ReturnProvenance::Fresh,
+            "http_accept_req" | "http_accept_req_try" | "pg_connect" | "pg_connect_try"
+            | "pg_begin" | "pg_begin_try" | "kv_open" | "kv_begin" | "kv_begin_try"
+            | "kv_load_snapshot" | "kv_load_snapshot_try" | "queue_open" | "queue_open_try"
+            | "queue_lease" | "queue_lease_try" | "mongo_connect" | "mongo_connect_try"
+            | "tcp_connect" | "tcp_connect_try" | "http_listen" | "http_listen_try"
+            | "sftp_connect" | "sftp_connect_try" | "email_sandbox" | "email_sandbox_try"
+            | "matrix_zeros" | "matrix_fill" | "matrix_identity" | "matrix_from_list"
+            | "matrix_matmul" | "matrix_transpose" => ReturnProvenance::Fresh,
             "matrix_sum" | "matrix_dot" => ReturnProvenance::Value,
             _ => ReturnProvenance::Unknown,
         }
@@ -85,6 +89,7 @@ impl TypeChecker {
         }
 
         match expr {
+            Expr::Try(inner) => self.argument_provenance(inner, expected, env, allow_moved_source),
             Expr::Call { callee, args } => {
                 if let Expr::Variable(name) = &**callee {
                     match self
