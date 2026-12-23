@@ -10,6 +10,13 @@ enum ArgumentProvenance {
     None,
 }
 
+enum ReturnProvenance {
+    Fresh,
+    FromParam(usize),
+    Value,
+    Unknown,
+}
+
 impl TypeChecker {
     fn is_borrow_type(ty: &TypeExpr) -> bool {
         matches!(
@@ -19,6 +26,95 @@ impl TypeChecker {
                 ..
             }
         )
+    }
+
+    fn known_return_provenance(name: &str) -> ReturnProvenance {
+        match name {
+            // In-place Matrix operations return the same resource as their first argument.
+            "matrix_scale" | "matrix_add" | "matrix_relu" | "matrix_set" => {
+                ReturnProvenance::FromParam(0)
+            }
+            // Constructors and allocating transforms produce a distinct resource.
+            "pg_begin"
+            | "kv_begin"
+            | "queue_open"
+            | "mongo_connect"
+            | "tcp_connect"
+            | "http_listen"
+            | "matrix_zeros"
+            | "matrix_fill"
+            | "matrix_identity"
+            | "matrix_from_list"
+            | "matrix_matmul"
+            | "matrix_transpose" => ReturnProvenance::Fresh,
+            "matrix_sum" | "matrix_dot" => ReturnProvenance::Value,
+            _ => ReturnProvenance::Unknown,
+        }
+    }
+
+    fn argument_provenance(
+        &self,
+        expr: &Expr,
+        expected: &TypeExpr,
+        env: &HashMap<String, VarBinding>,
+    ) -> ArgumentProvenance {
+        if !self.identity_class(expected).may_alias() {
+            return ArgumentProvenance::None;
+        }
+
+        if let Some(path) = self.place_path(expr, env) {
+            let root_binding = env.values().find(|binding| binding.id == path.root);
+            if root_binding.is_some_and(|binding| binding.moved) {
+                return ArgumentProvenance::Unknown;
+            }
+            return match root_binding {
+                Some(binding) if self.identity_class(&binding.ty).may_alias() => {
+                    ArgumentProvenance::Place(path)
+                }
+                _ => ArgumentProvenance::None,
+            };
+        }
+
+        match expr {
+            Expr::Call { callee, args } => {
+                if let Expr::Variable(name) = &**callee {
+                    match Self::known_return_provenance(name) {
+                        ReturnProvenance::Fresh => ArgumentProvenance::Fresh,
+                        ReturnProvenance::Value => ArgumentProvenance::None,
+                        ReturnProvenance::FromParam(index) => args
+                            .get(index)
+                            .map(|arg| self.argument_provenance(arg, expected, env))
+                            .unwrap_or(ArgumentProvenance::Unknown),
+                        ReturnProvenance::Unknown => ArgumentProvenance::Unknown,
+                    }
+                } else {
+                    ArgumentProvenance::Unknown
+                }
+            }
+            Expr::Pipeline { left, right } => {
+                if let Expr::Call { callee, args } = &**right
+                    && let Expr::Variable(name) = &**callee
+                {
+                    match Self::known_return_provenance(name) {
+                        ReturnProvenance::Fresh => ArgumentProvenance::Fresh,
+                        ReturnProvenance::Value => ArgumentProvenance::None,
+                        ReturnProvenance::FromParam(0) => {
+                            self.argument_provenance(left, expected, env)
+                        }
+                        ReturnProvenance::FromParam(index) => args
+                            .get(index - 1)
+                            .map(|arg| self.argument_provenance(arg, expected, env))
+                            .unwrap_or(ArgumentProvenance::Unknown),
+                        ReturnProvenance::Unknown => ArgumentProvenance::Unknown,
+                    }
+                } else {
+                    ArgumentProvenance::Unknown
+                }
+            }
+            Expr::Path { args: None, .. } => ArgumentProvenance::Fresh,
+            Expr::Literal(_) => ArgumentProvenance::None,
+            _ => ArgumentProvenance::Unknown,
+        }
     }
 
     /// Infers and validates a complete call argument set before consuming any unique value.
@@ -108,49 +204,14 @@ impl TypeChecker {
             } else {
                 0_u8
             };
-            let provenance = if mode == 0
-                || !self.identity_class(expected).may_alias()
-            {
+            let provenance = if mode == 0 {
                 ArgumentProvenance::None
-            } else if let Some(path) = self.place_path(argument, env) {
-                let root_binding = env.values().find(|binding| binding.id == path.root);
-                if root_binding.is_some_and(|binding| binding.moved) {
-                    return Err(TypeError {
-                        message: "Conflicto de ownership: un argumento consume un recurso que otro argumento de la misma llamada necesita prestar o mover.".into(),
-                        span: span.clone(),
-                    });
-                }
-                let root_ty = root_binding.map(|binding| binding.ty.clone());
-                if root_ty.is_some_and(|ty| self.identity_class(&ty).may_alias()) {
-                    ArgumentProvenance::Place(path)
-                } else {
-                    ArgumentProvenance::None
-                }
             } else {
-                match argument {
-                    Expr::Call { callee, .. }
-                        if matches!(
-                            &**callee,
-                            Expr::Variable(name)
-                                if matches!(
-                                    name.as_str(),
-                                    "pg_begin"
-                                        | "kv_begin"
-                                        | "queue_open"
-                                        | "mongo_connect"
-                                        | "tcp_connect"
-                                        | "http_listen"
-                                        | "matrix_zeros"
-                                )
-                        ) =>
-                    {
-                        ArgumentProvenance::Fresh
-                    }
-                    Expr::Path { args: None, .. } => ArgumentProvenance::Fresh,
-                    Expr::Literal(_) => ArgumentProvenance::None,
-                    _ => ArgumentProvenance::Unknown,
-                }
+                self.argument_provenance(argument, expected, env)
             };
+            if let ArgumentProvenance::Unknown = provenance {
+                // Unknown identity provenance remains conservative when a move is involved.
+            }
             places.push((provenance, mode));
         }
 
