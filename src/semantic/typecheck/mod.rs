@@ -1009,12 +1009,9 @@ impl TypeChecker {
                     {
                         match q {
                             LinearQualifier::Borrow => *oq = Some(LinearQualifier::Borrow),
-                            LinearQualifier::MutableBorrow
-                                if !matches!(oq, Some(LinearQualifier::Borrow)) =>
-                            {
+                            LinearQualifier::MutableBorrow => {
                                 *oq = Some(LinearQualifier::MutableBorrow);
                             }
-                            LinearQualifier::MutableBorrow => {}
                             LinearQualifier::Unique if oq.is_none() => {
                                 *oq = Some(LinearQualifier::Unique);
                             }

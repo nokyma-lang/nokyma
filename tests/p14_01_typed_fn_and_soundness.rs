@@ -312,16 +312,15 @@ fn conflict(borrow mut first: Matrix, borrow second: Matrix) {}
 fn bad(unique matrix: Matrix) { conflict(matrix, matrix) }
 fn main() -> Int { return 0 }
 "#;
-    let err = check_src(shared_alias)
-        .expect_err("mutable and shared loans of one root must conflict");
+    let err =
+        check_src(shared_alias).expect_err("mutable and shared loans of one root must conflict");
     assert!(err.contains("ownership"), "unexpected error: {err}");
     let mutable_alias = r#"
 fn conflict(borrow mut first: Matrix, borrow mut second: Matrix) {}
 fn bad(unique matrix: Matrix) { conflict(matrix, matrix) }
 fn main() -> Int { return 0 }
 "#;
-    let err = check_src(mutable_alias)
-        .expect_err("two mutable loans of one root must conflict");
+    let err = check_src(mutable_alias).expect_err("two mutable loans of one root must conflict");
     assert!(err.contains("ownership"), "unexpected error: {err}");
 }
 
@@ -343,7 +342,10 @@ struct Holder { value: borrow mut Matrix }
 fn main() -> Int { return 0 }
 "#;
     let err = check_src(stored).expect_err("mutable loans cannot be stored");
-    assert!(err.contains("ownership") || err.contains("borrow"), "unexpected error: {err}");
+    assert!(
+        err.contains("ownership") || err.contains("borrow"),
+        "unexpected error: {err}"
+    );
     let captured = r#"
 fn matrix_length(borrow matrix: Matrix) -> Int { return 0 }
 fn make_reader(borrow mut matrix: Matrix) -> Fn(Int) -> Int {
@@ -351,8 +353,7 @@ fn make_reader(borrow mut matrix: Matrix) -> Fn(Int) -> Int {
 }
 fn main() -> Int { return 0 }
 "#;
-    let err =
-        check_src(captured).expect_err("mutable loans cannot escape through closures");
+    let err = check_src(captured).expect_err("mutable loans cannot escape through closures");
     assert!(err.contains("ownership") || err.contains("borrow"), "unexpected error: {err}");
     let spawned = r#"
 fn matrix_length(borrow matrix: Matrix) -> Int { return 0 }
@@ -378,8 +379,7 @@ fn bad() {
 }
 fn main() -> Int { return 0 }
 "#;
-    let err = check_src(bad)
-        .expect_err("mutable loans of the same scalar place must conflict");
+    let err = check_src(bad).expect_err("mutable loans of the same scalar place must conflict");
     assert!(err.contains("ownership"), "unexpected error: {err}");
 }
 
@@ -409,7 +409,9 @@ fn main() -> Int { return 0 }
 "#;
     let tokens = lexer::tokenize(source).expect("lex");
     let ast = parser::Parser::new(tokens).parse_program().expect("parse");
-    TypeChecker::new().check_program(&ast).expect("static check");
+    TypeChecker::new()
+        .check_program(&ast)
+        .expect("static check");
 
     let mut ir = LoweringContext::new().lower_program(&ast);
     assert_eq!(
@@ -423,7 +425,10 @@ fn main() -> Int { return 0 }
     PerceusPass::transform_module(&mut ir);
     for function in &ir.functions[..2] {
         assert!(
-            !function.body.iter().any(|stmt| matches!(stmt, nokymac::ir::IrStmt::Drop(name) if name == "value")),
+            !function
+                .body
+                .iter()
+                .any(|stmt| matches!(stmt, nokymac::ir::IrStmt::Drop(name) if name == "value")),
             "a borrowed parameter must never be dropped as an owned value"
         );
     }
@@ -446,7 +451,8 @@ fn inspect[T](borrow mut value: T) {}
 fn bad(borrow matrix: Matrix) { inspect(matrix) }
 fn main() -> Int { return 0 }
 "#;
-    let err = check_src(invalid).expect_err("generic mutable borrow must not upgrade shared borrow");
+    let err =
+        check_src(invalid).expect_err("generic mutable borrow must not upgrade shared borrow");
     assert!(
         err.contains("borrow") || err.contains("ownership"),
         "unexpected error: {err}"
