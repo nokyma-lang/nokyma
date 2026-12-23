@@ -435,7 +435,7 @@ impl TypeChecker {
             generics: vec![],
         };
         self.expect_type(&expected_reply, &reply_ty, span)?;
-        self.consume_expr_if_unique(&args[0], env, span)?;
+        self.consume_expr_if_unique_typed(&args[0], &expected_reply, env, span)?;
 
         let status_ty = self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)?;
         self.expect_type(&Self::simple_type("Int"), &status_ty, span)?;
@@ -512,7 +512,7 @@ impl TypeChecker {
             });
         }
         self.expect_type(&elem_ty, &val_ty, span)?;
-        self.consume_expr_if_unique(&args[1], env, span)?;
+        self.consume_expr_if_unique_typed(&args[1], &elem_ty, env, span)?;
         Ok(Self::simple_type("Unit"))
     }
 
@@ -589,7 +589,7 @@ impl TypeChecker {
             });
         }
         self.expect_type(&inner_ty, &value_ty, span)?;
-        self.consume_expr_if_unique(&args[1], env, span)?;
+        self.consume_expr_if_unique_typed(&args[1], &inner_ty, env, span)?;
         let token_ty = self.infer_expr(&args[2], env, fn_return_type, loop_depth, span)?;
         self.expect_type(&Self::simple_type("CancellationToken"), &token_ty, span)?;
         Ok(TypeExpr::Simple {
