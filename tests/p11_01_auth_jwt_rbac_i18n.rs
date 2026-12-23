@@ -23,12 +23,12 @@ fn main() -> Int {{
 
     let res = auth_verify_eddsa("{pk_hex}", "Bearer " + tok, clk)
     match res {{
-        AuthResult::AuthOk(p) => {{
+        Result::Ok(p) => {{
             assert(auth_has_role(p, "BILLING"), "has BILLING")
             assert(auth_has_scope(p, "invoices:issue"), "has scope")
             return 0
         }},
-        AuthResult::AuthErr(e) => {{
+        Result::Err(e) => {{
             assert(false, "unexpected auth err: " + e)
             return 1
         }}

@@ -361,14 +361,20 @@ fn execute_sandboxed(args: &BTreeMap<String, JsonVal>, lang: crate::i18n::Lang) 
         }
         Err(err) => {
             let loc = crate::i18n::localize_runtime_error(&err, lang);
+            let help_json = match &loc.help {
+                Some(h) => escape_json_str(h),
+                None => "null".into(),
+            };
             (
                 true,
                 format!(
-                    "{{\"ok\":false,\"phase\":\"runtime\",\"code\":{},\"lang\":\"{}\",\"message\":{},\"message_en\":{}}}",
+                    "{{\"ok\":false,\"phase\":\"runtime\",\"code\":{},\"category\":{},\"lang\":\"{}\",\"message\":{},\"message_en\":{},\"help\":{}}}",
                     escape_json_str(&loc.code),
+                    escape_json_str(loc.category),
                     lang.tag(),
                     escape_json_str(&loc.message),
-                    escape_json_str(&loc.message_en)
+                    escape_json_str(&loc.message_en),
+                    help_json
                 ),
             )
         }

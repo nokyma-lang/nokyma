@@ -219,5 +219,50 @@
     "t": "Runtime error",
     "m": "Runtime error: {0}",
     "h": "Inspect the runtime message and inputs."
+  },
+  "NK2501": {
+    "t": "Driver timeout",
+    "m": "Driver operation timed out: {0}",
+    "h": "Verify network reachability and timeout settings, or use the '*_try' variant with Result[T, DriverError] to retry safely."
+  },
+  "NK2502": {
+    "t": "Driver unavailable",
+    "m": "Driver endpoint unavailable: {0}",
+    "h": "Confirm the target service is running and reachable, or handle ErrorKind::Unavailable via '*_try'."
+  },
+  "NK2503": {
+    "t": "Driver authentication failed",
+    "m": "Driver authentication failed: {0}",
+    "h": "Check configured credentials/tokens (never hardcode secrets) and handle ErrorKind::AuthFailed via '*_try'."
+  },
+  "NK2504": {
+    "t": "Driver permission denied",
+    "m": "Driver permission denied: {0}",
+    "h": "Ensure the required capability (NetCap, FsCap, domain allowlist) grants access and is not read-only."
+  },
+  "NK2505": {
+    "t": "Driver resource not found",
+    "m": "Driver resource not found: {0}",
+    "h": "Check that the file, key, or record exists, or use '*_try' and match ErrorKind::NotFound / Option::None."
+  },
+  "NK2506": {
+    "t": "Driver invalid input or malformed data",
+    "m": "Driver invalid input or malformed payload: {0}",
+    "h": "Validate URLs, arguments, JSON/BSON payloads, and protocol framing before calling the driver."
+  },
+  "NK2507": {
+    "t": "Driver conflict or ambiguous write",
+    "m": "Driver conflict or ambiguous write: {0}",
+    "h": "Do not blindly retry ambiguous writes; reconcile state first and rollback/finalize active transactions."
+  },
+  "NK2508": {
+    "t": "Driver resource exhausted",
+    "m": "Driver resource exhausted: {0}",
+    "h": "Reduce payload or batch size, or raise the configured memory/storage/connection limit."
+  },
+  "NK2509": {
+    "t": "Task aborted or cancelled",
+    "m": "Task aborted or cancelled: {0}",
+    "h": "Check the task CancellationToken and handle task cancellation cleanly via 'sync' / cancelable channel outcomes."
   }
 }

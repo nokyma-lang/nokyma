@@ -334,10 +334,49 @@ pub fn parse_rendered(code: &str, rendered: &str) -> Option<Vec<String>> {
     Some(args)
 }
 
+/// High-level semantic category distinguishing domain values, driver infra, task aborts,
+/// contract violations, capability denials, and VM invariants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeErrorCategory {
+    DomainValue,
+    DriverInfra,
+    TaskAbort,
+    ContractViolation,
+    CapabilityDenied,
+    VmInvariant,
+}
+
+impl RuntimeErrorCategory {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DomainValue => "domain_value",
+            Self::DriverInfra => "driver_infra",
+            Self::TaskAbort => "task_abort",
+            Self::ContractViolation => "contract_violation",
+            Self::CapabilityDenied => "capability_denied",
+            Self::VmInvariant => "vm_invariant",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "NK2101" => Self::ContractViolation,
+            "NK2301" | "NK2504" => Self::CapabilityDenied,
+            "NK2501" | "NK2502" | "NK2503" | "NK2505" | "NK2506" | "NK2507" | "NK2508" => {
+                Self::DriverInfra
+            }
+            "NK2509" => Self::TaskAbort,
+            "NK2201" | "NK2202" | "NK2401" | "NK2402" | "NK2403" => Self::VmInvariant,
+            _ => Self::VmInvariant,
+        }
+    }
+}
+
 /// Structured, localized view of a runtime error string.
 #[derive(Debug, Clone)]
 pub struct LocalizedRuntimeError {
     pub code: String,
+    pub category: &'static str,
     pub title: String,
     pub message: String,
     pub message_en: String,
@@ -345,10 +384,11 @@ pub struct LocalizedRuntimeError {
 }
 
 /// Localizes a runtime error. Coded errors (`"NKxxxx: ..."`) are fully re-rendered in `lang`;
-/// uncoded errors from native drivers or VM are classified (contract, capability, quota, div0...)
-/// and rendered in `lang`.
+/// uncoded errors from native drivers or VM are classified (contract, capability, driver infra,
+/// task abort, quota, div0...) and rendered in `lang`. All error text is secret-redacted first.
 pub fn localize_runtime_error(raw: &str, lang: Lang) -> LocalizedRuntimeError {
-    if let Some((code, english)) = split_code_prefix(raw) {
+    let safe_raw = crate::stdlib::failure::redact_secrets(raw);
+    if let Some((code, english)) = split_code_prefix(&safe_raw) {
         let args = parse_rendered(code, english);
         let message = match &args {
             Some(a) => render(code, a, lang),
@@ -357,15 +397,17 @@ pub fn localize_runtime_error(raw: &str, lang: Lang) -> LocalizedRuntimeError {
         let a = args.unwrap_or_default();
         return LocalizedRuntimeError {
             code: code.to_string(),
+            category: RuntimeErrorCategory::from_code(code).as_str(),
             title: title(code, lang).unwrap_or_default(),
             message,
             message_en: english.to_string(),
             help: help(code, &a, lang),
         };
     }
-    let (code, args) = classify_uncoded_runtime_with_args(raw);
+    let (code, args) = classify_uncoded_runtime_with_args(&safe_raw);
     LocalizedRuntimeError {
         code: code.to_string(),
+        category: RuntimeErrorCategory::from_code(code).as_str(),
         title: title(code, lang).unwrap_or_default(),
         message: render(code, &args, lang),
         message_en: render(code, &args, Lang::En),
@@ -408,6 +450,45 @@ pub fn classify_uncoded_runtime_with_args(raw: &str) -> (&'static str, Vec<Strin
             || low.contains("not authorized"))
     {
         return ("NK2301", vec![raw.to_string()]);
+    }
+    if low.contains("task cancelled")
+        || low.contains("task aborted")
+        || low.contains("tarea cancelada")
+        || low.contains("tarea abortada")
+        || low.contains("cancelled by parent")
+    {
+        return ("NK2509", vec![raw.to_string()]);
+    }
+    if low.contains("pg_")
+        || low.contains("postgresql")
+        || low.contains("mongo")
+        || low.contains("http")
+        || low.contains("tcp_")
+        || low.contains("sftp")
+        || low.contains("email")
+        || low.contains("kv_")
+        || low.contains("queue_")
+        || low.contains("fs_")
+        || low.contains("timeout")
+        || low.contains("timed out")
+        || low.contains("connection refused")
+        || low.contains("no such file")
+    {
+        use crate::stdlib::failure::ErrorKind;
+        let code = match crate::stdlib::failure::classify_message(raw) {
+            ErrorKind::Timeout => "NK2501",
+            ErrorKind::Unavailable => "NK2502",
+            ErrorKind::AuthFailed => "NK2503",
+            ErrorKind::PermissionDenied => "NK2504",
+            ErrorKind::NotFound => "NK2505",
+            ErrorKind::InvalidInput | ErrorKind::Malformed => "NK2506",
+            ErrorKind::Conflict | ErrorKind::AmbiguousWrite => "NK2507",
+            ErrorKind::ResourceExhausted => "NK2508",
+            ErrorKind::Internal => "NK2900",
+        };
+        if code != "NK2900" {
+            return (code, vec![raw.to_string()]);
+        }
     }
     ("NK2900", vec![raw.to_string()])
 }

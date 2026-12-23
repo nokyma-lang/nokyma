@@ -4,8 +4,6 @@ struct AuthPrincipal {
     scopes: String
 }
 
-type AuthResult = AuthOk(AuthPrincipal) | AuthErr(String)
-
 /// Extracts the raw JWT from an `Authorization: Bearer <token>` header.
 fn auth_extract_bearer(header: String) -> String {
     let trimmed = str_trim(header)
@@ -15,22 +13,22 @@ fn auth_extract_bearer(header: String) -> String {
     return trimmed
 }
 
-/// Verifies an HS256 JWT against `ClockCap` and returns a typed `AuthResult`.
-fn auth_verify_hs256(secret: String, token: String, clk: ClockCap) -> AuthResult {
+/// Verifies an HS256 JWT against `ClockCap` and returns a `?`-compatible `Result[AuthPrincipal, String]`.
+fn auth_verify_hs256(secret: String, token: String, clk: ClockCap) -> Result[AuthPrincipal, String] {
     let m = jwt_verify_hs256(secret, auth_extract_bearer(token), clk)
     if map_get(m, "ok", "false") == "true" {
-        return AuthResult::AuthOk(AuthPrincipal { sub: map_get(m, "sub", ""), roles: map_get(m, "roles", ""), scopes: map_get(m, "scopes", "") })
+        return Result::Ok(AuthPrincipal { sub: map_get(m, "sub", ""), roles: map_get(m, "roles", ""), scopes: map_get(m, "scopes", "") })
     }
-    return AuthResult::AuthErr(map_get(m, "error", "INVALID_TOKEN"))
+    return Result::Err(map_get(m, "error", "INVALID_TOKEN"))
 }
 
-/// Verifies an asymmetric Ed25519 (EdDSA) JWT against `ClockCap` and returns a typed `AuthResult`.
-fn auth_verify_eddsa(pub_hex: String, token: String, clk: ClockCap) -> AuthResult {
+/// Verifies an asymmetric Ed25519 (EdDSA) JWT against `ClockCap` and returns a `?`-compatible `Result[AuthPrincipal, String]`.
+fn auth_verify_eddsa(pub_hex: String, token: String, clk: ClockCap) -> Result[AuthPrincipal, String] {
     let m = jwt_verify_eddsa(pub_hex, auth_extract_bearer(token), clk)
     if map_get(m, "ok", "false") == "true" {
-        return AuthResult::AuthOk(AuthPrincipal { sub: map_get(m, "sub", ""), roles: map_get(m, "roles", ""), scopes: map_get(m, "scopes", "") })
+        return Result::Ok(AuthPrincipal { sub: map_get(m, "sub", ""), roles: map_get(m, "roles", ""), scopes: map_get(m, "scopes", "") })
     }
-    return AuthResult::AuthErr(map_get(m, "error", "INVALID_TOKEN"))
+    return Result::Err(map_get(m, "error", "INVALID_TOKEN"))
 }
 
 /// Checks whether `principal` holds `role` in its comma-separated roles claim.
@@ -59,20 +57,31 @@ fn auth_has_scope(p: AuthPrincipal, scope: String) -> Bool {
     return false
 }
 
+fn _auth_subject_via_try(secret: String, token: String, clk: ClockCap) -> Result[String, String] {
+    let principal = auth_verify_hs256(secret, token, clk)?
+    return Result::Ok(principal.sub)
+}
+
 test "std/auth JWT HS256, expiry via ClockCap, PBKDF2 and RBAC" {
     let t0 = clock_fixed(1770000000000)
     let tok = jwt_sign_hs256("enterprise_secret", "usr_ada", "ADMIN,AUDITOR", "pets:read,pets:write", 60, t0)
     let verified = auth_verify_hs256("enterprise_secret", "Bearer " + tok, t0)
     let ok = match verified {
-        AuthResult::AuthOk(p) => auth_has_role(p, "ADMIN") and auth_has_scope(p, "pets:write") and not auth_has_role(p, "SUPERADMIN"),
-        AuthResult::AuthErr(_) => false
+        Result::Ok(p) => auth_has_role(p, "ADMIN") and auth_has_scope(p, "pets:write") and not auth_has_role(p, "SUPERADMIN"),
+        Result::Err(_) => false
     }
     assert(ok, "valid HS256 JWT with ADMIN role")
+    let sub_res = _auth_subject_via_try("enterprise_secret", "Bearer " + tok, t0)
+    let sub = match sub_res {
+        Result::Ok(s) => s,
+        Result::Err(_) => ""
+    }
+    assert(sub == "usr_ada", "auth_verify_hs256 supports ? propagation")
     let t_expired = clock_fixed(1770000120000)
     let exp_res = auth_verify_hs256("enterprise_secret", tok, t_expired)
     let exp_code = match exp_res {
-        AuthResult::AuthOk(_) => "",
-        AuthResult::AuthErr(e) => e
+        Result::Ok(_) => "",
+        Result::Err(e) => e
     }
     assert(exp_code == "TOKEN_EXPIRED", "deterministic ClockCap expiration")
     let hash = password_hash("s3cur3P@ss!", "rnd_salt_99", 1000)

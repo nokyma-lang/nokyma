@@ -564,11 +564,15 @@ fn main() -> Int { return inspect(5) }
         .expect("bytecode VM execution");
     assert!(matches!(bytecode_result, Value::Int(7)));
 
-    let rust_error = emit_rust_source(&ast)
-        .expect_err("Rust emitter must fail closed until it consumes the shared ownership plan");
+    let rust_source = emit_rust_source(&ast)
+        .expect("Rust emitter must preserve borrow mut via shared Perceus IR (#150)");
     assert!(
-        rust_error.contains("#150") || rust_error.contains("linear ownership"),
-        "unexpected Rust emitter error: {rust_error}"
+        rust_source.contains("value: &mut i64"),
+        "expected &mut i64 param in:\n{rust_source}"
+    );
+    assert!(
+        rust_source.contains("inspect(&mut {"),
+        "expected call-site &mut borrow in:\n{rust_source}"
     );
 }
 

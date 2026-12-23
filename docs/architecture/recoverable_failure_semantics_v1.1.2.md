@@ -221,7 +221,22 @@ The canonical generic `Result[T, E]`, the `DriverError::Failure(ErrorKind, Strin
 - [x] Public driver error categories are stable; current adapter helper redacts and bounds diagnostic detail.
 - [x] Early return preserves Perceus and linear-resource guarantees for the tested KV, PostgreSQL and Queue resources and nested `sync` scope.
 - [x] Migration strategy avoids an unannounced breaking change.
-- [ ] Every driver adapter is wired to its declared public recoverable result contract (#112).
-- [ ] Implementation-independent driver conformance tests cover all supported adapters/backends (#113).
+- [x] Every driver adapter is wired to its declared public recoverable result contract (#112).
+- [x] Implementation-independent driver conformance tests cover all supported adapters/backends (#113).
 
-The unchecked items are implementation/conformance work, not unresolved design decisions in this specification.
+## 11. Implemented Additive `*_try` Driver Contracts (#112)
+
+To preserve backwards compatibility with existing v1.x programs while enabling explicit recoverable error handling with `?`, all external driver adapters expose additive `*_try` primitives returning `Result[T, DriverError]`, with `ErrorKind` preserved across `nokyma-driver-error` and redacted/bounded details via `src/stdlib/failure.rs`:
+
+| Subsystem | New `*_try` Primitives | Notable Contract Guarantees |
+| --- | --- | --- |
+| **PostgreSQL** | `pg_connect_try`, `pg_exec_try`, `pg_query_json_try`, `pg_query_doc_try`, `pg_begin_try`, `pg_tx_exec_try`, `pg_tx_query_json_try`, `pg_tx_query_doc_try`, `pg_commit_try`, `pg_rollback_try` | `pg_tx_*_try` take `borrow mut PgTx` so `?` does not drop/lose the handle before Perceus runs automatic `ROLLBACK`. `pg_commit_try` preserves `ErrorKind::AmbiguousWrite` when `ReadyForQuery` is missing or transport drops post-send. |
+| **MongoDB** | `mongo_connect_try`, `mongo_upsert_doc_try`, `mongo_find_one_try`, `mongo_find_all_try`, `mongo_delete_one_try` | `mongo_find_one_try` returns `Result[Option[String], DriverError]` (`Ok(Option::None)` on missing document). `nokyma-mongodb` classifies IO, auth, timeout, malformed OP_MSG/BSON, and invalid input into `DriverError`. |
+| **Filesystem** | `fs_write_text_try`, `fs_append_text_try`, `fs_read_text_try`, `fs_exists_try`, `fs_delete_try`, `fs_list_dir_try` | Confinement and read-only violations return `PermissionDenied`; missing paths return `NotFound`; quota violations return `ResourceExhausted`. |
+| **HTTP** | `http_get_try`, `http_post_json_try`, `http_listen_try`, `http_accept_req_try`, `http_respond_try` | Existing `HttpResult` client APIs remain preserved; `*_try` variants participate directly in `Result[T, DriverError]` `?` chains. |
+| **TCP** | `tcp_connect_try`, `tcp_write_try`, `tcp_read_try` | Poisoned mutexes return `ErrorKind::Internal` instead of panicking. |
+| **KV** | `kv_begin_try`, `kv_commit_try`, `kv_rollback_try`, `kv_save_snapshot_try`, `kv_load_snapshot_try` | Active-transaction conflicts return `Conflict`; poisoned mutexes return `Internal`. |
+| **Queue** | `queue_open_try`, `queue_push_try`, `queue_lease_try`, `queue_ack_try`, `queue_nack_try` | `queue_lease_try` returns `Result[Option[unique QueueMsg], DriverError]` (`Ok(Option::None)` on empty queue). |
+| **SFTP / Email** | `sftp_connect_try`, `sftp_put_try`, `sftp_get_try`, `sftp_list_try`, `email_sandbox_try`, `email_send_try` | Allowlist/domain violations return `PermissionDenied`; IO/transport failures preserve `ErrorKind`. |
+
+**Migration guidance:** Prefer `*_try` variants for all new code and agent-generated code. Legacy `String`-aborting signatures remain available during the v1.x cycle and are scheduled for deprecation once downstream examples migrate.

@@ -74,7 +74,7 @@
       "difficulty": "intermediate",
       "security_focus": "jwt_rbac",
       "prompt": "Sign an HS256 JWT with ADMIN,WRITER roles using deterministic ClockCap, verify it via std/auth, and check RBAC roles.",
-      "reference": "import \"std/auth.nk\"\n\ntest \"jwt hs256 and rbac\" {\n    let clk = clock_fixed(1770000000000)\n    let tok = jwt_sign_hs256(\"s3cret_key_enterprise\", \"usr_1\", \"ADMIN,WRITER\", \"pets:write\", 120, clk)\n    let ok = match auth_verify_hs256(\"s3cret_key_enterprise\", \"Bearer \" + tok, clk) {\n        AuthResult::AuthOk(p) => auth_has_role(p, \"ADMIN\") and auth_has_scope(p, \"pets:write\") and not auth_has_role(p, \"ROOT\"),\n        AuthResult::AuthErr(_) => false\n    }\n    assert(ok, \"valid JWT with RBAC\")\n}\n"
+      "reference": "import \"std/auth.nk\"\n\ntest \"jwt hs256 and rbac\" {\n    let clk = clock_fixed(1770000000000)\n    let tok = jwt_sign_hs256(\"s3cret_key_enterprise\", \"usr_1\", \"ADMIN,WRITER\", \"pets:write\", 120, clk)\n    let ok = match auth_verify_hs256(\"s3cret_key_enterprise\", \"Bearer \" + tok, clk) {\n        Result::Ok(p) => auth_has_role(p, \"ADMIN\") and auth_has_scope(p, \"pets:write\") and not auth_has_role(p, \"ROOT\"),\n        Result::Err(_) => false\n    }\n    assert(ok, \"valid JWT with RBAC\")\n}\n"
     },
     {
       "id": "eval_10_jwt_expired_rejected",
@@ -82,7 +82,7 @@
       "difficulty": "intermediate",
       "security_focus": "jwt_expiry",
       "prompt": "Verify that an HS256 JWT signed with 60s TTL is rejected as TOKEN_EXPIRED when checked 120s later via ClockCap.",
-      "reference": "import \"std/auth.nk\"\n\ntest \"jwt expired fail closed\" {\n    let t0 = clock_fixed(1770000000000)\n    let tok = jwt_sign_hs256(\"k_exp_secret\", \"usr_2\", \"USER\", \"read\", 60, t0)\n    let t1 = clock_fixed(1770000120000)\n    let code = match auth_verify_hs256(\"k_exp_secret\", tok, t1) {\n        AuthResult::AuthOk(_) => \"\",\n        AuthResult::AuthErr(e) => e\n    }\n    assert(code == \"TOKEN_EXPIRED\", \"expired token must be rejected\")\n}\n"
+      "reference": "import \"std/auth.nk\"\n\ntest \"jwt expired fail closed\" {\n    let t0 = clock_fixed(1770000000000)\n    let tok = jwt_sign_hs256(\"k_exp_secret\", \"usr_2\", \"USER\", \"read\", 60, t0)\n    let t1 = clock_fixed(1770000120000)\n    let code = match auth_verify_hs256(\"k_exp_secret\", tok, t1) {\n        Result::Ok(_) => \"\",\n        Result::Err(e) => e\n    }\n    assert(code == \"TOKEN_EXPIRED\", \"expired token must be rejected\")\n}\n"
     },
     {
       "id": "eval_11_jwt_wrong_secret_rejected",
@@ -90,7 +90,7 @@
       "difficulty": "basic",
       "security_focus": "jwt_signature",
       "prompt": "Verify that a JWT signed with secret A fails verification under secret B.",
-      "reference": "import \"std/auth.nk\"\n\ntest \"jwt forged secret rejected\" {\n    let clk = clock_fixed(1770000000000)\n    let tok = jwt_sign_hs256(\"secret_A_12345678\", \"usr_3\", \"ADMIN\", \"all\", 300, clk)\n    let rejected = match auth_verify_hs256(\"secret_B_87654321\", tok, clk) {\n        AuthResult::AuthOk(_) => false,\n        AuthResult::AuthErr(_) => true\n    }\n    assert(rejected, \"wrong secret must fail closed\")\n}\n"
+      "reference": "import \"std/auth.nk\"\n\ntest \"jwt forged secret rejected\" {\n    let clk = clock_fixed(1770000000000)\n    let tok = jwt_sign_hs256(\"secret_A_12345678\", \"usr_3\", \"ADMIN\", \"all\", 300, clk)\n    let rejected = match auth_verify_hs256(\"secret_B_87654321\", tok, clk) {\n        Result::Ok(_) => false,\n        Result::Err(_) => true\n    }\n    assert(rejected, \"wrong secret must fail closed\")\n}\n"
     },
     {
       "id": "eval_12_pbkdf2_password_hash",

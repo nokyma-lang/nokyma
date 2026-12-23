@@ -1,0 +1,74 @@
+/// Returns true if the option holds a value (`Option::Some`).
+fn option_is_some[T](opt: Option[T]) -> Bool {
+    return match opt {
+        Option::Some(_) => true,
+        Option::None => false
+    }
+}
+
+/// Returns true if the option is empty (`Option::None`).
+fn option_is_none[T](opt: Option[T]) -> Bool {
+    return match opt {
+        Option::Some(_) => false,
+        Option::None => true
+    }
+}
+
+/// Unwraps `Option::Some(v)` or returns `fallback` on `Option::None`.
+fn option_unwrap_or[T](opt: Option[T], fallback: T) -> T {
+    return match opt {
+        Option::Some(v) => v,
+        Option::None => fallback
+    }
+}
+
+/// Transforms the contained value of `Option::Some(v)` with `f`, preserving `Option::None`.
+fn option_map[A, B](opt: Option[A], f: Fn(A) -> B) -> Option[B] {
+    return match opt {
+        Option::Some(v) => Option::Some(f(v)),
+        Option::None => Option::None
+    }
+}
+
+/// Converts `Option[T]` into `Result[T, E]`, mapping `Option::None` to `Result::Err(err)`.
+fn option_ok_or[T, E](opt: Option[T], err: E) -> Result[T, E] {
+    return match opt {
+        Option::Some(v) => Result::Ok(v),
+        Option::None => Result::Err(err)
+    }
+}
+
+fn _opt_add_pair(a: Option[Int], b: Option[Int]) -> Option[Int] {
+    let x = a?
+    let y = b?
+    return Option::Some(x + y)
+}
+
+test "std/option helpers and ? propagation" {
+    let s: Option[Int] = Option::Some(21)
+    let n: Option[Int] = Option::None
+    assert(option_is_some(s), "Some should be some")
+    assert(not option_is_none(s), "Some should not be none")
+    assert(option_is_none(n), "None should be none")
+    assert(not option_is_some(n), "None should not be some")
+    assert(option_unwrap_or(s, 0) == 21, "unwrap Some")
+    assert(option_unwrap_or(n, 9) == 9, "unwrap None fallback")
+    let doubled = option_map(s, (x: Int) => x * 2)
+    assert(option_unwrap_or(doubled, 0) == 42, "option_map transforms Some")
+    let still_none = option_map(n, (x: Int) => x * 2)
+    assert(option_is_none(still_none), "option_map preserves None")
+    let r_ok: Result[Int, String] = option_ok_or(s, "missing")
+    let ok_val = match r_ok {
+        Result::Ok(v) => v,
+        Result::Err(_) => -1
+    }
+    assert(ok_val == 21, "option_ok_or Some")
+    let r_err: Result[Int, String] = option_ok_or(n, "missing")
+    let err_val = match r_err {
+        Result::Ok(_) => "",
+        Result::Err(e) => e
+    }
+    assert(err_val == "missing", "option_ok_or None")
+    assert(option_unwrap_or(_opt_add_pair(Option::Some(20), Option::Some(22)), -1) == 42, "Option ? both Some")
+    assert(option_is_none(_opt_add_pair(Option::Some(20), Option::None)), "Option ? short-circuits None")
+}

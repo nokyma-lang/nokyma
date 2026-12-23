@@ -56,6 +56,20 @@ impl DriverFailure {
         Self::new(ErrorKind::from_io(err), operation, err.to_string())
     }
 
+    /// Fallo derivado de un `nokyma_driver_error::DriverError` preservando su categoría y código.
+    pub fn from_driver_error(operation: &str, err: &nokyma_driver_error::DriverError) -> Self {
+        let detail = match &err.code {
+            Some(code) => format!("[{}] {}", code, err.detail()),
+            None => err.detail().to_string(),
+        };
+        Self::new(err.kind, operation, detail)
+    }
+
+    /// Fallo clasificado desde un mensaje de error de adaptador/runtime (usado para rutas legacy).
+    pub fn from_message(operation: &str, message: &str) -> Self {
+        Self::new(classify_message(message), operation, message)
+    }
+
     /// Detalle público ya redactado.
     pub fn detail(&self) -> &str {
         &self.detail
@@ -80,6 +94,130 @@ impl std::fmt::Display for DriverFailure {
     }
 }
 
+/// Clasificación determinista de mensajes de error de adaptadores/E/S en `ErrorKind`.
+pub fn classify_message(msg: &str) -> ErrorKind {
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("ambiguous")
+        || lower.contains("incierto")
+        || lower.contains("uncertain")
+        || lower.contains("commit no confirm")
+        || lower.contains("sin confirmar")
+    {
+        return ErrorKind::AmbiguousWrite;
+    }
+    if lower.contains("timed out")
+        || lower.contains("timeout")
+        || lower.contains("wouldblock")
+        || lower.contains("deadline")
+    {
+        return ErrorKind::Timeout;
+    }
+    if lower.contains("28p01")
+        || lower.contains("28000")
+        || lower.contains("auth")
+        || lower.contains("scram")
+        || lower.contains("credential")
+        || lower.contains("unauthorized")
+        || lower.contains("invalid token")
+    {
+        return ErrorKind::AuthFailed;
+    }
+    if lower.contains("violación netcap")
+        || lower.contains("violación fscap")
+        || lower.contains("netcap violation")
+        || lower.contains("permission denied")
+        || lower.contains("no autorizado")
+        || lower.contains("not in allowlist")
+        || lower.contains("read-only")
+        || lower.contains("solo lectura")
+        || lower.contains("path traversal")
+        || lower.contains("confinamiento")
+        || lower.contains("forbidden")
+        || lower.contains("dominio no permitido")
+        || lower.contains("domain not allowed")
+    {
+        return ErrorKind::PermissionDenied;
+    }
+    if lower.contains("not found")
+        || lower.contains("no such file")
+        || lower.contains("no encontrado")
+        || lower.contains("inexistente")
+        || lower.contains("no existe")
+    {
+        return ErrorKind::NotFound;
+    }
+    if lower.contains("connection refused")
+        || lower.contains("connection reset")
+        || lower.contains("broken pipe")
+        || lower.contains("unreachable")
+        || lower.contains("already closed")
+        || lower.contains("ya cerrada")
+        || lower.contains("no disponible")
+        || lower.contains("unavailable")
+        || lower.contains("error conectando")
+        || lower.contains("error resolviendo")
+        || lower.contains("failed to connect")
+        || lower.contains("unexpected eof")
+        || lower.contains("early eof")
+    {
+        return ErrorKind::Unavailable;
+    }
+    if lower.contains("quota")
+        || lower.contains("cuota")
+        || lower.contains("límite")
+        || lower.contains("limit exceeded")
+        || lower.contains("resource exhausted")
+        || lower.contains("too large")
+        || lower.contains("storage full")
+        || lower.contains("out of memory")
+    {
+        return ErrorKind::ResourceExhausted;
+    }
+    if lower.contains("conflict")
+        || lower.contains("transacción activa")
+        || lower.contains("active transaction")
+        || lower.contains("already finalized")
+        || lower.contains("ya fue finalizada")
+        || lower.contains("ya consumido")
+        || lower.contains("already consumed")
+        || lower.contains("duplicate")
+        || lower.contains("already exists")
+        || lower.contains("no ejecutable")
+        || lower.contains("no confirmable")
+        || lower.contains("no reversible")
+    {
+        return ErrorKind::Conflict;
+    }
+    if lower.contains("malformed")
+        || lower.contains("corrupt")
+        || lower.contains("bson")
+        || lower.contains("op_msg")
+        || lower.contains("pem inválido")
+        || lower.contains("invalid response")
+        || lower.contains("respuesta inválida")
+        || lower.contains("inválido")
+        || lower.contains("inválida")
+        || lower.contains("invalid")
+        || lower.contains("json")
+        || lower.contains("espera ")
+        || lower.contains("expects ")
+        || lower.contains("se esperaba")
+    {
+        if lower.contains("bson")
+            || lower.contains("op_msg")
+            || lower.contains("malformed")
+            || lower.contains("corrupt")
+            || lower.contains("invalid response")
+            || lower.contains("respuesta inválida")
+            || lower.contains("pem inválido")
+        {
+            return ErrorKind::Malformed;
+        }
+        return ErrorKind::InvalidInput;
+    }
+    ErrorKind::Internal
+}
+
 /// Valor Nokyma `Result::Ok(value)`.
 pub fn result_ok(value: Value) -> Value {
     Value::Enum {
@@ -95,6 +233,24 @@ pub fn result_err(failure: &DriverFailure) -> Value {
         enum_name: "Result".into(),
         variant: "Err".into(),
         args: vec![failure.to_value()],
+    }
+}
+
+/// Valor Nokyma `Option::Some(value)`.
+pub fn option_some(value: Value) -> Value {
+    Value::Enum {
+        enum_name: "Option".into(),
+        variant: "Some".into(),
+        args: vec![value],
+    }
+}
+
+/// Valor Nokyma `Option::None`.
+pub fn option_none() -> Value {
+    Value::Enum {
+        enum_name: "Option".into(),
+        variant: "None".into(),
+        args: vec![],
     }
 }
 
@@ -137,11 +293,48 @@ const SECRET_KEYS: &[&str] = &[
 /// Reglas (deterministas, sin dependencias):
 /// 1. `esquema://usuario:clave@host` → `esquema://***@host`.
 /// 2. `authorization: …` / `authorization=…` → valor redactado hasta fin de línea.
-/// 3. `<clave sensible>=valor` / `<clave sensible>: valor` → `<clave>=***`.
+/// 3. `Bearer <token>` → `Bearer ***`.
+/// 4. `<clave sensible>=valor` / `<clave sensible>: valor` → `<clave>=***`.
 pub fn redact_secrets(input: &str) -> String {
     let step1 = redact_uri_userinfo(input);
     let step2 = redact_authorization(&step1);
-    redact_key_values(&step2)
+    let step3 = redact_bearer(&step2);
+    redact_key_values(&step3)
+}
+
+fn redact_bearer(input: &str) -> String {
+    let lower = input.to_ascii_lowercase();
+    let bytes = input.as_bytes();
+    let needle = "bearer ";
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0usize;
+    let mut search_from = 0usize;
+    while let Some(rel) = lower[search_from..].find(needle) {
+        let start = search_from + rel;
+        let boundary_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+        let val_start = start + needle.len();
+        if boundary_ok && val_start < bytes.len() {
+            let mut val_end = val_start;
+            while val_end < bytes.len()
+                && !matches!(
+                    bytes[val_end],
+                    b' ' | b'\n' | b'\r' | b'\t' | b'"' | b'\'' | b',' | b';'
+                )
+            {
+                val_end += 1;
+            }
+            if val_end > val_start && &input[val_start..val_end] != "***" {
+                out.push_str(&input[cursor..val_start]);
+                out.push_str("***");
+                cursor = val_end;
+                search_from = val_end;
+                continue;
+            }
+        }
+        search_from = val_start;
+    }
+    out.push_str(&input[cursor..]);
+    out
 }
 
 fn redact_uri_userinfo(input: &str) -> String {
@@ -199,6 +392,7 @@ fn redact_authorization(input: &str) -> String {
 
 fn redact_key_values(input: &str) -> String {
     let lower = input.to_ascii_lowercase();
+    let lower_bytes = lower.as_bytes();
     let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());
     let mut cursor = 0usize;
@@ -206,7 +400,7 @@ fn redact_key_values(input: &str) -> String {
     while i < bytes.len() {
         let mut matched = None;
         for key in SECRET_KEYS {
-            if lower[i..].starts_with(key) {
+            if lower_bytes[i..].starts_with(key.as_bytes()) {
                 let boundary_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
                 if boundary_ok {
                     matched = Some(key.len());

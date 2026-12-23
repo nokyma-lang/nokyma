@@ -322,6 +322,340 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
             }
             Ok(Value::Bool(rolled_back))
         }),
+        "pg_connect_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let net = match borrow_net(args.first(), "pg_connect_try") {
+                Ok(n) => n,
+                Err(e) => {
+                    return Some(Ok(into_result_value(Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "pg_connect_try",
+                        e,
+                    )))));
+                }
+            };
+            let res = match (args.get(1), args.get(2), args.get(3), args.get(4)) {
+                (
+                    Some(Value::String(endpoint)),
+                    Some(Value::String(user)),
+                    Some(Value::String(password)),
+                    Some(Value::String(database)),
+                ) => {
+                    if !net.allows(endpoint) {
+                        Err(DriverFailure::new(
+                            ErrorKind::PermissionDenied,
+                            "pg_connect_try",
+                            format!("endpoint '{}' not in NetCap allowlist", endpoint),
+                        ))
+                    } else {
+                        PgCapData::connect_pooled(
+                            endpoint.clone(),
+                            user.clone(),
+                            password.clone(),
+                            database.clone(),
+                        )
+                        .map(|cap| Value::Handle(NativeHandle::PgCap(Arc::new(cap))))
+                        .map_err(|e| {
+                            DriverFailure::new(
+                                nokyma_postgres::classify_pg_connect_err(&e),
+                                "pg_connect_try",
+                                e,
+                            )
+                        })
+                    }
+                }
+                _ => Err(DriverFailure::new(
+                    ErrorKind::InvalidInput,
+                    "pg_connect_try",
+                    "expects (NetCap, String, String, String, String)",
+                )),
+            };
+            Ok(into_result_value(res))
+        }),
+        "pg_exec_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                let pg = borrow_pg(args.first(), "pg_exec_try")
+                    .map_err(|e| DriverFailure::new(ErrorKind::InvalidInput, "pg_exec_try", e))?;
+                let sql = match args.get(1) {
+                    Some(Value::String(s)) => s,
+                    _ => {
+                        return Err(DriverFailure::new(
+                            ErrorKind::InvalidInput,
+                            "pg_exec_try",
+                            "SQL must be String",
+                        ));
+                    }
+                };
+                let params = extract_string_list(args.get(2), "pg_exec_try")
+                    .map_err(|e| DriverFailure::new(ErrorKind::InvalidInput, "pg_exec_try", e))?;
+                pg.exec_pooled_typed(sql, &params)
+                    .map(|n| Value::Int(n as i64))
+                    .map_err(|e| DriverFailure::from_driver_error("pg_exec_try", &e))
+            })();
+            Ok(into_result_value(res))
+        }),
+        "pg_query_json_try" | "pg_query_doc_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                let pg = borrow_pg(args.first(), func_name)
+                    .map_err(|e| DriverFailure::new(ErrorKind::InvalidInput, func_name, e))?;
+                let sql = match args.get(1) {
+                    Some(Value::String(s)) => s,
+                    _ => {
+                        return Err(DriverFailure::new(
+                            ErrorKind::InvalidInput,
+                            func_name,
+                            "SQL must be String",
+                        ));
+                    }
+                };
+                let params = extract_string_list(args.get(2), func_name)
+                    .map_err(|e| DriverFailure::new(ErrorKind::InvalidInput, func_name, e))?;
+                pg.query_rows_pooled_typed(sql, &params)
+                    .map(|rows| {
+                        if func_name == "pg_query_doc_try" {
+                            Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+                        } else {
+                            Value::String(JsonVal::Arr(rows).to_canonical_string())
+                        }
+                    })
+                    .map_err(|e| DriverFailure::from_driver_error(func_name, &e))
+            })();
+            Ok(into_result_value(res))
+        }),
+        "pg_begin_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                let pg = borrow_pg(args.first(), "pg_begin_try")
+                    .map_err(|e| DriverFailure::new(ErrorKind::InvalidInput, "pg_begin_try", e))?;
+                pg.begin_tx_typed()
+                    .map(|tx| Value::Handle(NativeHandle::PgTx(tx)))
+                    .map_err(|e| DriverFailure::from_driver_error("pg_begin_try", &e))
+            })();
+            Ok(into_result_value(res))
+        }),
+        "pg_tx_exec_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                let tx_ref = match args.first() {
+                    Some(Value::Handle(NativeHandle::PgTx(t))) => t.clone(),
+                    _ => {
+                        return Err(DriverFailure::new(
+                            ErrorKind::InvalidInput,
+                            "pg_tx_exec_try",
+                            "expects (borrow mut PgTx, String, List[String])",
+                        ));
+                    }
+                };
+                let sql = match args.get(1) {
+                    Some(Value::String(s)) => s.clone(),
+                    _ => {
+                        return Err(DriverFailure::new(
+                            ErrorKind::InvalidInput,
+                            "pg_tx_exec_try",
+                            "SQL must be String",
+                        ));
+                    }
+                };
+                let params = extract_string_list(args.get(2), "pg_tx_exec_try").map_err(|e| {
+                    DriverFailure::new(ErrorKind::InvalidInput, "pg_tx_exec_try", e)
+                })?;
+                let mut guard = tx_ref.0.lock().map_err(|_| {
+                    DriverFailure::new(ErrorKind::Internal, "pg_tx_exec_try", "PgTx mutex poisoned")
+                })?;
+                if !guard.can_execute() {
+                    return Err(DriverFailure::new(
+                        ErrorKind::Conflict,
+                        "pg_tx_exec_try",
+                        format!("PgTx not executable in state {:?}", guard.state),
+                    ));
+                }
+                let exec_res = {
+                    let conn = guard
+                        .conn
+                        .as_mut()
+                        .expect("can_execute guarantees a connection");
+                    if params.is_empty() {
+                        conn.simple_exec(&sql)
+                    } else {
+                        conn.query_params(&sql, &params).map(|(n, _)| n)
+                    }
+                };
+                guard.sync_state_from_connection();
+                exec_res
+                    .map(|n| Value::Int(n as i64))
+                    .map_err(|e| DriverFailure::from_driver_error("pg_tx_exec_try", &e))
+            })();
+            Ok(into_result_value(res))
+        }),
+        "pg_tx_query_json_try" | "pg_tx_query_doc_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                let tx_ref = match args.first() {
+                    Some(Value::Handle(NativeHandle::PgTx(t))) => t.clone(),
+                    _ => {
+                        return Err(DriverFailure::new(
+                            ErrorKind::InvalidInput,
+                            func_name,
+                            "expects (borrow mut PgTx, String, List[String])",
+                        ));
+                    }
+                };
+                let sql = match args.get(1) {
+                    Some(Value::String(s)) => s.clone(),
+                    _ => {
+                        return Err(DriverFailure::new(
+                            ErrorKind::InvalidInput,
+                            func_name,
+                            "SQL must be String",
+                        ));
+                    }
+                };
+                let params = extract_string_list(args.get(2), func_name)
+                    .map_err(|e| DriverFailure::new(ErrorKind::InvalidInput, func_name, e))?;
+                let mut guard = tx_ref.0.lock().map_err(|_| {
+                    DriverFailure::new(ErrorKind::Internal, func_name, "PgTx mutex poisoned")
+                })?;
+                if !guard.can_execute() {
+                    return Err(DriverFailure::new(
+                        ErrorKind::Conflict,
+                        func_name,
+                        format!("PgTx not executable in state {:?}", guard.state),
+                    ));
+                }
+                let q_res = guard
+                    .conn
+                    .as_mut()
+                    .expect("can_execute guarantees a connection")
+                    .query_params(&sql, &params);
+                guard.sync_state_from_connection();
+                q_res
+                    .map(|(_, rows)| {
+                        if func_name == "pg_tx_query_doc_try" {
+                            Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+                        } else {
+                            Value::String(JsonVal::Arr(rows).to_canonical_string())
+                        }
+                    })
+                    .map_err(|e| DriverFailure::from_driver_error(func_name, &e))
+            })();
+            Ok(into_result_value(res))
+        }),
+        "pg_commit_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                if args.len() != 1 {
+                    return Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "pg_commit_try",
+                        "expects (unique PgTx)",
+                    ));
+                }
+                let tx = take_pg_tx(args.pop().unwrap(), "pg_commit_try")
+                    .map_err(|e| DriverFailure::new(ErrorKind::InvalidInput, "pg_commit_try", e))?;
+                let mut guard = tx.0.lock().map_err(|_| {
+                    DriverFailure::new(ErrorKind::Internal, "pg_commit_try", "PgTx mutex poisoned")
+                })?;
+                if guard.state != PgTxState::Active {
+                    return Err(DriverFailure::new(
+                        ErrorKind::Conflict,
+                        "pg_commit_try",
+                        format!("PgTx cannot commit in state {:?}", guard.state),
+                    ));
+                }
+                guard.state = PgTxState::Finalized;
+                let mut conn = match guard.conn.take() {
+                    Some(c) => c,
+                    None => {
+                        return Err(DriverFailure::new(
+                            ErrorKind::Conflict,
+                            "pg_commit_try",
+                            "PgTx has no active connection",
+                        ));
+                    }
+                };
+                match conn.simple_exec("COMMIT") {
+                    Ok(_) => {
+                        if conn.transaction_status() == Some(wire::ReadyForQueryStatus::Idle) {
+                            guard.return_to_pool(conn);
+                            Ok(Value::Bool(true))
+                        } else {
+                            Err(DriverFailure::new(
+                                ErrorKind::AmbiguousWrite,
+                                "pg_commit_try",
+                                "COMMIT did not confirm Idle transaction state",
+                            ))
+                        }
+                    }
+                    Err(e) => {
+                        if conn.transaction_status()
+                            == Some(wire::ReadyForQueryStatus::FailedTransaction)
+                            && conn.simple_exec("ROLLBACK").is_ok()
+                            && conn.transaction_status() == Some(wire::ReadyForQueryStatus::Idle)
+                        {
+                            guard.return_to_pool(conn);
+                            return Err(DriverFailure::from_driver_error("pg_commit_try", &e));
+                        }
+                        // Missing ReadyForQuery or transport loss during COMMIT leaves outcome uncertain.
+                        let kind = if conn.transaction_status().is_none() || e.is_post_send() {
+                            ErrorKind::AmbiguousWrite
+                        } else {
+                            e.kind
+                        };
+                        Err(DriverFailure::new(kind, "pg_commit_try", e.to_string()))
+                    }
+                }
+            })();
+            Ok(into_result_value(res))
+        }),
+        "pg_rollback_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                if args.len() != 1 {
+                    return Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "pg_rollback_try",
+                        "expects (unique PgTx)",
+                    ));
+                }
+                let tx = take_pg_tx(args.pop().unwrap(), "pg_rollback_try").map_err(|e| {
+                    DriverFailure::new(ErrorKind::InvalidInput, "pg_rollback_try", e)
+                })?;
+                let mut guard = tx.0.lock().map_err(|_| {
+                    DriverFailure::new(
+                        ErrorKind::Internal,
+                        "pg_rollback_try",
+                        "PgTx mutex poisoned",
+                    )
+                })?;
+                if !guard.can_rollback() {
+                    return Err(DriverFailure::new(
+                        ErrorKind::Conflict,
+                        "pg_rollback_try",
+                        format!("PgTx cannot rollback in state {:?}", guard.state),
+                    ));
+                }
+                guard.state = PgTxState::Finalized;
+                let mut conn = guard
+                    .conn
+                    .take()
+                    .expect("can_rollback guarantees a connection");
+                match conn.simple_exec("ROLLBACK") {
+                    Ok(_) if conn.transaction_status() == Some(wire::ReadyForQueryStatus::Idle) => {
+                        guard.return_to_pool(conn);
+                        Ok(Value::Bool(true))
+                    }
+                    Ok(_) => Err(DriverFailure::new(
+                        ErrorKind::AmbiguousWrite,
+                        "pg_rollback_try",
+                        "ROLLBACK did not confirm Idle transaction state",
+                    )),
+                    Err(e) => Err(DriverFailure::from_driver_error("pg_rollback_try", &e)),
+                }
+            })();
+            Ok(into_result_value(res))
+        }),
         _ => None,
     }
 }

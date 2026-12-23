@@ -219,5 +219,50 @@
     "t": "Erreur d'exécution",
     "m": "Erreur d'exécution : {0}",
     "h": "Inspectez le message d'erreur et les entrées."
+  },
+  "NK2501": {
+    "t": "Délai dépassé du pilote",
+    "m": "Délai dépassé pour l'opération du pilote : {0}",
+    "h": "Vérifiez la connectivité et les délais, ou utilisez '*_try' avec Result[T, DriverError]."
+  },
+  "NK2502": {
+    "t": "Pilote indisponible",
+    "m": "Service cible indisponible : {0}",
+    "h": "Vérifiez que le service est démarré et accessible, ou gérez ErrorKind::Unavailable via '*_try'."
+  },
+  "NK2503": {
+    "t": "Échec d'authentification du pilote",
+    "m": "Échec d'authentification du pilote : {0}",
+    "h": "Vérifiez les identifiants configurés et gérez ErrorKind::AuthFailed via '*_try'."
+  },
+  "NK2504": {
+    "t": "Permission refusée par le pilote",
+    "m": "Permission refusée par le pilote : {0}",
+    "h": "Vérifiez que la capacité (NetCap, FsCap, allowlist) autorise l'opération."
+  },
+  "NK2505": {
+    "t": "Ressource introuvable",
+    "m": "Ressource introuvable dans le pilote : {0}",
+    "h": "Vérifiez l'existence de la ressource ou utilisez '*_try' avec ErrorKind::NotFound."
+  },
+  "NK2506": {
+    "t": "Entrée invalide ou données malformées",
+    "m": "Entrée invalide ou charge utile malformée : {0}",
+    "h": "Validez les URLs, arguments et données JSON/BSON avant l'appel."
+  },
+  "NK2507": {
+    "t": "Conflit ou écriture ambiguë",
+    "m": "Conflit ou écriture ambiguë : {0}",
+    "h": "Ne réessayez pas aveuglément une écriture ambiguë ; réconciliez d'abord l'état."
+  },
+  "NK2508": {
+    "t": "Ressource épuisée",
+    "m": "Ressource épuisée dans le pilote : {0}",
+    "h": "Réduisez la taille des données ou augmentez la limite configurée."
+  },
+  "NK2509": {
+    "t": "Tâche annulée",
+    "m": "Tâche interrompue ou annulée : {0}",
+    "h": "Vérifiez le CancellationToken et gérez l'annulation proprement."
   }
 }

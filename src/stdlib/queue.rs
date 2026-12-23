@@ -58,7 +58,9 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
             Err(e) => Err(e),
         }),
         "queue_msg_body" => Some(borrow_msg(args.first(), "queue_msg_body").and_then(|m| {
-            let guard = m.0.lock().unwrap();
+            let guard =
+                m.0.lock()
+                    .map_err(|_| "Mutex QueueMsg envenenado".to_string())?;
             guard
                 .item
                 .as_ref()
@@ -67,7 +69,9 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
         })),
         "queue_msg_attempts" => Some(borrow_msg(args.first(), "queue_msg_attempts").and_then(
             |m| {
-                let guard = m.0.lock().unwrap();
+                let guard =
+                    m.0.lock()
+                        .map_err(|_| "Mutex QueueMsg envenenado".to_string())?;
                 guard
                     .item
                     .as_ref()
@@ -83,7 +87,10 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
                 Ok(m) => m,
                 Err(e) => return Some(Err(e)),
             };
-            let mut inner = msg.0.lock().unwrap();
+            let mut inner = match msg.0.lock() {
+                Ok(g) => g,
+                Err(_) => return Some(Err("Mutex QueueMsg envenenado".into())),
+            };
             inner.ack().map(|_| Value::Bool(true))
         }),
         "queue_nack" => Some({
@@ -94,27 +101,67 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
                 Ok(m) => m,
                 Err(e) => return Some(Err(e)),
             };
-            let mut inner = msg.0.lock().unwrap();
+            let mut inner = match msg.0.lock() {
+                Ok(g) => g,
+                Err(_) => return Some(Err("Mutex QueueMsg envenenado".into())),
+            };
             inner.reject_into_queue();
             Ok(Value::Bool(true))
         }),
-        "queue_len" => Some(borrow_queue(args.first(), "queue_len").map(|q| {
-            let guard = q.0.lock().unwrap();
-            Value::Int(guard.ready.len() as i64)
+        "queue_len" => Some(borrow_queue(args.first(), "queue_len").and_then(|q| {
+            q.0.lock()
+                .map_err(|_| "Mutex QueueCap envenenado".to_string())
+                .map(|guard| Value::Int(guard.ready.len() as i64))
         })),
-        "queue_dlq_len" => Some(borrow_queue(args.first(), "queue_dlq_len").map(|q| {
-            let guard = q.0.lock().unwrap();
-            Value::Int(guard.dlq.len() as i64)
+        "queue_dlq_len" => Some(borrow_queue(args.first(), "queue_dlq_len").and_then(|q| {
+            q.0.lock()
+                .map_err(|_| "Mutex QueueCap envenenado".to_string())
+                .map(|guard| Value::Int(guard.dlq.len() as i64))
         })),
-        "queue_acked_count" => Some(borrow_queue(args.first(), "queue_acked_count").map(|q| {
-            let guard = q.0.lock().unwrap();
-            Value::Int(guard.acked as i64)
-        })),
-        "queue_requeued_count" => {
-            Some(borrow_queue(args.first(), "queue_requeued_count").map(|q| {
-                let guard = q.0.lock().unwrap();
-                Value::Int(guard.requeued as i64)
-            }))
+        "queue_acked_count" => Some(borrow_queue(args.first(), "queue_acked_count").and_then(
+            |q| {
+                q.0.lock()
+                    .map_err(|_| "Mutex QueueCap envenenado".to_string())
+                    .map(|guard| Value::Int(guard.acked as i64))
+            },
+        )),
+        "queue_requeued_count" => Some(
+            borrow_queue(args.first(), "queue_requeued_count").and_then(|q| {
+                q.0.lock()
+                    .map_err(|_| "Mutex QueueCap envenenado".to_string())
+                    .map(|guard| Value::Int(guard.requeued as i64))
+            }),
+        ),
+        "queue_lease_try" => {
+            use super::failure::{
+                DriverFailure, ErrorKind, into_result_value, option_none, option_some,
+            };
+            let outcome = match borrow_queue(args.first(), "queue_lease_try") {
+                Ok(q) => match q.lease() {
+                    Some(msg) => Ok(option_some(Value::Handle(NativeHandle::QueueMsg(msg)))),
+                    None => Ok(option_none()),
+                },
+                Err(e) => Err(DriverFailure::new(
+                    ErrorKind::InvalidInput,
+                    "queue_lease_try",
+                    e,
+                )),
+            };
+            Some(Ok(into_result_value(outcome)))
+        }
+        "queue_open_try" | "queue_push_try" | "queue_ack_try" | "queue_nack_try" => {
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let base = func_name.strip_suffix("_try").unwrap();
+            let outcome = match try_call_queue(base, args) {
+                Some(Ok(v)) => Ok(v),
+                Some(Err(e)) => Err(DriverFailure::from_message(func_name, &e)),
+                None => Err(DriverFailure::new(
+                    ErrorKind::Internal,
+                    func_name,
+                    "missing base queue handler",
+                )),
+            };
+            Some(Ok(into_result_value(outcome)))
         }
         _ => None,
     }

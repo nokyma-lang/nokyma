@@ -357,7 +357,7 @@ fn runtime_driver_failure_values_match_declared_adt_shape() {
 }
 
 #[test]
-fn rust_emitter_fails_closed_for_direct_and_nested_linear_ownership() {
+fn rust_emitter_preserves_direct_and_nested_linear_ownership_without_cloning() {
     let programs = [
         r#"
 fn main(unique data: Tensor) -> Int {
@@ -391,15 +391,20 @@ fn main(unique data: Tensor) -> Int {
         let ast = parser::Parser::new(tokens).parse_program().expect("parse");
         TypeChecker::new().check_program(&ast).expect("typecheck");
 
-        let error = nokymac::codegen::emit_rust_source(&ast)
-            .expect_err("Rust emitter must reject programs requiring linear ownership");
+        let rust = nokymac::codegen::emit_rust_source(&ast)
+            .expect("Rust emitter must preserve linear ownership via shared Perceus IR (#150)");
+        assert!(rust.contains("NkTensor"), "missing NkTensor in:\n{rust}");
         assert!(
-            error.contains("linear ownership"),
-            "unexpected error: {error}"
+            !rust.contains("data.clone()") && !rust.contains("wrapped.clone()"),
+            "must never clone linear values:\n{rust}"
         );
         assert!(
-            error.contains("#150"),
-            "follow-up issue missing from error: {error}"
+            !rust.contains("pub enum ErrorKind"),
+            "ErrorKind must live solely in nokyma_rt.rs:\n{rust}"
+        );
+        assert!(
+            !rust.contains("pub enum DriverError"),
+            "DriverError must live solely in nokyma_rt.rs:\n{rust}"
         );
     }
 }

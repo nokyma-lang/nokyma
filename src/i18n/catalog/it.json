@@ -219,5 +219,50 @@
     "t": "Errore di esecuzione",
     "m": "Errore di esecuzione: {0}",
     "h": "Controlla il messaggio di errore e gli input."
+  },
+  "NK2501": {
+    "t": "Timeout del driver",
+    "m": "Operazione del driver scaduta (timeout): {0}",
+    "h": "Verifica rete e timeout, oppure usa '*_try' con Result[T, DriverError]."
+  },
+  "NK2502": {
+    "t": "Driver non disponibile",
+    "m": "Endpoint del driver non disponibile: {0}",
+    "h": "Verifica che il servizio sia attivo o gestisci ErrorKind::Unavailable con '*_try'."
+  },
+  "NK2503": {
+    "t": "Autenticazione driver fallita",
+    "m": "Autenticazione del driver fallita: {0}",
+    "h": "Controlla le credenziali configurate e gestisci ErrorKind::AuthFailed con '*_try'."
+  },
+  "NK2504": {
+    "t": "Permesso negato dal driver",
+    "m": "Permesso negato dal driver: {0}",
+    "h": "Assicurati che la capability (NetCap, FsCap, allowlist) autorizzi l'accesso."
+  },
+  "NK2505": {
+    "t": "Risorsa non trovata",
+    "m": "Risorsa non trovata nel driver: {0}",
+    "h": "Verifica che la risorsa esista oppure usa '*_try' con ErrorKind::NotFound."
+  },
+  "NK2506": {
+    "t": "Input non valido o malformato",
+    "m": "Input non valido o dati malformati: {0}",
+    "h": "Valida URL, argomenti e JSON/BSON prima della chiamata."
+  },
+  "NK2507": {
+    "t": "Conflitto o scrittura ambigua",
+    "m": "Conflitto o scrittura ambigua: {0}",
+    "h": "Non ripetere scritture ambigue senza prima riconciliare lo stato."
+  },
+  "NK2508": {
+    "t": "Risorsa esaurita",
+    "m": "Limite risorse esaurito nel driver: {0}",
+    "h": "Riduci la dimensione del payload o aumenta il limite configurato."
+  },
+  "NK2509": {
+    "t": "Task annullato",
+    "m": "Task interrotto o annullato: {0}",
+    "h": "Controlla il CancellationToken e gestisci correttamente la cancellazione."
   }
 }

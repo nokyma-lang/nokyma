@@ -408,6 +408,7 @@ impl LoweringContext {
             Pattern::Variable(name) => {
                 if self.unit_variants.contains(name) {
                     IrPattern::Variant {
+                        enum_name: None,
                         variant: name.clone(),
                         subpatterns: vec![],
                     }
@@ -416,8 +417,11 @@ impl LoweringContext {
                 }
             }
             Pattern::Variant {
-                name, subpatterns, ..
+                enum_name,
+                name,
+                subpatterns,
             } => IrPattern::Variant {
+                enum_name: enum_name.clone(),
                 variant: name.clone(),
                 subpatterns: subpatterns.iter().map(|p| self.lower_pattern(p)).collect(),
             },
@@ -537,16 +541,25 @@ impl LoweringContext {
                     .clone()
                     .expect("typechecker must validate the enclosing return TryProtocol before lowering '?'");
 
+                let (err_subpatterns, early_err_args) = if input_protocol.error_has_payload {
+                    (
+                        vec![IrPattern::Variable("__try_err".to_string())],
+                        vec![IrExpr::Var("__try_err".to_string())],
+                    )
+                } else {
+                    (vec![], vec![])
+                };
                 let early_err = IrStmt::Return(Some(IrExpr::EnumInit {
                     enum_name: ret_enum,
                     variant: ret_protocol.error_variant,
-                    args: vec![IrExpr::Var("__try_err".to_string())],
+                    args: early_err_args,
                 }));
                 IrExpr::Match {
                     target: Box::new(self.lower_expr(inner)),
                     arms: vec![
                         IrMatchArm {
                             pattern: IrPattern::Variant {
+                                enum_name: Some(input_enum.clone()),
                                 variant: input_protocol.success_variant,
                                 subpatterns: vec![IrPattern::Variable("__try_ok".to_string())],
                             },
@@ -554,8 +567,9 @@ impl LoweringContext {
                         },
                         IrMatchArm {
                             pattern: IrPattern::Variant {
+                                enum_name: Some(input_enum),
                                 variant: input_protocol.error_variant,
-                                subpatterns: vec![IrPattern::Variable("__try_err".to_string())],
+                                subpatterns: err_subpatterns,
                             },
                             body: vec![early_err],
                         },

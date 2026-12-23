@@ -89,6 +89,123 @@ pub fn try_call_mongodb(func_name: &str, args: &[Value]) -> Option<Result<Value,
                 _ => Err("mongo_delete_one espera (MongoCap, String, String)".into()),
             }
         }),
+        "mongo_connect_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                let net = borrow_net(args.first(), "mongo_connect_try").map_err(|e| {
+                    DriverFailure::new(ErrorKind::InvalidInput, "mongo_connect_try", e)
+                })?;
+                match (args.get(1), args.get(2)) {
+                    (Some(Value::String(endpoint)), Some(Value::String(database))) => {
+                        if !net.allows(endpoint) {
+                            return Err(DriverFailure::new(
+                                ErrorKind::PermissionDenied,
+                                "mongo_connect_try",
+                                format!("endpoint '{}' not in NetCap allowlist", endpoint),
+                            ));
+                        }
+                        MongoCapData::connect_pooled_typed(endpoint.clone(), database.clone())
+                            .map(|cap| Value::Handle(NativeHandle::MongoCap(Arc::new(cap))))
+                            .map_err(|e| DriverFailure::from_driver_error("mongo_connect_try", &e))
+                    }
+                    _ => Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "mongo_connect_try",
+                        "expects (NetCap, String, String)",
+                    )),
+                }
+            })();
+            Ok(into_result_value(res))
+        }),
+        "mongo_upsert_doc_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                let mongo = borrow_mongo(args.first(), "mongo_upsert_doc_try").map_err(|e| {
+                    DriverFailure::new(ErrorKind::InvalidInput, "mongo_upsert_doc_try", e)
+                })?;
+                match (args.get(1), args.get(2), args.get(3)) {
+                    (
+                        Some(Value::String(collection)),
+                        Some(Value::String(id)),
+                        Some(Value::String(doc_json)),
+                    ) => mongo
+                        .upsert_doc_typed(collection, id, doc_json)
+                        .map(Value::Bool)
+                        .map_err(|e| DriverFailure::from_driver_error("mongo_upsert_doc_try", &e)),
+                    _ => Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "mongo_upsert_doc_try",
+                        "expects (MongoCap, String, String, String)",
+                    )),
+                }
+            })();
+            Ok(into_result_value(res))
+        }),
+        "mongo_find_one_try" => Some({
+            use super::failure::{
+                DriverFailure, ErrorKind, into_result_value, option_none, option_some,
+            };
+            let res = (|| {
+                let mongo = borrow_mongo(args.first(), "mongo_find_one_try").map_err(|e| {
+                    DriverFailure::new(ErrorKind::InvalidInput, "mongo_find_one_try", e)
+                })?;
+                match (args.get(1), args.get(2)) {
+                    (Some(Value::String(collection)), Some(Value::String(id))) => mongo
+                        .find_one_option_typed(collection, id)
+                        .map(|opt| match opt {
+                            Some(s) => option_some(Value::String(s)),
+                            None => option_none(),
+                        })
+                        .map_err(|e| DriverFailure::from_driver_error("mongo_find_one_try", &e)),
+                    _ => Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "mongo_find_one_try",
+                        "expects (MongoCap, String, String)",
+                    )),
+                }
+            })();
+            Ok(into_result_value(res))
+        }),
+        "mongo_find_all_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                let mongo = borrow_mongo(args.first(), "mongo_find_all_try").map_err(|e| {
+                    DriverFailure::new(ErrorKind::InvalidInput, "mongo_find_all_try", e)
+                })?;
+                match (args.get(1), args.get(2)) {
+                    (Some(Value::String(collection)), Some(Value::String(filter_json))) => mongo
+                        .find_all_canonical_typed(collection, filter_json)
+                        .map(Value::String)
+                        .map_err(|e| DriverFailure::from_driver_error("mongo_find_all_try", &e)),
+                    _ => Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "mongo_find_all_try",
+                        "expects (MongoCap, String, String)",
+                    )),
+                }
+            })();
+            Ok(into_result_value(res))
+        }),
+        "mongo_delete_one_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                let mongo = borrow_mongo(args.first(), "mongo_delete_one_try").map_err(|e| {
+                    DriverFailure::new(ErrorKind::InvalidInput, "mongo_delete_one_try", e)
+                })?;
+                match (args.get(1), args.get(2)) {
+                    (Some(Value::String(collection)), Some(Value::String(id))) => mongo
+                        .delete_one_typed(collection, id)
+                        .map(Value::Bool)
+                        .map_err(|e| DriverFailure::from_driver_error("mongo_delete_one_try", &e)),
+                    _ => Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "mongo_delete_one_try",
+                        "expects (MongoCap, String, String)",
+                    )),
+                }
+            })();
+            Ok(into_result_value(res))
+        }),
         _ => None,
     }
 }

@@ -110,6 +110,7 @@ pub enum IrPattern {
     Literal(Literal),
     Variable(String),
     Variant {
+        enum_name: Option<String>,
         variant: String,
         subpatterns: Vec<IrPattern>,
     },
