@@ -384,12 +384,12 @@ impl TypeChecker {
         }
 
         match self.argument_provenance(expr, ty, env, false) {
-            super::expr::ArgumentProvenance::Place(path) => env
+            ArgumentProvenance::Place(path) => env
                 .values()
                 .find(|binding| binding.id == path.root)
                 .is_some_and(|binding| Self::contains_borrow_type(&binding.ty)),
-            super::expr::ArgumentProvenance::Unknown | super::expr::ArgumentProvenance::Consumed => true,
-            super::expr::ArgumentProvenance::Fresh | super::expr::ArgumentProvenance::None => false,
+            ArgumentProvenance::Unknown | ArgumentProvenance::Consumed => true,
+            ArgumentProvenance::Fresh | ArgumentProvenance::None => false,
         }
     }
 
