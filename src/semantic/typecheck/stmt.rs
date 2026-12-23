@@ -34,13 +34,7 @@ impl TypeChecker {
                             span: stmt.span.clone(),
                         });
                     }
-                    if self.identity_class(&inferred_type).may_alias()
-                        && self.expr_uses_borrowed_binding(value, env)
-                        && !matches!(
-                            self.argument_provenance(value, &inferred_type, env, false),
-                            ArgumentProvenance::Fresh
-                        )
-                    {
+                    if self.expression_is_borrowed_identity(value, &inferred_type, env) {
                         return Err(TypeError {
                             message: "Error de ownership: no se puede materializar en una variable local un recurso derivado de un préstamo; usa una llamada directa o una operación que garantice un resultado Fresh.".into(),
                             span: stmt.span.clone(),
@@ -87,6 +81,12 @@ impl TypeChecker {
 
                     let val_type =
                         self.infer_expr(value, env, fn_return_type, loop_depth, &stmt.span)?;
+                    if self.expression_is_borrowed_identity(value, &val_type, env) {
+                        return Err(TypeError {
+                            message: "Error de ownership: no se puede asignar a una variable local un recurso derivado de un préstamo.".into(),
+                            span: stmt.span.clone(),
+                        });
+                    }
                     self.expect_type(&binding.ty, &val_type, &stmt.span)?;
                     if let Some(entry) = env.get_mut(target) {
                         entry.moved = false;
@@ -126,6 +126,12 @@ impl TypeChecker {
                         Some(expr) => {
                             let ty =
                                 self.infer_expr(expr, env, fn_return_type, loop_depth, &stmt.span)?;
+                            if self.expression_is_borrowed_identity(expr, &ty, env) {
+                                return Err(TypeError {
+                                    message: "Error de ownership: no se puede devolver un recurso derivado de un préstamo.".into(),
+                                    span: stmt.span.clone(),
+                                });
+                            }
                             if Self::is_unique_type(fn_return_type) {
                                 self.consume_expr_if_unique_typed(expr, &ty, env, &stmt.span)?;
                             }

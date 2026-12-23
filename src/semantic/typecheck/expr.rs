@@ -231,6 +231,21 @@ impl TypeChecker {
             } else {
                 0_u8
             };
+            let expected_is_loan = matches!(
+                expected,
+                TypeExpr::Simple {
+                    qualifier: Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow),
+                    ..
+                }
+            );
+            if !expected_is_loan
+                && self.expression_is_borrowed_identity(argument, expected, env)
+            {
+                return Err(TypeError {
+                    message: "Error de ownership: un recurso derivado de un préstamo no puede promocionarse a un argumento propietario; usa borrow/borrow mut o una operación Fresh.".into(),
+                    span: span.clone(),
+                });
+            }
             let provenance = if mode == 0 {
                 ArgumentProvenance::None
             } else {
@@ -396,8 +411,20 @@ impl TypeChecker {
 
                 let first_ty =
                     self.infer_expr(&elements[0], env, fn_return_type, loop_depth, span)?;
+                if self.expression_is_borrowed_identity(&elements[0], &first_ty, env) {
+                    return Err(TypeError {
+                        message: "Error de ownership: no se puede almacenar en una colección un recurso derivado de un préstamo.".into(),
+                        span: span.clone(),
+                    });
+                }
                 for elem in &elements[1..] {
                     let elem_ty = self.infer_expr(elem, env, fn_return_type, loop_depth, span)?;
+                    if self.expression_is_borrowed_identity(elem, &elem_ty, env) {
+                        return Err(TypeError {
+                            message: "Error de ownership: no se puede almacenar en una colección un recurso derivado de un préstamo.".into(),
+                            span: span.clone(),
+                        });
+                    }
                     self.expect_type(&first_ty, &elem_ty, span)?;
                 }
 
@@ -575,6 +602,12 @@ impl TypeChecker {
                     for (arg_expr, expected_ty) in provided.iter().zip(&variant.parameters) {
                         let arg_ty =
                             self.infer_expr(arg_expr, env, fn_return_type, loop_depth, span)?;
+                        if self.expression_is_borrowed_identity(arg_expr, &arg_ty, env) {
+                            return Err(TypeError {
+                                message: "Error de ownership: no se puede almacenar en un ADT un recurso derivado de un préstamo.".into(),
+                                span: span.clone(),
+                            });
+                        }
                         Self::unify_generic_type(expected_ty, &arg_ty, &gparams, &mut subst);
                         let resolved_exp = Self::substitute_type(expected_ty, &subst);
                         self.expect_type(&resolved_exp, &arg_ty, span)?;
@@ -842,6 +875,12 @@ impl TypeChecker {
 
                     let actual_field_type =
                         self.infer_expr(field_expr, env, fn_return_type, loop_depth, span)?;
+                    if self.expression_is_borrowed_identity(field_expr, &actual_field_type, env) {
+                        return Err(TypeError {
+                            message: "Error de ownership: no se puede almacenar en un struct un recurso derivado de un préstamo.".into(),
+                            span: span.clone(),
+                        });
+                    }
                     Self::unify_generic_type(
                         &expected_field.type_expr,
                         &actual_field_type,

@@ -642,3 +642,35 @@ fn main() -> Int { return inspect(true) }
 "#;
     check_src(scalar_match).expect("value-only borrowed matches remain safe");
 }
+
+#[test]
+fn p14_01_borrowed_identity_cannot_be_promoted_or_returned() {
+    let passed_to_owner = r#"
+struct Holder { item: Matrix }
+fn take(unique item: Matrix) {}
+fn bad(borrow mut holder: Holder) {
+    take(holder.item)
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(passed_to_owner)
+        .expect_err("a borrowed projection cannot be promoted to unique ownership");
+    assert!(
+        err.contains("ownership") || err.contains("borrow"),
+        "unexpected error: {err}"
+    );
+
+    let returned = r#"
+struct Holder { item: Matrix }
+fn leak(borrow mut holder: Holder) -> Matrix {
+    return holder.item
+}
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(returned)
+        .expect_err("an identity-bearing projection cannot escape through a return");
+    assert!(
+        err.contains("ownership") || err.contains("borrow"),
+        "unexpected error: {err}"
+    );
+}

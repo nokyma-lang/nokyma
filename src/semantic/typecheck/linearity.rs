@@ -369,6 +369,21 @@ impl TypeChecker {
         false
     }
 
+
+    pub(super) fn expression_is_borrowed_identity(
+        &self,
+        expr: &Expr,
+        ty: &TypeExpr,
+        env: &HashMap<String, VarBinding>,
+    ) -> bool {
+        self.identity_class(ty).may_alias()
+            && self.expr_uses_borrowed_binding(expr, env)
+            && !matches!(
+                self.argument_provenance(expr, ty, env, false),
+                ArgumentProvenance::Fresh
+            )
+    }
+
     fn collect_pattern_names(pattern: &Pattern, bound: &mut HashSet<String>) {
         match pattern {
             Pattern::Variable(name) => {
