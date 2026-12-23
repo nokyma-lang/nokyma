@@ -85,9 +85,7 @@ impl TypeChecker {
         let Some(binding) = env.get_mut(name) else {
             return Ok(());
         };
-        if !Self::is_unique_type(&binding.ty)
-            && !self.identity_class(&binding.ty).may_alias()
-        {
+        if !Self::is_unique_type(&binding.ty) && !self.identity_class(&binding.ty).may_alias() {
             return Ok(());
         }
         let borrowed_root = matches!(
