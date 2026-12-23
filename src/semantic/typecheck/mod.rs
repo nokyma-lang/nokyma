@@ -1130,7 +1130,7 @@ fn good(borrow matrix: Matrix) {
         let source = r#"
 struct Holder {
     left: Matrix,
-    right: Matrix
+    right: Matrix,
 }
 fn borrow_move(borrow view: Matrix, unique owned: Matrix) {}
 fn bad(unique holder: Holder) {
