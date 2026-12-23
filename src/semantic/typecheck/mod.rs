@@ -94,7 +94,117 @@ pub(super) struct VarBinding {
     pub(super) moved: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum IdentityClass {
+    Value,
+    IdentityBearing,
+    Unknown,
+}
+
+impl IdentityClass {
+    pub(super) fn may_alias(self) -> bool {
+        !matches!(self, Self::Value)
+    }
+}
+
 impl TypeChecker {
+    /// Classifies storage identity independently from opacity and representation.
+    /// Unknown external types stay conservative; user ADTs inherit their payload identity.
+    pub(super) fn identity_class(&self, ty: &TypeExpr) -> IdentityClass {
+        fn combine(classes: impl IntoIterator<Item = IdentityClass>) -> IdentityClass {
+            let mut result = IdentityClass::Value;
+            for class in classes {
+                match class {
+                    IdentityClass::IdentityBearing => return IdentityClass::IdentityBearing,
+                    IdentityClass::Unknown => result = IdentityClass::Unknown,
+                    IdentityClass::Value => {}
+                }
+            }
+            result
+        }
+
+        fn classify(
+            checker: &TypeChecker,
+            ty: &TypeExpr,
+            substitutions: &HashMap<String, TypeExpr>,
+            visiting: &mut HashSet<String>,
+        ) -> IdentityClass {
+            match ty {
+                TypeExpr::Channel(_) | TypeExpr::Fn { .. } => IdentityClass::IdentityBearing,
+                TypeExpr::Sum(variants) => combine(variants.iter().flat_map(|variant| {
+                    variant.parameters.iter().map(|ty| {
+                        classify(checker, ty, substitutions, visiting)
+                    })
+                })),
+                TypeExpr::Product(fields) => combine(fields.iter().map(|field| {
+                    classify(checker, &field.type_expr, substitutions, visiting)
+                })),
+                TypeExpr::Simple { name, generics, .. } => {
+                    if let Some(actual) = substitutions.get(name) {
+                        return classify(checker, actual, substitutions, visiting);
+                    }
+
+                    if matches!(name.as_str(), "Int" | "Float" | "Bool" | "String" | "Unit" | "Money" | "JsonDoc") {
+                        return combine(generics.iter().map(|arg| classify(checker, arg, substitutions, visiting)));
+                    }
+
+                    if matches!(
+                        name.as_str(),
+                        "FsCap" | "NetCap" | "EnvCap" | "ConfigCap" | "ClockCap"
+                            | "Matrix" | "KvStore" | "KvTx" | "HttpListener" | "HttpReply"
+                            | "QueueCap" | "QueueMsg" | "SftpCap" | "EmailCap" | "PgCap"
+                            | "PgTx" | "MongoCap" | "TcpConn" | "CancellationToken" | "Fn"
+                    ) {
+                        return IdentityClass::IdentityBearing;
+                    }
+
+                    if let Some(fields) = checker.structs.get(name) {
+                        if !visiting.insert(name.clone()) {
+                            return IdentityClass::Value;
+                        }
+                        let nested = checker.struct_generics.get(name).map(Vec::as_slice).unwrap_or(&[]);
+                        let mut nested_substitutions = substitutions.clone();
+                        for (generic, actual) in nested.iter().zip(generics) {
+                            nested_substitutions.insert(generic.clone(), actual.clone());
+                        }
+                        let result = combine(fields.iter().map(|field| {
+                            classify(checker, &field.type_expr, &nested_substitutions, visiting)
+                        }));
+                        visiting.remove(name);
+                        return result;
+                    }
+
+                    if let Some(variants) = checker.enums.get(name) {
+                        if !visiting.insert(name.clone()) {
+                            return IdentityClass::Value;
+                        }
+                        let nested = checker.enum_generics.get(name).map(Vec::as_slice).unwrap_or(&[]);
+                        let mut nested_substitutions = substitutions.clone();
+                        for (generic, actual) in nested.iter().zip(generics) {
+                            nested_substitutions.insert(generic.clone(), actual.clone());
+                        }
+                        let result = combine(variants.iter().flat_map(|variant| {
+                            variant.parameters.iter().map(|payload| {
+                                classify(checker, payload, &nested_substitutions, visiting)
+                            })
+                        }));
+                        visiting.remove(name);
+                        return result;
+                    }
+
+                    // Standard generic containers inherit identity from their payload.
+                    if matches!(name.as_str(), "List" | "Map" | "Option" | "Result" | "QueueLease" | "ChannelRecvOutcome") {
+                        return combine(generics.iter().map(|arg| classify(checker, arg, substitutions, visiting)));
+                    }
+
+                    IdentityClass::Unknown
+                }
+            }
+        }
+
+        classify(self, ty, &HashMap::new(), &mut HashSet::new())
+    }
+
     pub(super) fn fresh_binding_id(&self) -> BindingId {
         BindingId(self.next_binding_id.fetch_add(1, Ordering::Relaxed))
     }
@@ -895,6 +1005,51 @@ mod binding_identity_tests {
             },
         );
         assert_ne!(env["resource"].id, branch_env["resource"].id);
+    }
+
+    #[test]
+    fn identity_class_is_not_derived_from_opacity() {
+        let checker = TypeChecker::new();
+        assert_eq!(
+            checker.identity_class(&TypeChecker::simple_type("Money")),
+            IdentityClass::Value
+        );
+        assert_eq!(
+            checker.identity_class(&TypeChecker::simple_type("JsonDoc")),
+            IdentityClass::Value
+        );
+        assert_eq!(
+            checker.identity_class(&TypeChecker::simple_type("Matrix")),
+            IdentityClass::IdentityBearing
+        );
+        assert_eq!(
+            checker.identity_class(&TypeChecker::simple_type("ExternalHandle")),
+            IdentityClass::Unknown
+        );
+    }
+
+    #[test]
+    fn identity_class_propagates_through_user_adts_and_generic_payloads() {
+        let mut checker = TypeChecker::new();
+        checker.struct_generics.insert("Envelope".into(), vec!["T".into()]);
+        checker.structs.insert(
+            "Envelope".into(),
+            vec![FieldDecl {
+                name: "payload".into(),
+                type_expr: TypeExpr::Simple {
+                    qualifier: None,
+                    name: "T".into(),
+                    generics: vec![],
+                },
+                constraint: None,
+            }],
+        );
+        let envelope = TypeExpr::Simple {
+            qualifier: None,
+            name: "Envelope".into(),
+            generics: vec![TypeChecker::simple_type("QueueMsg")],
+        };
+        assert_eq!(checker.identity_class(&envelope), IdentityClass::IdentityBearing);
     }
 
     #[test]
