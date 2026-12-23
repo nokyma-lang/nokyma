@@ -7,6 +7,7 @@ enum ArgumentProvenance {
     Place(PlacePath),
     Fresh,
     Unknown,
+    Consumed,
     None,
 }
 
@@ -65,7 +66,7 @@ impl TypeChecker {
         if let Some(path) = self.place_path(expr, env) {
             let root_binding = env.values().find(|binding| binding.id == path.root);
             if root_binding.is_some_and(|binding| binding.moved) {
-                return ArgumentProvenance::Unknown;
+                return ArgumentProvenance::Consumed;
             }
             return match root_binding {
                 Some(binding) if self.identity_class(&binding.ty).may_alias() => {
@@ -220,7 +221,12 @@ impl TypeChecker {
                     }
                     (ArgumentProvenance::Unknown, ArgumentProvenance::Place(_))
                     | (ArgumentProvenance::Place(_), ArgumentProvenance::Unknown)
-                    | (ArgumentProvenance::Unknown, ArgumentProvenance::Unknown) => true,
+                    | (ArgumentProvenance::Unknown, ArgumentProvenance::Unknown)
+                    | (ArgumentProvenance::Consumed, ArgumentProvenance::Place(_))
+                    | (ArgumentProvenance::Place(_), ArgumentProvenance::Consumed)
+                    | (ArgumentProvenance::Consumed, ArgumentProvenance::Unknown)
+                    | (ArgumentProvenance::Unknown, ArgumentProvenance::Consumed)
+                    | (ArgumentProvenance::Consumed, ArgumentProvenance::Consumed) => true,
                     _ => false,
                 };
                 if overlaps && (places[left].1 == 2 || places[right].1 == 2) {
