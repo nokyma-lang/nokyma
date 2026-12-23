@@ -126,7 +126,7 @@ impl TypeChecker {
 
     /// Infers and validates a complete call argument set before consuming any unique value.
     /// Generic substitutions are resolved first so inferred unique payloads participate in alias checks.
-    pub(super) fn check_call_arguments(
+    fn check_call_arguments(
         &self,
         call: CallContext<'_>,
         env: &mut HashMap<String, VarBinding>,
