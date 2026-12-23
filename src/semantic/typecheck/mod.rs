@@ -1231,6 +1231,18 @@ fn conflict(unique matrix: Matrix) {
             checker.identity_class(&TypeChecker::simple_type("QueueLease")),
             IdentityClass::IdentityBearing
         );
+        assert_eq!(
+            checker.identity_class(&TypeChecker::simple_type("Map")),
+            IdentityClass::Unknown
+        );
+        assert_eq!(
+            checker.identity_class(&TypeExpr::Simple {
+                qualifier: None,
+                name: "List".into(),
+                generics: vec![TypeChecker::simple_type("QueueMsg")],
+            }),
+            IdentityClass::IdentityBearing
+        );
 
         let mut shadowing_checker = TypeChecker::new();
         shadowing_checker.structs.insert(
