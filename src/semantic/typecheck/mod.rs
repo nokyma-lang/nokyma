@@ -193,7 +193,7 @@ impl TypeChecker {
                     }
 
                     if let Some(variants) = checker.enums.get(name) {
-                        if !visiting.insert(name.clone()) {
+                        if !visiting.insert(visit_key.clone()) {
                             return IdentityClass::Value;
                         }
                         let generic_names = checker
@@ -216,7 +216,7 @@ impl TypeChecker {
                                 ));
                             }
                         }
-                        visiting.remove(name);
+                        visiting.remove(&visit_key);
                         return combine(classes);
                     }
 
