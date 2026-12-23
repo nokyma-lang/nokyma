@@ -47,6 +47,7 @@ pub struct TypeChecker {
     pub(super) refined_types: HashMap<String, RefinedTypeInfo>,
     pub(super) interfaces: HashMap<String, InterfaceDecl>,
     pub(super) implemented_interfaces: HashSet<(String, String)>,
+    return_provenance: HashMap<String, ReturnProvenance>,
     next_binding_id: AtomicU64,
 }
 
@@ -92,6 +93,14 @@ pub(super) struct VarBinding {
     pub(super) ty: TypeExpr,
     pub(super) mutable: bool,
     pub(super) moved: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ReturnProvenance {
+    Fresh,
+    FromParam(usize),
+    Value,
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -300,6 +309,7 @@ impl TypeChecker {
             refined_types: HashMap::new(),
             interfaces: HashMap::new(),
             implemented_interfaces: HashSet::new(),
+            return_provenance: HashMap::new(),
             next_binding_id: AtomicU64::new(1),
         }
     }
@@ -459,6 +469,32 @@ impl TypeChecker {
         current
     }
 
+    fn summarize_fn_return_provenance(function: &FnDecl) -> ReturnProvenance {
+        let mut summary = None;
+        for statement in &function.body.statements {
+            let Statement::Return(value) = &statement.node else {
+                continue;
+            };
+            let current = match value {
+                Some(Expr::Variable(name)) => function
+                    .params
+                    .iter()
+                    .position(|param| &param.name == name)
+                    .map(ReturnProvenance::FromParam)
+                    .unwrap_or(ReturnProvenance::Unknown),
+                Some(Expr::Path { args: None, .. }) => ReturnProvenance::Fresh,
+                Some(Expr::Literal(_)) | None => ReturnProvenance::Value,
+                _ => ReturnProvenance::Unknown,
+            };
+            match summary {
+                None => summary = Some(current),
+                Some(previous) if previous == current => {}
+                Some(_) => return ReturnProvenance::Unknown,
+            }
+        }
+        summary.unwrap_or(ReturnProvenance::Unknown)
+    }
+
     pub fn check_program(&mut self, prog: &Program) -> Result<(), TypeError> {
         let mut seen_fns: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut seen_structs: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -491,6 +527,10 @@ impl TypeChecker {
                             params,
                             return_type,
                         },
+                    );
+                    self.return_provenance.insert(
+                        f.name.clone(),
+                        Self::summarize_fn_return_provenance(f),
                     );
                 }
                 TopLevelDecl::Task(t) => {
