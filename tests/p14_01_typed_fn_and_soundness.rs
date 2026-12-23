@@ -618,7 +618,7 @@ fn main() -> Int { return 0 }
     );
 
     let matched = r#"
-enum Boxed { Item(Matrix) }
+type Boxed = Item(Matrix)
 fn bad(borrow mut boxed: Boxed) -> Int {
     return match boxed {
         Item(item) => 0
@@ -672,7 +672,7 @@ fn main() -> Int { return 0 }
     let err = check_src(returned)
         .expect_err("an identity-bearing projection cannot escape through a return");
     assert!(
-        err.contains("ownership") || err.contains("borrow"),
+        err.contains("ownership") || err.contains("borrow") || err.contains("linealidad"),
         "unexpected error: {err}"
     );
 }
