@@ -111,7 +111,8 @@ impl TypeChecker {
         // V1 consumes the complete root when moving a projected resource.
         binding.moved = true;
         Ok(())
-    }}
+    }
+}
 
 #[cfg(test)]
 mod tests {
