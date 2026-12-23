@@ -127,6 +127,21 @@ pub fn try_call_protocols(
             }
             _ => Err("email_sent_count espera (EmailCap)".into()),
         }),
+        "sftp_connect_try" | "sftp_put_try" | "sftp_get_try" | "sftp_list_try"
+        | "email_sandbox_try" | "email_send_try" => {
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let base = func_name.strip_suffix("_try").unwrap();
+            let outcome = match try_call_protocols(base, args, limits) {
+                Some(Ok(v)) => Ok(v),
+                Some(Err(e)) => Err(DriverFailure::from_message(func_name, &e)),
+                None => Err(DriverFailure::new(
+                    ErrorKind::Internal,
+                    func_name,
+                    "missing base protocol handler",
+                )),
+            };
+            Some(Ok(into_result_value(outcome)))
+        }
         _ => None,
     }
 }

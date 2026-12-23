@@ -633,4 +633,114 @@ impl MongoCapData {
         ])?;
         Ok(matches!(doc.get("n"), Some(JsonVal::Num(n)) if *n >= 1.0))
     }
+
+    pub fn connect_pooled_typed(
+        endpoint: String,
+        database: String,
+    ) -> Result<Self, nokyma_driver_error::DriverError> {
+        Self::connect_pooled(endpoint, database).map_err(|e| classify_mongo_error(&e, true))
+    }
+
+    pub fn upsert_doc_typed(
+        &self,
+        collection: &str,
+        id: &str,
+        doc_json: &str,
+    ) -> Result<bool, nokyma_driver_error::DriverError> {
+        self.upsert_doc(collection, id, doc_json)
+            .map_err(|e| classify_mongo_error(&e, false))
+    }
+
+    pub fn find_one_option_typed(
+        &self,
+        collection: &str,
+        id: &str,
+    ) -> Result<Option<String>, nokyma_driver_error::DriverError> {
+        match self.find_one_canonical(collection, id) {
+            Ok(s) if s.is_empty() => Ok(None),
+            Ok(s) => Ok(Some(s)),
+            Err(e) => Err(classify_mongo_error(&e, false)),
+        }
+    }
+
+    pub fn find_all_canonical_typed(
+        &self,
+        collection: &str,
+        filter_json: &str,
+    ) -> Result<String, nokyma_driver_error::DriverError> {
+        self.find_all_canonical(collection, filter_json)
+            .map_err(|e| classify_mongo_error(&e, false))
+    }
+
+    pub fn delete_one_typed(
+        &self,
+        collection: &str,
+        id: &str,
+    ) -> Result<bool, nokyma_driver_error::DriverError> {
+        self.delete_one(collection, id)
+            .map_err(|e| classify_mongo_error(&e, false))
+    }
+}
+
+pub fn classify_mongo_error(msg: &str, connecting: bool) -> nokyma_driver_error::DriverError {
+    use nokyma_driver_error::{DriverError, ErrorKind, FailurePhase, RetryDisposition};
+    let lower = msg.to_ascii_lowercase();
+    let phase = if connecting {
+        FailurePhase::Connecting
+    } else if lower.contains("debe ser") {
+        FailurePhase::BeforeSend
+    } else if lower.contains("enviando") {
+        FailurePhase::Sending
+    } else if lower.contains("leyendo") {
+        FailurePhase::AwaitingResponse
+    } else {
+        FailurePhase::ProcessingResponse
+    };
+    let (kind, retry) = if lower.contains("scram")
+        || lower.contains("auth")
+        || lower.contains("unauthorized")
+        || lower.contains("requires authentication")
+        || lower.contains("credencial")
+    {
+        (ErrorKind::AuthFailed, RetryDisposition::Never)
+    } else if lower.contains("timed out") || lower.contains("timeout") || lower.contains("wouldblock")
+    {
+        (
+            ErrorKind::Timeout,
+            if connecting {
+                RetryDisposition::Safe
+            } else {
+                RetryDisposition::Unknown
+            },
+        )
+    } else if lower.contains("debe ser") || lower.contains("nombre de servidor inválido") {
+        (ErrorKind::InvalidInput, RetryDisposition::Never)
+    } else if lower.contains("bson")
+        || lower.contains("op_msg inválida")
+        || lower.contains("section kind")
+        || lower.contains("pem inválido")
+    {
+        (ErrorKind::Malformed, RetryDisposition::Unknown)
+    } else if lower.contains("error conectando")
+        || lower.contains("error resolviendo")
+        || lower.contains("sin direcciones")
+        || lower.contains("refused")
+        || lower.contains("reset")
+        || lower.contains("eof")
+        || lower.contains("tls:")
+    {
+        (
+            ErrorKind::Unavailable,
+            if connecting {
+                RetryDisposition::Safe
+            } else {
+                RetryDisposition::Unknown
+            },
+        )
+    } else if lower.contains("duplicate") || lower.contains("e11000") {
+        (ErrorKind::Conflict, RetryDisposition::Never)
+    } else {
+        (ErrorKind::Internal, RetryDisposition::Unknown)
+    };
+    DriverError::new(kind, phase, msg).with_retry(retry)
 }

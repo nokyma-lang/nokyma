@@ -56,12 +56,40 @@ pub fn t_borrow(name: &str) -> TypeExpr {
     }
 }
 
+pub fn t_borrow_mut(name: &str) -> TypeExpr {
+    TypeExpr::Simple {
+        qualifier: Some(LinearQualifier::MutableBorrow),
+        name: name.into(),
+        generics: vec![],
+    }
+}
+
 pub fn t_list(inner: TypeExpr) -> TypeExpr {
     TypeExpr::Simple {
         qualifier: None,
         name: "List".into(),
         generics: vec![inner],
     }
+}
+
+pub fn t_option(inner: TypeExpr) -> TypeExpr {
+    TypeExpr::Simple {
+        qualifier: None,
+        name: "Option".into(),
+        generics: vec![inner],
+    }
+}
+
+pub fn t_result(ok: TypeExpr, err: TypeExpr) -> TypeExpr {
+    TypeExpr::Simple {
+        qualifier: None,
+        name: "Result".into(),
+        generics: vec![ok, err],
+    }
+}
+
+pub fn t_driver_result(ok: TypeExpr) -> TypeExpr {
+    t_result(ok, t_simple("DriverError"))
 }
 
 /// Tipos nativos opacos (capacidades y recursos) reconocidos estáticamente por el compilador.
@@ -1416,6 +1444,289 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             name: "auth_error_json_i18n",
             params: vec![t_simple("Int"), t_simple("String"), t_simple("String")],
             return_type: t_simple("String"),
+        },
+        // Fase 28 (#112): Contratos recuperables Result[T, DriverError] y borrow mut PgTx
+        StdlibSignature {
+            name: "pg_connect_try",
+            params: vec![
+                t_borrow("NetCap"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_driver_result(t_simple("PgCap")),
+        },
+        StdlibSignature {
+            name: "pg_exec_try",
+            params: vec![
+                t_borrow("PgCap"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+            ],
+            return_type: t_driver_result(t_simple("Int")),
+        },
+        StdlibSignature {
+            name: "pg_query_json_try",
+            params: vec![
+                t_borrow("PgCap"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+            ],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "pg_query_doc_try",
+            params: vec![
+                t_borrow("PgCap"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+            ],
+            return_type: t_driver_result(t_simple("JsonDoc")),
+        },
+        StdlibSignature {
+            name: "pg_begin_try",
+            params: vec![t_borrow("PgCap")],
+            return_type: t_driver_result(t_unique("PgTx")),
+        },
+        StdlibSignature {
+            name: "pg_tx_exec_try",
+            params: vec![
+                t_borrow_mut("PgTx"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+            ],
+            return_type: t_driver_result(t_simple("Int")),
+        },
+        StdlibSignature {
+            name: "pg_tx_query_json_try",
+            params: vec![
+                t_borrow_mut("PgTx"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+            ],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "pg_tx_query_doc_try",
+            params: vec![
+                t_borrow_mut("PgTx"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+            ],
+            return_type: t_driver_result(t_simple("JsonDoc")),
+        },
+        StdlibSignature {
+            name: "pg_commit_try",
+            params: vec![t_unique("PgTx")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "pg_rollback_try",
+            params: vec![t_unique("PgTx")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "mongo_connect_try",
+            params: vec![t_borrow("NetCap"), t_simple("String"), t_simple("String")],
+            return_type: t_driver_result(t_simple("MongoCap")),
+        },
+        StdlibSignature {
+            name: "mongo_upsert_doc_try",
+            params: vec![
+                t_borrow("MongoCap"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "mongo_find_one_try",
+            params: vec![
+                t_borrow("MongoCap"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_driver_result(t_option(t_simple("String"))),
+        },
+        StdlibSignature {
+            name: "mongo_find_all_try",
+            params: vec![
+                t_borrow("MongoCap"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "mongo_delete_one_try",
+            params: vec![
+                t_borrow("MongoCap"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "fs_write_text_try",
+            params: vec![t_borrow("FsCap"), t_simple("String"), t_simple("String")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "fs_append_text_try",
+            params: vec![t_borrow("FsCap"), t_simple("String"), t_simple("String")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "fs_read_text_try",
+            params: vec![t_borrow("FsCap"), t_simple("String")],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "fs_exists_try",
+            params: vec![t_borrow("FsCap"), t_simple("String")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "fs_delete_try",
+            params: vec![t_borrow("FsCap"), t_simple("String")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "fs_list_dir_try",
+            params: vec![t_borrow("FsCap"), t_simple("String")],
+            return_type: t_driver_result(t_list(t_simple("String"))),
+        },
+        StdlibSignature {
+            name: "http_get_try",
+            params: vec![t_borrow("NetCap"), t_simple("String")],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "http_post_json_try",
+            params: vec![t_borrow("NetCap"), t_simple("String"), t_simple("String")],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "http_listen_try",
+            params: vec![t_borrow("NetCap"), t_simple("String")],
+            return_type: t_driver_result(t_simple("HttpListener")),
+        },
+        StdlibSignature {
+            name: "http_accept_req_try",
+            params: vec![t_borrow("HttpListener")],
+            return_type: t_driver_result(t_simple("HttpInboundReq")),
+        },
+        StdlibSignature {
+            name: "http_respond_try",
+            params: vec![t_unique("HttpReply"), t_simple("Int"), t_simple("String")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "tcp_connect_try",
+            params: vec![t_borrow("NetCap"), t_simple("String")],
+            return_type: t_driver_result(t_simple("TcpConn")),
+        },
+        StdlibSignature {
+            name: "tcp_write_try",
+            params: vec![t_borrow("TcpConn"), t_simple("String")],
+            return_type: t_driver_result(t_simple("Int")),
+        },
+        StdlibSignature {
+            name: "tcp_read_try",
+            params: vec![t_borrow("TcpConn"), t_simple("Int")],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "kv_begin_try",
+            params: vec![t_borrow("KvStore")],
+            return_type: t_driver_result(t_unique("KvTx")),
+        },
+        StdlibSignature {
+            name: "kv_commit_try",
+            params: vec![t_unique("KvTx")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "kv_rollback_try",
+            params: vec![t_unique("KvTx")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "kv_save_snapshot_try",
+            params: vec![t_borrow("KvStore"), t_borrow("FsCap"), t_simple("String")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "kv_load_snapshot_try",
+            params: vec![t_borrow("FsCap"), t_simple("String")],
+            return_type: t_driver_result(t_simple("KvStore")),
+        },
+        StdlibSignature {
+            name: "queue_open_try",
+            params: vec![t_simple("Int")],
+            return_type: t_driver_result(t_simple("QueueCap")),
+        },
+        StdlibSignature {
+            name: "queue_push_try",
+            params: vec![t_borrow("QueueCap"), t_simple("String")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "queue_lease_try",
+            params: vec![t_borrow("QueueCap")],
+            return_type: t_driver_result(t_option(t_unique("QueueMsg"))),
+        },
+        StdlibSignature {
+            name: "queue_ack_try",
+            params: vec![t_unique("QueueMsg")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "queue_nack_try",
+            params: vec![t_unique("QueueMsg")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "sftp_connect_try",
+            params: vec![t_borrow("NetCap"), t_simple("String"), t_borrow("FsCap")],
+            return_type: t_driver_result(t_simple("SftpCap")),
+        },
+        StdlibSignature {
+            name: "sftp_put_try",
+            params: vec![t_borrow("SftpCap"), t_simple("String"), t_simple("String")],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "sftp_get_try",
+            params: vec![t_borrow("SftpCap"), t_simple("String")],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "sftp_list_try",
+            params: vec![t_borrow("SftpCap"), t_simple("String")],
+            return_type: t_driver_result(t_list(t_simple("String"))),
+        },
+        StdlibSignature {
+            name: "email_sandbox_try",
+            params: vec![
+                t_borrow("NetCap"),
+                t_simple("String"),
+                t_list(t_simple("String")),
+                t_borrow("FsCap"),
+            ],
+            return_type: t_driver_result(t_simple("EmailCap")),
+        },
+        StdlibSignature {
+            name: "email_send_try",
+            params: vec![
+                t_borrow("EmailCap"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_driver_result(t_simple("Bool")),
         },
     ]
 }

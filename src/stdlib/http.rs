@@ -221,6 +221,78 @@ pub fn try_call_http(
                 _ => Err("http_request espera (NetCap, String, String, String, String)".into()),
             }
         }),
+        "http_get_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                let cap = borrow_net(args.first(), "http_get_try")
+                    .map_err(|e| DriverFailure::new(ErrorKind::InvalidInput, "http_get_try", e))?;
+                match args.get(1) {
+                    Some(Value::String(url)) => {
+                        match send_http_request(cap, "GET", url, None, None, max_bytes) {
+                            HttpClientOutcome::Ok { body, .. } => Ok(Value::String(body)),
+                            HttpClientOutcome::Err(reason) => {
+                                Err(DriverFailure::from_message("http_get_try", &reason))
+                            }
+                        }
+                    }
+                    _ => Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "http_get_try",
+                        "expects (NetCap, String)",
+                    )),
+                }
+            })();
+            Ok(into_result_value(res))
+        }),
+        "http_post_json_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = (|| {
+                let cap = borrow_net(args.first(), "http_post_json_try").map_err(|e| {
+                    DriverFailure::new(ErrorKind::InvalidInput, "http_post_json_try", e)
+                })?;
+                match (args.get(1), args.get(2)) {
+                    (Some(Value::String(url)), Some(Value::String(json_body))) => {
+                        let token = match args.get(3) {
+                            Some(Value::String(t)) => Some(t.as_str()),
+                            _ => None,
+                        };
+                        match send_http_request(
+                            cap,
+                            "POST",
+                            url,
+                            Some(json_body),
+                            token,
+                            max_bytes,
+                        ) {
+                            HttpClientOutcome::Ok { body, .. } => Ok(Value::String(body)),
+                            HttpClientOutcome::Err(reason) => {
+                                Err(DriverFailure::from_message("http_post_json_try", &reason))
+                            }
+                        }
+                    }
+                    _ => Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "http_post_json_try",
+                        "expects (NetCap, String, String)",
+                    )),
+                }
+            })();
+            Ok(into_result_value(res))
+        }),
+        "http_listen_try" | "http_accept_req_try" | "http_respond_try" => {
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let base = func_name.strip_suffix("_try").unwrap();
+            let outcome = match try_call_http(base, args, limits) {
+                Some(Ok(v)) => Ok(v),
+                Some(Err(e)) => Err(DriverFailure::from_message(func_name, &e)),
+                None => Err(DriverFailure::new(
+                    ErrorKind::Internal,
+                    func_name,
+                    "missing base http handler",
+                )),
+            };
+            Some(Ok(into_result_value(outcome)))
+        }
         _ => None,
     }
 }

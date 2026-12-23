@@ -33,7 +33,10 @@ pub fn try_call_tcp(func_name: &str, args: &[Value]) -> Option<Result<Value, Str
         }),
         "tcp_write" => Some(match (args.first(), args.get(1)) {
             (Some(Value::Handle(NativeHandle::TcpConn(conn))), Some(Value::String(data))) => {
-                let mut guard = conn.lock().unwrap();
+                let mut guard = match conn.lock() {
+                    Ok(g) => g,
+                    Err(_) => return Some(Err("tcp_write: connection mutex poisoned".into())),
+                };
                 let stream = match guard.as_mut() {
                     Some(s) => s,
                     None => return Some(Err("tcp_write: connection already closed".into())),
@@ -50,7 +53,10 @@ pub fn try_call_tcp(func_name: &str, args: &[Value]) -> Option<Result<Value, Str
         }),
         "tcp_read" => Some(match (args.first(), args.get(1)) {
             (Some(Value::Handle(NativeHandle::TcpConn(conn))), Some(Value::Int(max_bytes))) => {
-                let mut guard = conn.lock().unwrap();
+                let mut guard = match conn.lock() {
+                    Ok(g) => g,
+                    Err(_) => return Some(Err("tcp_read: connection mutex poisoned".into())),
+                };
                 let stream = match guard.as_mut() {
                     Some(s) => s,
                     None => return Some(Err("tcp_read: connection already closed".into())),
@@ -76,6 +82,20 @@ pub fn try_call_tcp(func_name: &str, args: &[Value]) -> Option<Result<Value, Str
             }
             _ => Err("tcp_close expects (TcpConn)".into()),
         }),
+        "tcp_connect_try" | "tcp_write_try" | "tcp_read_try" => {
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let base = func_name.strip_suffix("_try").unwrap();
+            let outcome = match try_call_tcp(base, args) {
+                Some(Ok(v)) => Ok(v),
+                Some(Err(e)) => Err(DriverFailure::from_message(func_name, &e)),
+                None => Err(DriverFailure::new(
+                    ErrorKind::Internal,
+                    func_name,
+                    "missing base tcp handler",
+                )),
+            };
+            Some(Ok(into_result_value(outcome)))
+        }
         _ => None,
     }
 }

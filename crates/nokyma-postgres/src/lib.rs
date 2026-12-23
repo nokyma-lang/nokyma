@@ -148,15 +148,24 @@ impl PgCapData {
         }
     }
 
-    /// Ejecuta una sentencia usando el pool (reconectando de forma transparente si un socket inactivo expiró).
-    pub fn exec_pooled(&self, sql: &str, params: &[String]) -> Result<u64, String> {
-        let mut conn = self.acquire_conn()?;
+    /// Ejecuta una sentencia usando el pool preservando `DriverError` tipado.
+    pub fn exec_pooled_typed(
+        &self,
+        sql: &str,
+        params: &[String],
+    ) -> Result<u64, nokyma_driver_error::DriverError> {
+        use nokyma_driver_error::{DriverError, FailurePhase};
+        let mut conn = self.acquire_conn().map_err(|e| {
+            DriverError::new(
+                classify_pg_connect_err(&e),
+                FailurePhase::Connecting,
+                e,
+            )
+        })?;
         let res = if params.is_empty() {
-            conn.simple_exec(sql).map_err(|e| e.to_string())
+            conn.simple_exec(sql)
         } else {
-            conn.query_params(sql, params)
-                .map(|(n, _)| n)
-                .map_err(|e| e.to_string())
+            conn.query_params(sql, params).map(|(n, _)| n)
         };
         match res {
             Ok(n) => {
@@ -169,10 +178,27 @@ impl PgCapData {
         }
     }
 
-    /// Ejecuta un `SELECT` parametrizado sobre el pool devolviendo filas `JsonVal` directamente en memoria.
-    pub fn query_rows_pooled(&self, sql: &str, params: &[String]) -> Result<Vec<JsonVal>, String> {
-        let mut conn = self.acquire_conn()?;
-        match conn.query_params(sql, params).map_err(|e| e.to_string()) {
+    /// Ejecuta una sentencia usando el pool (reconectando de forma transparente si un socket inactivo expiró).
+    pub fn exec_pooled(&self, sql: &str, params: &[String]) -> Result<u64, String> {
+        self.exec_pooled_typed(sql, params)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Ejecuta un `SELECT` parametrizado preservando `DriverError` tipado.
+    pub fn query_rows_pooled_typed(
+        &self,
+        sql: &str,
+        params: &[String],
+    ) -> Result<Vec<JsonVal>, nokyma_driver_error::DriverError> {
+        use nokyma_driver_error::{DriverError, FailurePhase};
+        let mut conn = self.acquire_conn().map_err(|e| {
+            DriverError::new(
+                classify_pg_connect_err(&e),
+                FailurePhase::Connecting,
+                e,
+            )
+        })?;
+        match conn.query_params(sql, params) {
             Ok((_, rows)) => {
                 self.release_conn(conn);
                 Ok(rows)
@@ -180,6 +206,12 @@ impl PgCapData {
             // A lost response is not evidence that the server did not execute SQL.
             Err(e) => Err(e),
         }
+    }
+
+    /// Ejecuta un `SELECT` parametrizado sobre el pool devolviendo filas `JsonVal` directamente en memoria.
+    pub fn query_rows_pooled(&self, sql: &str, params: &[String]) -> Result<Vec<JsonVal>, String> {
+        self.query_rows_pooled_typed(sql, params)
+            .map_err(|e| e.to_string())
     }
 
     /// Lanza una consulta parametrizada asíncrona sobre el pool en un hilo dedicado.
@@ -192,19 +224,63 @@ impl PgCapData {
         std::thread::spawn(move || cap.query_rows_pooled(&sql, &params))
     }
 
-    pub fn begin_tx(&self) -> Result<PgTxHandle, String> {
-        let mut conn = self.acquire_conn()?;
+    pub fn begin_tx_typed(&self) -> Result<PgTxHandle, nokyma_driver_error::DriverError> {
+        use nokyma_driver_error::{DriverError, ErrorKind, FailurePhase};
+        let mut conn = self.acquire_conn().map_err(|e| {
+            DriverError::new(
+                classify_pg_connect_err(&e),
+                FailurePhase::Connecting,
+                e,
+            )
+        })?;
         // If the BEGIN response is lost, the transaction state on the server is
         // unknown. Discard this connection; do not issue BEGIN a second time.
-        conn.simple_exec("BEGIN").map_err(|e| e.to_string())?;
+        conn.simple_exec("BEGIN")?;
         if conn.transaction_status() != Some(wire::ReadyForQueryStatus::InTransaction) {
-            return Err("PostgreSQL: BEGIN no confirmó estado InTransaction".into());
+            return Err(DriverError::new(
+                ErrorKind::AmbiguousWrite,
+                FailurePhase::ProcessingResponse,
+                "PostgreSQL: BEGIN no confirmó estado InTransaction",
+            ));
         }
         Ok(PgTxHandle(Arc::new(Mutex::new(PgTxInner {
             conn: Some(conn),
             pool: Some(Arc::clone(&self.pool)),
             state: PgTxState::Active,
         }))))
+    }
+
+    pub fn begin_tx(&self) -> Result<PgTxHandle, String> {
+        self.begin_tx_typed().map_err(|e| e.to_string())
+    }
+}
+
+pub fn classify_pg_connect_err(msg: &str) -> nokyma_driver_error::ErrorKind {
+    use nokyma_driver_error::ErrorKind;
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("28p01")
+        || lower.contains("28000")
+        || lower.contains("auth")
+        || lower.contains("scram")
+        || lower.contains("password")
+    {
+        ErrorKind::AuthFailed
+    } else if lower.contains("timed out") || lower.contains("timeout") || lower.contains("wouldblock") {
+        ErrorKind::Timeout
+    } else if lower.contains("tls") || lower.contains("ssl") || lower.contains("pem") {
+        ErrorKind::Unavailable
+    } else if lower.contains("refused")
+        || lower.contains("reset")
+        || lower.contains("conectando")
+        || lower.contains("resolviendo")
+        || lower.contains("unreachable")
+        || lower.contains("eof")
+    {
+        ErrorKind::Unavailable
+    } else if lower.contains("inválido") || lower.contains("invalid") {
+        ErrorKind::InvalidInput
+    } else {
+        ErrorKind::Internal
     }
 }
 

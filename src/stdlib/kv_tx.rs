@@ -41,24 +41,28 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
             _ => Err("kv_get espera (KvStore, String)".into()),
         }),
         "kv_has" => Some(match (borrow_store(args.first(), "kv_has"), args.get(1)) {
-            (Ok(store), Some(Value::String(key))) => {
-                let guard = store.0.lock().unwrap();
-                Ok(Value::Bool(guard.data.contains_key(key)))
-            }
+            (Ok(store), Some(Value::String(key))) => store
+                .0
+                .lock()
+                .map_err(|_| "Mutex KvStore envenenado".to_string())
+                .map(|guard| Value::Bool(guard.data.contains_key(key))),
             (Err(e), _) => Err(e),
             _ => Err("kv_has espera (KvStore, String)".into()),
         }),
-        "kv_len" => Some(borrow_store(args.first(), "kv_len").map(|s| {
-            let guard = s.0.lock().unwrap();
-            Value::Int(guard.data.len() as i64)
+        "kv_len" => Some(borrow_store(args.first(), "kv_len").and_then(|s| {
+            s.0.lock()
+                .map_err(|_| "Mutex KvStore envenenado".to_string())
+                .map(|guard| Value::Int(guard.data.len() as i64))
         })),
-        "kv_commit_count" => Some(borrow_store(args.first(), "kv_commit_count").map(|s| {
-            let guard = s.0.lock().unwrap();
-            Value::Int(guard.commits as i64)
+        "kv_commit_count" => Some(borrow_store(args.first(), "kv_commit_count").and_then(|s| {
+            s.0.lock()
+                .map_err(|_| "Mutex KvStore envenenado".to_string())
+                .map(|guard| Value::Int(guard.commits as i64))
         })),
-        "kv_rollback_count" => Some(borrow_store(args.first(), "kv_rollback_count").map(|s| {
-            let guard = s.0.lock().unwrap();
-            Value::Int(guard.rollbacks as i64)
+        "kv_rollback_count" => Some(borrow_store(args.first(), "kv_rollback_count").and_then(|s| {
+            s.0.lock()
+                .map_err(|_| "Mutex KvStore envenenado".to_string())
+                .map(|guard| Value::Int(guard.rollbacks as i64))
         })),
         "kv_begin" => Some(
             borrow_store(args.first(), "kv_begin")
@@ -82,7 +86,10 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
                 Err(e) => return Some(Err(e)),
             };
             {
-                let mut inner = tx.0.lock().unwrap();
+                let mut inner = match tx.0.lock() {
+                    Ok(g) => g,
+                    Err(_) => return Some(Err("Mutex KvTx envenenado".into())),
+                };
                 if inner.finalized {
                     return Some(Err("kv_tx_put: la transacción ya fue finalizada".into()));
                 }
@@ -104,7 +111,10 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
                 Err(e) => return Some(Err(e)),
             };
             {
-                let mut inner = tx.0.lock().unwrap();
+                let mut inner = match tx.0.lock() {
+                    Ok(g) => g,
+                    Err(_) => return Some(Err("Mutex KvTx envenenado".into())),
+                };
                 if inner.finalized {
                     return Some(Err("kv_tx_delete: la transacción ya fue finalizada".into()));
                 }
@@ -121,12 +131,18 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
                 Ok(t) => t,
                 Err(e) => return Some(Err(e)),
             };
-            let mut inner = tx.0.lock().unwrap();
+            let mut inner = match tx.0.lock() {
+                Ok(g) => g,
+                Err(_) => return Some(Err("Mutex KvTx envenenado".into())),
+            };
             if inner.finalized {
                 return Some(Err("kv_commit: la transacción ya fue finalizada".into()));
             }
             inner.finalized = true;
-            let mut store_guard = inner.store.lock().unwrap();
+            let mut store_guard = match inner.store.lock() {
+                Ok(g) => g,
+                Err(_) => return Some(Err("Mutex KvStore envenenado".into())),
+            };
             for del_k in &inner.staged_deletes {
                 store_guard.data.remove(del_k);
             }
@@ -145,10 +161,16 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
                 Ok(t) => t,
                 Err(e) => return Some(Err(e)),
             };
-            let mut inner = tx.0.lock().unwrap();
+            let mut inner = match tx.0.lock() {
+                Ok(g) => g,
+                Err(_) => return Some(Err("Mutex KvTx envenenado".into())),
+            };
             if !inner.finalized {
                 inner.finalized = true;
-                let mut store_guard = inner.store.lock().unwrap();
+                let mut store_guard = match inner.store.lock() {
+                    Ok(g) => g,
+                    Err(_) => return Some(Err("Mutex KvStore envenenado".into())),
+                };
                 store_guard.active_tx = false;
                 store_guard.rollbacks += 1;
             }
@@ -181,6 +203,21 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
                 _ => Err("kv_load_snapshot espera (FsCap, String)".into()),
             }
         }),
+        "kv_begin_try" | "kv_commit_try" | "kv_rollback_try" | "kv_save_snapshot_try"
+        | "kv_load_snapshot_try" => {
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let base = func_name.strip_suffix("_try").unwrap();
+            let outcome = match try_call_kv(base, args) {
+                Some(Ok(v)) => Ok(v),
+                Some(Err(e)) => Err(DriverFailure::from_message(func_name, &e)),
+                None => Err(DriverFailure::new(
+                    ErrorKind::Internal,
+                    func_name,
+                    "missing base kv handler",
+                )),
+            };
+            Some(Ok(into_result_value(outcome)))
+        }
         _ => None,
     }
 }

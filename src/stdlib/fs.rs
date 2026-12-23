@@ -204,6 +204,21 @@ pub fn try_call_fs(
                 _ => Err("fs_list_dir espera (FsCap, String)".into()),
             }
         }),
+        "fs_write_text_try" | "fs_append_text_try" | "fs_read_text_try" | "fs_exists_try"
+        | "fs_delete_try" | "fs_list_dir_try" => {
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let base = func_name.strip_suffix("_try").unwrap();
+            let outcome = match try_call_fs(base, args, limits) {
+                Some(Ok(v)) => Ok(v),
+                Some(Err(e)) => Err(DriverFailure::from_message(func_name, &e)),
+                None => Err(DriverFailure::new(
+                    ErrorKind::Internal,
+                    func_name,
+                    "missing base fs handler",
+                )),
+            };
+            Some(Ok(into_result_value(outcome)))
+        }
         _ => None,
     }
 }
