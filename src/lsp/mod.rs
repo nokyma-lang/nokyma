@@ -717,7 +717,11 @@ fn handle_code_actions(
             if let Some(fix) = diag.suggested_fix {
                 let (sl, sc) = byte_offset_to_line_col(src, fix.span.start);
                 let (el, ec) = byte_offset_to_line_col(src, fix.span.end);
-                let title = format!("Quick Fix: insert `{}`", fix.replacement.trim());
+                let title = if !fix.title.is_empty() {
+                    format!("Quick Fix: {}", fix.title)
+                } else {
+                    format!("Quick Fix: insert `{}`", fix.replacement.trim())
+                };
                 actions.push(format!(
                         r#"{{"title":{},"kind":"quickfix","edit":{{"changes":{{{}:[{{"range":{{"start":{{"line":{},"character":{}}},"end":{{"line":{},"character":{}}}}},"newText":{}}}]}}}}}}"#,
                         escape_json_str(&title),
