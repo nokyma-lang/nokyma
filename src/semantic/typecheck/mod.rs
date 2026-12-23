@@ -225,7 +225,7 @@ impl TypeChecker {
                             return IdentityClass::Unknown;
                         }
                         let result = classify(checker, &refined.base_type, substitutions, visiting);
-                        visiting.remove(name);
+                        visiting.remove(&visit_key);
                         return result;
                     }
 
