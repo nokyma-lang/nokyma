@@ -24,7 +24,7 @@ impl PerceusPass {
                 matches!(
                     p.qualifier,
                     Some(LinearQualifier::Borrow | LinearQualifier::MutableBorrow)
-                )
+                ) || matches!(&p.ty, IrType::Borrow(_) | IrType::BorrowMut(_))
             })
             .map(|p| p.name.clone())
             .collect();

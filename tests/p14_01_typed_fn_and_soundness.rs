@@ -397,3 +397,48 @@ fn main() -> Int { return 0 }
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn p14_01_borrow_mut_survives_ir_lowering_and_perceus() {
+    use nokymac::ir::{IrType, lower::LoweringContext, perceus::PerceusPass};
+
+    let source = "fn inspect(value: borrow mut Matrix) {} fn main() -> Int { return 0 }";
+    let tokens = lexer::tokenize(source).expect("lex");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    TypeChecker::new().check_program(&ast).expect("static check");
+
+    let mut ir = LoweringContext::new().lower_program(&ast);
+    assert_eq!(
+        ir.functions[0].params[0].ty,
+        IrType::BorrowMut(Box::new(IrType::Named("Matrix".into())))
+    );
+    PerceusPass::transform_module(&mut ir);
+    assert!(
+        !ir.functions[0].body.iter().any(|stmt| matches!(stmt, nokymac::ir::IrStmt::Drop(name) if name == "value")),
+        "a borrowed parameter must never be dropped as an owned value"
+    );
+}
+
+#[test]
+fn p14_01_generic_borrow_mut_preserves_exclusive_intent() {
+    let valid = r#"
+fn inspect[T](borrow mut value: T) {}
+fn good(unique matrix: Matrix) {
+    inspect(matrix)
+    inspect(matrix)
+}
+fn main() -> Int { return 0 }
+"#;
+    check_src(valid).expect("generic mutable borrow may be reused after each call");
+
+    let invalid = r#"
+fn inspect[T](borrow mut value: T) {}
+fn bad(borrow matrix: Matrix) { inspect(matrix) }
+fn main() -> Int { return 0 }
+"#;
+    let err = check_src(invalid).expect_err("generic mutable borrow must not upgrade shared borrow");
+    assert!(
+        err.contains("borrow") || err.contains("ownership"),
+        "unexpected error: {err}"
+    );
+}

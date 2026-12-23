@@ -4,13 +4,16 @@ This file specifies the exact static and runtime invariants enforced by `src/sem
 
 ---
 
-## 1. Linear Ownership (`unique` vs `borrow`)
+## 1. Linear Ownership (`unique`, `borrow`, `borrow mut`)
 
 | Qualifier | Meaning | Allowed Operations | Forbidden Operations (Compile-Time Error) |
 | :--- | :--- | :--- | :--- |
-| `unique` | Exclusive ownership | Read fields (`.length`), pass to `borrow` param, move into `unique` param / pipeline / `spawn` / `send` (once) | Reading or moving again after consumption (`NK1201` use-after-move); discarding with `let _ = ...` (`NK1203`); consuming an outer `unique` variable inside a `while` loop (`NK1204`) |
-| `borrow` | Read-only temporary view | Read fields, pass to another `borrow` param | Promoting/passing to `unique` param (`NK1202`), returning as `unique`, passing into `task`, `spawn`, `send`, or escaping closures |
+| `unique` | Exclusive ownership | Read fields (`.length`), pass to `borrow` or `borrow mut` param, move into `unique` param / pipeline / `spawn` / `send` (once) | Reading or moving again after consumption (`NK1201` use-after-move); discarding with `let _ = ...` (`NK1203`); consuming an outer `unique` variable inside a `while` loop (`NK1204`) |
+| `borrow` | Shared, read-only temporary view | Read fields, pass to another `borrow` param; coexist with other shared loans of the same place | Promoting/passing to `unique` or `borrow mut`, returning/storing it, passing into `task`, `spawn`, `send`, or capturing it in an escaping closure |
+| `borrow mut` | Exclusive, mutable call-scoped loan | Read/mutate through APIs requiring `borrow mut`; temporarily reborrow as `borrow` or `borrow mut` for a nested call; owner remains available after the call | Aliasing any other loan or move of the same place (including scalar places); upgrading from `borrow`; moving, storing, returning, sending, spawning, or capturing in an escaping closure |
 | *(unqualified)* | Owned value (`Int`, `Float`, `Bool`, `String`, `List`, `Map`, `Struct`, `Enum`, `Channel`) | Copy/share via Perceus `Dup`, move on final use | Reassigning without `let mut` (`NK1205`) |
+
+**Loan rules:** A mutable reborrow suspends the parent loan for the duration of the nested call; the parent resumes when that call returns. All projections of one root are conservatively treated as overlapping in v1. Loans are call-scoped; the checker does not infer general escaping lifetimes.
 
 ### Control-Flow Linearity Rules
 - **Branch Divergence Guard:** If an `if` branch diverges (`return`, `break`, `continue`), moves inside that branch do NOT poison the post-`if` environment.
@@ -34,9 +37,9 @@ Operates on `Nokyma IR` via backward liveness analysis (zero tracing GC, zero ru
 
 ## 3. Share-Nothing Concurrency & Task Isolation (`task`, `spawn`, `sync`, `Channel[T]`)
 
-1. **`task` Signature Rule:** `task` declarations CANNOT accept `borrow` parameters.
+1. **`task` Signature Rule:** `task` declarations CANNOT accept `borrow` or `borrow mut` parameters.
 2. **Capture Isolation (`spawn` & closures):**
-   - Static check (`captures.rs`): rejects any `borrow` variable referenced directly or nested inside `ListLiteral`, `StructInit`, `EnumInit`, `Call`, or lambda captures inside `spawn`.
+   - Static check (`captures.rs`): rejects any `borrow` or `borrow mut` variable referenced directly or nested inside `ListLiteral`, `StructInit`, `EnumInit`, `Call`, or lambda captures inside `spawn`.
    - Runtime (`BytecodeVm` & C11 AOT): transfers ownership of moved captures into an isolated child environment / `pthread` argument struct.
 3. **Structured Concurrency (`sync`) & Task Isolation:**
    - Every function owns an implicit root task scope. A spawned task belongs to the innermost active `sync` scope, or to the root scope when no explicit `sync` is active. The owning scope joins its children before leaving, including early `return`, `break`, or `continue` where applicable.
@@ -45,7 +48,7 @@ Operates on `Nokyma IR` via backward liveness analysis (zero tracing GC, zero ru
    - **AOT HTTP capability boundary:** The current native HTTP API is `http_aot_bind`, `http_aot_addr`, `http_aot_serve_once`, and `http_aot_close`. `http_aot_serve_once` accepts one connection and emits the caller-supplied fixed status/body; it returns the request method and path. This API does **not** expose the VM `HttpInbound` / linear `HttpReply` handler model, concurrent per-request workers, automatic HTTP 500 on dropped replies, or request-scoped transaction rollback. Do not claim VM HTTP-worker isolation or server-continuity parity for this AOT API.
 4. **Typed Channels (`Channel[T]`):**
    - `channel()` (unbounded) and `channel_bounded(cap)` (backpressure).
-   - `send(ch, val)` enforces `val: T`, rejects `borrow`, and consumes `unique` ownership.
+   - `send(ch, val)` enforces `val: T`, rejects `borrow` and `borrow mut`, and consumes `unique` ownership.
    - `recv(ch)` and `recv_timeout_or(ch, ms, default)` receive messages without busy-waiting (`recv_waiters`/`send_waiters` in AOT `NkChan`, verified 0 data races under TSan).
 
 ---
