@@ -209,9 +209,6 @@ impl TypeChecker {
             } else {
                 self.argument_provenance(argument, expected, env)
             };
-            if let ArgumentProvenance::Unknown = provenance {
-                // Unknown identity provenance remains conservative when a move is involved.
-            }
             places.push((provenance, mode));
         }
 
