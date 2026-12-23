@@ -522,3 +522,50 @@ fn main() -> Int { return 0 }
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn p14_01_borrow_mut_backend_contracts_are_preserved_or_fail_closed() {
+    use nokymac::codegen::{emit_c11_program, emit_rust_source};
+    use nokymac::ir::{lower::LoweringContext, perceus::PerceusPass};
+    use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
+    use nokymac::runtime::vm::{Value, VirtualMachine};
+
+    let source = r#"
+fn inspect(value: borrow mut Int) -> Int { return 7 }
+fn main() -> Int { return inspect(5) }
+"#;
+    let tokens = lexer::tokenize(source).expect("lex");
+    let ast = parser::Parser::new(tokens).parse_program().expect("parse");
+    TypeChecker::new().check_program(&ast).expect("static check");
+
+    let mut ir = LoweringContext::new().lower_program(&ast);
+    PerceusPass::transform_module(&mut ir);
+
+    let c_source = emit_c11_program(&ir).expect("C AOT emission must preserve borrow mut metadata");
+    assert!(c_source.contains("inspect"));
+
+    let main_ir = ir
+        .functions
+        .iter()
+        .find(|function| function.name == "main")
+        .expect("main IR function");
+    let mut reference_vm = VirtualMachine::new(&ir);
+    let reference_result = reference_vm
+        .execute_function(main_ir, vec![])
+        .expect("reference VM execution");
+    assert!(matches!(reference_result, Value::Int(7)));
+
+    let bytecode = BytecodeCompiler::compile_module(&ir).expect("bytecode compilation");
+    let mut bytecode_vm = BytecodeVm::new(bytecode);
+    let bytecode_result = bytecode_vm
+        .execute_function("main", vec![])
+        .expect("bytecode VM execution");
+    assert!(matches!(bytecode_result, Value::Int(7)));
+
+    let rust_error = emit_rust_source(&ast)
+        .expect_err("Rust emitter must fail closed until it consumes the shared ownership plan");
+    assert!(
+        rust_error.contains("#150") || rust_error.contains("linear ownership"),
+        "unexpected Rust emitter error: {rust_error}"
+    );
+}

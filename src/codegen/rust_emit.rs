@@ -1119,7 +1119,10 @@ fn type_expr_has_unique(ty: &TypeExpr) -> bool {
             generics,
             ..
         } => {
-            matches!(qualifier, Some(LinearQualifier::Unique))
+            matches!(
+                qualifier,
+                Some(LinearQualifier::Unique | LinearQualifier::MutableBorrow)
+            )
                 || generics.iter().any(type_expr_has_unique)
         }
         TypeExpr::Sum(variants) => variants
@@ -1140,7 +1143,10 @@ fn type_expr_has_unique(ty: &TypeExpr) -> bool {
 fn param_has_unique(param: &Param) -> bool {
     use crate::frontend::ast::LinearQualifier;
 
-    matches!(param.qualifier.as_ref(), Some(LinearQualifier::Unique))
+    matches!(
+        param.qualifier.as_ref(),
+        Some(LinearQualifier::Unique | LinearQualifier::MutableBorrow)
+    )
         || type_expr_has_unique(&param.type_expr)
 }
 
