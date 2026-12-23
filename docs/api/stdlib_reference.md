@@ -258,7 +258,7 @@ fn demo_channel_bounded() -> Int {
 
 #### `fn send(channel: Channel[T], msg: unique T) -> Unit`
 
-- **Descripción:** Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).
+- **Descripción:** Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow` y `borrow mut`).
 - **Memoria / Perceus:** Transfers ownership into channel
 
 ```nokyma

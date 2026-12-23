@@ -188,7 +188,7 @@ fn demo_channel_bounded() -> Int {
 
 #### `fn send(channel: Channel[T], msg: unique T) -> Unit`
 - **Memoria/Propiedad:** Transfers ownership into channel
-- **Comportamiento:** Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow`).
+- **Comportamiento:** Envía `mensaje` por `canal` transfiriendo propiedad si es `unique` y prohibiendo en compilación valores prestados (`borrow` y `borrow mut`).
 ```nokyma
 fn demo_send(ch: Channel[String]) {
     send(ch, "listo")
