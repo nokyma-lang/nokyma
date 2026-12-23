@@ -557,6 +557,7 @@ impl TypeChecker {
             local_env.insert(
                 param.name.clone(),
                 VarBinding {
+                    id: self.fresh_binding_id(),
                     ty,
                     mutable: false,
                     moved: false,
@@ -858,5 +859,68 @@ impl TypeChecker {
 impl Default for TypeChecker {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod binding_identity_tests {
+    use super::*;
+
+    #[test]
+    fn shadowing_gets_a_new_identity_while_environment_clones_preserve_it() {
+        let checker = TypeChecker::new();
+        let original_id = checker.fresh_binding_id();
+        let mut env = HashMap::new();
+        env.insert(
+            "resource".to_string(),
+            VarBinding {
+                id: original_id,
+                ty: TypeChecker::simple_type("Matrix"),
+                mutable: false,
+                moved: false,
+            },
+        );
+
+        let branch_env = env.clone();
+        assert_eq!(branch_env["resource"].id, original_id);
+
+        let shadow_id = checker.fresh_binding_id();
+        env.insert(
+            "resource".to_string(),
+            VarBinding {
+                id: shadow_id,
+                ty: TypeChecker::simple_type("Matrix"),
+                mutable: false,
+                moved: false,
+            },
+        );
+        assert_ne!(env["resource"].id, branch_env["resource"].id);
+    }
+
+    #[test]
+    fn place_paths_conservatively_overlap_by_root_identity() {
+        let checker = TypeChecker::new();
+        let root = checker.fresh_binding_id();
+        let other_root = checker.fresh_binding_id();
+        let left_field = PlacePath {
+            root,
+            projections: vec![PlaceProjection::Field("left".into())],
+        };
+        let right_field = PlacePath {
+            root,
+            projections: vec![PlaceProjection::Field("right".into())],
+        };
+        let indexed = PlacePath {
+            root,
+            projections: vec![PlaceProjection::Index],
+        };
+        let unrelated = PlacePath {
+            root: other_root,
+            projections: Vec::new(),
+        };
+
+        assert!(left_field.overlaps(&right_field));
+        assert!(left_field.overlaps(&indexed));
+        assert!(!left_field.overlaps(&unrelated));
     }
 }
