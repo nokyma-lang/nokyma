@@ -171,7 +171,7 @@ impl TypeChecker {
         }
         for (argument, expected) in arguments.iter().zip(&resolved_expected) {
             if Self::is_unique_type(expected) {
-                self.consume_expr_if_unique(argument, env, span)?;
+                self.consume_expr_if_unique_typed(argument, expected, env, span)?;
             }
         }
 
@@ -405,7 +405,7 @@ impl TypeChecker {
                 let raw_inner = self.infer_expr(inner, env, fn_return_type, loop_depth, span)?;
                 // '?' consumes a linear Result and transfers its success payload to the caller.
                 if Self::is_unique_type(&raw_inner) {
-                    self.consume_expr_if_unique(inner, env, span)?;
+                    self.consume_expr_if_unique_typed(inner, &raw_inner, env, span)?;
                 }
                 let inner_ty = self.resolve_base_type(&raw_inner);
                 let (enum_name, inner_generics) = match &inner_ty {
@@ -542,7 +542,7 @@ impl TypeChecker {
                         let resolved_exp = Self::substitute_type(expected_ty, &subst);
                         self.expect_type(&resolved_exp, &arg_ty, span)?;
                         if Self::is_unique_type(&resolved_exp) {
-                            self.consume_expr_if_unique(arg_expr, env, span)?;
+                            self.consume_expr_if_unique_typed(arg_expr, &resolved_exp, env, span)?;
                         }
                     }
 
@@ -812,7 +812,7 @@ impl TypeChecker {
                         Self::substitute_type(&expected_field.type_expr, &subst);
                     self.expect_type(&resolved_field_ty, &actual_field_type, span)?;
                     if Self::is_unique_type(&resolved_field_ty) {
-                        self.consume_expr_if_unique(field_expr, env, span)?;
+                        self.consume_expr_if_unique_typed(field_expr, &resolved_field_ty, env, span)?;
                     }
                     seen_fields.insert(field_name.clone(), true);
                 }
