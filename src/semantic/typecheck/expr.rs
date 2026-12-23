@@ -11,7 +11,6 @@ enum ArgumentProvenance {
     None,
 }
 
-
 impl TypeChecker {
     fn is_borrow_type(ty: &TypeExpr) -> bool {
         matches!(
@@ -30,17 +29,9 @@ impl TypeChecker {
                 ReturnProvenance::FromParam(0)
             }
             // Constructors and allocating transforms produce a distinct resource.
-            "pg_begin"
-            | "kv_begin"
-            | "queue_open"
-            | "mongo_connect"
-            | "tcp_connect"
-            | "http_listen"
-            | "matrix_zeros"
-            | "matrix_fill"
-            | "matrix_identity"
-            | "matrix_from_list"
-            | "matrix_matmul"
+            "pg_connect" | "pg_begin" | "kv_open" | "kv_begin" | "queue_open" | "mongo_connect"
+            | "tcp_connect" | "http_listen" | "sftp_connect" | "email_sandbox" | "matrix_zeros"
+            | "matrix_fill" | "matrix_identity" | "matrix_from_list" | "matrix_matmul"
             | "matrix_transpose" => ReturnProvenance::Fresh,
             "matrix_sum" | "matrix_dot" => ReturnProvenance::Value,
             _ => ReturnProvenance::Unknown,
@@ -78,7 +69,8 @@ impl TypeChecker {
                         .return_provenance
                         .get(name)
                         .copied()
-                        .unwrap_or_else(|| Self::known_return_provenance(name)) {
+                        .unwrap_or_else(|| Self::known_return_provenance(name))
+                    {
                         ReturnProvenance::Fresh => ArgumentProvenance::Fresh,
                         ReturnProvenance::Value => ArgumentProvenance::None,
                         ReturnProvenance::FromParam(index) => args
@@ -95,7 +87,12 @@ impl TypeChecker {
                 if let Expr::Call { callee, args } = &**right
                     && let Expr::Variable(name) = &**callee
                 {
-                    match Self::known_return_provenance(name) {
+                    match self
+                        .return_provenance
+                        .get(name)
+                        .copied()
+                        .unwrap_or_else(|| Self::known_return_provenance(name))
+                    {
                         ReturnProvenance::Fresh => ArgumentProvenance::Fresh,
                         ReturnProvenance::Value => ArgumentProvenance::None,
                         ReturnProvenance::FromParam(0) => {
@@ -215,9 +212,7 @@ impl TypeChecker {
         for left in 0..places.len() {
             for right in (left + 1)..places.len() {
                 let overlaps = match (&places[left].0, &places[right].0) {
-                    (ArgumentProvenance::Place(a), ArgumentProvenance::Place(b)) => {
-                        a.overlaps(b)
-                    }
+                    (ArgumentProvenance::Place(a), ArgumentProvenance::Place(b)) => a.overlaps(b),
                     (ArgumentProvenance::Unknown, ArgumentProvenance::Place(_))
                     | (ArgumentProvenance::Place(_), ArgumentProvenance::Unknown)
                     | (ArgumentProvenance::Unknown, ArgumentProvenance::Unknown)
@@ -598,7 +593,10 @@ impl TypeChecker {
                         loop_depth,
                         span,
                     )?;
-                    return Ok(Self::substitute_type(&signature.return_type, &substitutions));
+                    return Ok(Self::substitute_type(
+                        &signature.return_type,
+                        &substitutions,
+                    ));
                 }
 
                 if self.enums.contains_key(type_name) {
@@ -908,7 +906,10 @@ impl TypeChecker {
                             loop_depth,
                             span,
                         )?;
-                        return Ok(Self::substitute_type(&signature.return_type, &substitutions));
+                        return Ok(Self::substitute_type(
+                            &signature.return_type,
+                            &substitutions,
+                        ));
                     }
 
                     if let Some(binding) = env.get(func_name).cloned() {
@@ -1060,7 +1061,10 @@ impl TypeChecker {
                         loop_depth,
                         span,
                     )?;
-                    return Ok(Self::substitute_type(&signature.return_type, &substitutions));
+                    return Ok(Self::substitute_type(
+                        &signature.return_type,
+                        &substitutions,
+                    ));
                 }
 
                 // 2. Llamadas directas `funcion(...)` (polimórficas, stdlib, genéricas o closures)
@@ -1109,7 +1113,10 @@ impl TypeChecker {
                             loop_depth,
                             span,
                         )?;
-                        return Ok(Self::substitute_type(&signature.return_type, &substitutions));
+                        return Ok(Self::substitute_type(
+                            &signature.return_type,
+                            &substitutions,
+                        ));
                     }
 
                     if let Some(binding) = env.get(func_name).cloned() {
