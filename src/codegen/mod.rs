@@ -15,7 +15,10 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use c_emit::emit_c11_program;
-pub use rust_emit::{RustEmitReport, emit_rust_cargo_project, emit_rust_source};
+pub use rust_emit::{
+    RustEmitReport, emit_rust_cargo_project, emit_rust_cargo_project_with_ir, emit_rust_source,
+    emit_rust_source_with_ir,
+};
 
 #[derive(Debug, Clone)]
 pub struct NativeBuildReport {

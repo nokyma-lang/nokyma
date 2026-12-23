@@ -5,10 +5,12 @@
 //! `cargo clippy -- -D warnings`.
 
 use crate::frontend::ast::{
-    BinaryOp, Block, ContractClause, Expr, FieldDecl, FnDecl, ImplDecl, InterfaceDecl, Literal,
-    Param, Pattern, Program, Statement, StructDecl, TaskDecl, TestDecl, TopLevelDecl, TypeDecl,
-    TypeExpr, UnaryOp,
+    BinaryOp, Block, FieldDecl, FnDecl, LinearQualifier, Literal, Param, Program, Statement,
+    StructDecl, TaskDecl, TopLevelDecl, TypeDecl, TypeExpr, UnaryOp,
 };
+use crate::ir::lower::LoweringContext;
+use crate::ir::perceus::PerceusPass;
+use crate::ir::{IrExpr, IrFunction, IrModule, IrParam, IrPattern, IrStmt, IrType};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -322,65 +324,193 @@ pub fn nk_recv<T>(ch: NkChannel<T>) -> T {
 pub fn nk_err_context<T>(r: T, _ctx: String) -> T {
     r
 }
-"#;
 
-struct RustEmitter {
-    out: String,
-    indent: usize,
-    enum_names: HashSet<String>,
-    fn_return_type: Option<String>,
-    /// Tracks whether we are inside a `sync { ... }` scope so `spawn` emits `__nk_scope.spawn(...)`.
-    in_sync_scope: bool,
-    /// Map of function name -> param count for clean call emission.
-    user_fns: HashSet<String>,
-    /// Maps enum name -> (ok_variant, err_variant) for `?` desugaring.
-    result_enums: HashMap<String, (String, String)>,
+/// Non-`Clone` linear resource representation for `unique Tensor` in generated Rust.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NkTensor {
+    pub length: i64,
 }
 
-impl RustEmitter {
-    fn new(program: &Program) -> Self {
+impl NkTensor {
+    pub fn new(length: i64) -> Self {
+        Self { length }
+    }
+
+    pub fn len(&self) -> usize {
+        self.length.max(0) as usize
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.length <= 0
+    }
+}
+"#;
+
+struct RustEmitter<'a> {
+    out: String,
+    indent: usize,
+    ir_module: &'a IrModule,
+    enum_names: HashSet<String>,
+    /// All structs/enums whose definition directly or transitively carries linear (`unique`) data.
+    linear_type_names: HashSet<String>,
+    /// Maps enum variant name -> declaring enum name for unqualified unit patterns (e.g. `Stop` -> `JobMsg`).
+    variant_to_enum: HashMap<String, String>,
+    /// Maps function name -> per-parameter ownership qualifier from `IrModule`.
+    fn_param_modes: HashMap<String, Vec<Option<LinearQualifier>>>,
+    /// Maps function name -> per-parameter scalar flag (`Int`/`Float`/`Bool`).
+    fn_param_scalar: HashMap<String, Vec<bool>>,
+    /// Per-function map of `let` variable name -> optional explicit Rust type from AST.
+    fn_let_types: HashMap<String, HashMap<String, String>>,
+    /// AST signatures for exact static Rust types (generics, channels, fn pointers, return types).
+    ast_fns: HashMap<String, &'a FnDecl>,
+    ast_tasks: HashMap<String, &'a TaskDecl>,
+    /// Current function context.
+    current_borrowed: HashMap<String, (LinearQualifier, bool)>,
+    current_linear_locals: HashSet<String>,
+    current_mutable_locals: HashSet<String>,
+    current_moved_locals: HashSet<String>,
+    current_fn_returns_scalar: bool,
+    in_sync_scope: bool,
+}
+
+impl<'a> RustEmitter<'a> {
+    fn new(program: &'a Program, ir_module: &'a IrModule) -> Self {
         let mut enum_names = HashSet::new();
-        let mut user_fns = HashSet::new();
-        let mut result_enums = HashMap::new();
+        let mut variant_to_enum = HashMap::new();
+        let mut ast_fns = HashMap::new();
+        let mut ast_tasks = HashMap::new();
+        let mut fn_let_types: HashMap<String, HashMap<String, String>> = HashMap::new();
+
+        for (ename, variants) in crate::stdlib::builtin_enums() {
+            for v in variants {
+                variant_to_enum
+                    .entry(v.name)
+                    .or_insert_with(|| ename.to_string());
+            }
+        }
+
+        let mut linear_type_names: HashSet<String> = [
+            "Tensor",
+            "Matrix",
+            "PgTx",
+            "KvTx",
+            "HttpReply",
+            "QueueMsg",
+            "NkTensor",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
 
         for decl in &program.declarations {
             match &decl.node {
                 TopLevelDecl::Type(td) => {
                     enum_names.insert(td.name.clone());
                     if let TypeExpr::Sum(variants) = &td.type_expr {
-                        let mut ok_v = None;
-                        let mut err_v = None;
                         for v in variants {
-                            if v.name == "Ok" || v.name == "JsonOk" {
-                                ok_v = Some(v.name.clone());
-                            } else if v.name == "Err" || v.name == "JsonInvalid" {
-                                err_v = Some(v.name.clone());
-                            }
+                            variant_to_enum.insert(v.name.clone(), td.name.clone());
                         }
-                        if let (Some(o), Some(e)) = (ok_v, err_v) {
-                            result_enums.insert(td.name.clone(), (o, e));
-                        }
+                    }
+                    if type_expr_has_linear_payload(&td.type_expr, &linear_type_names) {
+                        linear_type_names.insert(td.name.clone());
+                    }
+                }
+                TopLevelDecl::Struct(sd) => {
+                    if sd
+                        .fields
+                        .iter()
+                        .any(|f| type_expr_has_linear_payload(&f.type_expr, &linear_type_names))
+                    {
+                        linear_type_names.insert(sd.name.clone());
                     }
                 }
                 TopLevelDecl::Fn(f) => {
-                    user_fns.insert(f.name.clone());
+                    ast_fns.insert(f.name.clone(), f);
                 }
                 TopLevelDecl::Task(t) => {
-                    user_fns.insert(t.name.clone());
+                    ast_tasks.insert(t.name.clone(), t);
+                }
+                TopLevelDecl::Impl(im) => {
+                    for m in &im.methods {
+                        let mangled = crate::semantic::typecheck::interfaces::mangle_method_name(
+                            &im.target_type,
+                            &m.name,
+                        );
+                        ast_fns.insert(mangled, m);
+                    }
                 }
                 _ => {}
             }
         }
 
-        Self {
+        // Fixed-point propagation of linearity across structs/enums.
+        loop {
+            let before = linear_type_names.len();
+            for decl in &program.declarations {
+                match &decl.node {
+                    TopLevelDecl::Type(td) => {
+                        if type_expr_has_linear_payload(&td.type_expr, &linear_type_names) {
+                            linear_type_names.insert(td.name.clone());
+                        }
+                    }
+                    TopLevelDecl::Struct(sd) => {
+                        if sd
+                            .fields
+                            .iter()
+                            .any(|f| type_expr_has_linear_payload(&f.type_expr, &linear_type_names))
+                        {
+                            linear_type_names.insert(sd.name.clone());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if linear_type_names.len() == before {
+                break;
+            }
+        }
+
+        // Collect optional `let` type annotations from AST (per function).
+        let mut emitter = Self {
             out: String::new(),
             indent: 0,
+            ir_module,
             enum_names,
-            fn_return_type: None,
+            linear_type_names,
+            variant_to_enum,
+            fn_param_modes: HashMap::new(),
+            fn_param_scalar: HashMap::new(),
+            fn_let_types: HashMap::new(),
+            ast_fns,
+            ast_tasks,
+            current_borrowed: HashMap::new(),
+            current_linear_locals: HashSet::new(),
+            current_mutable_locals: HashSet::new(),
+            current_moved_locals: HashSet::new(),
+            current_fn_returns_scalar: false,
             in_sync_scope: false,
-            user_fns,
-            result_enums,
+        };
+
+        for (name, f) in &emitter.ast_fns {
+            let mut map = HashMap::new();
+            collect_block_let_types(&f.body, &mut map, &emitter);
+            fn_let_types.insert(name.clone(), map);
         }
+        for (name, t) in &emitter.ast_tasks {
+            let mut map = HashMap::new();
+            collect_block_let_types(&t.body, &mut map, &emitter);
+            fn_let_types.insert(name.clone(), map);
+        }
+        emitter.fn_let_types = fn_let_types;
+
+        for f in &ir_module.functions {
+            let modes = f.params.iter().map(param_mode).collect();
+            let scalars = f.params.iter().map(|p| is_scalar_ir_type(&p.ty)).collect();
+            emitter.fn_param_modes.insert(f.name.clone(), modes);
+            emitter.fn_param_scalar.insert(f.name.clone(), scalars);
+        }
+
+        emitter
     }
 
     fn push_indent(&mut self) {
@@ -396,8 +526,8 @@ impl RustEmitter {
     }
 
     fn emit_program(&mut self, program: &Program) {
-        self.line("// Generated by `nokymac build --emit-rust` (Nokyma Enterprise Escape-Hatch).");
-        self.line("#![allow(dead_code, unused_variables, unused_imports, unused_mut, unused_parens, clippy::clone_on_copy, clippy::needless_return, clippy::cmp_owned)]");
+        self.line("// Generated by `nokymac build --emit-rust` (Nokyma IR + Perceus ownership).");
+        self.line("#![allow(dead_code, unused_variables, unused_imports, unused_mut, unused_parens, clippy::clone_on_copy, clippy::double_parens, clippy::needless_return, clippy::cmp_owned, clippy::let_and_return, clippy::needless_borrow)]");
         self.line("");
         self.line("mod nokyma_rt;");
         self.line("use nokyma_rt::*;");
@@ -406,33 +536,33 @@ impl RustEmitter {
 
         self.emit_required_builtin_types();
 
-        let mut has_main = false;
-        let mut main_returns_unit = true;
-
         for decl in &program.declarations {
             match &decl.node {
-                TopLevelDecl::Import(_) => {}
                 TopLevelDecl::Struct(s) => self.emit_struct(s),
                 TopLevelDecl::Type(t) => self.emit_type(t),
-                TopLevelDecl::Interface(i) => self.emit_interface(i),
-                TopLevelDecl::Impl(im) => self.emit_impl(im),
-                TopLevelDecl::Fn(f) => {
-                    if f.name == "main" {
-                        has_main = true;
-                        main_returns_unit = match &f.return_type {
-                            None => true,
-                            Some(TypeExpr::Simple { name, .. }) => name == "Unit",
-                            _ => false,
-                        };
-                    }
-                    self.emit_fn(f, false);
-                }
-                TopLevelDecl::Task(t) => self.emit_task(t),
-                TopLevelDecl::Test(t) => self.emit_test(t),
+                _ => {}
             }
         }
 
-        if has_main {
+        let mut has_main = false;
+        let mut main_has_params = false;
+        let mut main_returns_unit = true;
+
+        // Collect all user/impl functions from the shared Perceus-annotated IR module.
+        // Skip synthetic `__nokyma_test_*` and untyped lifted `__lambda_*` helpers.
+        for ir_fn in &self.ir_module.functions {
+            if ir_fn.name.starts_with("__nokyma_test_") || ir_fn.name.starts_with("__lambda_") {
+                continue;
+            }
+            if ir_fn.name == "main" {
+                has_main = true;
+                main_has_params = !ir_fn.params.is_empty();
+                main_returns_unit = matches!(ir_fn.return_type, IrType::Unit);
+            }
+            self.emit_ir_function(ir_fn);
+        }
+
+        if has_main && !main_has_params {
             self.line("fn main() {");
             self.indent += 1;
             if main_returns_unit {
@@ -449,7 +579,11 @@ impl RustEmitter {
 
     fn emit_type_expr(&self, ty: &TypeExpr) -> String {
         match ty {
-            TypeExpr::Simple { name, generics, .. } => {
+            TypeExpr::Simple {
+                qualifier,
+                name,
+                generics,
+            } => {
                 let mapped = match name.as_str() {
                     "Int" => "i64".to_string(),
                     "Float" => "f64".to_string(),
@@ -457,12 +591,13 @@ impl RustEmitter {
                     "String" => "String".to_string(),
                     "Unit" => "()".to_string(),
                     "Money" => "NkMoney".to_string(),
+                    "Tensor" => "NkTensor".to_string(),
                     "List" => {
                         let inner = generics
                             .first()
                             .map(|g| self.emit_type_expr(g))
                             .unwrap_or_else(|| "i64".into());
-                        return format!("Vec<{inner}>");
+                        return wrap_borrow(format!("Vec<{inner}>"), qualifier.as_ref());
                     }
                     "Map" => {
                         let k = generics
@@ -473,16 +608,17 @@ impl RustEmitter {
                             .get(1)
                             .map(|g| self.emit_type_expr(g))
                             .unwrap_or_else(|| "String".into());
-                        return format!("BTreeMap<{k}, {v}>");
+                        return wrap_borrow(format!("BTreeMap<{k}, {v}>"), qualifier.as_ref());
                     }
                     other => other.to_string(),
                 };
-                if generics.is_empty() {
+                let full = if generics.is_empty() {
                     mapped
                 } else {
                     let gs: Vec<String> = generics.iter().map(|g| self.emit_type_expr(g)).collect();
                     format!("{mapped}<{}>", gs.join(", "))
-                }
+                };
+                wrap_borrow(full, qualifier.as_ref())
             }
             TypeExpr::Channel(inner) => format!("NkChannel<{}>", self.emit_type_expr(inner)),
             TypeExpr::Fn { params, ret } => {
@@ -493,8 +629,31 @@ impl RustEmitter {
         }
     }
 
+    fn emit_ir_type(&self, ty: &IrType) -> String {
+        match ty {
+            IrType::Unit => "()".into(),
+            IrType::Unique(inner) => self.emit_ir_type(inner),
+            IrType::Borrow(inner) => format!("&{}", self.emit_ir_type(inner)),
+            IrType::BorrowMut(inner) => format!("&mut {}", self.emit_ir_type(inner)),
+            IrType::Named(name) => match name.as_str() {
+                "Int" => "i64".into(),
+                "Float" => "f64".into(),
+                "Bool" => "bool".into(),
+                "String" => "String".into(),
+                "Money" => "NkMoney".into(),
+                "Tensor" => "NkTensor".into(),
+                other => other.to_string(),
+            },
+        }
+    }
+
     fn emit_struct(&mut self, s: &StructDecl) {
-        self.line("#[derive(Debug, Clone, PartialEq)]");
+        let is_linear = self.linear_type_names.contains(&s.name);
+        if is_linear {
+            self.line("#[derive(Debug, PartialEq)]");
+        } else {
+            self.line("#[derive(Debug, Clone, PartialEq)]");
+        }
         let gens = if s.generics.is_empty() {
             String::new()
         } else {
@@ -517,8 +676,9 @@ impl RustEmitter {
         self.line("");
     }
 
-    /// Emit predeclared ADTs that must be available to generated Rust programs.
-    /// User declarations shadow builtins, matching the semantic environment.
+    /// Emit predeclared ADTs that must be available in `main.rs`.
+    /// `ErrorKind` and `DriverError` live solely in `nokyma_rt` (re-exported via `use nokyma_rt::*;`)
+    /// so user declarations still shadow them cleanly without duplicate definitions.
     fn emit_required_builtin_types(&mut self) {
         let generic_params: HashMap<String, Vec<String>> = crate::stdlib::builtin_enum_generics()
             .into_iter()
@@ -528,12 +688,7 @@ impl RustEmitter {
         for (name, variants) in crate::stdlib::builtin_enums() {
             if !matches!(
                 name,
-                "Result"
-                    | "Option"
-                    | "ErrorKind"
-                    | "DriverError"
-                    | "ChannelSendOutcome"
-                    | "ChannelRecvOutcome"
+                "Result" | "Option" | "ChannelSendOutcome" | "ChannelRecvOutcome"
             ) || self.enum_names.contains(name)
             {
                 continue;
@@ -567,8 +722,18 @@ impl RustEmitter {
     fn emit_type(&mut self, td: &TypeDecl) {
         match &td.type_expr {
             TypeExpr::Sum(variants) => {
-                self.line("#[derive(Debug, Clone, PartialEq)]");
-                self.line(&format!("pub enum {} {{", td.name));
+                let is_linear = self.linear_type_names.contains(&td.name);
+                if is_linear {
+                    self.line("#[derive(Debug, PartialEq)]");
+                } else {
+                    self.line("#[derive(Debug, Clone, PartialEq)]");
+                }
+                let gens = if td.generics.is_empty() {
+                    String::new()
+                } else {
+                    format!("<{}>", td.generics.join(", "))
+                };
+                self.line(&format!("pub enum {}{} {{", td.name, gens));
                 self.indent += 1;
                 for v in variants {
                     if v.parameters.is_empty() {
@@ -597,238 +762,388 @@ impl RustEmitter {
         }
     }
 
-    fn emit_interface(&mut self, iface: &InterfaceDecl) {
-        self.line(&format!("pub trait {} {{", iface.name));
-        self.indent += 1;
-        for m in &iface.methods {
-            let params: Vec<String> = m
-                .params
-                .iter()
-                .map(|p| format!("{}: {}", p.name, self.emit_type_expr(&p.type_expr)))
-                .collect();
-            let ret = m
-                .return_type
-                .as_ref()
-                .map(|r| format!(" -> {}", self.emit_type_expr(r)))
-                .unwrap_or_default();
-            self.line(&format!("fn {}({}){};", m.name, params.join(", "), ret));
-        }
-        self.indent -= 1;
-        self.line("}");
-        self.line("");
-    }
-
-    fn emit_impl(&mut self, im: &ImplDecl) {
-        if let Some(iface) = &im.interface_name {
-            self.line(&format!("impl {} for {} {{", iface, im.target_type));
-        } else {
-            self.line(&format!("impl {} {{", im.target_type));
-        }
-        self.indent += 1;
-        for m in &im.methods {
-            self.emit_fn(m, true);
-        }
-        self.indent -= 1;
-        self.line("}");
-        self.line("");
-    }
-
-    fn emit_fn(&mut self, f: &FnDecl, in_impl: bool) {
-        let rust_name = if !in_impl && f.name == "main" {
+    fn emit_ir_function(&mut self, ir_fn: &IrFunction) {
+        let rust_name = if ir_fn.name == "main" {
             "nokyma_main".to_string()
         } else {
-            f.name.clone()
+            ir_fn.name.clone()
         };
-        let gens = if f.generics.is_empty() {
-            String::new()
+
+        let (gens, params_str, ret_str) = if let Some(ast_fn) = self.ast_fns.get(&ir_fn.name) {
+            let g = if ast_fn.generics.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", ast_fn.generics.join(", "))
+            };
+            let ps: Vec<String> = ast_fn
+                .params
+                .iter()
+                .map(|p| self.emit_ast_param(p))
+                .collect();
+            let r = ast_fn
+                .return_type
+                .as_ref()
+                .map(|rt| self.emit_type_expr(rt))
+                .unwrap_or_else(|| "()".into());
+            (g, ps.join(", "), r)
+        } else if let Some(ast_task) = self.ast_tasks.get(&ir_fn.name) {
+            let ps: Vec<String> = ast_task
+                .params
+                .iter()
+                .map(|p| self.emit_ast_param(p))
+                .collect();
+            (String::new(), ps.join(", "), "()".into())
         } else {
-            format!("<{}: Clone>", f.generics.join(": Clone, "))
+            let ps: Vec<String> = ir_fn
+                .params
+                .iter()
+                .map(|p| format!("{}: {}", p.name, self.emit_ir_type(&p.ty)))
+                .collect();
+            (
+                String::new(),
+                ps.join(", "),
+                self.emit_ir_type(&ir_fn.return_type),
+            )
         };
-        let params: Vec<String> = f.params.iter().map(|p| self.emit_param(p)).collect();
-        let ret_str = f
-            .return_type
-            .as_ref()
-            .map(|r| self.emit_type_expr(r))
-            .unwrap_or_else(|| "()".into());
-        let vis = if in_impl { "" } else { "pub " };
+
         let sig_ret = if ret_str == "()" {
             String::new()
         } else {
             format!(" -> {ret_str}")
         };
-        self.line(&format!(
-            "{}fn {}{}({}){} {{",
-            vis,
-            rust_name,
-            gens,
-            params.join(", "),
-            sig_ret
-        ));
-        let prev_ret = self.fn_return_type.replace(ret_str);
-        self.indent += 1;
-        for c in &f.contracts {
-            if let ContractClause::Requires(expr) = c {
-                let cond = self.emit_expr(expr);
-                self.line(&format!("assert!({cond}, \"contract requires failed\");"));
+
+        // Reset per-function ownership/borrow/mutability state from Perceus IR.
+        self.current_borrowed.clear();
+        self.current_linear_locals.clear();
+        self.current_mutable_locals.clear();
+        self.current_moved_locals.clear();
+        self.current_fn_returns_scalar = matches!(ret_str.as_str(), "i64" | "f64" | "bool");
+
+        for p in &ir_fn.params {
+            if let Some(mode @ (LinearQualifier::Borrow | LinearQualifier::MutableBorrow)) =
+                param_mode(p)
+            {
+                self.current_borrowed
+                    .insert(p.name.clone(), (mode, is_scalar_ir_type(&p.ty)));
+            }
+            if is_linear_ir_type(&p.ty, &self.linear_type_names)
+                || matches!(p.qualifier, Some(LinearQualifier::Unique))
+            {
+                self.current_linear_locals.insert(p.name.clone());
             }
         }
-        self.emit_block_stmts(&f.body);
-        self.indent -= 1;
-        self.fn_return_type = prev_ret;
-        self.line("}");
-        self.line("");
-    }
+        if let Some(let_map) = self.fn_let_types.get(&ir_fn.name) {
+            for (var, ty_str) in let_map {
+                if self.is_linear_rust_type(ty_str) {
+                    self.current_linear_locals.insert(var.clone());
+                }
+            }
+        }
+        self.scan_mut_and_linear_stmts(&ir_fn.body);
 
-    fn emit_task(&mut self, t: &TaskDecl) {
-        let params: Vec<String> = t.params.iter().map(|p| self.emit_param(p)).collect();
-        self.line(&format!("pub fn {}({}) {{", t.name, params.join(", ")));
-        let prev_ret = self.fn_return_type.replace("()".into());
+        self.line(&format!(
+            "pub fn {}{}({}){} {{",
+            rust_name, gens, params_str, sig_ret
+        ));
         self.indent += 1;
-        self.emit_block_stmts(&t.body);
+        let let_types = self.fn_let_types.get(&ir_fn.name).cloned().unwrap_or_default();
+        self.emit_ir_stmts(&ir_fn.body, &let_types, false);
         self.indent -= 1;
-        self.fn_return_type = prev_ret;
         self.line("}");
         self.line("");
     }
 
-    fn emit_test(&mut self, t: &TestDecl) {
-        let safe_name: String = t
-            .name
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-            .collect();
-        self.line("#[cfg(test)]");
-        self.line("#[test]");
-        self.line(&format!("fn test_{safe_name}() {{"));
-        let prev_ret = self.fn_return_type.replace("()".into());
-        self.indent += 1;
-        self.emit_block_stmts(&t.body);
-        self.indent -= 1;
-        self.fn_return_type = prev_ret;
-        self.line("}");
-        self.line("");
-    }
-
-    fn emit_param(&self, p: &Param) -> String {
-        if p.name == "self" {
-            "&self".to_string()
+    fn emit_ast_param(&self, p: &Param) -> String {
+        let base_ty = self.emit_type_expr(&p.type_expr);
+        let already_ref = base_ty.starts_with('&');
+        let final_ty = if already_ref {
+            base_ty
         } else {
-            format!("{}: {}", p.name, self.emit_type_expr(&p.type_expr))
+            wrap_borrow(base_ty, p.qualifier.as_ref())
+        };
+        format!("{}: {}", p.name, final_ty)
+    }
+
+    fn is_linear_rust_type(&self, ty_str: &str) -> bool {
+        if ty_str.starts_with('&') {
+            return false;
+        }
+        self.linear_type_names.iter().any(|name| {
+            ty_str == name
+                || ty_str.contains(&format!("<{name}"))
+                || ty_str.contains(&format!(", {name}"))
+        })
+    }
+
+    fn scan_mut_and_linear_stmts(&mut self, stmts: &[IrStmt]) {
+        for stmt in stmts {
+            match stmt {
+                IrStmt::Let { name, value } => {
+                    if self.expr_produces_linear(value) {
+                        self.current_linear_locals.insert(name.clone());
+                    }
+                    self.scan_mut_and_linear_expr(value);
+                }
+                IrStmt::Assign { target, value } | IrStmt::ListPush { target, value } => {
+                    self.current_mutable_locals.insert(target.clone());
+                    self.scan_mut_and_linear_expr(value);
+                }
+                IrStmt::While { condition, body } => {
+                    self.scan_mut_and_linear_expr(condition);
+                    self.scan_mut_and_linear_stmts(body);
+                }
+                IrStmt::Assert { condition, .. }
+                | IrStmt::Expr(condition)
+                | IrStmt::Spawn(condition) => {
+                    self.scan_mut_and_linear_expr(condition);
+                }
+                IrStmt::Return(Some(e)) => self.scan_mut_and_linear_expr(e),
+                IrStmt::Sync(body) => self.scan_mut_and_linear_stmts(body),
+                IrStmt::Break | IrStmt::Continue | IrStmt::Return(None) | IrStmt::Dup(_) | IrStmt::Drop(_) => {}
+            }
         }
     }
 
-    fn emit_block_stmts(&mut self, block: &Block) {
-        for stmt in &block.statements {
-            self.emit_stmt(&stmt.node);
-        }
-    }
-
-    fn emit_stmt(&mut self, stmt: &Statement) {
-        match stmt {
-            Statement::Let {
-                name,
-                mutable,
-                type_expr,
-                value,
+    fn scan_mut_and_linear_expr(&mut self, expr: &IrExpr) {
+        match expr {
+            IrExpr::Call { callee, args } => {
+                if let IrExpr::Var(fn_name) | IrExpr::Move(fn_name) = callee.as_ref()
+                    && let Some(modes) = self.fn_param_modes.get(fn_name).cloned()
+                {
+                    for (arg, mode) in args.iter().zip(modes.iter()) {
+                        if matches!(mode, Some(LinearQualifier::MutableBorrow))
+                            && let IrExpr::Var(v) | IrExpr::Move(v) = arg
+                        {
+                            self.current_mutable_locals.insert(v.clone());
+                        }
+                    }
+                }
+                self.scan_mut_and_linear_expr(callee);
+                for a in args {
+                    self.scan_mut_and_linear_expr(a);
+                }
+            }
+            IrExpr::FieldAccess { base, .. } | IrExpr::Unary { operand: base, .. } => {
+                self.scan_mut_and_linear_expr(base);
+            }
+            IrExpr::Binary { left, right, .. } | IrExpr::Index { base: left, index: right } => {
+                self.scan_mut_and_linear_expr(left);
+                self.scan_mut_and_linear_expr(right);
+            }
+            IrExpr::If {
+                condition,
+                then_branch,
+                else_branch,
             } => {
-                let mut_kw = if *mutable { "mut " } else { "" };
-                let ty_ann = type_expr
-                    .as_ref()
-                    .map(|t| format!(": {}", self.emit_type_expr(t)))
+                self.scan_mut_and_linear_expr(condition);
+                self.scan_mut_and_linear_stmts(then_branch);
+                if let Some(eb) = else_branch {
+                    self.scan_mut_and_linear_stmts(eb);
+                }
+            }
+            IrExpr::Match { target, arms } => {
+                self.scan_mut_and_linear_expr(target);
+                for arm in arms {
+                    self.scan_mut_and_linear_stmts(&arm.body);
+                }
+            }
+            IrExpr::Block(body) => self.scan_mut_and_linear_stmts(body),
+            IrExpr::StructInit { fields, .. } => {
+                for (_, v) in fields {
+                    self.scan_mut_and_linear_expr(v);
+                }
+            }
+            IrExpr::ListLiteral(items) | IrExpr::EnumInit { args: items, .. } => {
+                for item in items {
+                    self.scan_mut_and_linear_expr(item);
+                }
+            }
+            IrExpr::Literal(_) | IrExpr::Var(_) | IrExpr::Move(_) | IrExpr::Closure { .. } => {}
+        }
+    }
+
+    fn expr_produces_linear(&self, expr: &IrExpr) -> bool {
+        match expr {
+            IrExpr::Move(v) | IrExpr::Var(v) => self.current_linear_locals.contains(v),
+            IrExpr::EnumInit {
+                enum_name, args, ..
+            } => {
+                self.linear_type_names.contains(enum_name)
+                    || args.iter().any(|a| self.expr_produces_linear(a))
+            }
+            IrExpr::StructInit { name, fields } => {
+                self.linear_type_names.contains(name)
+                    || fields.iter().any(|(_, v)| self.expr_produces_linear(v))
+            }
+            _ => false,
+        }
+    }
+
+    fn emit_ir_stmts(
+        &mut self,
+        stmts: &[IrStmt],
+        let_types: &HashMap<String, String>,
+        is_expr_block: bool,
+    ) {
+        let len = stmts.len();
+        for (i, stmt) in stmts.iter().enumerate() {
+            let is_last = i + 1 == len;
+            if is_expr_block && is_last && let IrStmt::Expr(e) = stmt {
+                let s = self.emit_ir_expr(e, false);
+                self.line(&s);
+                continue;
+            }
+            self.emit_ir_stmt(stmt, let_types);
+        }
+    }
+
+    fn emit_ir_stmt(&mut self, stmt: &IrStmt, let_types: &HashMap<String, String>) {
+        match stmt {
+            IrStmt::Let { name, value } => {
+                let mut_kw = if self.current_mutable_locals.contains(name) {
+                    "mut "
+                } else {
+                    ""
+                };
+                let ty_ann = let_types
+                    .get(name)
+                    .map(|t| format!(": {t}"))
                     .unwrap_or_default();
-                let val = self.emit_expr(value);
+                let val = self.emit_ir_expr(value, false);
                 self.line(&format!("let {mut_kw}{name}{ty_ann} = {val};"));
             }
-            Statement::Assignment { target, value } => {
-                let val = self.emit_expr(value);
+            IrStmt::Assert { condition, message } => {
+                let cond = self.emit_ir_expr(condition, true);
+                self.line(&format!("assert!({cond}, {:?});", message));
+            }
+            IrStmt::Assign { target, value } => {
+                let val = self.emit_ir_expr(value, false);
                 self.line(&format!("{target} = {val};"));
             }
-            Statement::While { condition, body } => {
-                let cond = self.emit_expr(condition);
+            IrStmt::ListPush { target, value } => {
+                let val = self.emit_ir_expr(value, false);
+                self.line(&format!("{target}.push({val});"));
+            }
+            IrStmt::While { condition, body } => {
+                let cond = self.emit_ir_expr(condition, true);
                 self.line(&format!("while {cond} {{"));
                 self.indent += 1;
-                self.emit_block_stmts(body);
+                self.emit_ir_stmts(body, let_types, false);
                 self.indent -= 1;
                 self.line("}");
             }
-            Statement::Break => self.line("break;"),
-            Statement::Continue => self.line("continue;"),
-            Statement::Return(Some(e)) => {
-                let v = self.emit_expr(e);
+            IrStmt::Break => self.line("break;"),
+            IrStmt::Continue => self.line("continue;"),
+            IrStmt::Dup(_) => {
+                // Handled at `IrExpr::Var` use site (matching `c_emit.rs`).
+            }
+            IrStmt::Drop(var) => {
+                // Only emit explicit `drop(var);` for owned non-borrowed linear values
+                // not already moved on this path; Rust handles non-linear/Copy drops natively.
+                if self.current_linear_locals.contains(var)
+                    && !self.current_borrowed.contains_key(var)
+                    && !self.current_moved_locals.contains(var)
+                {
+                    self.current_moved_locals.insert(var.clone());
+                    self.line(&format!("drop({var});"));
+                }
+            }
+            IrStmt::Return(Some(e)) => {
+                let v = self.emit_ir_expr(e, self.current_fn_returns_scalar);
                 self.line(&format!("return {v};"));
             }
-            Statement::Return(None) => self.line("return;"),
-            Statement::Sync(body) => {
+            IrStmt::Return(None) => self.line("return;"),
+            IrStmt::Sync(body) => {
                 self.line("std::thread::scope(|__nk_scope| {");
                 let prev = self.in_sync_scope;
                 self.in_sync_scope = true;
                 self.indent += 1;
-                self.emit_block_stmts(body);
+                self.emit_ir_stmts(body, let_types, false);
                 self.indent -= 1;
                 self.in_sync_scope = prev;
                 self.line("});");
             }
-            Statement::Spawn(expr) => {
-                if let Expr::Call { callee, args } = expr {
-                    let fn_name = self.emit_expr_no_clone(callee);
-                    let mut clone_stmts = Vec::new();
+            IrStmt::Spawn(expr) => {
+                if let IrExpr::Call { callee, args } = expr {
+                    let fn_name = self.emit_ir_expr_bare(callee);
+                    let mut bindings = Vec::new();
                     let mut arg_names = Vec::new();
                     for (idx, a) in args.iter().enumerate() {
                         let tmp = format!("__sp_arg_{idx}");
-                        let emitted = self.emit_expr_no_clone(a);
-                        clone_stmts.push(format!("let {tmp} = ({emitted}).clone();"));
+                        let val = match a {
+                            IrExpr::Move(v) => {
+                                if self.current_linear_locals.contains(v) {
+                                    self.current_moved_locals.insert(v.clone());
+                                }
+                                v.clone()
+                            }
+                            other => self.emit_ir_expr(other, false),
+                        };
+                        bindings.push(format!("let {tmp} = {val};"));
                         arg_names.push(tmp);
                     }
+                    self.line("{");
+                    self.indent += 1;
+                    for b in bindings {
+                        self.line(&b);
+                    }
                     if self.in_sync_scope {
-                        self.line("{");
-                        self.indent += 1;
-                        for cs in clone_stmts {
-                            self.line(&cs);
-                        }
                         self.line(&format!(
                             "__nk_scope.spawn(move || {{ {}({}); }});",
                             fn_name,
                             arg_names.join(", ")
                         ));
-                        self.indent -= 1;
-                        self.line("}");
                     } else {
                         self.line(&format!(
                             "std::thread::spawn(move || {{ {}({}); }});",
                             fn_name,
-                            args.iter()
-                                .map(|a| self.emit_expr(a))
-                                .collect::<Vec<_>>()
-                                .join(", ")
+                            arg_names.join(", ")
                         ));
                     }
+                    self.indent -= 1;
+                    self.line("}");
                 } else {
-                    let e = self.emit_expr(expr);
+                    let e = self.emit_ir_expr(expr, false);
                     self.line(&format!("std::thread::spawn(move || {{ let _ = {e}; }});"));
                 }
             }
-            Statement::Expr(Expr::Match { target, arms }) => {
-                let t = self.emit_expr(target);
+            IrStmt::Expr(IrExpr::Match { target, arms }) => {
+                let saved_moved = self.current_moved_locals.clone();
+                let t = self.emit_ir_expr(target, true);
                 self.line(&format!("match {t} {{"));
                 self.indent += 1;
                 for arm in arms {
-                    let pat = self.emit_pattern(&arm.pattern);
-                    let body = self.emit_expr(&arm.body);
-                    self.line(&format!("{pat} => {{ {body}; }}"));
+                    self.current_moved_locals = saved_moved.clone();
+                    let pat = self.emit_ir_pattern(&arm.pattern);
+                    let arm_body = self.capture_block(&arm.body, false);
+                    self.line(&format!("{pat} => {{"));
+                    self.out.push_str(&arm_body);
+                    self.line("},");
                 }
+                self.current_moved_locals = saved_moved;
                 self.indent -= 1;
                 self.line("}");
             }
-            Statement::Expr(e) => {
-                let s = self.emit_expr(e);
+            IrStmt::Expr(IrExpr::Var(v) | IrExpr::Move(v)) => {
+                self.line(&format!("let _ = {v};"));
+            }
+            IrStmt::Expr(e) => {
+                let s = self.emit_ir_expr(e, false);
                 self.line(&format!("{s};"));
             }
         }
     }
 
-    fn emit_expr(&self, expr: &Expr) -> String {
+    fn emit_ir_expr_bare(&mut self, expr: &IrExpr) -> String {
         match expr {
-            Expr::Literal(lit) => match lit {
+            IrExpr::Var(v) | IrExpr::Move(v) => v.clone(),
+            other => self.emit_ir_expr(other, false),
+        }
+    }
+
+    fn emit_ir_expr(&mut self, expr: &IrExpr, deref_scalar: bool) -> String {
+        match expr {
+            IrExpr::Literal(lit) => match lit {
                 Literal::Int(n) => format!("{n}_i64"),
                 Literal::Float(f) => {
                     let s = format!("{f}");
@@ -841,60 +1156,84 @@ impl RustEmitter {
                 Literal::String(s) => format!("{:?}.to_string()", s),
                 Literal::Bool(b) => b.to_string(),
             },
-            Expr::Variable(v) => format!("{v}.clone()"),
-            Expr::FieldAccess { base, field } => {
-                let b = self.emit_expr_no_clone(base);
+            IrExpr::Move(v) => {
+                if self.current_linear_locals.contains(v) {
+                    self.current_moved_locals.insert(v.clone());
+                }
+                if deref_scalar
+                    && self
+                        .current_borrowed
+                        .get(v)
+                        .is_some_and(|(_, is_sc)| *is_sc)
+                {
+                    format!("(*{v})")
+                } else {
+                    v.clone()
+                }
+            }
+            IrExpr::Var(v) => {
+                if let Some((_, is_scalar)) = self.current_borrowed.get(v) {
+                    if deref_scalar && *is_scalar {
+                        format!("(*{v})")
+                    } else {
+                        v.clone()
+                    }
+                } else if self.current_linear_locals.contains(v) {
+                    // Never clone linear (`unique`) values.
+                    self.current_moved_locals.insert(v.clone());
+                    v.clone()
+                } else {
+                    format!("{v}.clone()")
+                }
+            }
+            IrExpr::FieldAccess { base, field } => {
+                let b = self.emit_ir_expr_bare(base);
                 if field == "length" {
-                    format!("({b}.len() as i64)")
+                    match base.as_ref() {
+                        IrExpr::Var(v) | IrExpr::Move(v)
+                            if self.current_linear_locals.contains(v) =>
+                        {
+                            format!("{b}.length")
+                        }
+                        _ => format!("({b}.len() as i64)"),
+                    }
                 } else {
                     format!("{b}.{field}.clone()")
                 }
             }
-            Expr::ListLiteral(items) => {
-                let xs: Vec<String> = items.iter().map(|e| self.emit_expr(e)).collect();
+            IrExpr::ListLiteral(items) => {
+                let xs: Vec<String> = items.iter().map(|e| self.emit_ir_expr(e, false)).collect();
                 format!("vec![{}]", xs.join(", "))
             }
-            Expr::Index { base, index } => {
-                let b = self.emit_expr_no_clone(base);
-                let i = self.emit_expr(index);
+            IrExpr::Index { base, index } => {
+                let b = self.emit_ir_expr_bare(base);
+                let i = self.emit_ir_expr(index, true);
                 format!("{b}[({i}) as usize].clone()")
             }
-            Expr::StructInit { name, fields } => {
+            IrExpr::StructInit { name, fields } => {
                 let fs: Vec<String> = fields
                     .iter()
-                    .map(|(k, v)| format!("{k}: {}", self.emit_expr(v)))
+                    .map(|(k, v)| format!("{k}: {}", self.emit_ir_expr(v, false)))
                     .collect();
                 format!("{name} {{ {} }}", fs.join(", "))
             }
-            Expr::Path {
-                type_name,
-                member,
+            IrExpr::EnumInit {
+                enum_name,
+                variant,
                 args,
             } => {
-                if let Some(arg_list) = args {
-                    let xs: Vec<String> = arg_list.iter().map(|a| self.emit_expr(a)).collect();
-                    format!("{type_name}::{member}({})", xs.join(", "))
+                if args.is_empty() {
+                    format!("{enum_name}::{variant}")
                 } else {
-                    format!("{type_name}::{member}")
+                    let xs: Vec<String> =
+                        args.iter().map(|a| self.emit_ir_expr(a, false)).collect();
+                    format!("{enum_name}::{variant}({})", xs.join(", "))
                 }
             }
-            Expr::Pipeline { left, right } => match right.as_ref() {
-                Expr::Call { callee, args } => {
-                    let mut all_args = Vec::with_capacity(args.len() + 1);
-                    all_args.push(left.as_ref().clone());
-                    all_args.extend(args.iter().cloned());
-                    self.emit_call(callee, &all_args)
-                }
-                Expr::Variable(fn_name) => {
-                    let callee = Expr::Variable(fn_name.clone());
-                    self.emit_call(&callee, &[left.as_ref().clone()])
-                }
-                _ => self.emit_expr(right),
-            },
-            Expr::Call { callee, args } => self.emit_call(callee, args),
-            Expr::Binary { op, left, right } => {
-                let l = self.emit_expr(left);
-                let r = self.emit_expr(right);
+            IrExpr::Call { callee, args } => self.emit_ir_call(callee, args),
+            IrExpr::Binary { op, left, right } => {
+                let l = self.emit_ir_expr(left, true);
+                let r = self.emit_ir_expr(right, true);
                 match op {
                     BinaryOp::Add => format!("nk_add({l}, {r})"),
                     BinaryOp::Sub => format!("({l} - {r})"),
@@ -911,154 +1250,137 @@ impl RustEmitter {
                     BinaryOp::Or => format!("({l} || {r})"),
                 }
             }
-            Expr::Unary { op, operand } => {
-                let o = self.emit_expr(operand);
+            IrExpr::Unary { op, operand } => {
+                let o = self.emit_ir_expr(operand, true);
                 match op {
                     UnaryOp::Not => format!("(!{o})"),
                     UnaryOp::Neg => format!("(-{o})"),
                 }
             }
-            Expr::If {
+            IrExpr::If {
                 condition,
                 then_branch,
                 else_branch,
             } => {
-                let cond = self.emit_expr(condition);
-                let mut sub = RustEmitter {
-                    out: String::new(),
-                    indent: self.indent + 1,
-                    enum_names: self.enum_names.clone(),
-                    fn_return_type: self.fn_return_type.clone(),
-                    in_sync_scope: self.in_sync_scope,
-                    user_fns: self.user_fns.clone(),
-                    result_enums: self.result_enums.clone(),
-                };
-                sub.emit_block_expr_body(then_branch);
-                let then_body = sub.out;
+                let cond = self.emit_ir_expr(condition, true);
+                let then_body = self.capture_block(then_branch, true);
                 if let Some(eb) = else_branch {
-                    let mut sub_else = RustEmitter {
-                        out: String::new(),
-                        indent: self.indent + 1,
-                        enum_names: self.enum_names.clone(),
-                        fn_return_type: self.fn_return_type.clone(),
-                        in_sync_scope: self.in_sync_scope,
-                        user_fns: self.user_fns.clone(),
-                        result_enums: self.result_enums.clone(),
-                    };
-                    sub_else.emit_block_expr_body(eb);
-                    format!("if {cond} {{\n{then_body}}} else {{\n{}}}", sub_else.out)
+                    let else_body = self.capture_block(eb, true);
+                    if else_body.trim().is_empty() {
+                        format!("if {cond} {{\n{then_body}}}")
+                    } else {
+                        format!("if {cond} {{\n{then_body}}} else {{\n{else_body}}}")
+                    }
                 } else {
                     format!("if {cond} {{\n{then_body}}}")
                 }
             }
-            Expr::Match { target, arms } => {
-                let t = self.emit_expr(target);
+            IrExpr::Match { target, arms } => {
+                let saved_moved = self.current_moved_locals.clone();
+                let t = self.emit_ir_expr(target, true);
                 let mut s = format!("match {t} {{\n");
                 for arm in arms {
-                    let pat = self.emit_pattern(&arm.pattern);
-                    let body = self.emit_expr(&arm.body);
-                    s.push_str(&format!("        {pat} => {body},\n"));
+                    self.current_moved_locals = saved_moved.clone();
+                    let pat = self.emit_ir_pattern(&arm.pattern);
+                    let arm_body = self.capture_block(&arm.body, true);
+                    s.push_str(&format!("        {pat} => {{\n{arm_body}        }},\n"));
                 }
+                self.current_moved_locals = saved_moved;
                 s.push_str("    }");
                 s
             }
-            Expr::Block(b) => {
-                let mut sub = RustEmitter {
-                    out: String::new(),
-                    indent: self.indent + 1,
-                    enum_names: self.enum_names.clone(),
-                    fn_return_type: self.fn_return_type.clone(),
-                    in_sync_scope: self.in_sync_scope,
-                    user_fns: self.user_fns.clone(),
-                    result_enums: self.result_enums.clone(),
-                };
-                sub.emit_block_expr_body(b);
-                format!("{{\n{}}}", sub.out)
+            IrExpr::Block(body) => {
+                let rendered = self.capture_block(body, true);
+                format!("{{\n{rendered}}}")
             }
-            Expr::Try(inner) => {
-                let e = self.emit_expr(inner);
-                let ret_enum = self
-                    .fn_return_type
-                    .clone()
-                    .unwrap_or_else(|| "StdResult".into());
-                let (ok_v, err_v) = self
-                    .result_enums
-                    .get(&ret_enum)
-                    .cloned()
-                    .unwrap_or_else(|| ("Ok".into(), "Err".into()));
-                format!(
-                    "match {e} {{ {ret_enum}::{ok_v}(__v) => __v, {ret_enum}::{err_v}(__e) => return {ret_enum}::{err_v}(__e) }}"
-                )
-            }
-            Expr::Lambda { params, body } => {
-                let ps: Vec<String> = params
-                    .iter()
-                    .map(|p| format!("{}: {}", p.name, self.emit_type_expr(&p.type_expr)))
-                    .collect();
-                format!("|{}| {}", ps.join(", "), self.emit_expr(body))
-            }
+            IrExpr::Closure { fn_name, .. } => fn_name.clone(),
         }
     }
 
-    fn emit_expr_no_clone(&self, expr: &Expr) -> String {
-        match expr {
-            Expr::Variable(v) => v.clone(),
-            other => self.emit_expr(other),
-        }
+    fn capture_block(&mut self, stmts: &[IrStmt], is_expr_block: bool) -> String {
+        let mut out_saved = std::mem::take(&mut self.out);
+        let indent_saved = self.indent;
+        self.indent += 1;
+        let let_types = HashMap::new();
+        self.emit_ir_stmts(stmts, &let_types, is_expr_block);
+        let captured = std::mem::replace(&mut self.out, std::mem::take(&mut out_saved));
+        self.indent = indent_saved;
+        captured
     }
 
-    fn emit_block_expr_body(&mut self, block: &Block) {
-        let len = block.statements.len();
-        for (i, stmt) in block.statements.iter().enumerate() {
-            let is_last = i + 1 == len;
-            if is_last && let Statement::Expr(e) = &stmt.node {
-                let s = self.emit_expr(e);
-                self.line(&s);
-                continue;
-            }
-            self.emit_stmt(&stmt.node);
-        }
-    }
-
-    fn emit_pattern(&self, pat: &Pattern) -> String {
+    fn emit_ir_pattern(&self, pat: &IrPattern) -> String {
         match pat {
-            Pattern::Wildcard => "_".into(),
-            Pattern::Variable(v) => v.clone(),
-            Pattern::Literal(l) => match l {
+            IrPattern::Wildcard => "_".into(),
+            IrPattern::Variable(v) => v.clone(),
+            IrPattern::Literal(l) => match l {
                 Literal::Int(n) => format!("{n}_i64"),
                 Literal::Float(f) => format!("{f}_f64"),
                 Literal::Bool(b) => b.to_string(),
                 Literal::String(s) => format!("{s:?}"),
             },
-            Pattern::Variant {
+            IrPattern::Variant {
                 enum_name,
-                name,
+                variant,
                 subpatterns,
             } => {
-                let prefix = match enum_name {
-                    Some(en) => format!("{en}::{name}"),
-                    None => name.clone(),
+                let resolved_enum = enum_name
+                    .as_deref()
+                    .or_else(|| self.variant_to_enum.get(variant).map(String::as_str));
+                let prefix = match resolved_enum {
+                    Some(en) => format!("{en}::{variant}"),
+                    None => variant.clone(),
                 };
                 if subpatterns.is_empty() {
                     prefix
                 } else {
-                    let subs: Vec<String> =
-                        subpatterns.iter().map(|p| self.emit_pattern(p)).collect();
+                    let subs: Vec<String> = subpatterns
+                        .iter()
+                        .map(|p| self.emit_ir_pattern(p))
+                        .collect();
                     format!("{prefix}({})", subs.join(", "))
                 }
             }
         }
     }
 
-    fn emit_call(&self, callee: &Expr, args: &[Expr]) -> String {
-        // Method call like `xs.push(v)`
-        if let Expr::FieldAccess { base, field } = callee {
-            let b = self.emit_expr_no_clone(base);
-            let xs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
-            return format!("{b}.{field}({})", xs.join(", "));
-        }
-        if let Expr::Variable(name) = callee {
-            let xs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
+    fn emit_ir_call(&mut self, callee: &IrExpr, args: &[IrExpr]) -> String {
+        if let IrExpr::Var(name) | IrExpr::Move(name) = callee {
+            let modes = self.fn_param_modes.get(name).cloned();
+            let scalars = self.fn_param_scalar.get(name).cloned();
+            let mut xs = Vec::with_capacity(args.len());
+            for (idx, a) in args.iter().enumerate() {
+                let mode = modes.as_ref().and_then(|m| m.get(idx)).cloned().flatten();
+                let is_sc = scalars
+                    .as_ref()
+                    .and_then(|s| s.get(idx))
+                    .copied()
+                    .unwrap_or(false);
+                let rendered = match mode {
+                    Some(LinearQualifier::Borrow) => match a {
+                        IrExpr::Var(v) | IrExpr::Move(v) => match self.current_borrowed.get(v) {
+                            Some((LinearQualifier::Borrow, _)) => v.clone(),
+                            Some((LinearQualifier::MutableBorrow, _)) => format!("&*{v}"),
+                            _ => format!("&{v}"),
+                        },
+                        other => {
+                            let inner = self.emit_ir_expr(other, false);
+                            format!("&({inner})")
+                        }
+                    },
+                    Some(LinearQualifier::MutableBorrow) => match a {
+                        IrExpr::Var(v) | IrExpr::Move(v) => match self.current_borrowed.get(v) {
+                            Some((LinearQualifier::MutableBorrow, _)) => v.clone(),
+                            _ => format!("&mut {v}"),
+                        },
+                        other => {
+                            let inner = self.emit_ir_expr(other, false);
+                            format!("&mut {{ {inner} }}")
+                        }
+                    },
+                    _ => self.emit_ir_expr(a, is_sc),
+                };
+                xs.push(rendered);
+            }
             let mapped = match name.as_str() {
                 "print" => "nk_print",
                 "assert" => "nk_assert",
@@ -1098,165 +1420,127 @@ impl RustEmitter {
             };
             return format!("{mapped}({})", xs.join(", "));
         }
-        let c = self.emit_expr(callee);
-        let xs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
+        let c = self.emit_ir_expr(callee, false);
+        let xs: Vec<String> = args.iter().map(|a| self.emit_ir_expr(a, false)).collect();
         format!("{c}({})", xs.join(", "))
     }
 }
 
-/// Conservative gate for the AST-to-Rust escape hatch.
-///
-/// This emitter does not consume the shared ownership plan yet. Until #150 lands,
-/// any explicit linear qualifier anywhere in the program makes emission unsafe.
-/// Walk the complete AST so nested generic payloads and less-obvious type sites
-/// (fields, lambdas, local annotations, contracts and nested blocks) fail closed.
-fn type_expr_has_unique(ty: &TypeExpr) -> bool {
-    use crate::frontend::ast::LinearQualifier;
+fn wrap_borrow(base: String, qualifier: Option<&LinearQualifier>) -> String {
+    match qualifier {
+        Some(LinearQualifier::Borrow) => format!("&{base}"),
+        Some(LinearQualifier::MutableBorrow) => format!("&mut {base}"),
+        Some(LinearQualifier::Unique) | None => base,
+    }
+}
 
+fn param_mode(p: &IrParam) -> Option<LinearQualifier> {
+    match (&p.qualifier, &p.ty) {
+        (Some(LinearQualifier::MutableBorrow), _) | (_, IrType::BorrowMut(_)) => {
+            Some(LinearQualifier::MutableBorrow)
+        }
+        (Some(LinearQualifier::Borrow), _) | (_, IrType::Borrow(_)) => {
+            Some(LinearQualifier::Borrow)
+        }
+        (Some(LinearQualifier::Unique), _) | (_, IrType::Unique(_)) => {
+            Some(LinearQualifier::Unique)
+        }
+        _ => None,
+    }
+}
+
+fn is_scalar_ir_type(ty: &IrType) -> bool {
+    match ty {
+        IrType::Unique(inner) | IrType::Borrow(inner) | IrType::BorrowMut(inner) => {
+            is_scalar_ir_type(inner)
+        }
+        IrType::Named(n) => matches!(n.as_str(), "Int" | "Float" | "Bool"),
+        IrType::Unit => false,
+    }
+}
+
+fn is_linear_ir_type(ty: &IrType, linear_names: &HashSet<String>) -> bool {
+    match ty {
+        IrType::Unique(_) => true,
+        IrType::Borrow(_) | IrType::BorrowMut(_) | IrType::Unit => false,
+        IrType::Named(n) => {
+            let base = n.split('[').next().unwrap_or(n);
+            linear_names.contains(base)
+        }
+    }
+}
+
+fn type_expr_has_linear_payload(ty: &TypeExpr, linear_names: &HashSet<String>) -> bool {
     match ty {
         TypeExpr::Simple {
             qualifier,
+            name,
             generics,
-            ..
         } => {
-            matches!(
-                qualifier,
-                Some(LinearQualifier::Unique | LinearQualifier::MutableBorrow)
-            ) || generics.iter().any(type_expr_has_unique)
+            matches!(qualifier, Some(LinearQualifier::Unique))
+                || linear_names.contains(name)
+                || generics
+                    .iter()
+                    .any(|g| type_expr_has_linear_payload(g, linear_names))
         }
         TypeExpr::Sum(variants) => variants
             .iter()
-            .flat_map(|variant| &variant.parameters)
-            .any(type_expr_has_unique),
-        TypeExpr::Product(fields) => fields.iter().any(|field| {
-            type_expr_has_unique(&field.type_expr)
-                || field.constraint.as_ref().is_some_and(expr_has_unique)
-        }),
-        TypeExpr::Channel(inner) => type_expr_has_unique(inner),
-        TypeExpr::Fn { params, ret } => {
-            params.iter().any(type_expr_has_unique) || type_expr_has_unique(ret)
+            .flat_map(|v| &v.parameters)
+            .any(|p| type_expr_has_linear_payload(p, linear_names)),
+        TypeExpr::Product(fields) => fields
+            .iter()
+            .any(|f| type_expr_has_linear_payload(&f.type_expr, linear_names)),
+        TypeExpr::Channel(_) | TypeExpr::Fn { .. } => false,
+    }
+}
+
+fn collect_block_let_types(
+    block: &Block,
+    out: &mut HashMap<String, String>,
+    emitter: &RustEmitter<'_>,
+) {
+    for stmt in &block.statements {
+        match &stmt.node {
+            Statement::Let {
+                name,
+                type_expr: Some(te),
+                ..
+            } => {
+                out.insert(name.clone(), emitter.emit_type_expr(te));
+            }
+            Statement::While { body, .. } | Statement::Sync(body) => {
+                collect_block_let_types(body, out, emitter);
+            }
+            _ => {}
         }
     }
 }
 
-fn param_has_unique(param: &Param) -> bool {
-    use crate::frontend::ast::LinearQualifier;
-
-    matches!(
-        param.qualifier.as_ref(),
-        Some(LinearQualifier::Unique | LinearQualifier::MutableBorrow)
-    ) || type_expr_has_unique(&param.type_expr)
-}
-
-fn block_has_unique(block: &Block) -> bool {
-    block.statements.iter().any(|stmt| match &stmt.node {
-        Statement::Let {
-            type_expr, value, ..
-        } => type_expr.as_ref().is_some_and(type_expr_has_unique) || expr_has_unique(value),
-        Statement::Assignment { value, .. } | Statement::Expr(value) | Statement::Spawn(value) => {
-            expr_has_unique(value)
-        }
-        Statement::While { condition, body } => {
-            expr_has_unique(condition) || block_has_unique(body)
-        }
-        Statement::Sync(body) => block_has_unique(body),
-        Statement::Return(value) => value.as_ref().is_some_and(expr_has_unique),
-        Statement::Break | Statement::Continue => false,
-    })
-}
-
-fn expr_has_unique(expr: &Expr) -> bool {
-    match expr {
-        Expr::Literal(_) | Expr::Variable(_) => false,
-        Expr::Call { callee, args } => expr_has_unique(callee) || args.iter().any(expr_has_unique),
-        Expr::FieldAccess { base, .. } => expr_has_unique(base),
-        Expr::Pipeline { left, right } | Expr::Binary { left, right, .. } => {
-            expr_has_unique(left) || expr_has_unique(right)
-        }
-        Expr::Match { target, arms } => {
-            expr_has_unique(target) || arms.iter().any(|arm| expr_has_unique(&arm.body))
-        }
-        Expr::Unary { operand, .. } | Expr::Try(operand) => expr_has_unique(operand),
-        Expr::Block(block) => block_has_unique(block),
-        Expr::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => {
-            expr_has_unique(condition)
-                || block_has_unique(then_branch)
-                || else_branch.as_ref().is_some_and(block_has_unique)
-        }
-        Expr::StructInit { fields, .. } => fields.iter().any(|(_, value)| expr_has_unique(value)),
-        Expr::ListLiteral(items) => items.iter().any(expr_has_unique),
-        Expr::Index { base, index } => expr_has_unique(base) || expr_has_unique(index),
-        Expr::Path { args, .. } => args
-            .as_ref()
-            .is_some_and(|items| items.iter().any(expr_has_unique)),
-        Expr::Lambda { params, body } => {
-            params.iter().any(param_has_unique) || expr_has_unique(body)
-        }
-    }
-}
-
-fn fn_decl_has_unique(function: &FnDecl) -> bool {
-    function.params.iter().any(param_has_unique)
-        || function
-            .return_type
-            .as_ref()
-            .is_some_and(type_expr_has_unique)
-        || function.contracts.iter().any(|contract| match contract {
-            ContractClause::Requires(expr) | ContractClause::Ensures(expr) => expr_has_unique(expr),
-        })
-        || block_has_unique(&function.body)
-}
-
-fn program_uses_linear_ownership(program: &Program) -> bool {
-    program.declarations.iter().any(|decl| match &decl.node {
-        TopLevelDecl::Import(_) => false,
-        TopLevelDecl::Interface(interface) => interface.methods.iter().any(|method| {
-            method.params.iter().any(param_has_unique)
-                || method
-                    .return_type
-                    .as_ref()
-                    .is_some_and(type_expr_has_unique)
-                || method.contracts.iter().any(|contract| match contract {
-                    ContractClause::Requires(expr) | ContractClause::Ensures(expr) => {
-                        expr_has_unique(expr)
-                    }
-                })
-        }),
-        TopLevelDecl::Impl(implementation) => implementation.methods.iter().any(fn_decl_has_unique),
-        TopLevelDecl::Type(declaration) => {
-            type_expr_has_unique(&declaration.type_expr)
-                || declaration.refinement.as_ref().is_some_and(expr_has_unique)
-        }
-        TopLevelDecl::Fn(function) => fn_decl_has_unique(function),
-        TopLevelDecl::Task(task) => {
-            task.params.iter().any(param_has_unique) || block_has_unique(&task.body)
-        }
-        TopLevelDecl::Struct(structure) => structure.fields.iter().any(|field| {
-            type_expr_has_unique(&field.type_expr)
-                || field.constraint.as_ref().is_some_and(expr_has_unique)
-        }),
-        TopLevelDecl::Test(test) => block_has_unique(&test.body),
-    })
-}
-
-/// Emits clean, readable Rust source code from a type-checked Nokyma [`Program`].
-pub fn emit_rust_source(program: &Program) -> Result<String, String> {
-    if program_uses_linear_ownership(program) {
-        return Err(
-            "Rust emission is temporarily unavailable for programs using linear ownership; \
-             this backend does not yet consume the shared ownership plan. Use another backend \
-             or track the permanent Rust emitter migration in #150."
-                .to_string(),
-        );
-    }
-
-    let mut emitter = RustEmitter::new(program);
+/// Emits clean, ownership-faithful Rust source code from a [`Program`] and its shared
+/// Perceus-transformed [`IrModule`] (#150).
+pub fn emit_rust_source_with_ir(program: &Program, ir_module: &IrModule) -> Result<String, String> {
+    let mut emitter = RustEmitter::new(program, ir_module);
     emitter.emit_program(program);
     Ok(emitter.out)
+}
+
+/// Emits clean, ownership-faithful Rust source code by lowering `program` through the shared
+/// `LoweringContext` and `PerceusPass` pipeline (#150).
+pub fn emit_rust_source(program: &Program) -> Result<String, String> {
+    let mut ir_module = LoweringContext::new().lower_program(program);
+    PerceusPass::transform_module(&mut ir_module);
+    emit_rust_source_with_ir(program, &ir_module)
+}
+
+/// Emits a complete, zero-dependency Cargo project using a pre-lowered Perceus [`IrModule`].
+pub fn emit_rust_cargo_project_with_ir(
+    program: &Program,
+    ir_module: &IrModule,
+    project_name: &str,
+    out_dir: &Path,
+) -> Result<RustEmitReport, String> {
+    let main_rs = emit_rust_source_with_ir(program, ir_module)?;
+    write_cargo_project(&main_rs, project_name, out_dir)
 }
 
 /// Emits a complete, zero-dependency Cargo project (`Cargo.toml`, `src/nokyma_rt.rs`, `src/main.rs`)
@@ -1267,6 +1551,14 @@ pub fn emit_rust_cargo_project(
     out_dir: &Path,
 ) -> Result<RustEmitReport, String> {
     let main_rs = emit_rust_source(program)?;
+    write_cargo_project(&main_rs, project_name, out_dir)
+}
+
+fn write_cargo_project(
+    main_rs: &str,
+    project_name: &str,
+    out_dir: &Path,
+) -> Result<RustEmitReport, String> {
     let src_dir = out_dir.join("src");
     fs::create_dir_all(&src_dir).map_err(|e| {
         format!(
@@ -1300,7 +1592,7 @@ pub fn emit_rust_cargo_project(
     fs::write(src_dir.join("nokyma_rt.rs"), NOKYMA_RT_RS)
         .map_err(|e| format!("Failed to write src/nokyma_rt.rs: {}", e))?;
     let main_rs_path = src_dir.join("main.rs");
-    fs::write(&main_rs_path, &main_rs)
+    fs::write(&main_rs_path, main_rs)
         .map_err(|e| format!("Failed to write src/main.rs: {}", e))?;
 
     Ok(RustEmitReport {

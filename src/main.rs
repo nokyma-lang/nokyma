@@ -1171,8 +1171,12 @@ fn main() {
                 .and_then(|s| s.to_str())
                 .unwrap_or("nokyma_app");
             if let Some(out_dir) = &output_path {
-                match nokymac::codegen::emit_rust_cargo_project(&ast, pkg_name, Path::new(out_dir))
-                {
+                match nokymac::codegen::emit_rust_cargo_project_with_ir(
+                    &ast,
+                    &ir_module,
+                    pkg_name,
+                    Path::new(out_dir),
+                ) {
                     Ok(rep) => {
                         println!(
                             "✅ Proyecto Cargo Rust legible emitido en '{}' ({} bytes en src/main.rs).",
@@ -1187,7 +1191,7 @@ fn main() {
                     }
                 }
             } else {
-                match nokymac::codegen::emit_rust_source(&ast) {
+                match nokymac::codegen::emit_rust_source_with_ir(&ast, &ir_module) {
                     Ok(rs_src) => {
                         print!("{}", rs_src);
                         return;
