@@ -15,6 +15,14 @@
     "bad": "fn main() -> Int {\n    let x = 1\n    x = 2\n    return x\n}",
     "good": "fn main() -> Int {\n    let mut x = 1\n    x = 2\n    return x\n}"
   },
+  "NK1206": {
+    "bad": "fn bad(borrow t: Tensor) -> Int {\n    let saved = t\n    return saved.length\n}",
+    "good": "fn good(borrow t: Tensor) -> Int {\n    return t.length\n}"
+  },
+  "NK1207": {
+    "bad": "fn take_mut(borrow mut t: Tensor) -> Int { return t.length }\nfn bad(borrow t: Tensor) -> Int { return take_mut(t) }",
+    "good": "fn take_mut(borrow mut t: Tensor) -> Int { return t.length }\nfn good(borrow mut t: Tensor) -> Int { return take_mut(t) }"
+  },
   "NK1301": {
     "bad": "fn run(borrow data: Tensor) {\n    spawn calculate_metrics(data)\n}",
     "good": "fn run(unique data: Tensor) {\n    spawn calculate_metrics(data)\n}"

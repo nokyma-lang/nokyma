@@ -45,7 +45,7 @@ Nokyma separa las garantías **estáticas (en compilación)** de las comprobacio
 4. **Documentación y Corpus LLM Derivados del AST**: `nokymac doc` genera el Portal API, OpenAPI 3.1 y `llms.txt` directamente desde el AST y el catálogo stdlib.
 5. **Política Declarativa de Paquetes (`nokyma.policy.json`)**: firmas Ed25519 sobre hashes AST canónicos verifican procedencia, mientras `allow_caps` restringe qué capacidades puede usar un paquete importado.
 6. **Workspace Completo y `std/*.nk` *Self-Hosted***: **219 primitivas stdlib** en 13 miembros del workspace (incluido el compilador raíz) (más `logos` y `serde` en `nokymac`) + **10 módulos `std/*.nk` *self-hosted*** (`std/auth.nk`, `std/collections.nk`, `std/concurrency.nk`, `std/context.nk`, `std/http_client.nk`, `std/http_router.nk`, `std/resp.nk`, `std/result.nk`, `std/session.nk`, `std/validation.nk`).
-7. **CLI Unificada de Desarrollo y Operación**: 39 códigos estables (`NK0001`–`NK2900`) en **8 idiomas**, `nokymac explain --json`, `nokymac fmt`, `nokymac lsp`, `nokymac test` (`--json`/`--junit`), `nokymac migrate` (migraciones SQL con detección SHA-256) y `nokymac run --profile`.
+7. **CLI Unificada de Desarrollo y Operación**: 44 códigos estables (`NK0001`–`NK2900`) en **8 idiomas**, `nokymac explain --json`, `nokymac fmt`, `nokymac lsp`, `nokymac test` (`--json`/`--junit`), `nokymac migrate` (migraciones SQL con detección SHA-256) y `nokymac run --profile`.
 
 ---
 

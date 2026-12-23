@@ -130,6 +130,31 @@
     "m": "Erro de imutabilidade: não é possível mutar a variável imutável '{0}'",
     "h": "Declare com 'let mut {0} = ...'."
   },
+  "NK1206": {
+    "t": "Escape ou armazenamento inválido de empréstimo",
+    "m": "Erro de ownership: um empréstimo ('borrow'/'borrow mut') ou recurso derivado não pode escapar nem ser armazenado ({0})",
+    "h": "Mantenha empréstimos restritos à chamada: passe-os diretamente como argumentos em vez de guardá-los em variáveis locais, structs, ADTs, coleções, closures ou retornos."
+  },
+  "NK1207": {
+    "t": "Promoção ou elevação inválida de empréstimo",
+    "m": "Erro de ownership: promoção ou elevação de mutabilidade inválida ({0})",
+    "h": "Não promova um valor emprestado para próprio nem converta 'borrow' em 'borrow mut'."
+  },
+  "NK1208": {
+    "t": "Movimento ou match inválido a partir de empréstimo",
+    "m": "Erro de ownership: não é possível mover um campo/índice ou desestruturar com 'match' um recurso emprestado ('{0}')",
+    "h": "Passe o empréstimo diretamente para uma chamada com 'borrow'/'borrow mut' ou use um valor próprio."
+  },
+  "NK1209": {
+    "t": "Qualificador de ownership duplicado",
+    "m": "Erro de ownership: o parâmetro '{0}' declara múltiplos qualificadores",
+    "h": "Especifique apenas um qualificador ('unique', 'borrow' ou 'borrow mut') por parâmetro."
+  },
+  "NK1210": {
+    "t": "Captura de variável unique em closure",
+    "m": "Erro de linearidade: a closure não pode capturar a variável unique '{0}'",
+    "h": "Passe o recurso unique como parâmetro ou consuma-o fora da closure."
+  },
   "NK1301": {
     "t": "Violação Share-Nothing",
     "m": "Concorrência Share-Nothing violada: variável 'borrow' '{0}' não pode cruzar 'spawn', 'task' ou 'Channel'",

@@ -375,11 +375,14 @@ fn load_lsp_program(
             return Ok(());
         }
         let tokens = lexer::tokenize(cur_src).map_err(|(msg, span)| {
+            let (code, args) = crate::i18n::classify_static_error("lex", &msg)
+                .map(|(c, a)| (Some(c), a))
+                .unwrap_or((None, Vec::new()));
             Diagnostic::error_localized(
                 "lex",
                 cur_uri,
-                None,
-                &[],
+                code,
+                &args,
                 msg,
                 None,
                 lang,
@@ -388,11 +391,14 @@ fn load_lsp_program(
             )
         })?;
         let prog = parser::Parser::new(tokens).parse_program().map_err(|e| {
+            let (code, args) = crate::i18n::classify_static_error("parse", &e.message)
+                .map(|(c, a)| (Some(c), a))
+                .unwrap_or((None, Vec::new()));
             Diagnostic::error_localized(
                 "parse",
                 cur_uri,
-                None,
-                &[],
+                code,
+                &args,
                 e.message,
                 None,
                 lang,
@@ -477,11 +483,14 @@ fn check_document_diagnostics(
     };
     let mut checker = TypeChecker::new();
     if let Err(e) = checker.check_program(&program) {
+        let (code, args) = crate::i18n::classify_static_error("typecheck", &e.message)
+            .map(|(c, a)| (Some(c), a))
+            .unwrap_or((None, Vec::new()));
         return vec![Diagnostic::error_localized(
             "typecheck",
             uri,
-            None,
-            &[],
+            code,
+            &args,
             e.message,
             None,
             lang,

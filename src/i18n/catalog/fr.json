@@ -130,6 +130,31 @@
     "m": "Erreur d'immuabilité : impossible de modifier la variable immuable '{0}'",
     "h": "Déclarez-la avec 'let mut {0} = ...'."
   },
+  "NK1206": {
+    "t": "Fuite ou stockage d'emprunt invalide",
+    "m": "Erreur d'ownership : un emprunt ('borrow'/'borrow mut') ou une ressource dérivée ne peut ni s'échapper ni être stockée ({0})",
+    "h": "Gardez les emprunts limités à l'appel : passez-les directement en arguments plutôt que de les stocker dans des variables locales, structs, ADTs, collections, closures ou retours."
+  },
+  "NK1207": {
+    "t": "Promotion ou élévation d'emprunt invalide",
+    "m": "Erreur d'ownership : promotion d'emprunt ou passage en mutable invalide ({0})",
+    "h": "Ne promouvez pas un emprunt en valeur possédée et ne convertissez pas 'borrow' en 'borrow mut'."
+  },
+  "NK1208": {
+    "t": "Déplacement ou match invalide depuis un emprunt",
+    "m": "Erreur d'ownership : impossible de déplacer un champ/index ou de déstructurer avec 'match' une ressource empruntée ('{0}')",
+    "h": "Passez l'emprunt directement à un appel acceptant 'borrow'/'borrow mut', ou utilisez une valeur possédée."
+  },
+  "NK1209": {
+    "t": "Qualificateur d'ownership en double",
+    "m": "Erreur d'ownership : le paramètre '{0}' déclare plusieurs qualificateurs",
+    "h": "Spécifiez un seul qualificateur ('unique', 'borrow' ou 'borrow mut') par paramètre."
+  },
+  "NK1210": {
+    "t": "Capture de variable unique dans une closure",
+    "m": "Erreur de linéarité : la closure ne peut pas capturer la variable unique '{0}'",
+    "h": "Passez la ressource unique en paramètre ou consommez-la hors de la closure."
+  },
   "NK1301": {
     "t": "Violation Share-Nothing",
     "m": "Concurrence Share-Nothing violée : la variable empruntée '{0}' ne peut pas traverser 'spawn', 'task' ou 'Channel'",

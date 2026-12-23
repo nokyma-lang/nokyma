@@ -484,6 +484,25 @@ pub fn classify_static_error(phase: &str, raw: &str) -> Option<(&'static str, Ve
                 Some(("NK1201", vec![quoted.first().cloned().unwrap_or_default()]))
             } else if raw.contains("let _ =") {
                 Some(("NK1203", vec![raw.to_string()]))
+            } else if raw.contains("declara dos calificadores") {
+                Some(("NK1209", vec![quoted.first().cloned().unwrap_or_default()]))
+            } else if raw.contains("no se puede mover un campo")
+                || raw.contains("desestructurar con 'match'")
+            {
+                let detail = quoted.first().cloned().unwrap_or_else(|| raw.to_string());
+                Some(("NK1208", vec![detail]))
+            } else if raw.contains("no se puede promover")
+                || raw.contains("no puede promocionarse")
+                || raw.contains("no se puede convertir un préstamo compartido")
+            {
+                Some(("NK1207", vec![raw.to_string()]))
+            } else if raw.contains("closure no puede capturar") && raw.contains("unique") {
+                Some(("NK1210", vec![quoted.first().cloned().unwrap_or_default()]))
+            } else if raw.contains("Error de ownership:")
+                || raw.contains("derivado de un préstamo")
+                || (raw.contains("closure no puede capturar") && raw.contains("borrow"))
+            {
+                Some(("NK1206", vec![raw.to_string()]))
             } else if raw.contains("borrow") && raw.contains("unique") {
                 Some(("NK1202", vec![]))
             } else if raw.contains("consume dentro de un bucle") {

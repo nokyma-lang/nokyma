@@ -257,6 +257,30 @@ def check_security_framing(errors: list[str]) -> None:
             errors.append(f"{rel}: dead reference to `nsjail.cfg` must be removed.")
 
 
+def check_ai_docs_coherence(errors: list[str]) -> None:
+    """Prevent AI-first entry-point docs from drifting behind core language features."""
+    for rel in ("llms.txt", "docs/ai_ready/system_prompt_compact.md"):
+        p = ROOT / rel
+        if not p.is_file():
+            errors.append(f"{rel}: missing AI-first entry-point doc.")
+            continue
+        text = p.read_text(encoding="utf-8")
+        for required in ("Result[T, E]", "Option[T]", "borrow mut"):
+            if required not in text:
+                errors.append(f"{rel}: must document `{required}`.")
+        if "DON'T** write bare `Ok(v)` / `Result::Ok(v)`" in text:
+            errors.append(f"{rel}: obsolete instruction discouraging `Result::Ok(v)` found.")
+
+    grammar_path = ROOT / "docs" / "ai_ready" / "grammar.ebnf"
+    if not grammar_path.is_file():
+        errors.append("docs/ai_ready/grammar.ebnf: missing formal grammar.")
+    else:
+        gtext = grammar_path.read_text(encoding="utf-8")
+        for required in ('"borrow" "mut"', '"?"'):
+            if required not in gtext:
+                errors.append(f"docs/ai_ready/grammar.ebnf: missing grammar production {required}.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check Nokyma manifest and docs drift.")
     parser.add_argument(
@@ -273,6 +297,7 @@ def main() -> int:
         check_counts_and_versions(files, manifest, errors)
     check_links(files, errors)
     check_security_framing(errors)
+    check_ai_docs_coherence(errors)
 
     if errors:
         print(f"FAIL: {len(errors)} documentation/manifest drift issue(s) detected:", file=sys.stderr)
