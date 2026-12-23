@@ -1256,6 +1256,46 @@ fn conflict(unique matrix: Matrix) {
     }
 
     #[test]
+    fn branch_and_loop_move_merging_ignore_shadowed_bindings() {
+        let checker = TypeChecker::new();
+        let original_id = checker.fresh_binding_id();
+        let mut before = HashMap::new();
+        before.insert(
+            "resource".to_string(),
+            VarBinding {
+                id: original_id,
+                ty: TypeChecker::simple_type("Matrix"),
+                mutable: false,
+                moved: false,
+            },
+        );
+
+        let mut shadowed = before.clone();
+        shadowed.insert(
+            "resource".to_string(),
+            VarBinding {
+                id: checker.fresh_binding_id(),
+                ty: TypeChecker::simple_type("Matrix"),
+                mutable: false,
+                moved: true,
+            },
+        );
+
+        TypeChecker::merge_branch_moves(&mut before.clone(), &[(&shadowed, false)]);
+        let mut parent = before.clone();
+        TypeChecker::merge_branch_moves(&mut parent, &[(&shadowed, false)]);
+        assert!(!parent["resource"].moved);
+        assert!(TypeChecker::check_loop_moves(&before, &shadowed, &(0..0)).is_ok());
+
+        let mut moved_same_binding = before.clone();
+        moved_same_binding.get_mut("resource").unwrap().moved = true;
+        let mut parent = before.clone();
+        TypeChecker::merge_branch_moves(&mut parent, &[(&moved_same_binding, false)]);
+        assert!(parent["resource"].moved);
+        assert!(TypeChecker::check_loop_moves(&before, &moved_same_binding, &(0..0)).is_err());
+    }
+
+    #[test]
     fn shadowing_gets_a_new_identity_while_environment_clones_preserve_it() {
         let checker = TypeChecker::new();
         let original_id = checker.fresh_binding_id();
