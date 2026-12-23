@@ -49,9 +49,11 @@ impl TypeChecker {
         let mut actual_types = Vec::with_capacity(arguments.len());
         for (index, (argument, expected)) in arguments.iter().zip(expected_types).enumerate() {
             let actual = if index == 0 {
-                precomputed_first.cloned().unwrap_or(
-                    self.infer_expr(argument, env, fn_return_type, loop_depth, span)?,
-                )
+                if let Some(precomputed) = precomputed_first {
+                    precomputed.clone()
+                } else {
+                    self.infer_expr(argument, env, fn_return_type, loop_depth, span)?
+                }
             } else {
                 self.infer_expr(argument, env, fn_return_type, loop_depth, span)?
             };
