@@ -53,12 +53,10 @@ test "std/option helpers and ? propagation" {
     assert(not option_is_some(n), "None should not be some")
     assert(option_unwrap_or(s, 0) == 21, "unwrap Some")
     assert(option_unwrap_or(n, 9) == 9, "unwrap None fallback")
-
     let doubled = option_map(s, (x: Int) => x * 2)
     assert(option_unwrap_or(doubled, 0) == 42, "option_map transforms Some")
     let still_none = option_map(n, (x: Int) => x * 2)
     assert(option_is_none(still_none), "option_map preserves None")
-
     let r_ok: Result[Int, String] = option_ok_or(s, "missing")
     let ok_val = match r_ok {
         Result::Ok(v) => v,
@@ -71,7 +69,6 @@ test "std/option helpers and ? propagation" {
         Result::Err(e) => e
     }
     assert(err_val == "missing", "option_ok_or None")
-
     assert(option_unwrap_or(_opt_add_pair(Option::Some(20), Option::Some(22)), -1) == 42, "Option ? both Some")
     assert(option_is_none(_opt_add_pair(Option::Some(20), Option::None)), "Option ? short-circuits None")
 }

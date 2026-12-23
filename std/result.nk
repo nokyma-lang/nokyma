@@ -130,7 +130,6 @@ test "std/result generic Result and DriverError helpers" {
     assert(result_value_or(ok, 0) == 7, "Ok value")
     let mapped = result_map(ok, (x: Int) => x * 3)
     assert(result_value_or(mapped, 0) == 21, "result_map Ok")
-
     let failed: Result[Int, DriverError] = Result::Err(DriverError::Failure(ErrorKind::Timeout, "pg_exec: read timeout"))
     assert(not result_succeeded(failed), "Err should not succeed")
     assert(result_is_err(failed), "Err should be err")
@@ -141,7 +140,6 @@ test "std/result generic Result and DriverError helpers" {
         Result::Err(e) => driver_error_describe(e)
     }
     assert(wrapped_desc == "timeout: orders_repo: pg_exec: read timeout", "driver context prefix preserved")
-
     let err = DriverError::Failure(ErrorKind::AuthFailed, "mongo_find_one: authentication required")
     assert(error_kind_code(driver_error_kind(err)) == "auth_failed", "stable code")
     assert(driver_error_describe(err) == "auth_failed: mongo_find_one: authentication required", "describe")
