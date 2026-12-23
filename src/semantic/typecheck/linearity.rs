@@ -69,11 +69,11 @@ impl TypeChecker {
     pub(super) fn consume_expr_if_unique_typed(
         &self,
         expr: &Expr,
-        expected_type: &TypeExpr,
+        actual_type: &TypeExpr,
         env: &mut HashMap<String, VarBinding>,
         span: &Span,
     ) -> Result<(), TypeError> {
-        if !Self::is_unique_type(expected_type) {
+        if !Self::is_unique_type(actual_type) {
             return Ok(());
         }
         let Some(name) = Self::place_root_name(expr) else {
