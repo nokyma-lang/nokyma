@@ -1037,6 +1037,40 @@ mod binding_identity_tests {
     use super::*;
 
     #[test]
+    fn call_sites_reject_move_aliasing_but_allow_multiple_shared_borrows() {
+        let conflicting = r#"
+fn use_both(borrow view: Matrix, unique owned: Matrix) {}
+fn bad(unique matrix: Matrix) {
+    use_both(matrix, matrix)
+}
+"#;
+        let conflicting_ast = crate::frontend::parser::Parser::new(
+            crate::frontend::lexer::tokenize(conflicting).unwrap(),
+        )
+        .parse_program()
+        .unwrap();
+        let error = TypeChecker::new()
+            .check_program(&conflicting_ast)
+            .expect_err("a move must not overlap a shared borrow of the same resource");
+        assert!(error.message.contains("ownership"));
+
+        let shared = r#"
+fn read_both(borrow first: Matrix, borrow second: Matrix) {}
+fn good(borrow matrix: Matrix) {
+    read_both(matrix, matrix)
+}
+"#;
+        let shared_ast = crate::frontend::parser::Parser::new(
+            crate::frontend::lexer::tokenize(shared).unwrap(),
+        )
+        .parse_program()
+        .unwrap();
+        TypeChecker::new()
+            .check_program(&shared_ast)
+            .expect("multiple shared borrows of one resource are valid");
+    }
+
+    #[test]
     fn shadowing_gets_a_new_identity_while_environment_clones_preserve_it() {
         let checker = TypeChecker::new();
         let original_id = checker.fresh_binding_id();
