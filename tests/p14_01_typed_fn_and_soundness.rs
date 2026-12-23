@@ -250,7 +250,6 @@ fn main() -> Int { return 0 }
     );
 }
 
-
 #[test]
 fn p14_01_borrow_block_a_allows_borrowed_container_parameter() {
     let valid = r#"
