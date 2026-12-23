@@ -13,17 +13,17 @@
 # Nokyma AI Contract Header: std/auth.nk
 security_profile: CAPABILITY_GATED (required=[ClockCap], minted=[])
 struct AuthPrincipal = { sub: String, roles: String, scopes: String }
-adt AuthResult = AuthOk(AuthPrincipal) | AuthErr(String)
 /// Extracts the raw JWT from an `Authorization: Bearer <token>` header.
 fn auth_extract_bearer(header: String) -> String
-/// Verifies an HS256 JWT against `ClockCap` and returns a typed `AuthResult`.
-fn auth_verify_hs256(secret: String, token: String, clk: ClockCap) -> AuthResult
-/// Verifies an asymmetric Ed25519 (EdDSA) JWT against `ClockCap` and returns a typed `AuthResult`.
-fn auth_verify_eddsa(pub_hex: String, token: String, clk: ClockCap) -> AuthResult
+/// Verifies an HS256 JWT against `ClockCap` and returns a `?`-compatible `Result[AuthPrincipal, String]`.
+fn auth_verify_hs256(secret: String, token: String, clk: ClockCap) -> Result[AuthPrincipal, String]
+/// Verifies an asymmetric Ed25519 (EdDSA) JWT against `ClockCap` and returns a `?`-compatible `Result[AuthPrincipal, String]`.
+fn auth_verify_eddsa(pub_hex: String, token: String, clk: ClockCap) -> Result[AuthPrincipal, String]
 /// Checks whether `principal` holds `role` in its comma-separated roles claim.
 fn auth_has_role(p: AuthPrincipal, role: String) -> Bool
 /// Checks whether `principal` holds `scope` in its comma-separated scopes claim.
 fn auth_has_scope(p: AuthPrincipal, scope: String) -> Bool
+fn _auth_subject_via_try(secret: String, token: String, clk: ClockCap) -> Result[String, String]
 ```
 
 ### `std/collections.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
@@ -115,6 +115,24 @@ fn route_match(pattern: String, raw_target: String) -> Bool
 fn route_params(pattern: String, raw_target: String) -> Map[String, String]
 ```
 
+### `std/option.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: std/option.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Returns true if the option holds a value (`Option::Some`).
+fn option_is_some(opt: Option[T]) -> Bool
+/// Returns true if the option is empty (`Option::None`).
+fn option_is_none(opt: Option[T]) -> Bool
+/// Unwraps `Option::Some(v)` or returns `fallback` on `Option::None`.
+fn option_unwrap_or(opt: Option[T], fallback: T) -> T
+/// Transforms the contained value of `Option::Some(v)` with `f`, preserving `Option::None`.
+fn option_map(opt: Option[A], f: Fn(A) -> B) -> Option[B]
+/// Converts `Option[T]` into `Result[T, E]`, mapping `Option::None` to `Result::Err(err)`.
+fn option_ok_or(opt: Option[T], err: E) -> Result[T, E]
+fn _opt_add_pair(a: Option[Int], b: Option[Int]) -> Option[Int]
+```
+
 ### `std/resp.nk` — `CAPABILITY_GATED`
 
 - **Capacidades requeridas en firmas:** `NetCap`
@@ -138,7 +156,7 @@ fn resp_get(net: NetCap, addr: String, key: String) -> String
 ```nokyma
 # Nokyma AI Contract Header: std/result.nk
 security_profile: PURE_COMPUTATION (zero I/O capabilities)
-/// Legacy concrete result (v1.0). New code should use the predeclared generic
+/// DEPRECATED (v1.0 legacy concrete result). Prefer the predeclared generic
 /// `Result[T, E] = Ok(T) | Err(E)` and, for driver failures, `Result[T, DriverError]`.
 adt StdResult = Ok(String) | Err(String)
 /// Stable machine-readable code for an `ErrorKind` (identical to the runtime's codes).
@@ -149,16 +167,24 @@ fn driver_error_kind(err: DriverError) -> ErrorKind
 fn driver_error_detail(err: DriverError) -> String
 /// Human/agent readable one-line description: "<code>: <detail>".
 fn driver_error_describe(err: DriverError) -> String
-/// Returns true if the result is Ok.
+/// Adds a context prefix to a `DriverError` detail while preserving its `ErrorKind`.
+fn driver_error_with_context(err: DriverError, ctx: String) -> DriverError
+/// DEPRECATED: use `result_succeeded` on `Result[T, E]`.
 fn result_is_ok(r: StdResult) -> Bool
-/// Unwraps Ok(v) or returns `fallback` on Err.
+/// DEPRECATED: use `result_value_or` on `Result[T, E]`.
 fn result_unwrap_or(r: StdResult, fallback: String) -> String
-/// Enriches an Err with a context prefix before propagating with `?`.
+/// DEPRECATED: use `result_driver_context` on `Result[T, DriverError]`.
 fn result_with_context(r: StdResult, ctx: String) -> StdResult
 /// Unwraps `Result::Ok(v)` or returns `fallback` on `Result::Err`.
 fn result_value_or(r: Result[T, E], fallback: T) -> T
-/// Returns true if a generic `Result` holds its success variant.
+/// Returns true if a generic `Result` holds its success variant (`Result::Ok`).
 fn result_succeeded(r: Result[T, E]) -> Bool
+/// Returns true if a generic `Result` holds its error variant (`Result::Err`).
+fn result_is_err(r: Result[T, E]) -> Bool
+/// Transforms `Result::Ok(v)` using `f`, preserving `Result::Err(e)`.
+fn result_map(r: Result[T, E], f: Fn(T) -> U) -> Result[U, E]
+/// Enriches a `Result[T, DriverError]` error with a context prefix while preserving `ErrorKind`.
+fn result_driver_context(r: Result[T, DriverError], ctx: String) -> Result[T, DriverError]
 ```
 
 ### `std/session.nk` — `CAPABILITY_GATED`

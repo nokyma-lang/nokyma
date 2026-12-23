@@ -1124,6 +1124,117 @@ fn check_pool(pg: PgCap) -> Int {
 }
 ```
 
+#### `fn pg_connect_try(net_cap: borrow NetCap, endpoint: String, user: String, password: String, database: String) -> Result[PgCap, DriverError]`
+
+- **Descripción:** Connects and authenticates against PostgreSQL v3.0 under `net_cap`, returning `Result[PgCap, DriverError]` instead of panicking.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_pg_connect_try(net: borrow NetCap) -> Result[PgCap, DriverError] {
+    return pg_connect_try(net, "127.0.0.1:5432", "app", "secret", "pets")
+}
+```
+
+#### `fn pg_exec_try(pg_cap: borrow PgCap, sql: String, params: List[String]) -> Result[Int, DriverError]`
+
+- **Descripción:** Executes parameterized DDL/DML (`$1..$n`) on `pg_cap`, returning `Result[Int, DriverError]` with the affected row count.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_pg_exec_try(pg: borrow PgCap) -> Result[Int, DriverError] {
+    return pg_exec_try(pg, "DELETE FROM pets WHERE id = $1", ["1"])
+}
+```
+
+#### `fn pg_query_json_try(pg_cap: borrow PgCap, sql: String, params: List[String]) -> Result[String, DriverError]`
+
+- **Descripción:** Runs a parameterized `SELECT` query on `pg_cap`, returning rows as canonical JSON in `Result[String, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_pg_query_json_try(pg: borrow PgCap) -> Result[String, DriverError] {
+    return pg_query_json_try(pg, "SELECT id FROM pets WHERE id = $1", ["1"])
+}
+```
+
+#### `fn pg_query_doc_try(pg_cap: borrow PgCap, sql: String, params: List[String]) -> Result[JsonDoc, DriverError]`
+
+- **Descripción:** Runs a parameterized `SELECT` query on `pg_cap`, returning rows directly as `Result[JsonDoc, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_pg_query_doc_try(pg: borrow PgCap) -> Result[JsonDoc, DriverError] {
+    return pg_query_doc_try(pg, "SELECT id FROM pets WHERE id = $1", ["1"])
+}
+```
+
+#### `fn pg_begin_try(pg_cap: borrow PgCap) -> Result[unique PgTx, DriverError]`
+
+- **Descripción:** Opens a PostgreSQL transaction returning `Result[unique PgTx, DriverError]`; early exit before `pg_commit_try` triggers automatic rollback on drop.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn demo_pg_begin_try(pg: borrow PgCap) -> Result[Bool, DriverError] {
+    let tx = pg_begin_try(pg)?
+    return pg_rollback_try(tx)
+}
+```
+
+#### `fn pg_tx_exec_try(tx: borrow mut PgTx, sql: String, params: List[String]) -> Result[Int, DriverError]`
+
+- **Descripción:** Executes parameterized SQL inside `tx: borrow mut PgTx`, returning `Result[Int, DriverError]` so `?` cleanly drops and rolls back the transaction.
+- **Memoria / Perceus:** Mutable borrowed (`borrow mut` — exclusive call-scoped loan)
+
+```nokyma
+fn demo_pg_tx_exec_try(tx: borrow mut PgTx) -> Result[Int, DriverError] {
+    return pg_tx_exec_try(tx, "UPDATE pets SET name = $1 WHERE id = $2", ["Milo", "1"])
+}
+```
+
+#### `fn pg_tx_query_json_try(tx: borrow mut PgTx, sql: String, params: List[String]) -> Result[String, DriverError]`
+
+- **Descripción:** Runs a parameterized `SELECT` inside `tx: borrow mut PgTx`, returning rows as canonical JSON in `Result[String, DriverError]`.
+- **Memoria / Perceus:** Mutable borrowed (`borrow mut` — exclusive call-scoped loan)
+
+```nokyma
+fn demo_pg_tx_query_json_try(tx: borrow mut PgTx) -> Result[String, DriverError] {
+    return pg_tx_query_json_try(tx, "SELECT id FROM pets WHERE id = $1", ["1"])
+}
+```
+
+#### `fn pg_tx_query_doc_try(tx: borrow mut PgTx, sql: String, params: List[String]) -> Result[JsonDoc, DriverError]`
+
+- **Descripción:** Runs a parameterized `SELECT` inside `tx: borrow mut PgTx`, returning rows directly as `Result[JsonDoc, DriverError]`.
+- **Memoria / Perceus:** Mutable borrowed (`borrow mut` — exclusive call-scoped loan)
+
+```nokyma
+fn demo_pg_tx_query_doc_try(tx: borrow mut PgTx) -> Result[JsonDoc, DriverError] {
+    return pg_tx_query_doc_try(tx, "SELECT id FROM pets WHERE id = $1", ["1"])
+}
+```
+
+#### `fn pg_commit_try(tx: unique PgTx) -> Result[Bool, DriverError]`
+
+- **Descripción:** Consumes `unique PgTx` and sends `COMMIT`, classifying uncertain mid-commit disconnects as `ErrorKind::AmbiguousWrite`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn demo_pg_commit_try(tx: unique PgTx) -> Result[Bool, DriverError] {
+    return pg_commit_try(tx)
+}
+```
+
+#### `fn pg_rollback_try(tx: unique PgTx) -> Result[Bool, DriverError]`
+
+- **Descripción:** Consumes `unique PgTx` and sends an explicit `ROLLBACK`, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn demo_pg_rollback_try(tx: unique PgTx) -> Result[Bool, DriverError] {
+    return pg_rollback_try(tx)
+}
+```
+
 ### MongoDB 7 CQRS Read Model (MongoCap / OP_MSG + BSON)
 
 Native BSON + OP_MSG (opCode 2013) driver confined by NetCap for idempotent CQRS read projections (_id upsert).
@@ -1180,6 +1291,61 @@ fn demo_mongo_all(m: MongoCap) -> String {
 ```nokyma
 fn demo_mongo_del(m: MongoCap) -> Bool {
     return mongo_delete_one(m, "pets_view", "pet-1")
+}
+```
+
+#### `fn mongo_connect_try(net_cap: borrow NetCap, endpoint: String, database: String) -> Result[MongoCap, DriverError]`
+
+- **Descripción:** Verifies `net_cap`, pings MongoDB over `OP_MSG` (2013), and returns `Result[MongoCap, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_mongo_connect_try(net: borrow NetCap) -> Result[MongoCap, DriverError] {
+    return mongo_connect_try(net, "127.0.0.1:27017", "pets")
+}
+```
+
+#### `fn mongo_upsert_doc_try(mongo_cap: borrow MongoCap, collection: String, doc_id: String, doc_json: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Performs an idempotent upsert (`_id = doc_id`) encoding `doc_json` to BSON, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_mongo_upsert_doc_try(mc: borrow MongoCap) -> Result[Bool, DriverError] {
+    return mongo_upsert_doc_try(mc, "pets", "p1", "{\"name\":\"Milo\"}")
+}
+```
+
+#### `fn mongo_find_one_try(mongo_cap: borrow MongoCap, collection: String, doc_id: String) -> Result[Option[String], DriverError]`
+
+- **Descripción:** Fetches a document by `_id`, distinguishing absence (`Result::Ok(Option::None)`) from transport/driver errors (`Result::Err`).
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_mongo_find_one_try(mc: borrow MongoCap) -> Result[Option[String], DriverError] {
+    return mongo_find_one_try(mc, "pets", "p1")
+}
+```
+
+#### `fn mongo_find_all_try(mongo_cap: borrow MongoCap, collection: String, filter_json: String) -> Result[String, DriverError]`
+
+- **Descripción:** Queries all matching documents from `collection` as canonical JSON, returning `Result[String, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_mongo_find_all_try(mc: borrow MongoCap) -> Result[String, DriverError] {
+    return mongo_find_all_try(mc, "pets", "{}")
+}
+```
+
+#### `fn mongo_delete_one_try(mongo_cap: borrow MongoCap, collection: String, doc_id: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Deletes a single document by `_id` from `collection`, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_mongo_delete_one_try(mc: borrow MongoCap) -> Result[Bool, DriverError] {
+    return mongo_delete_one_try(mc, "pets", "p1")
 }
 ```
 
@@ -1335,6 +1501,62 @@ fn demo_kvload(fs: FsCap) -> KvStore {
 }
 ```
 
+#### `fn kv_begin_try(store: borrow KvStore) -> Result[unique KvTx, DriverError]`
+
+- **Descripción:** Begins a linear transactional session on `store`, returning `Result[unique KvTx, DriverError]`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn demo_kv_begin_try(store: borrow KvStore) -> Result[Bool, DriverError] {
+    let tx = kv_begin_try(store)?
+    return kv_rollback_try(tx)
+}
+```
+
+#### `fn kv_commit_try(tx: unique KvTx) -> Result[Bool, DriverError]`
+
+- **Descripción:** Consumes `unique KvTx` and commits buffered writes, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn demo_kv_commit_try(tx: unique KvTx) -> Result[Bool, DriverError] {
+    return kv_commit_try(tx)
+}
+```
+
+#### `fn kv_rollback_try(tx: unique KvTx) -> Result[Bool, DriverError]`
+
+- **Descripción:** Consumes `unique KvTx` and discards buffered writes, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn demo_kv_rollback_try(tx: unique KvTx) -> Result[Bool, DriverError] {
+    return kv_rollback_try(tx)
+}
+```
+
+#### `fn kv_save_snapshot_try(store: borrow KvStore, fs_cap: borrow FsCap, rel_path: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Atomically persists a canonical JSON snapshot of `store` inside `fs_cap`, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_kv_save_snapshot_try(store: borrow KvStore, fs: borrow FsCap) -> Result[Bool, DriverError] {
+    return kv_save_snapshot_try(store, fs, "kv_snapshot.json")
+}
+```
+
+#### `fn kv_load_snapshot_try(fs_cap: borrow FsCap, rel_path: String) -> Result[KvStore, DriverError]`
+
+- **Descripción:** Loads a `KvStore` snapshot from `fs_cap`, returning `Result[KvStore, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_kv_load_snapshot_try(fs: borrow FsCap) -> Result[KvStore, DriverError] {
+    return kv_load_snapshot_try(fs, "kv_snapshot.json")
+}
+```
+
 ### Atomic Sandboxed Filesystem (FsCap)
 
 Atomic read/write (tmp + rename) resistant to path traversal (..) and symlink escapes.
@@ -1402,6 +1624,72 @@ fn demo_fsdel(fs: FsCap) -> Bool {
 ```nokyma
 fn demo_fslist(fs: FsCap) -> List[String] {
     return fs_list_dir(fs, ".")
+}
+```
+
+#### `fn fs_write_text_try(fs_cap: borrow FsCap, rel_path: String, content: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Atomically writes UTF-8 `content` inside the `fs_cap` sandbox, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_fs_write_text_try(fs: borrow FsCap) -> Result[Bool, DriverError] {
+    return fs_write_text_try(fs, "hello.txt", "nokyma")
+}
+```
+
+#### `fn fs_append_text_try(fs_cap: borrow FsCap, rel_path: String, content: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Appends UTF-8 `content` to `rel_path` inside the `fs_cap` sandbox, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_fs_append_text_try(fs: borrow FsCap) -> Result[Bool, DriverError] {
+    return fs_append_text_try(fs, "log.txt", "entry\n")
+}
+```
+
+#### `fn fs_read_text_try(fs_cap: borrow FsCap, rel_path: String) -> Result[String, DriverError]`
+
+- **Descripción:** Reads a UTF-8 file from the `fs_cap` sandbox, returning `Result[String, DriverError]` with `NotFound` or `PermissionDenied` on failure.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_fs_read_text_try(fs: borrow FsCap) -> Result[String, DriverError] {
+    return fs_read_text_try(fs, "hello.txt")
+}
+```
+
+#### `fn fs_exists_try(fs_cap: borrow FsCap, rel_path: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Checks whether `rel_path` exists inside the `fs_cap` sandbox, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_fs_exists_try(fs: borrow FsCap) -> Result[Bool, DriverError] {
+    return fs_exists_try(fs, "hello.txt")
+}
+```
+
+#### `fn fs_delete_try(fs_cap: borrow FsCap, rel_path: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Deletes `rel_path` inside the `fs_cap` sandbox, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_fs_delete_try(fs: borrow FsCap) -> Result[Bool, DriverError] {
+    return fs_delete_try(fs, "hello.txt")
+}
+```
+
+#### `fn fs_list_dir_try(fs_cap: borrow FsCap, rel_path: String) -> Result[List[String], DriverError]`
+
+- **Descripción:** Lists entries in `rel_path` inside the `fs_cap` sandbox, returning `Result[List[String], DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_fs_list_dir_try(fs: borrow FsCap) -> Result[List[String], DriverError] {
+    return fs_list_dir_try(fs, ".")
 }
 ```
 
@@ -1585,6 +1873,64 @@ fn stop_srv(h: Int) {
 }
 ```
 
+#### `fn http_get_try(net_cap: borrow NetCap, url: String) -> Result[String, DriverError]`
+
+- **Descripción:** Performs an SSRF-checked HTTP `GET` request under `net_cap`, returning `Result[String, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_http_get_try(net: borrow NetCap) -> Result[String, DriverError] {
+    return http_get_try(net, "http://127.0.0.1:8080/healthz")
+}
+```
+
+#### `fn http_post_json_try(net_cap: borrow NetCap, url: String, body_json: String) -> Result[String, DriverError]`
+
+- **Descripción:** Performs an SSRF-checked HTTP `POST` with JSON payload under `net_cap`, returning `Result[String, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_http_post_json_try(net: borrow NetCap) -> Result[String, DriverError] {
+    return http_post_json_try(net, "http://127.0.0.1:8080/items", "{\"ok\":true}")
+}
+```
+
+#### `fn http_listen_try(net_cap: borrow NetCap, bind_addr: String) -> Result[HttpListener, DriverError]`
+
+- **Descripción:** Binds an HTTP/1.1 listener socket under `net_cap`, returning `Result[HttpListener, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_http_listen_try(net: borrow NetCap) -> Result[HttpListener, DriverError] {
+    return http_listen_try(net, "127.0.0.1:0")
+}
+```
+
+#### `fn http_accept_req_try(listener: borrow HttpListener) -> Result[HttpInboundReq, DriverError]`
+
+- **Descripción:** Accepts an incoming HTTP/1.1 request from `listener`, returning `Result[HttpInboundReq, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_http_accept_req_try(srv: borrow HttpListener) -> Result[Bool, DriverError] {
+    let req = http_accept_req_try(srv)?
+    return match req {
+        HttpInboundReq::HttpReqFull(_m, _p, _t, _al, _b, reply) => http_respond_try(reply, 200, "{}")
+    }
+}
+```
+
+#### `fn http_respond_try(reply: unique HttpReply, status: Int, body_json: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Consumes `unique HttpReply` and sends an HTTP/1.1 response with `status` and JSON body, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn demo_http_respond_try(reply: unique HttpReply) -> Result[Bool, DriverError] {
+    return http_respond_try(reply, 200, "{\"ok\":true}")
+}
+```
+
 ### Raw NetCap TCP Kernel (Native Protocols)
 
 Minimal OS TCP socket kernel strictly confined by NetCap, enabling real wire protocols (HTTP/1.1, Redis RESP, SMTP) to be written 100% natively in Nokyma.
@@ -1630,6 +1976,39 @@ fn read_reply(conn: TcpConn) -> String {
 ```nokyma
 fn close_socket(conn: TcpConn) {
     tcp_close(conn)
+}
+```
+
+#### `fn tcp_connect_try(net_cap: borrow NetCap, addr: String) -> Result[TcpConn, DriverError]`
+
+- **Descripción:** Opens a raw TCP socket under `net_cap`, returning `Result[TcpConn, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_tcp_connect_try(net: borrow NetCap) -> Result[TcpConn, DriverError] {
+    return tcp_connect_try(net, "127.0.0.1:6379")
+}
+```
+
+#### `fn tcp_write_try(conn: borrow TcpConn, data: String) -> Result[Int, DriverError]`
+
+- **Descripción:** Writes UTF-8 bytes to `conn` and flushes immediately, returning bytes written in `Result[Int, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_tcp_write_try(conn: borrow TcpConn) -> Result[Int, DriverError] {
+    return tcp_write_try(conn, "PING\r\n")
+}
+```
+
+#### `fn tcp_read_try(conn: borrow TcpConn, max_bytes: Int) -> Result[String, DriverError]`
+
+- **Descripción:** Reads up to `max_bytes` from `conn`, returning the chunk as `Result[String, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_tcp_read_try(conn: borrow TcpConn) -> Result[String, DriverError] {
+    return tcp_read_try(conn, 4096)
 }
 ```
 
@@ -1761,6 +2140,65 @@ fn demo_qreq(q: QueueCap) -> Int {
 }
 ```
 
+#### `fn queue_open_try(max_attempts: Int) -> Result[QueueCap, DriverError]`
+
+- **Descripción:** Opens an in-process concurrent `QueueCap` with DLQ retry limit `max_attempts`, returning `Result[QueueCap, DriverError]`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_queue_open_try() -> Result[QueueCap, DriverError] {
+    return queue_open_try(3)
+}
+```
+
+#### `fn queue_push_try(queue: borrow QueueCap, payload: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Enqueues `payload` onto `queue`, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_queue_push_try(q: borrow QueueCap) -> Result[Bool, DriverError] {
+    return queue_push_try(q, "{\"job\":\"send_email\"}")
+}
+```
+
+#### `fn queue_lease_try(queue: borrow QueueCap) -> Result[Option[unique QueueMsg], DriverError]`
+
+- **Descripción:** Leases the next message as `Result[Option[unique QueueMsg], DriverError]`, distinguishing empty queues (`Option::None`) from poisoned/driver errors.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn demo_queue_lease_try(q: borrow QueueCap) -> Result[Bool, DriverError] {
+    let opt = queue_lease_try(q)?
+    return match opt {
+        Option::Some(msg) => queue_ack_try(msg),
+        Option::None => Result::Ok(false)
+    }
+}
+```
+
+#### `fn queue_ack_try(msg: unique QueueMsg) -> Result[Bool, DriverError]`
+
+- **Descripción:** Consumes `unique QueueMsg` and acknowledges processing completion, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn demo_queue_ack_try(msg: unique QueueMsg) -> Result[Bool, DriverError] {
+    return queue_ack_try(msg)
+}
+```
+
+#### `fn queue_nack_try(msg: unique QueueMsg) -> Result[Bool, DriverError]`
+
+- **Descripción:** Consumes `unique QueueMsg` and negatively acknowledges it for retry or DLQ routing, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn demo_queue_nack_try(msg: unique QueueMsg) -> Result[Bool, DriverError] {
+    return queue_nack_try(msg)
+}
+```
+
 ### Secure Enterprise Protocols (SftpCap / EmailCap)
 
 SHA-256 sidecar verified file transfers and anti-exfiltration SMTP gateway with strict recipient domain allowlists.
@@ -1839,6 +2277,72 @@ fn demo_email_send(em: EmailCap) -> Bool {
 ```nokyma
 fn demo_email_cnt(em: EmailCap) -> Int {
     return email_sent_count(em)
+}
+```
+
+#### `fn sftp_connect_try(net_cap: borrow NetCap, endpoint: String, fs_backing: borrow FsCap) -> Result[SftpCap, DriverError]`
+
+- **Descripción:** Creates a sandboxed `SftpCap` authorized by `net_cap` with SHA-256 integrity checks, returning `Result[SftpCap, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_sftp_connect_try(net: borrow NetCap, fs: borrow FsCap) -> Result[SftpCap, DriverError] {
+    return sftp_connect_try(net, "sftp://127.0.0.1:22", fs)
+}
+```
+
+#### `fn sftp_put_try(sftp_cap: borrow SftpCap, remote_path: String, content: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Uploads `content` atomically to `remote_path` with a `.sha256` sidecar, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_sftp_put_try(sftp: borrow SftpCap) -> Result[Bool, DriverError] {
+    return sftp_put_try(sftp, "report.csv", "id,name\n1,Milo\n")
+}
+```
+
+#### `fn sftp_get_try(sftp_cap: borrow SftpCap, remote_path: String) -> Result[String, DriverError]`
+
+- **Descripción:** Downloads `remote_path` verifying its SHA-256 digest, returning `Result[String, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_sftp_get_try(sftp: borrow SftpCap) -> Result[String, DriverError] {
+    return sftp_get_try(sftp, "report.csv")
+}
+```
+
+#### `fn sftp_list_try(sftp_cap: borrow SftpCap, remote_dir: String) -> Result[List[String], DriverError]`
+
+- **Descripción:** Lists files in `remote_dir` over `sftp_cap`, returning `Result[List[String], DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_sftp_list_try(sftp: borrow SftpCap) -> Result[List[String], DriverError] {
+    return sftp_list_try(sftp, ".")
+}
+```
+
+#### `fn email_sandbox_try(net_cap: borrow NetCap, endpoint: String, allowed_domains: List[String], fs_backing: borrow FsCap) -> Result[EmailCap, DriverError]`
+
+- **Descripción:** Opens a domain-restricted sandboxed `EmailCap` under `net_cap` and `fs_backing`, returning `Result[EmailCap, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_email_sandbox_try(net: borrow NetCap, fs: borrow FsCap) -> Result[EmailCap, DriverError] {
+    return email_sandbox_try(net, "smtp://127.0.0.1:25", ["example.com"], fs)
+}
+```
+
+#### `fn email_send_try(email_cap: borrow EmailCap, recipient: String, subject: String, body: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Sends an email validating allowed domains and rejecting CRLF header injection, returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_email_send_try(mail: borrow EmailCap) -> Result[Bool, DriverError] {
+    return email_send_try(mail, "ada@example.com", "Hello", "Welcome to Nokyma")
 }
 ```
 
