@@ -1301,6 +1301,22 @@ fn conflict(unique matrix: Matrix) {
             shadowing_checker.identity_class(&TypeChecker::simple_type("Money")),
             IdentityClass::IdentityBearing
         );
+        shadowing_checker.structs.insert(
+            "LinearBox".into(),
+            vec![FieldDecl {
+                name: "value".into(),
+                type_expr: TypeExpr::Simple {
+                    qualifier: Some(LinearQualifier::Unique),
+                    name: "Int".into(),
+                    generics: vec![],
+                },
+                constraint: None,
+            }],
+        );
+        assert_eq!(
+            shadowing_checker.identity_class(&TypeChecker::simple_type("LinearBox")),
+            IdentityClass::IdentityBearing
+        );
     }
 
     #[test]
