@@ -402,7 +402,11 @@ fn main() -> Int { return 0 }
 fn p14_01_borrow_mut_survives_ir_lowering_and_perceus() {
     use nokymac::ir::{IrType, lower::LoweringContext, perceus::PerceusPass};
 
-    let source = "fn inspect(value: borrow mut Matrix) {} fn main() -> Int { return 0 }";
+    let source = r#"
+fn inspect(value: borrow mut Matrix) {}
+fn inspect_prefix(borrow mut value: Matrix) {}
+fn main() -> Int { return 0 }
+"#;
     let tokens = lexer::tokenize(source).expect("lex");
     let ast = parser::Parser::new(tokens).parse_program().expect("parse");
     TypeChecker::new().check_program(&ast).expect("static check");
@@ -412,11 +416,17 @@ fn p14_01_borrow_mut_survives_ir_lowering_and_perceus() {
         ir.functions[0].params[0].ty,
         IrType::BorrowMut(Box::new(IrType::Named("Matrix".into())))
     );
-    PerceusPass::transform_module(&mut ir);
-    assert!(
-        !ir.functions[0].body.iter().any(|stmt| matches!(stmt, nokymac::ir::IrStmt::Drop(name) if name == "value")),
-        "a borrowed parameter must never be dropped as an owned value"
+    assert_eq!(
+        ir.functions[1].params[0].qualifier,
+        Some(nokymac::frontend::ast::LinearQualifier::MutableBorrow)
     );
+    PerceusPass::transform_module(&mut ir);
+    for function in &ir.functions[..2] {
+        assert!(
+            !function.body.iter().any(|stmt| matches!(stmt, nokymac::ir::IrStmt::Drop(name) if name == "value")),
+            "a borrowed parameter must never be dropped as an owned value"
+        );
+    }
 }
 
 #[test]
@@ -440,5 +450,38 @@ fn main() -> Int { return 0 }
     assert!(
         err.contains("borrow") || err.contains("ownership"),
         "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn p14_01_borrow_mut_is_preserved_in_type_formatting_and_ast_hash() {
+    use nokymac::frontend::ast::{LinearQualifier, TypeExpr};
+
+    let ty = TypeExpr::Simple {
+        qualifier: Some(LinearQualifier::MutableBorrow),
+        name: "Matrix".into(),
+        generics: vec![],
+    };
+    assert_eq!(nokymac::i18n::type_to_string(&ty), "borrow mut Matrix");
+    assert_eq!(nokymac::mcp::introspect::format_type_expr(&ty), "borrow mut Matrix");
+
+    let shared = r#"
+fn inspect(value: borrow Matrix) {}
+fn main() -> Int { return 0 }
+"#;
+    let mutable = r#"
+fn inspect(value: borrow mut Matrix) {}
+fn main() -> Int { return 0 }
+"#;
+    let shared_ast = parser::Parser::new(lexer::tokenize(shared).expect("lex"))
+        .parse_program()
+        .expect("parse");
+    let mutable_ast = parser::Parser::new(lexer::tokenize(mutable).expect("lex"))
+        .parse_program()
+        .expect("parse");
+    assert_ne!(
+        nokymac::pkg::canonical_ast_sha256(&shared_ast),
+        nokymac::pkg::canonical_ast_sha256(&mutable_ast),
+        "the canonical AST hash must include the loan mutability contract"
     );
 }
