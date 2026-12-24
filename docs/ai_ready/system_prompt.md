@@ -24,15 +24,24 @@ Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs.
 10. **Perceus Linear RAII Resources (`unique PgTx`, `unique KvTx`, `unique HttpReply`, `unique QueueMsg`):**
     - `pg_commit(tx)` returns `PgCommitResult` (`PgCommitResult::Ok(_) | PgCommitResult::Err(msg)`) — always `match` it!
     - Unconsumed linear handles trigger automatic SQL `ROLLBACK` / KV rollback / HTTP 500 / queue requeue on `PERCEUS_DROP`.
-11. **Honest AOT (`--native`) vs. VM (`run`) Boundary:**
-    - Use `nokymac build --native` for compute, `Map`, zero-copy JSON, SIMD `Matrix`, and `pthreads` concurrency (~0.5 MB RSS).
-    - Use `nokymac run` (Bytecode VM) for enterprise I/O (`pg_*`, `mongo_*`, `http_*`, TLS, closures), or `nokymac build --emit-rust` for native Rust output.
+11. **Honest Backend Matrix (`VM`, `IR`, `AOT`, `--emit-rust`):**
+    - Run `nokymac backends [--json|--markdown]` or `nokymac check --target <vm|ir|aot|rust> <file.nk>` before targeting a native backend; unsupported reachable features/primitives fail explicitly at compile time with `NK2601` / `NK2602` (see [`backend_compatibility_matrix.md`](backend_compatibility_matrix.md)).
+    - Use `nokymac build --native` for compute, `Map`, zero-copy JSON, SIMD `Matrix`, and `pthreads` concurrency (~0.5 MB RSS); `nokymac run` (Bytecode VM) for all 264 primitives including enterprise I/O (`pg_*`, `mongo_*`, `http_*`, TLS, closures); or `nokymac build --emit-rust` for IR-backed Rust output.
+12. **Call-Scoped Loans (`borrow` / `borrow mut`) & Recoverable Drivers (`*_try`):**
+    - `borrow` (shared) and `borrow mut` (exclusive mutable loan) are call-scoped and cannot escape in locals/structs/closures or alias another loan of the same root.
+    - Prefer additive `*_try` driver functions returning `Result[T, DriverError]` (with `ErrorKind::AmbiguousWrite` on uncertain commits) and propagate with `?`.
 
 ---
 
 ## 2. Predeclared Platform Sum Types (ADTs)
 
 Available globally without `import` (must be matched exhaustively with `match`):
+- `Option[T]`: `Some(T) | None`
+- `Result[T, E]`: `Ok(T) | Err(E)`
+- `ErrorKind`: `Timeout | Unavailable | AuthFailed | PermissionDenied | NotFound | InvalidInput | Conflict | ResourceExhausted | Malformed | AmbiguousWrite | Internal`
+- `DriverError`: `Failure(ErrorKind, String)`
+- `ChannelSendOutcome`: `Sent | Cancelled`
+- `ChannelRecvOutcome[T]`: `Received(T) | Cancelled | TimedOut`
 - `PgCommitResult`: `Ok(Bool) | Err(String)`
 - `JsonParseResult`: `JsonOk(JsonDoc) | JsonInvalid(String)`
 - `EnvelopeResult`: `Verified(String, Int, String) | Rejected(String)`
@@ -43,14 +52,14 @@ Available globally without `import` (must be matched exhaustively with `match`):
 
 ---
 
-## 3. Embedded Self-Hosted `std/*.nk` Modules (10 Modules)
+## 3. Embedded Self-Hosted `std/*.nk` Modules (11 Modules)
 
 Always available via `import "std/<name>.nk"` (embedded directly in the `nokymac` binary):
-- `std/auth.nk`, `std/collections.nk`, `std/concurrency.nk`, `std/context.nk`, `std/http_client.nk`, `std/http_router.nk`, `std/resp.nk`, `std/result.nk`, `std/session.nk`, `std/validation.nk`.
+- `std/auth.nk`, `std/collections.nk`, `std/concurrency.nk`, `std/context.nk`, `std/http_client.nk`, `std/http_router.nk`, `std/option.nk`, `std/resp.nk`, `std/result.nk`, `std/session.nk`, `std/validation.nk`.
 
 ---
 
-## 4. Core Stdlib Surface (212 Builtin Primitives — Full Catalog in `docs/api/stdlib_reference.md`)
+## 4. Core Stdlib Surface (264 Builtin Primitives — Full Catalog in `docs/api/stdlib_reference.md`)
 
 ### Core, Maps, Strings & Concurrency
 - `print(T) -> Unit`, `assert(Bool, String) -> Unit`, `to_string(T) -> String`, `json_stringify(T) -> String`
