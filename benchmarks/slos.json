@@ -1,0 +1,48 @@
+{
+  "version": "1.1.2",
+  "gate": "Gate E (Phase 27 #97)",
+  "notes": "CI-safe release-build envelopes calibrated at ~4-5x observed x86_64 p95_ms and ~2.5-3.5x peak_rss_mb (min floors 200ms / 64MB) to absorb shared GitHub Actions amd64/arm64 runner jitter while catching real regressions.",
+  "baseline_git_sha": "736394c",
+  "workloads": {
+    "compute_collatz": {
+      "Nokyma AOT (-O3)": {
+        "max_p95_ms": 2500.0,
+        "max_peak_rss_mb": 64.0
+      },
+      "Nokyma VM": {
+        "max_p95_ms": 45000.0,
+        "max_peak_rss_mb": 96.0
+      }
+    },
+    "map_100k": {
+      "Nokyma AOT (NkMap)": {
+        "max_p95_ms": 750.0,
+        "max_peak_rss_mb": 96.0
+      },
+      "Nokyma VM": {
+        "max_p95_ms": 1500.0,
+        "max_peak_rss_mb": 128.0
+      }
+    },
+    "json_parse": {
+      "Nokyma AOT (zero-copy JSON)": {
+        "max_p95_ms": 200.0,
+        "max_peak_rss_mb": 64.0
+      },
+      "Nokyma VM (nokyma-json)": {
+        "max_p95_ms": 400.0,
+        "max_peak_rss_mb": 64.0
+      }
+    },
+    "workers_pool": {
+      "Nokyma AOT (pthreads)": {
+        "max_p95_ms": 1500.0,
+        "max_peak_rss_mb": 64.0
+      },
+      "Nokyma VM (sync/spawn)": {
+        "max_p95_ms": 3000.0,
+        "max_peak_rss_mb": 96.0
+      }
+    }
+  }
+}
