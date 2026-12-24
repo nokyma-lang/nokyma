@@ -264,5 +264,15 @@
     "t": "Task aborted or cancelled",
     "m": "Task aborted or cancelled: {0}",
     "h": "Check the task CancellationToken and handle task cancellation cleanly via 'sync' / cancelable channel outcomes."
+  },
+  "NK2601": {
+    "t": "Unsupported backend feature",
+    "m": "Backend '{0}' does not support feature '{1}'",
+    "h": "Run with 'nokymac run' (Bytecode VM) or inspect support via 'nokymac backends'."
+  },
+  "NK2602": {
+    "t": "Unsupported backend primitive",
+    "m": "Backend '{0}' does not support stdlib primitive '{1}'",
+    "h": "Run with 'nokymac run' (Bytecode VM) or inspect support via 'nokymac backends'."
   }
 }

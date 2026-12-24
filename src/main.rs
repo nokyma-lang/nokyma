@@ -15,7 +15,10 @@ use std::time::Instant;
 fn print_usage() {
     eprintln!("Uso: nokymac [--lang <en|es|fr|de|pt|it|ja|zh>] <comando> [opciones] [archivo.nk]");
     eprintln!(
-        "  check [--json] [--fix] [--repro-dir <dir>] <f.nk>  : Valida tipos, linealidad y contratos (--fix aplica suggested_fix)."
+        "  check [--json] [--fix] [--target <vm|ir|aot|rust>] [--repro-dir <dir>] <f.nk> : Valida tipos, linealidad, contratos y compatibilidad de backend."
+    );
+    eprintln!(
+        "  backends [--json|--markdown]                       : Muestra la matriz de compatibilidad VM / IR / C11 AOT / --emit-rust."
     );
     eprintln!(
         "  inspect [--json] [--with-docs] [--index|--contracts|--symbol <name>] <f.nk> : Extrae Manifiesto AI-First completo o incremental."
@@ -738,6 +741,18 @@ fn main() {
         handle_explain_subcommand(&args[2..], lang);
         return;
     }
+    if command == "backends" {
+        let md_mode = args[2..].iter().any(|a| a == "--markdown" || a == "--md");
+        if md_mode {
+            print!(
+                "{}",
+                nokymac::codegen::render_compatibility_matrix_markdown()
+            );
+        } else {
+            println!("{}", nokymac::codegen::render_compatibility_matrix_json());
+        }
+        return;
+    }
     if command == "pkg" {
         handle_pkg_subcommand(&args[2..]);
         return;
@@ -1057,6 +1072,7 @@ fn main() {
     let mut with_docs = false;
     let mut fix_mode = false;
     let mut repro_dir: Option<String> = None;
+    let mut target_backend: Option<nokymac::codegen::BackendTarget> = None;
     let mut inspect_index = false;
     let mut inspect_contracts = false;
     let mut inspect_symbol: Option<String> = None;
@@ -1074,6 +1090,23 @@ fn main() {
             "--json" => json_mode = true,
             "--with-docs" => with_docs = true,
             "--fix" => fix_mode = true,
+            "--target" => {
+                i += 1;
+                let raw = args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("❌ '--target' requires one of: vm, ir, aot, rust.");
+                    process::exit(1);
+                });
+                target_backend = match nokymac::codegen::BackendTarget::parse(&raw) {
+                    Some(t) => Some(t),
+                    None => {
+                        eprintln!(
+                            "❌ Unknown backend target '{}'. Expected: vm, ir, aot, rust.",
+                            raw
+                        );
+                        process::exit(1);
+                    }
+                };
+            }
             "--repro-dir" => {
                 i += 1;
                 repro_dir = Some(args.get(i).cloned().unwrap_or_else(|| {
@@ -1259,6 +1292,26 @@ fn main() {
     }
 
     if command == "check" {
+        if let Some(target) = target_backend {
+            let mut lowerer = lower::LoweringContext::new();
+            let mut ir_module = lowerer.lower_program(&ast);
+            perceus::PerceusPass::transform_module(&mut ir_module);
+            if let Err(err) = nokymac::codegen::check_backend_compatibility(target, &ir_module) {
+                let diag = Diagnostic::error_localized(
+                    "backend",
+                    &filename,
+                    Some(err.code),
+                    &[err.backend.to_string(), err.item],
+                    err.message,
+                    None,
+                    lang,
+                    None,
+                    None,
+                );
+                emit_diagnostic(&diag, json_mode);
+                process::exit(1);
+            }
+        }
         let diag = Diagnostic::ok_with_lang(&filename, i18n::check_ok_message(lang), lang);
         emit_diagnostic(&diag, json_mode);
         return;
@@ -1293,6 +1346,29 @@ fn main() {
     perceus::PerceusPass::transform_module(&mut ir_module);
 
     if command == "build" {
+        let fail_build = |backend_label: &str, err: String| -> ! {
+            let code_opt = if err.starts_with("NK2601:") {
+                Some("NK2601")
+            } else if err.starts_with("NK2602:") {
+                Some("NK2602")
+            } else {
+                None
+            };
+            let quoted_item = err.split('\'').nth(3).unwrap_or(backend_label).to_string();
+            let diag = Diagnostic::error_localized(
+                "backend",
+                &filename,
+                code_opt,
+                &[backend_label.to_string(), quoted_item],
+                err,
+                None,
+                lang,
+                None,
+                None,
+            );
+            emit_diagnostic(&diag, json_mode);
+            process::exit(1);
+        };
         if emit_rust_only {
             let pkg_name = Path::new(&filename)
                 .file_stem()
@@ -1313,10 +1389,7 @@ fn main() {
                         );
                         return;
                     }
-                    Err(e) => {
-                        eprintln!("❌ {}", e);
-                        process::exit(1);
-                    }
+                    Err(e) => fail_build("rust_emit", e),
                 }
             } else {
                 match nokymac::codegen::emit_rust_source_with_ir(&ast, &ir_module) {
@@ -1324,10 +1397,7 @@ fn main() {
                         print!("{}", rs_src);
                         return;
                     }
-                    Err(e) => {
-                        eprintln!("❌ {}", e);
-                        process::exit(1);
-                    }
+                    Err(e) => fail_build("rust_emit", e),
                 }
             }
         }
@@ -1345,10 +1415,7 @@ fn main() {
                     }
                     return;
                 }
-                Err(e) => {
-                    eprintln!("❌ {}", e);
-                    process::exit(1);
-                }
+                Err(e) => fail_build("c_aot", e),
             }
         }
 
@@ -1368,10 +1435,7 @@ fn main() {
                 );
                 return;
             }
-            Err(e) => {
-                eprintln!("❌ {}", e);
-                process::exit(1);
-            }
+            Err(e) => fail_build("c_aot", e),
         }
     }
 

@@ -290,6 +290,43 @@ def check_ai_docs_coherence(errors: list[str]) -> None:
             if not (ROOT / ref).is_file():
                 errors.append(f"docs/ai_ready/compiler_architecture_map.md: missing referenced path `{ref}`.")
 
+    sys_prompt = ROOT / "docs" / "ai_ready" / "system_prompt.md"
+    if not sys_prompt.is_file():
+        errors.append("docs/ai_ready/system_prompt.md: missing system prompt.")
+    else:
+        stext = sys_prompt.read_text(encoding="utf-8")
+        if "std/option.nk" not in stext:
+            errors.append("docs/ai_ready/system_prompt.md: must list `std/option.nk`.")
+        for stale in ("(10 Modules)", "212 Builtin Primitives"):
+            if stale in stext:
+                errors.append(f"docs/ai_ready/system_prompt.md: stale count `{stale}` found.")
+
+
+def check_backend_compat_matrix(nokymac_bin: str, errors: list[str]) -> None:
+    matrix_path = ROOT / "docs" / "ai_ready" / "backend_compatibility_matrix.md"
+    if not matrix_path.is_file():
+        errors.append(
+            "Missing docs/ai_ready/backend_compatibility_matrix.md "
+            "(run `cargo run --locked -- backends --markdown > docs/ai_ready/backend_compatibility_matrix.md`)."
+        )
+        return
+    raw_disk = matrix_path.read_text(encoding="utf-8")
+    proc = subprocess.run(
+        [nokymac_bin, "backends", "--markdown"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        errors.append(f"`{nokymac_bin} backends --markdown` failed (rc={proc.returncode}): {proc.stderr.strip()}")
+        return
+    if proc.stdout != raw_disk:
+        errors.append(
+            "docs/ai_ready/backend_compatibility_matrix.md is out of sync with `nokymac backends --markdown`. "
+            "Regenerate with `cargo run --locked -- backends --markdown > docs/ai_ready/backend_compatibility_matrix.md`."
+        )
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check Nokyma manifest and docs drift.")
@@ -308,6 +345,7 @@ def main() -> int:
     check_links(files, errors)
     check_security_framing(errors)
     check_ai_docs_coherence(errors)
+    check_backend_compat_matrix(args.nokymac, errors)
 
     if errors:
         print(f"FAIL: {len(errors)} documentation/manifest drift issue(s) detected:", file=sys.stderr)

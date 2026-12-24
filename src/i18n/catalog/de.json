@@ -264,5 +264,15 @@
     "t": "Task abgebrochen",
     "m": "Task abgebrochen oder storniert: {0}",
     "h": "Prüfen Sie das CancellationToken und behandeln Sie den Abbruch sauber."
+  },
+  "NK2601": {
+    "t": "Backend unterstützt Funktion nicht",
+    "m": "Backend '{0}' unterstützt die Funktion '{1}' nicht",
+    "h": "Mit 'nokymac run' (Bytecode VM) ausführen oder 'nokymac backends' prüfen."
+  },
+  "NK2602": {
+    "t": "Backend unterstützt Primitive nicht",
+    "m": "Backend '{0}' unterstützt die Stdlib-Primitive '{1}' nicht",
+    "h": "Mit 'nokymac run' (Bytecode VM) ausführen oder 'nokymac backends' prüfen."
   }
 }

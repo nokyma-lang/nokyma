@@ -13,7 +13,7 @@
 - Strings: `str_trim`, `str_split`, `str_contains`, `str_starts_with`, `str_slice`, `str_index_of`, `str_is_alnum`, `str_is_email`, `str_is_uuid`, `to_string`, and `.length`.
 
 ## 3. Error Handling & Typed Contracts
-- No `try/catch/throw`. Use explicit sum types (`type MyRes = Ok(T) | Err(String)`) or `import "std/result.nk"` (`StdResult::Ok(v)` / `StdResult::Err(e)`).
+- No `try/catch/throw`. Use predeclared `Result[T, E]` (`Result::Ok(v)` / `Result::Err(e)`), `Option[T]` (`Option::Some(v)` / `Option::None`), or custom ADTs.
 - Early propagation: `expr?` returns `Err` immediately and runs Perceus `Drop` on live `unique` resources.
 - Preconditions and postconditions (`requires` / `ensures`) validate invariants at function boundaries.
 - Never use `Float` for money; use `Int` minor units (cents) or `money_from_minor(cents, "EUR")`.

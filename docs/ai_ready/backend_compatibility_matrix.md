@@ -1,0 +1,39 @@
+# Nokyma Backend Compatibility Matrix (`v1.1.2` — Auto-Generated)
+
+> Generated deterministically by `nokymac backends --markdown` from `src/codegen/compat.rs`.
+> Unsupported features or primitives are rejected explicitly at `check --target <backend>` / `build` time with `NK2601` / `NK2602`.
+
+## 1. Summary by Backend
+
+| Backend ID | CLI Invocation | Stdlib Primitives Supported | Unsupported Behavior |
+| :--- | :--- | :---: | :--- |
+| `bytecode_vm` | `nokymac run` (default) | 264 / 264 (100%) | Full reference surface |
+| `ir_vm` | `nokymac run --ir` | 264 / 264 (100%) | Full reference surface |
+| `c_aot` | `nokymac build --native` / `--emit-c` | 57 / 264 | Rejects with `NK2601` / `NK2602` |
+| `rust_emit` | `nokymac build --emit-rust` | 34 / 264 | Rejects with `NK2601` / `NK2602` |
+
+## 2. Feature Matrix
+
+| Feature | `bytecode_vm` | `ir_vm` | `c_aot` | `rust_emit` |
+| :--- | :---: | :---: | :---: | :---: |
+| `scalars_control_flow_recursion` | Yes | Yes | Yes | Yes |
+| `structs_interfaces_generic_adts` | Yes | Yes | Yes | Yes |
+| `option_result_try_operator` | Yes | Yes | Yes | Yes |
+| `ownership_borrow_borrow_mut_perceus` | Yes | Yes | Yes | Yes |
+| `contracts_requires_ensures_where` | Yes | Yes | Yes | Yes |
+| `maps_lists_strings` | Yes | Yes | Yes | Yes |
+| `money_exact_arithmetic` | Yes | Yes | Yes | Yes |
+| `structured_concurrency_sync_spawn` | Yes | Yes | Yes | Yes |
+| `cancelable_channels` | Yes | Yes | Yes | No (`NK2601`/`NK2602`) |
+| `zero_copy_json_doc` | Yes | Yes | Yes | No (`NK2601`/`NK2602`) |
+| `simd_matrix_kernels` | Yes | Yes | Yes | No (`NK2601`/`NK2602`) |
+| `first_class_closures_indirect_calls` | Yes | Yes | No (`NK2601`/`NK2602`) | No (`NK2601`/`NK2602`) |
+| `enterprise_io_drivers_pg_mongo_http_fs` | Yes | Yes | No (`NK2601`/`NK2602`) | No (`NK2601`/`NK2602`) |
+
+## 3. `c_aot` Supported Primitives (57)
+
+`assert`, `cancel_token`, `channel`, `channel_bounded`, `channel_waiter_count`, `clock_fixed`, `clock_now_ms`, `current_cancel_token`, `http_aot_addr`, `http_aot_bind`, `http_aot_close`, `http_aot_serve_once`, `i18n_format_iso8601`, `is_cancelled`, `jdoc_int`, `jdoc_str`, `json_parse`, `map_get`, `map_get_or`, `map_has`, `map_keys`, `map_len`, `map_new`, `map_remove`, `map_set`, `matrix_add`, `matrix_cols`, `matrix_dot`, `matrix_fill`, `matrix_from_list`, `matrix_get`, `matrix_hadamard`, `matrix_identity`, `matrix_matmul`, `matrix_relu`, `matrix_rows`, `matrix_scale`, `matrix_set`, `matrix_sub`, `matrix_sum`, `matrix_transpose`, `matrix_zeros`, `money_format`, `money_from_minor`, `print`, `recv`, `recv_cancelable`, `recv_timeout_cancelable`, `recv_timeout_or`, `send`, `send_cancelable`, `sleep_ms`, `str_slice`, `str_starts_with`, `to_float`, `to_int`, `to_string`
+
+## 4. `rust_emit` Supported Primitives (34)
+
+`assert`, `channel_bounded`, `err_context`, `map_get`, `map_get_or`, `map_has`, `map_keys`, `map_len`, `map_new`, `map_remove`, `map_set`, `money_add`, `money_currency`, `money_format`, `money_from_minor`, `money_minor`, `money_sub`, `print`, `recv`, `send`, `str_contains`, `str_is_email`, `str_is_uuid`, `str_slice`, `str_split`, `str_starts_with`, `str_trim`, `to_float`, `to_int`, `to_string`, `val_check`, `val_errors_json_i18n`, `val_is_ok`, `val_new`

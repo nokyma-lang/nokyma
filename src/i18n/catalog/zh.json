@@ -264,5 +264,15 @@
     "t": "任务已中止或取消",
     "m": "任务已中止或取消: {0}",
     "h": "检查 CancellationToken 并妥善处理任务取消。"
+  },
+  "NK2601": {
+    "t": "后端不支持该特性",
+    "m": "后端 '{0}' 不支持特性 '{1}'",
+    "h": "请使用 'nokymac run' (Bytecode VM) 运行或查看 'nokymac backends'。"
+  },
+  "NK2602": {
+    "t": "后端不支持该标准库原语",
+    "m": "后端 '{0}' 不支持标准库原语 '{1}'",
+    "h": "请使用 'nokymac run' (Bytecode VM) 运行或查看 'nokymac backends'。"
   }
 }

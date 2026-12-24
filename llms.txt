@@ -8,8 +8,9 @@
 - Neutral Multi-Language LLM Benchmark v2 (Gate C): `evals/v2/RESULTS.md`
 - 60-Task Enterprise LLM Evaluation Suite v1: `evals/RESULTS.md`
 - Reproducible Runtime & Memory Benchmarks: `docs/human_ready/benchmarks.md`
+- Backend Compatibility Matrix (4 Backends): `docs/ai_ready/backend_compatibility_matrix.md`
 - Language Reference Manual: `docs/human_ready/language_reference.md`
-- Embedded Standard Library (`std/`): `std/auth.nk`, `std/http_router.nk`, `std/validation.nk`, `std/result.nk`, `std/collections.nk`, `std/concurrency.nk`
+- Embedded Standard Library (`std/`): `std/auth.nk`, `std/http_router.nk`, `std/validation.nk`, `std/option.nk`, `std/result.nk`, `std/collections.nk`, `std/concurrency.nk`
 
 ## Exact Failure Semantics
 1. **Recoverable Errors (`Result[T, E]` + `Option[T]` + `?`)**: Predeclared generic `Result[T, E] = Ok(T) | Err(E)` (with `ErrorKind` and `DriverError` for driver failures) and `Option[T] = Some(T) | None` are built in — no import required. `expr?` propagates `Result::Err` early and drops live linear resources cleanly. (`std/result.nk` also provides `DriverError` helpers; `StdResult` is legacy v1.0 only.)

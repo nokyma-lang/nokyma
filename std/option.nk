@@ -38,6 +38,14 @@ fn option_ok_or[T, E](opt: Option[T], err: E) -> Result[T, E] {
     }
 }
 
+/// Chains an `Option`-returning function over `Option::Some(v)`, propagating `Option::None`.
+fn option_and_then[A, B](opt: Option[A], f: Fn(A) -> Option[B]) -> Option[B] {
+    return match opt {
+        Option::Some(v) => f(v),
+        Option::None => Option::None
+    }
+}
+
 fn _opt_add_pair(a: Option[Int], b: Option[Int]) -> Option[Int] {
     let x = a?
     let y = b?
@@ -57,6 +65,10 @@ test "std/option helpers and ? propagation" {
     assert(option_unwrap_or(doubled, 0) == 42, "option_map transforms Some")
     let still_none = option_map(n, (x: Int) => x * 2)
     assert(option_is_none(still_none), "option_map preserves None")
+    let chained = option_and_then(s, (x: Int) => Option::Some(x + 21))
+    assert(option_unwrap_or(chained, 0) == 42, "option_and_then Some")
+    let chained_none = option_and_then(n, (x: Int) => Option::Some(x + 21))
+    assert(option_is_none(chained_none), "option_and_then None")
     let r_ok: Result[Int, String] = option_ok_or(s, "missing")
     let ok_val = match r_ok {
         Result::Ok(v) => v,

@@ -76,6 +76,7 @@ jobs:
       - name: Run ASan/UBSan Differential VM-vs-AOT & TSan pthreads checks
         run: |
           NOKYMA_AOT_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" cargo test --locked --test p14_06_differential_vm_vs_aot
+          NOKYMA_AOT_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" cargo test --locked --test p27_02_differential_backend_parity
           NOKYMA_AOT_CFLAGS="-fsanitize=thread -fno-omit-frame-pointer" cargo test --locked --test p12_01_multithreading_aot_and_timeouts
 
       - name: Run PetShop CQRS End-to-End verification program
@@ -106,6 +107,12 @@ jobs:
           cargo run --locked -- inspect --index --json std/option.nk | jq -e '.mode == "index" and (.functions | length > 0)'
           cargo run --locked -- test --filter option --json std | jq -e '.ok == true and .passed > 0'
           printf '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' | cargo run --locked -- mcp | jq -e '.result.tools | length >= 10'
+
+      - name: Verify Phase 27 Backend Compatibility Matrix & Check Target
+        run: |
+          set -euo pipefail
+          cargo run --locked -- backends --json | jq -e '(.backends | length == 4) and (.rejection_codes | index("NK2601") != null and index("NK2602") != null)'
+          cargo run --locked -- check --target vm --json std/option.nk | jq -e '.ok == true'
 
       - name: Verify docs/api is deterministic and up-to-date
         run: |
@@ -247,4 +254,7 @@ jobs:
 
       - name: Run evals/v2 harness unit & integration tests
         run: pytest -v evals/v2/tests/test_harness.py
+
+      - name: Run Phase 27 benchmark harness & SLO tests
+        run: pytest -v benchmarks/test_benchmark_harness.py
 

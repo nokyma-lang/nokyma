@@ -73,6 +73,11 @@ const AOT_STDLIB_MAP: &[(&str, &str)] = &[
     ("matrix_dot", "nk_std_matrix_dot"),
 ];
 
+/// Canonical list of stdlib primitives supported by the ISO C11 AOT backend.
+pub(crate) fn supported_aot_primitives() -> Vec<&'static str> {
+    AOT_STDLIB_MAP.iter().map(|(name, _)| *name).collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RawScalar {
     Int,
@@ -1748,6 +1753,8 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
     if !module.functions.iter().any(|f| f.name == "main") {
         return Err("Error AOT: no se encontró la función de entrada 'main'".into());
     }
+    super::compat::check_backend_compatibility(super::compat::BackendTarget::CAot, module)
+        .map_err(|e| e.message)?;
 
     let scalar_fns = discover_scalar_functions(module);
     let user_fns: HashSet<String> = module.functions.iter().map(|f| f.name.clone()).collect();

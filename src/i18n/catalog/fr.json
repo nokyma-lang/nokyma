@@ -264,5 +264,15 @@
     "t": "Tâche annulée",
     "m": "Tâche interrompue ou annulée : {0}",
     "h": "Vérifiez le CancellationToken et gérez l'annulation proprement."
+  },
+  "NK2601": {
+    "t": "Fonctionnalité non prise en charge par le backend",
+    "m": "Le backend '{0}' ne prend pas en charge '{1}'",
+    "h": "Exécutez avec 'nokymac run' (Bytecode VM) ou consultez 'nokymac backends'."
+  },
+  "NK2602": {
+    "t": "Primitive stdlib non prise en charge par le backend",
+    "m": "Le backend '{0}' ne prend pas en charge la primitive '{1}'",
+    "h": "Exécutez avec 'nokymac run' (Bytecode VM) ou consultez 'nokymac backends'."
   }
 }

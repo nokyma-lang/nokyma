@@ -14,6 +14,7 @@
 | **Ingest full single-file RAG / SFT corpus** | 1. [`../api/llms.txt`](../api/llms.txt) → 2. [`../api/llms-full.txt`](../api/llms-full.txt) → 3. [`../api/llm_training_examples.jsonl`](../api/llm_training_examples.jsonl) |
 | **Debug memory, linearity, or concurrency errors** | 1. [`memory_rules.md`](memory_rules.md) → 2. [`diagnostics_and_cli.md`](diagnostics_and_cli.md) |
 | **Extend the `nokymac` Rust compiler** | 1. [`compiler_architecture_map.md`](compiler_architecture_map.md) → 2. [`../human_ready/architecture.md`](../human_ready/architecture.md) → 3. [`memory_rules.md`](memory_rules.md) → 4. `cargo doc --workspace --no-deps` |
+| **Choose execution backend (`VM`/`IR`/`AOT`/`--emit-rust`)** | 1. [`backend_compatibility_matrix.md`](backend_compatibility_matrix.md) → 2. `nokymac check --target <vm|ir|aot|rust> <file.nk>` |
 
 ---
 
@@ -22,6 +23,10 @@
 ```bash
 # Machine-readable static check (ALWAYS run this first on generated .nk files)
 nokymac check --json <path/to/file.nk>
+
+# Verify backend compatibility matrix and target-specific rejection (NK2601 / NK2602)
+nokymac backends --json
+nokymac check --target aot --json <path/to/file.nk>
 
 # Explain any NKxxxx diagnostic code in 8 languages (en, es, fr, de, pt, it, ja, zh)
 nokymac explain --json NK0203

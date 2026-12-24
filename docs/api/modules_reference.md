@@ -45,6 +45,14 @@ fn first_or(xs: List[T], fallback: T) -> T
 fn list_map(xs: List[A], f: Fn(A) -> B) -> List[B]
 /// Keeps only elements of `xs` for which predicate closure `pred` returns true.
 fn list_filter(xs: List[T], pred: Fn(T) -> Bool) -> List[T]
+/// Returns true if integer `target` is present in `xs`.
+fn list_contains_int(xs: List[Int], target: Int) -> Bool
+/// Returns true if `pred` holds for at least one element of `xs`.
+fn list_any(xs: List[T], pred: Fn(T) -> Bool) -> Bool
+/// Returns true if `pred` holds for every element of `xs`.
+fn list_all(xs: List[T], pred: Fn(T) -> Bool) -> Bool
+/// Returns the first element of `xs` satisfying `pred`, or `Option::None`.
+fn list_find(xs: List[T], pred: Fn(T) -> Bool) -> Option[T]
 ```
 
 ### `std/concurrency.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
@@ -130,6 +138,8 @@ fn option_unwrap_or(opt: Option[T], fallback: T) -> T
 fn option_map(opt: Option[A], f: Fn(A) -> B) -> Option[B]
 /// Converts `Option[T]` into `Result[T, E]`, mapping `Option::None` to `Result::Err(err)`.
 fn option_ok_or(opt: Option[T], err: E) -> Result[T, E]
+/// Chains an `Option`-returning function over `Option::Some(v)`, propagating `Option::None`.
+fn option_and_then(opt: Option[A], f: Fn(A) -> Option[B]) -> Option[B]
 fn _opt_add_pair(a: Option[Int], b: Option[Int]) -> Option[Int]
 ```
 
@@ -183,6 +193,12 @@ fn result_succeeded(r: Result[T, E]) -> Bool
 fn result_is_err(r: Result[T, E]) -> Bool
 /// Transforms `Result::Ok(v)` using `f`, preserving `Result::Err(e)`.
 fn result_map(r: Result[T, E], f: Fn(T) -> U) -> Result[U, E]
+/// Transforms `Result::Err(e)` using `f`, preserving `Result::Ok(v)`.
+fn result_map_err(r: Result[T, E], f: Fn(E) -> F) -> Result[T, F]
+/// Chains a `Result`-returning function over `Result::Ok(v)`, propagating `Result::Err(e)`.
+fn result_and_then(r: Result[T, E], f: Fn(T) -> Result[U, E]) -> Result[U, E]
+/// Converts `Result[T, E]` into `Option[T]`, discarding any `Result::Err`.
+fn result_ok(r: Result[T, E]) -> Option[T]
 /// Enriches a `Result[T, DriverError]` error with a context prefix while preserving `ErrorKind`.
 fn result_driver_context(r: Result[T, DriverError], ctx: String) -> Result[T, DriverError]
 ```
