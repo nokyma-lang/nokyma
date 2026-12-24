@@ -16,13 +16,11 @@ Every phase from **Phase 21 onward** is governed by explicit **Continuity Gates 
 
 ```mermaid
 flowchart LR
-    P1_26["Phases 1–26, Step 0 & Phase 28 ✅ COMPLETED<br/>Compiler, VM, AOT, IR-backed --emit-rust,<br/>Option/Result ?, *_try Contracts, NK25xx,<br/>10-Tool MCP, Incremental Inspect & Fix-Its"]
-    P27["Step 3 · Phase 27 · NEXT (Gate D/E)<br/>Backend Parity Matrix, Ergonomics<br/>& Workload SLOs"]
-    V12["Milestone · Base Solid v1.2<br/>Build real apps in Nokyma<br/>end-to-end with AI agents"]
+    P1_27["Phases 1–28 & Step 0 ✅ COMPLETED<br/>Compiler, VM, AOT, IR-backed --emit-rust,<br/>Option/Result ?, *_try Contracts, NK25xx/26xx,<br/>10-Tool MCP, Backend Matrix & Gate E SLOs"]
+    V12["Milestone · Base Solid v1.2 ✅<br/>Build real apps in Nokyma<br/>end-to-end with AI agents"]
     P29["Phase 29 · DEFERRED / Post-v1.2<br/>Native .nk Drivers (#115)<br/>(after v1.2 field validation)"]
 
-    P1_26 --> P27
-    P27 --> V12
+    P1_27 --> V12
     V12 -.-> P29
 ```
 
@@ -32,18 +30,17 @@ flowchart LR
 
 | Order / Phase | Repository | Milestone & Issues | Exit Criterion |
 | :--- | :--- | :--- | :--- |
-| **Step 3 — Phase 27 (Gate D/E)** — Backend Parity, Workload SLOs & `v1.2.0` | `nokyma`, `nokyma-playground` | [Milestone #23](https://github.com/nokyma-lang/nokyma/milestone/23): [#94](https://github.com/nokyma-lang/nokyma/issues/94), [#95](https://github.com/nokyma-lang/nokyma/issues/95), [#96](https://github.com/nokyma-lang/nokyma/issues/96), [#97](https://github.com/nokyma-lang/nokyma/issues/97)<br/>`playground`: [#17](https://github.com/nokyma-lang/nokyma-playground/issues/17) | Auto-generated `VM`/`IR`/`AOT`/`--emit-rust` matrix with explicit compile-time rejection, expanded differential suite, data-driven ergonomics polish, multi-run statistical benchmark SLOs per workload, and Linux `aarch64` seccomp-bpf isolation (`playground#17`) aligned on `v1.2.0`. |
 | **Phase 29 (Deferred — Post-`v1.2`)** — Native Driver Conformance & Migration | `nokyma` | [Milestone #25](https://github.com/nokyma-lang/nokyma/milestone/25): [#115](https://github.com/nokyma-lang/nokyma/issues/115) (tracking) | **Intentionally paused until `v1.2` is complete and validated with real-world applications.** Progressive migration of external Rust drivers to native `.nk` implementations passing the Phase 28 conformance suite without breaking public contracts. |
 
 ---
 
-## Completed Milestones (Phases 1–26, Step 0 & Phase 28 ✅)
+## Completed Milestones (Phases 1–28 & Step 0 ✅)
 
 | Phase / Milestone | Verified Deliverables |
 | :--- | :--- |
 | **Phases 1–4** | Perceus linear memory, Liskov `interface`/`impl`, Zero-Trust capabilities, PostgreSQL v3 + Outbox + MongoDB 7 CQRS, OpenAPI 3.1 schemas, `ConfigCap`, `JsonDoc`, 11 decoupled crates, Native AOT `-O3` SIMD, Ed25519 signed packages. |
 | **Phase 5 (`#9`–`#11`)** | Machine CLI (`--lang`, `run --json`, `version --json`) and extracted standalone 8-language [`nokyma-playground`](https://github.com/nokyma-lang/nokyma-playground). |
-| **Phase 6 (`#12`–`#15`)** | 53 stable diagnostic codes `NK0001`–`NK2900` in 8 languages, `nokymac explain`, zero-dependency `nokyma-i18n` (13 CLDR locales, exact ISO 4217 `Money`, 22 IANA TZs with DST, plurals, ICU messages, `Accept-Language`), `ClockCap`, and bilingual EN/ES docs. |
+| **Phase 6 (`#12`–`#15`)** | 55 stable diagnostic codes `NK0001`–`NK2900` in 8 languages, `nokymac explain`, zero-dependency `nokyma-i18n` (13 CLDR locales, exact ISO 4217 `Money`, 22 IANA TZs with DST, plurals, ICU messages, `Accept-Language`), `ClockCap`, and bilingual EN/ES docs. |
 | **Phase 7 (`#16`–`#20`)** | Official brand identity (`assets/logo.jpeg`), navigable **`nokymac doc` Portal v2.1**, **`nokymac fmt`**, native **`nokymac lsp`**, **`test "..."` + `assert` + `nokymac test`**, and **`nokyma.toml` / `nokyma.lock` + HTTP Ed25519 Registry**. |
 | **Phase 8 (`#21`–`#24`)** | Native ordered **`Map[String, V]`**, **`?` early-propagation operator**, **TLS 1.3 `https://`** + **`ConcurrentHttpAcceptor`** + AOT `assert`, official **VS Code / Cursor** & **IntelliJ IDEA** plugins, and initial Multi-LLM Eval Harness. |
 | **Phase 9 (`#25`–`#29`)** | **Versioned GitHub Pages Docs**, **Full-Stack Native AOT Runtime** (`crates/nokyma-rt-cabi`), **Enterprise Observability** (`log_json`, `metrics_prometheus`), **`GracefulShutdown` RAII**, **`PgPoolConfig`**, **`err_context`**, self-hosted `std/result.nk` & `std/collections.nk`, and Distroless `Dockerfile.aot`. |
@@ -61,3 +58,4 @@ flowchart LR
 | **Step 0 — Immediate Stabilization (`#160`–`#161`, `examples#14`–`#16`, `playground#16`, `#18`–`#19`)** | Synced AI-first docs (`llms.txt`, `system_prompt_compact.md`, `grammar.ebnf`), classified ownership errors with `NK1206`–`NK1210` across 8 catalogs, fixed LSP `NK0000`, added `check_ai_docs_coherence()` in CI, hardened PetShop/Examples, aligned Playground read-only Web UI, proxy limits, and snippets. |
 | **Phase 28 — Semantic Core & Failure Guarantees (`#108`–`#114`, `#148`–`#159`, `#162`)** | Predeclared `Option[T]`/`Result[T,E]`/`DriverError`, `Option[T]` `?` propagation + `std/option.nk` + unified `std/result.nk` + `Result`-based `std/auth.nk` (`#162`), additive `*_try` recoverable `Result[T, DriverError]` and `borrow mut PgTx` contracts across all 8 external drivers (`#112`), implementation-independent driver conformance suite (`tests/p28_03_driver_conformance.rs`, `#113`), actionable redacted `NK2501`–`NK2509` runtime/driver diagnostics with `category` & `help` in 8 languages (`#114`), and migrated `--emit-rust` to shared Perceus ownership-aware IR removing the `#149` fail-closed gate with 4-backend parity (`tests/p28_05_rust_emit_ownership_parity.rs`, `#150`). |
 | **Phase 26 — Full-Cycle Agent Experience (`#90`–`#93`, `#163`)** | Routed inline MCP sources through `loader::load_program_from_source`, removed `Value::Tensor(100)` hack, captured `stdout`, and expanded MCP to 10 tools (`nokyma_test`, `nokyma_fmt`, `nokyma_stdlib`, `nokyma_apply_fix`, `nokyma_repro`, `#163`/`#92`); incremental `inspect` (`index`/`contracts`/`symbol`, `#90`); machine-applicable `suggested_fix` patches with `title` & `applicability` (`NK1205`, `NK1001`, `NK1002`, `NK1003`, `#91`); `nokymac check --fix` & deterministic `--repro-dir` bundles (`#92`); compact [`compiler_architecture_map.md`](docs/ai_ready/compiler_architecture_map.md) (`Next.md`); deterministic `verify-phase26-delta` (-61.5% evals / -79.6% std Context Overhead, 6/6 single-step fix-it repair, `#93`); CI hardened with MCP/inspect/filter smoke checks, `RUSTDOCFLAGS="-D warnings"`, and architecture map path checks. |
+| **Step 3 — Phase 27 — Gate D/E (`#94`–`#97`, `#108`, `playground#17`)** | Auto-generated 4-backend compatibility matrix (`nokymac backends [--json|--markdown]`, `nokymac check --target`) with `main`-reachability compile-time rejection `NK2601`/`NK2602` in 8 languages (`#94`); 12-scenario 4-backend differential parity suite (`tests/p27_02_differential_backend_parity.rs`) under ASan/UBSan + Rust `self`/money-style fixes (`#95`); `Option`/`Result`/`List` combinators in `std/` + synced `system_prompt.md`, `llms.txt`, and `arm_b_nokyma.md` (`#96`); multi-run statistical benchmark harness (`p50`/`p95`/`p99`/`stddev`/`ci95`, separated `compile_ms`) + `benchmarks/slos.json` Gate E CI enforcement on `amd64`/`arm64` (`#97`); and Linux `aarch64` `SYS_EXECVE` fix + Dockerfile pin verification in `nokyma-playground#21` (`playground#17`). |

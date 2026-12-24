@@ -19,7 +19,7 @@
     "std/session.nk",
     "std/validation.nk"
   ],
-  "diagnostic_codes_count": 53,
+  "diagnostic_codes_count": 55,
   "diagnostic_languages_count": 8,
   "diagnostic_languages": ["en", "es", "fr", "de", "pt", "it", "ja", "zh"]
 }
