@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["PgTxState"],"fn":["try_call_postgres"],"mod":["scram","wire"],"struct":["PgCapData","PgTxHandle","PgTxInner"]};

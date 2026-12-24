@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MANIFEST_FILENAME"],"fn":["enforce_capability_ceiling","generate_ed25519_keypair","sign_package_ed25519","verify_package_entry"],"struct":["PackageManifest"]};

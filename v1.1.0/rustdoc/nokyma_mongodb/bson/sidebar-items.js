@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["BsonVal"],"fn":["decode_bson_doc","encode_bson_doc","json_to_bson"]};

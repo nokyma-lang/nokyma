@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["BackendTarget"],"fn":["check_backend_compatibility","render_compatibility_matrix_json","render_compatibility_matrix_markdown"],"struct":["BackendCompatError"]};

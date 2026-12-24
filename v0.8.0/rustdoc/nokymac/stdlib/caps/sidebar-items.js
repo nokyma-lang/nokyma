@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["NativeHandle"],"fn":["try_call_caps"],"struct":["EnvCapData","FsCapData","NetCapData"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["EnvelopeOutcome"],"fn":["seal_envelope_str","verify_envelope_str"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ReadyForQueryStatus"],"fn":["parse_error_response"],"struct":["PgServerError"]};

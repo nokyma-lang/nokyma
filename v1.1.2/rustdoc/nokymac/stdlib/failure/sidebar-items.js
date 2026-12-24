@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_DETAIL_CHARS"],"enum":["ErrorKind"],"fn":["classify_message","into_result_value","option_none","option_some","redact_secrets","result_err","result_ok","sanitize_detail"],"struct":["DriverFailure"]};
