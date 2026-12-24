@@ -111,7 +111,7 @@ jobs:
       - name: Verify Phase 27 Backend Compatibility Matrix & Check Target
         run: |
           set -euo pipefail
-          cargo run --locked -- backends --json | jq -e '.backends | length == 4 and (.rejection_codes | index("NK2601") != null and index("NK2602") != null)'
+          cargo run --locked -- backends --json | jq -e '(.backends | length == 4) and (.rejection_codes | index("NK2601") != null and index("NK2602") != null)'
           cargo run --locked -- check --target vm --json std/option.nk | jq -e '.ok == true'
 
       - name: Verify docs/api is deterministic and up-to-date
