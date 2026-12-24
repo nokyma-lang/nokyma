@@ -16,11 +16,30 @@
 use crate::frontend::ast::Span;
 use crate::i18n::{self, Lang};
 
-///// Machine-applicable source patch emitted in `--json` diagnostics and LSP quick-fixes.
+/// Machine-applicable source patch emitted in `--json` diagnostics and LSP quick-fixes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SuggestedFix {
+    pub title: String,
+    pub applicability: &'static str,
     pub span: Span,
     pub replacement: String,
+}
+
+/// Applies a `SuggestedFix` byte-span edit to `source`, returning `None` if bounds are invalid.
+pub fn apply_suggested_fix(source: &str, fix: &SuggestedFix) -> Option<String> {
+    if fix.span.start > fix.span.end || fix.span.end > source.len() {
+        return None;
+    }
+    if !source.is_char_boundary(fix.span.start) || !source.is_char_boundary(fix.span.end) {
+        return None;
+    }
+    let mut out = String::with_capacity(
+        source.len() - (fix.span.end - fix.span.start) + fix.replacement.len(),
+    );
+    out.push_str(&source[..fix.span.start]);
+    out.push_str(&fix.replacement);
+    out.push_str(&source[fix.span.end..]);
+    Some(out)
 }
 
 /// Diagnóstico estructurado emitido por cualquiera de las fases del compilador `nokymac`.
@@ -40,6 +59,138 @@ pub struct Diagnostic {
     pub suggested_fix: Option<SuggestedFix>,
 }
 
+fn levenshtein(a: &str, b: &str) -> usize {
+    let a_chars: Vec<char> = a.chars().collect();
+    let b_chars: Vec<char> = b.chars().collect();
+    let n = b_chars.len();
+    let mut prev: Vec<usize> = (0..=n).collect();
+    let mut curr: Vec<usize> = vec![0; n + 1];
+    for (i, ca) in a_chars.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, cb) in b_chars.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[n]
+}
+
+fn collect_declared_identifiers(src: &str, include_fns: bool, include_vars: bool) -> Vec<String> {
+    let mut names = std::collections::BTreeSet::new();
+    let bytes = src.as_bytes();
+    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let is_ident_start = |b: u8| b.is_ascii_alphabetic() || b == b'_';
+    let read_ident = |start: usize| -> Option<String> {
+        let mut i = start;
+        while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t') {
+            i += 1;
+        }
+        if i >= bytes.len() || !is_ident_start(bytes[i]) {
+            return None;
+        }
+        let s = i;
+        while i < bytes.len() && is_ident(bytes[i]) {
+            i += 1;
+        }
+        Some(src[s..i].to_string())
+    };
+
+    for line in src.lines() {
+        let trimmed = line.trim_start();
+        if include_vars && let Some(rest) = trimmed.strip_prefix("let ") {
+            let rest = rest.strip_prefix("mut ").unwrap_or(rest);
+            let off = trimmed.len() - rest.len();
+            if let Some(name) = read_ident(
+                line.as_ptr() as usize - src.as_ptr() as usize + (line.len() - trimmed.len()) + off,
+            ) && name != "_"
+            {
+                names.insert(name);
+            }
+        }
+        if include_fns
+            && trimmed.starts_with("fn ")
+            && let Some(name) = read_ident(
+                line.as_ptr() as usize - src.as_ptr() as usize + (line.len() - trimmed.len()) + 3,
+            )
+        {
+            names.insert(name);
+        }
+        if include_vars
+            && let Some(rest) = trimmed.strip_prefix("fn ")
+            && let Some(open) = rest.find('(')
+            && let Some(close) = rest[open..].find(')')
+        {
+            let params = &rest[open + 1..open + close];
+            for part in params.split(',') {
+                if let Some((lhs, _)) = part.split_once(':') {
+                    let pname = lhs.split_whitespace().last().unwrap_or("");
+                    if !pname.is_empty()
+                        && pname.bytes().all(is_ident)
+                        && is_ident_start(pname.as_bytes()[0])
+                    {
+                        names.insert(pname.to_string());
+                    }
+                }
+            }
+        }
+    }
+    if include_fns {
+        for sig in crate::stdlib::fixed_signatures() {
+            names.insert(sig.name.to_string());
+        }
+        for name in crate::stdlib::all_builtin_names() {
+            names.insert((*name).to_string());
+        }
+    }
+    names.into_iter().collect()
+}
+
+fn narrow_expr_span(src: &str, sp: &Span) -> Option<(Span, String)> {
+    let raw = src.get(sp.start..sp.end)?;
+    let leading_ws = raw.len() - raw.trim_start().len();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let trim_start = sp.start + leading_ws;
+    let trim_end = trim_start + trimmed.len();
+    if trimmed.starts_with("let ")
+        && let Some(eq_rel) = trimmed.find('=')
+    {
+        let rhs_raw = &trimmed[eq_rel + 1..];
+        let rhs_ws = rhs_raw.len() - rhs_raw.trim_start().len();
+        let rhs = rhs_raw.trim();
+        if !rhs.is_empty() && !rhs.contains('\n') {
+            let s = trim_start + eq_rel + 1 + rhs_ws;
+            let e = s + rhs.len();
+            return Some((s..e, rhs.to_string()));
+        }
+        return None;
+    }
+    if let Some(after) = trimmed.strip_prefix("return ") {
+        let rhs_ws = after.len() - after.trim_start().len();
+        let rhs = after.trim();
+        if !rhs.is_empty() && !rhs.contains('\n') {
+            let s = trim_start + 7 + rhs_ws;
+            let e = s + rhs.len();
+            return Some((s..e, rhs.to_string()));
+        }
+        return None;
+    }
+    if trimmed.contains('\n') {
+        return None;
+    }
+    Some((trim_start..trim_end, trimmed.to_string()))
+}
+
+fn extract_first_quoted(msg: &str) -> Option<&str> {
+    let first = msg.find('\'')?;
+    let rest = msg.get(first + 1..)?;
+    let end = rest.find('\'')?;
+    Some(&rest[..end])
+}
+
 fn infer_suggested_fix(
     code: Option<&str>,
     fallback_message: &str,
@@ -48,24 +199,35 @@ fn infer_suggested_fix(
 ) -> Option<SuggestedFix> {
     let src = source?;
     let sp = span?;
-    // 1. Immutable variable reassignment -> suggest inserting `mut ` after `let `
-    if (code == Some("NK1201")
+
+    // 1. Immutable variable reassignment / mutation (NK1205) -> insert `mut ` after `let `
+    if (code == Some("NK1205")
         || fallback_message.contains("inmutable")
         || fallback_message.contains("immutable"))
-        && let Some(first_quote) = fallback_message.find('\'')
-        && let Some(rest) = fallback_message.get(first_quote + 1..)
-        && let Some(end_quote) = rest.find('\'')
+        && let Some(var_name) = extract_first_quoted(fallback_message)
     {
-        let var_name = &rest[..end_quote];
         let pat = format!("let {}", var_name);
-        if let Some(pos) = src.find(&pat) {
-            let insert_at = pos + 4; // right after "let "
-            return Some(SuggestedFix {
-                span: insert_at..insert_at,
-                replacement: "mut ".into(),
-            });
+        let search_end = sp.start.min(src.len());
+        let pos_opt = src[..search_end].rfind(&pat).or_else(|| src.find(&pat));
+        if let Some(pos) = pos_opt {
+            let after_pos = pos + pat.len();
+            let valid_boundary = src
+                .as_bytes()
+                .get(after_pos)
+                .map(|b| !b.is_ascii_alphanumeric() && *b != b'_')
+                .unwrap_or(true);
+            if valid_boundary {
+                let insert_at = pos + 4; // right after "let "
+                return Some(SuggestedFix {
+                    title: format!("Declare '{}' as mutable (`let mut {}`)", var_name, var_name),
+                    applicability: "machine_applicable",
+                    span: insert_at..insert_at,
+                    replacement: "mut ".into(),
+                });
+            }
         }
     }
+
     // 2. Duplicate symbol collision -> suggest adding `as mod_alias`
     if fallback_message.contains("Colisión de símbolo duplicado")
         && let Some(imp_pos) = src.find("import \"")
@@ -73,28 +235,94 @@ fn infer_suggested_fix(
     {
         let end = imp_pos + line_end;
         return Some(SuggestedFix {
+            title: "Add module alias (`as mod_alias`) to resolve symbol collision".into(),
+            applicability: "maybe_incorrect",
             span: end..end,
             replacement: " as mod_alias".into(),
         });
     }
-    // 3. Type mismatch expecting String when Int/Float/Bool was passed -> suggest `to_string(...)`
-    if (code == Some("NK1001") || fallback_message.contains("Incompatibilidad de tipos"))
-        && (fallback_message.contains("esperaba String")
+
+    // 3. Type mismatches (NK1001): String <-> Int/Float/Bool and Float <-> Int conversions
+    if code == Some("NK1001") || fallback_message.contains("Incompatibilidad de tipos") {
+        let expect_str = fallback_message.contains("Esperado: String")
+            || fallback_message.contains("esperaba String")
             || fallback_message.contains("esperaba 'String'")
-            || fallback_message.contains("expected String"))
-        && (fallback_message.contains("Int")
-            || fallback_message.contains("Float")
-            || fallback_message.contains("Bool"))
-        && let Some(expr_slice) = src.get(sp.start..sp.end)
-    {
-        let trimmed = expr_slice.trim();
-        if !trimmed.is_empty() && !trimmed.contains('\n') && !trimmed.starts_with("to_string(") {
+            || fallback_message.contains("expected String");
+        let expect_float = fallback_message.contains("Esperado: Float")
+            || fallback_message.contains("esperaba Float")
+            || fallback_message.contains("expected Float");
+        let expect_int = fallback_message.contains("Esperado: Int")
+            || fallback_message.contains("esperaba Int")
+            || fallback_message.contains("expected Int");
+        let found_int = fallback_message.contains("Encontrado: Int")
+            || (!expect_int && fallback_message.contains("Int"));
+        let found_float = fallback_message.contains("Encontrado: Float")
+            || (!expect_float && fallback_message.contains("Float"));
+        let found_bool =
+            fallback_message.contains("Encontrado: Bool") || fallback_message.contains("Bool");
+
+        let wrapper = if expect_str && (found_int || found_float || found_bool) {
+            Some("to_string")
+        } else if expect_float && found_int {
+            Some("to_float")
+        } else if expect_int && found_float {
+            Some("to_int")
+        } else {
+            None
+        };
+
+        if let Some(wrap_fn) = wrapper
+            && let Some((target_span, expr_text)) = narrow_expr_span(src, sp)
+            && !expr_text.starts_with(&format!("{}(", wrap_fn))
+        {
             return Some(SuggestedFix {
-                span: sp.clone(),
-                replacement: format!("to_string({})", trimmed),
+                title: format!("Convert expression using `{}(...)`", wrap_fn),
+                applicability: "machine_applicable",
+                span: target_span,
+                replacement: format!("{}({})", wrap_fn, expr_text),
             });
         }
     }
+
+    // 4. Unknown variable or function typo (NK1002 / NK1003) -> closest Levenshtein match (<= 2)
+    let is_undef_var = code == Some("NK1002") || fallback_message.contains("Variable no declarada");
+    let is_undef_fn = code == Some("NK1003")
+        || fallback_message.contains("Función no declarada")
+        || fallback_message.contains("Function not declared");
+    if (is_undef_var || is_undef_fn)
+        && let Some(bad_name) = extract_first_quoted(fallback_message)
+        && bad_name.len() >= 2
+        && let Some(slice) = src.get(sp.start..sp.end)
+        && let Some(rel) = slice.find(bad_name)
+    {
+        let candidates = collect_declared_identifiers(src, is_undef_fn, is_undef_var);
+        let mut best: Vec<(&str, usize)> = candidates
+            .iter()
+            .filter(|c| c.as_str() != bad_name)
+            .filter_map(|c| {
+                let d = levenshtein(bad_name, c);
+                let max_d = if bad_name.len() <= 3 { 1 } else { 2 };
+                (d > 0 && d <= max_d).then_some((c.as_str(), d))
+            })
+            .collect();
+        best.sort_by_key(|&(_, d)| d);
+        if let Some(&(cand, dist)) = best.first() {
+            let unique_best = best.get(1).map(|&(_, d2)| d2 > dist).unwrap_or(true);
+            let repl_start = sp.start + rel;
+            let repl_end = repl_start + bad_name.len();
+            return Some(SuggestedFix {
+                title: format!("Replace unknown identifier '{}' with '{}'", bad_name, cand),
+                applicability: if dist == 1 && unique_best {
+                    "machine_applicable"
+                } else {
+                    "maybe_incorrect"
+                },
+                span: repl_start..repl_end,
+                replacement: cand.to_string(),
+            });
+        }
+    }
+
     None
 }
 
@@ -208,6 +436,9 @@ impl Diagnostic {
         if let Some(h) = &self.help {
             out.push_str(&format!("\n  = help: {}", h));
         }
+        if let Some(f) = &self.suggested_fix {
+            out.push_str(&format!("\n  = fix ({}): {}", f.applicability, f.title));
+        }
         out
     }
 
@@ -235,10 +466,12 @@ impl Diagnostic {
         };
         let fix_json = match &self.suggested_fix {
             Some(f) => format!(
-                "{{\"span\":[{},{}],\"replacement\":\"{}\"}}",
+                "{{\"span\":[{},{}],\"replacement\":\"{}\",\"title\":\"{}\",\"applicability\":\"{}\"}}",
                 f.span.start,
                 f.span.end,
-                escape_json(&f.replacement)
+                escape_json(&f.replacement),
+                escape_json(&f.title),
+                escape_json(f.applicability),
             ),
             None => "null".into(),
         };

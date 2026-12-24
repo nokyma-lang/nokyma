@@ -100,6 +100,13 @@ jobs:
           cargo run --locked -- fmt --check std
           cargo run --locked -- test std
 
+      - name: Verify Phase 26 MCP, Incremental Inspect & Targeted Test Filter
+        run: |
+          set -euo pipefail
+          cargo run --locked -- inspect --index --json std/option.nk | jq -e '.mode == "index" and (.functions | length > 0)'
+          cargo run --locked -- test --filter option --json std | jq -e '.ok == true and .passed > 0'
+          printf '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' | cargo run --locked -- mcp | jq -e '.result.tools | length >= 10'
+
       - name: Verify docs/api is deterministic and up-to-date
         run: |
           cargo run --locked -- doc --out docs/api std
@@ -119,7 +126,7 @@ jobs:
 
           # Build current version core portal (std/) + rustdoc
           cargo run --locked -- doc --out target/current_site std
-          cargo doc --workspace --no-deps --locked
+          RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
           cp -r target/doc/. target/current_site/rustdoc/
 
           # Restore previous version snapshots from docs-versions branch if it exists
@@ -234,6 +241,9 @@ jobs:
 
       - name: Verify all 24 tasks x 4 languages (96 suites) against hidden external oracles
         run: python3 evals/v2/harness/runner.py verify-reference --langs nokyma,typescript,python,rust
+
+      - name: Verify Phase 26 deterministic context-overhead & MCP fix-it delta
+        run: python3 evals/v2/harness/runner.py verify-phase26-delta --nokymac target/debug/nokymac
 
       - name: Run evals/v2 harness unit & integration tests
         run: pytest -v evals/v2/tests/test_harness.py

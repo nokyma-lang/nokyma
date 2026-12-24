@@ -33,6 +33,194 @@ pub fn load_program_raw_no_policy(entry_path: &Path) -> Result<(Program, String)
     load_with_optional_policy(entry_path, None)
 }
 
+/// Loads an inline Nokyma source snippet, resolving `import "std/..."` (from disk `std/` roots
+/// or embedded `EMBEDDED_STD_MODULES`) while rejecting non-`std/` filesystem imports.
+pub fn load_program_from_source(source: &str, label: &str) -> Result<Program, LoadError> {
+    let label_path = PathBuf::from(label);
+    let tokens = lexer::tokenize(source).map_err(|(msg, span)| LoadError {
+        file: label_path.clone(),
+        phase: "lex",
+        message: msg,
+        source: Some(source.to_string()),
+        span: Some(span),
+    })?;
+    let ast = parser::Parser::new(tokens)
+        .parse_program()
+        .map_err(|err| LoadError {
+            file: label_path.clone(),
+            phase: "parse",
+            message: err.message,
+            source: Some(source.to_string()),
+            span: Some(err.span),
+        })?;
+
+    let std_roots = find_std_roots();
+    let mut loaded: HashSet<PathBuf> = HashSet::new();
+    let mut in_progress: HashSet<PathBuf> = HashSet::new();
+    let mut merged_decls: Vec<Spanned<TopLevelDecl>> = Vec::new();
+
+    for decl in ast.declarations {
+        match decl.node {
+            TopLevelDecl::Import(raw_import) => {
+                let (rel_path, alias_opt) = match raw_import.split_once(" as ") {
+                    Some((p, a)) => (p.trim(), Some(a.trim())),
+                    None => (raw_import.as_str(), None),
+                };
+                if rel_path.is_empty()
+                    || rel_path.contains('\0')
+                    || rel_path.starts_with('/')
+                    || rel_path.starts_with('\\')
+                    || Path::new(rel_path).is_absolute()
+                {
+                    return Err(LoadError {
+                        file: PathBuf::from(rel_path),
+                        phase: "module",
+                        message: format!(
+                            "Absolute or malformed import path '{}' is forbidden",
+                            rel_path
+                        ),
+                        source: Some(source.to_string()),
+                        span: Some(decl.span),
+                    });
+                }
+                let normalized = if rel_path.ends_with(".nk") {
+                    rel_path.to_string()
+                } else {
+                    format!("{}.nk", rel_path)
+                };
+                let Some(std_sub) = normalized.strip_prefix("std/") else {
+                    return Err(LoadError {
+                        file: PathBuf::from(rel_path),
+                        phase: "module",
+                        message: format!(
+                            "Import path '{}' escapes project root and is forbidden",
+                            rel_path
+                        ),
+                        source: Some(source.to_string()),
+                        span: Some(decl.span),
+                    });
+                };
+                if Path::new(std_sub).components().any(|c| {
+                    matches!(
+                        c,
+                        std::path::Component::ParentDir
+                            | std::path::Component::RootDir
+                            | std::path::Component::Prefix(_)
+                    )
+                }) {
+                    return Err(LoadError {
+                        file: PathBuf::from(rel_path),
+                        phase: "module",
+                        message: format!("Invalid std/ import path '{}'", rel_path),
+                        source: Some(source.to_string()),
+                        span: Some(decl.span),
+                    });
+                }
+
+                let disk_candidate = std_roots
+                    .iter()
+                    .map(|r| r.join(std_sub))
+                    .find(|c| c.exists());
+
+                if let Some(target) = disk_candidate {
+                    let project_root = target.parent().unwrap_or_else(|| Path::new("."));
+                    if let Some(alias) = alias_opt {
+                        let mut sub_decls = Vec::new();
+                        let mut sub_loaded = HashSet::new();
+                        let _ = load_recursive(
+                            &target,
+                            project_root,
+                            &std_roots,
+                            None,
+                            false,
+                            &mut sub_loaded,
+                            &mut in_progress,
+                            &mut sub_decls,
+                        )?;
+                        for mut sd in sub_decls {
+                            mangle_aliased_decl(&mut sd.node, alias);
+                            merged_decls.push(sd);
+                        }
+                    } else {
+                        let _ = load_recursive(
+                            &target,
+                            project_root,
+                            &std_roots,
+                            None,
+                            false,
+                            &mut loaded,
+                            &mut in_progress,
+                            &mut merged_decls,
+                        )?;
+                    }
+                } else if let Some(emb_src) = embedded_std_module(std_sub) {
+                    let virt_key = PathBuf::from(format!("__embedded_std__/{}", std_sub));
+                    if alias_opt.is_none() && loaded.contains(&virt_key) {
+                        continue;
+                    }
+                    let emb_tokens = lexer::tokenize(emb_src).map_err(|(msg, span)| LoadError {
+                        file: virt_key.clone(),
+                        phase: "lex",
+                        message: msg,
+                        source: Some(emb_src.to_string()),
+                        span: Some(span),
+                    })?;
+                    let emb_ast =
+                        parser::Parser::new(emb_tokens)
+                            .parse_program()
+                            .map_err(|err| LoadError {
+                                file: virt_key.clone(),
+                                phase: "parse",
+                                message: err.message,
+                                source: Some(emb_src.to_string()),
+                                span: Some(err.span),
+                            })?;
+                    for mut sd in emb_ast.declarations {
+                        if matches!(sd.node, TopLevelDecl::Test(_)) {
+                            continue;
+                        }
+                        if let Some(alias) = alias_opt {
+                            mangle_aliased_decl(&mut sd.node, alias);
+                        }
+                        merged_decls.push(sd);
+                    }
+                    if alias_opt.is_none() {
+                        loaded.insert(virt_key);
+                    }
+                } else {
+                    return Err(LoadError {
+                        file: PathBuf::from(rel_path),
+                        phase: "module",
+                        message: format!("No se encontró el módulo estándar '{}'", rel_path),
+                        source: Some(source.to_string()),
+                        span: Some(decl.span),
+                    });
+                }
+            }
+            other => merged_decls.push(Spanned {
+                node: other,
+                span: decl.span,
+            }),
+        }
+    }
+
+    Ok(Program {
+        declarations: merged_decls,
+    })
+}
+
+fn mangle_aliased_decl(decl: &mut TopLevelDecl, alias: &str) {
+    match decl {
+        TopLevelDecl::Fn(f) => {
+            f.name = crate::semantic::typecheck::interfaces::mangle_method_name(alias, &f.name);
+        }
+        TopLevelDecl::Task(t) => {
+            t.name = crate::semantic::typecheck::interfaces::mangle_method_name(alias, &t.name);
+        }
+        _ => {}
+    }
+}
+
 fn find_project_root(entry_canonical: &Path) -> PathBuf {
     let entry_dir = entry_canonical
         .parent()

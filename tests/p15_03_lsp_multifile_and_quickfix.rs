@@ -111,7 +111,7 @@ fn p15_03_lsp_multifile_imports_crossfile_definition_hover_and_quickfix() {
     let diag = Diagnostic::error_localized(
         "typecheck",
         "fixme.nk",
-        Some("NK1201"),
+        Some("NK1205"),
         &["counter".into()],
         "No se puede reasignar la variable inmutable 'counter'".into(),
         None,
@@ -121,7 +121,8 @@ fn p15_03_lsp_multifile_imports_crossfile_definition_hover_and_quickfix() {
     );
     let json = diag.to_json();
     assert!(
-        json.contains(r#""suggested_fix":{"span":[27,27],"replacement":"mut "}"#),
+        json.contains(r#""suggested_fix":{"span":[27,27],"replacement":"mut ","title":"#)
+            && json.contains(r#""applicability":"machine_applicable""#),
         "expected structured suggested_fix in JSON, got: {}",
         json
     );

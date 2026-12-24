@@ -100,3 +100,23 @@ python3 evals/v2/harness/runner.py blind-prepare \
 
 - **Infrastructure & Methodology Gate**: **PASS** — Neutral tasks, hidden external oracles, strict real verifiers, ±5% Arm B parity, exact API usage JSONL telemetry, unbiased `pass@k` vs `repair-success@N` separation, and blind DER tooling are complete and CI-enforced.
 - **Empirical Hypothesis Claim**: **WITHHELD PENDING LIVE SWEEP** — In accordance with Nokyma's radical honesty standard, no claim of LLM cost or defect advantage is asserted until the live `3+ families × 5 reps` JSONL artifacts and blind review scores are published here. The harness is ready to serve as the exact baseline for **Phase 26** (`Cost-to-Green` / `repair-success@3` delta verification) and **Phase 27** (data-driven ergonomics fixes).
+
+---
+
+## 6. Phase 26 Deterministic Tooling Delta (`runner.py verify-phase26-delta`)
+
+*Scope note: Measured deterministically offline with zero external LLM API keys (CI-enforced in `evals-v2-gate-c`). Does NOT replace the pending live multi-model sweep in Section 4.*
+
+| Metric | Baseline (Phase 25) | Phase 26 | Delta / Gate |
+| :--- | :---: | :---: | :---: |
+| **`evals/v2` (`t01`–`t04`, `t09`–`t12`, 12 files) Context Overhead** | `2,736` piece tokens (`inspect --json`) / `1,955` raw source | `1,053` piece tokens (`inspect --index --json`) | **-61.51%** vs manifest (**-46.1%** vs raw source; threshold ≥50%) |
+| **`std/*.nk` (11 stdlib modules) Context Overhead** | `4,965` piece tokens (`inspect --json`) / `8,388` raw source | `1,014` piece tokens (`inspect --index --json`) | **-79.58%** vs manifest (**-87.91%** vs raw source; threshold ≥70%) |
+| **Fix-It Repair Loop (`NK1205`, `NK1001`×3, `NK1002`, `NK1003`)** | CLI `check --json` + `explain --json` (requires LLM repair turn) | MCP `nokyma_check` + `nokyma_apply_fix` (`auto_fix: true`) | **6 / 6 (100.0%) `repair-success@1`**, **0 LLM repair tokens** for covered errors |
+| **MCP Full-Cycle Tool Coverage** | 5 tools (inline `std/` broken, `Tensor(100)` hack) | 10 tools (`check`, `inspect`, `run`, `test`, `fmt`, `stdlib`, `apply_fix`, `repro`, `disasm`, `explain`) | Complete `inspect → stdlib → check → explain → repro → apply_fix → fmt → test` loop |
+
+Reproduce offline anytime:
+
+```bash
+cargo build --bin nokymac --locked
+python3 evals/v2/harness/runner.py verify-phase26-delta --nokymac target/debug/nokymac
+```

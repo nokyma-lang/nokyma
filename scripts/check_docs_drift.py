@@ -280,6 +280,16 @@ def check_ai_docs_coherence(errors: list[str]) -> None:
             if required not in gtext:
                 errors.append(f"docs/ai_ready/grammar.ebnf: missing grammar production {required}.")
 
+    arch_map = ROOT / "docs" / "ai_ready" / "compiler_architecture_map.md"
+    if not arch_map.is_file():
+        errors.append("docs/ai_ready/compiler_architecture_map.md: missing compiler architecture map.")
+    else:
+        atext = arch_map.read_text(encoding="utf-8")
+        for m in re.finditer(r"`((?:src|tests)/[A-Za-z0-9_./-]+\.rs)`", atext):
+            ref = m.group(1)
+            if not (ROOT / ref).is_file():
+                errors.append(f"docs/ai_ready/compiler_architecture_map.md: missing referenced path `{ref}`.")
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check Nokyma manifest and docs drift.")

@@ -41,6 +41,9 @@ The lesson is not that Rust is inherently too difficult for an LLM. The process 
 
 Do not solve this by indiscriminately adding more documentation. Make the smallest authoritative set of architecture, contract, and diagnostic information easy for an unfamiliar agent to discover and trust.
 
-### When to revisit
+### Status (Phase 26)
 
-Revisit after the current AOT temporary-ownership and cleanup work is stable. Then decide whether to create a dedicated milestone/issue and define an **LLM Developer Experience Contract** with measurable acceptance criteria.
+Initial authoritative deliverables shipped:
+- Compact LLM-oriented compiler architecture & invariants map: [`docs/ai_ready/compiler_architecture_map.md`](docs/ai_ready/compiler_architecture_map.md) (paths verified in CI by `scripts/check_docs_drift.py`).
+- Structured, machine-applicable diagnostics (`NK25xx` runtime categories + `NK1205`/`NK1001`/`NK1002`/`NK1003` `suggested_fix` patches with `title` & `applicability`), `nokymac check --fix`, deterministic `--repro-dir` bundles, and 10-tool MCP repair loop (`nokyma_apply_fix`, `nokyma_repro`, `nokyma_test`, `nokyma_fmt`, `nokyma_stdlib`, incremental `nokyma_inspect`).
+- Revisit in Phase 27 only if live multi-model `evals/v2` telemetry exposes additional architectural friction.
