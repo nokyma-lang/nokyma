@@ -264,5 +264,15 @@
     "t": "Tarefa cancelada",
     "m": "Tarefa abortada ou cancelada: {0}",
     "h": "Verifique o CancellationToken e trate o cancelamento corretamente."
+  },
+  "NK2601": {
+    "t": "Recurso não suportado pelo backend",
+    "m": "O backend '{0}' não suporta o recurso '{1}'",
+    "h": "Execute com 'nokymac run' (Bytecode VM) ou consulte 'nokymac backends'."
+  },
+  "NK2602": {
+    "t": "Primitiva não suportada pelo backend",
+    "m": "O backend '{0}' não suporta a primitiva stdlib '{1}'",
+    "h": "Execute com 'nokymac run' (Bytecode VM) ou consulte 'nokymac backends'."
   }
 }

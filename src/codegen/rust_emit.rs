@@ -1529,9 +1529,49 @@ fn collect_block_let_types(
     }
 }
 
+/// Canonical list of stdlib primitives supported by `--emit-rust`.
+pub(crate) const RUST_EMIT_STDLIB_NAMES: &[&str] = &[
+    "print",
+    "assert",
+    "to_string",
+    "to_int",
+    "to_float",
+    "str_trim",
+    "str_split",
+    "str_starts_with",
+    "str_contains",
+    "str_slice",
+    "str_is_email",
+    "str_is_uuid",
+    "map_new",
+    "map_set",
+    "map_get",
+    "map_get_or",
+    "map_has",
+    "map_remove",
+    "map_keys",
+    "map_len",
+    "money_from_minor",
+    "money_minor",
+    "money_currency",
+    "money_add",
+    "money_sub",
+    "money_format",
+    "val_new",
+    "val_check",
+    "val_is_ok",
+    "val_errors_json_i18n",
+    "channel_bounded",
+    "send",
+    "recv",
+    "err_context",
+];
+
 /// Emits clean, ownership-faithful Rust source code from a [`Program`] and its shared
 /// Perceus-transformed [`IrModule`] (#150).
 pub fn emit_rust_source_with_ir(program: &Program, ir_module: &IrModule) -> Result<String, String> {
+    super::compat::check_backend_compatibility(super::compat::BackendTarget::RustEmit, ir_module)
+        .map_err(|e| e.message)?;
     let mut emitter = RustEmitter::new(program, ir_module);
     emitter.emit_program(program);
     Ok(emitter.out)

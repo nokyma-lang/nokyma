@@ -6,6 +6,7 @@
 
 pub mod c_emit;
 pub mod c_runtime;
+pub mod compat;
 pub mod rust_emit;
 
 use crate::ir::IrModule;
@@ -15,6 +16,10 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use c_emit::emit_c11_program;
+pub use compat::{
+    BackendCompatError, BackendTarget, check_backend_compatibility,
+    render_compatibility_matrix_json, render_compatibility_matrix_markdown,
+};
 pub use rust_emit::{
     RustEmitReport, emit_rust_cargo_project, emit_rust_cargo_project_with_ir, emit_rust_source,
     emit_rust_source_with_ir,

@@ -264,5 +264,15 @@
     "t": "Task annullato",
     "m": "Task interrotto o annullato: {0}",
     "h": "Controlla il CancellationToken e gestisci correttamente la cancellazione."
+  },
+  "NK2601": {
+    "t": "Funzionalità non supportata dal backend",
+    "m": "Il backend '{0}' non supporta la funzionalità '{1}'",
+    "h": "Esegui con 'nokymac run' (Bytecode VM) o consulta 'nokymac backends'."
+  },
+  "NK2602": {
+    "t": "Primitiva non supportata dal backend",
+    "m": "Il backend '{0}' non supporta la primitiva stdlib '{1}'",
+    "h": "Esegui con 'nokymac run' (Bytecode VM) o consulta 'nokymac backends'."
   }
 }
