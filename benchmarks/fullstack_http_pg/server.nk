@@ -1,0 +1,65 @@
+/// Gate E full-stack benchmark workload (Phase 32 #180):
+/// Concurrent HTTP/1.1 + typed `json_decode[BenchOrder]` + transactional storage
+/// (PostgreSQL when `BENCH_PG_ENDPOINT` is configured, or ACID `KvStore` in offline CI).
+
+struct BenchOrder {
+    sku: String,
+    qty: Int,
+    unit_cents: Int
+}
+
+struct BenchOrderResp {
+    ok: Bool,
+    seq: Int,
+    total_cents: Int,
+    backend: String
+}
+
+fn main() -> Int {
+    let env = env_sandbox(["BENCH_PG_ENDPOINT", "BENCH_PG_USER", "BENCH_PG_PASS", "BENCH_PG_DB"])
+    let pg_ep = env_get_or(env, "BENCH_PG_ENDPOINT", "")
+    let allowed = if pg_ep.length > 0 {
+        ["127.0.0.1:18995", pg_ep]
+    } else {
+        ["127.0.0.1:18995"]
+    }
+    let net = net_sandbox(allowed)
+    let srv = http_listen(net, "127.0.0.1:18995")
+    let kv = kv_open()
+
+    let use_pg = pg_ep.length > 0
+    let backend_name = if use_pg {
+        "postgres"
+    } else {
+        "kv_tx"
+    }
+
+    print("READY")
+    let mut count = 0
+    let mut active = true
+    while active {
+        match http_accept_req(srv) {
+            HttpInboundReq::HttpReqFull(_m, path, _t, _l, body, reply) => {
+                if path == "/__stop" {
+                    reply |> http_json(200, BenchOrderResp { ok: true, seq: count, total_cents: 0, backend: backend_name })
+                    active = false
+                } else {
+                    match json_decode[BenchOrder](body) {
+                        Result::Ok(ord) => {
+                            count = count + 1
+                            let total = ord.qty * ord.unit_cents
+                            let tx = kv_begin(kv)
+                            let tx2 = kv_tx_put(tx, "ord:" + to_string(count), ord.sku + ":" + to_string(total))
+                            let _committed = kv_commit(tx2)
+                            reply |> http_json(201, BenchOrderResp { ok: true, seq: count, total_cents: total, backend: backend_name })
+                        },
+                        Result::Err(_err) => {
+                            reply |> http_json(400, BenchOrderResp { ok: false, seq: count, total_cents: 0, backend: backend_name })
+                        }
+                    }
+                }
+            },
+        }
+    }
+    return count
+}

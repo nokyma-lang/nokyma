@@ -39,6 +39,8 @@ pub enum OpCode {
     StoreLocal(usize),
     DropLocal(usize),
     IncLocal(usize, i64),
+    JumpIfLocalGeInt(usize, i64, usize),
+    JumpIfLocalGeLocal(usize, usize, usize),
 
     Dup(String),
     Drop(String),
@@ -106,6 +108,12 @@ impl fmt::Display for OpCode {
             OpCode::StoreLocal(s) => write!(f, "STORE_LOCAL {}", s),
             OpCode::DropLocal(s) => write!(f, "DROP_LOCAL {}", s),
             OpCode::IncLocal(s, d) => write!(f, "INC_LOCAL {} += {}", s, d),
+            OpCode::JumpIfLocalGeInt(s, k, tgt) => {
+                write!(f, "JMP_IF_LOCAL_GE_INT {} >= {} -> {}", s, k, tgt)
+            }
+            OpCode::JumpIfLocalGeLocal(a, b, tgt) => {
+                write!(f, "JMP_IF_LOCAL_GE_LOCAL {} >= {} -> {}", a, b, tgt)
+            }
             OpCode::Dup(n) => write!(f, "PERCEUS_DUP {}", n),
             OpCode::Drop(n) => write!(f, "PERCEUS_DROP {}", n),
             OpCode::Unary(op) => write!(f, "UNARY {:?}", op),

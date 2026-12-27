@@ -253,6 +253,7 @@ pub(crate) fn materialize_impl_method(
         docs: method.docs.clone(),
         name: mangle_method_name(&imp.target_type, &method.name),
         generics: method.generics.clone(),
+        generic_bounds: method.generic_bounds.clone(),
         params,
         return_type,
         contracts,
@@ -396,6 +397,7 @@ impl TypeChecker {
                 mat_fn.name.clone(),
                 FnSignature {
                     generics: mat_fn.generics.clone(),
+                    generic_bounds: mat_fn.generic_bounds.clone(),
                     params,
                     return_type,
                 },

@@ -8,6 +8,7 @@ pub mod c_emit;
 pub mod c_runtime;
 pub mod compat;
 pub mod rust_emit;
+pub mod wasm_emit;
 
 use crate::ir::IrModule;
 use std::fs;
@@ -24,6 +25,7 @@ pub use rust_emit::{
     RustEmitReport, emit_rust_cargo_project, emit_rust_cargo_project_with_ir, emit_rust_source,
     emit_rust_source_with_ir,
 };
+pub use wasm_emit::{WasmEmitOptions, emit_wasm_binary};
 
 #[derive(Debug, Clone)]
 pub struct NativeBuildReport {

@@ -140,3 +140,177 @@ test "std/a2a asymmetric ed25519 seal verify audience expiry and replay guard" {
     }
     assert(is_sig_err, "tampered payload rejected")
 }
+
+/// First-party caveat restricting a delegated macaroon token.
+/// Supported kinds: `"host"`, `"method"`, `"path_prefix"`, `"exp_ms"`, `"capability"`.
+struct CapabilityCaveat {
+    kind: String,
+    value: String
+}
+
+/// Cross-process attenuated capability token (Macaroon-style HMAC-SHA256 chain).
+/// Any holder can call `a2a_attenuate` to append narrower caveats without knowing `root_key`;
+/// stripping or modifying any caveat breaks the cryptographic chain.
+struct MacaroonToken {
+    id: String,
+    location: String,
+    caveats: List[CapabilityCaveat],
+    signature: String
+}
+
+/// Mints a root capability token bound to `location` and `id`.
+fn a2a_mint_macaroon(root_key: String, id: String, location: String) -> MacaroonToken {
+    let sig = hmac_sha256(root_key, "nokyma-macaroon-v1|" + location + "|" + id)
+    let empty: List[CapabilityCaveat] = []
+    return MacaroonToken { id: id, location: location, caveats: empty, signature: sig }
+}
+
+/// Attenuates an existing `MacaroonToken` by appending a narrower caveat (`host`, `method`,
+/// `path_prefix`, `exp_ms`, or `capability`) and chaining the HMAC-SHA256 tag.
+fn a2a_attenuate(token: MacaroonToken, kind: String, value: String) -> MacaroonToken {
+    let mut next_caveats: List[CapabilityCaveat] = []
+    let mut i = 0
+    while i < token.caveats.length {
+        next_caveats.push(token.caveats[i])
+        i = i + 1
+    }
+    next_caveats.push(CapabilityCaveat { kind: kind, value: value })
+    let next_sig = hmac_sha256(token.signature, kind + "=" + value)
+    return MacaroonToken { id: token.id, location: token.location, caveats: next_caveats, signature: next_sig }
+}
+
+/// Verifies a `MacaroonToken` HMAC chain against `root_key` and enforces every caveat
+/// against the incoming request context (`req_host`, `req_method`, `req_path`, `req_cap`, `now_ms`).
+fn a2a_verify_macaroon(root_key: String, token: MacaroonToken, req_host: String, req_method: String, req_path: String, req_cap: String, now_ms: Int) -> Result[Bool, String] {
+    let mut sig = hmac_sha256(root_key, "nokyma-macaroon-v1|" + token.location + "|" + token.id)
+    let mut i = 0
+    while i < token.caveats.length {
+        let cav = token.caveats[i]
+        sig = hmac_sha256(sig, cav.kind + "=" + cav.value)
+        if cav.kind == "host" and cav.value != req_host {
+            return Result::Err("caveat_host_denied: expected " + cav.value + ", got " + req_host)
+        }
+        if cav.kind == "method" and cav.value != req_method {
+            return Result::Err("caveat_method_denied: expected " + cav.value + ", got " + req_method)
+        }
+        if cav.kind == "path_prefix" and not str_starts_with(req_path, cav.value) {
+            return Result::Err("caveat_path_denied: path must start with " + cav.value)
+        }
+        if cav.kind == "capability" and cav.value != req_cap {
+            return Result::Err("caveat_capability_denied: expected " + cav.value + ", got " + req_cap)
+        }
+        if cav.kind == "exp_ms" {
+            let exp_val = to_int(cav.value)
+            if now_ms > exp_val {
+                return Result::Err("caveat_expired")
+            }
+        }
+        i = i + 1
+    }
+    if not constant_time_eq(sig, token.signature) {
+        return Result::Err("invalid_macaroon_signature")
+    }
+    return Result::Ok(true)
+}
+
+/// Durable sliding-window replay guard backed by transactional `KvStore`.
+/// Rejects replayed `msg_id` within its active TTL window; records fresh IDs atomically.
+fn a2a_replay_check_kv(store: borrow KvStore, clock: borrow ClockCap, msg_id: String, ttl_ms: Int) -> Result[Bool, String] {
+    let key = "a2a:replay:" + msg_id
+    let now_ms = clock_now_ms(clock)
+    if kv_has(store, key) {
+        let stored_exp = to_int(kv_get(store, key))
+        if now_ms <= stored_exp {
+            return Result::Err("replay_detected: " + msg_id)
+        }
+    }
+    let safe_ttl = if ttl_ms > 0 {
+        ttl_ms
+    } else {
+        60000
+    }
+    let tx = kv_begin(store)
+    let tx2 = kv_tx_put(tx, key, to_string(now_ms + safe_ttl))
+    let _ok = kv_commit(tx2)
+    return Result::Ok(true)
+}
+
+/// Initializes the PostgreSQL durable sliding-window replay table.
+fn a2a_replay_init_pg(pg: borrow PgCap) -> Result[Int, DriverError] {
+    return pg_exec_try(pg, "CREATE TABLE IF NOT EXISTS nokyma_a2a_replay_guard (msg_id TEXT PRIMARY KEY, exp_ms BIGINT NOT NULL)", [])
+}
+
+/// Durable cross-process sliding-window replay guard backed by PostgreSQL.
+fn a2a_replay_check_pg(pg: borrow PgCap, clock: borrow ClockCap, msg_id: String, ttl_ms: Int) -> Result[Bool, String] {
+    let now_ms = clock_now_ms(clock)
+    let safe_ttl = if ttl_ms > 0 {
+        ttl_ms
+    } else {
+        60000
+    }
+    let _purge = pg_exec_try(pg, "DELETE FROM nokyma_a2a_replay_guard WHERE exp_ms < $1", [to_string(now_ms)])
+    let ins = pg_exec_try(pg, "INSERT INTO nokyma_a2a_replay_guard (msg_id, exp_ms) VALUES ($1, $2) ON CONFLICT (msg_id) DO NOTHING", [msg_id, to_string(now_ms + safe_ttl)])
+    return match ins {
+        Result::Ok(affected) => if affected == 0 {
+            Result::Err("replay_detected: " + msg_id)
+        } else {
+            Result::Ok(true)
+        },
+        Result::Err(err) => Result::Err("pg_replay_guard_error: " + to_string(err))
+    }
+}
+
+test "std/a2a macaroon capability attenuation and kv persistent anti-replay" {
+    let root_key = "super-secret-root-key-32-bytes-ok"
+    let root_tok = a2a_mint_macaroon(root_key, "tok-001", "https://api.petshop.internal")
+    let hop1 = a2a_attenuate(root_tok, "host", "api.petshop.internal")
+    let hop2 = a2a_attenuate(hop1, "method", "GET")
+    let hop3 = a2a_attenuate(hop2, "path_prefix", "/pets")
+    let hop4 = a2a_attenuate(hop3, "exp_ms", "1700000060000")
+    let ok_res = a2a_verify_macaroon(root_key, hop4, "api.petshop.internal", "GET", "/pets/luna", "NetCap", 1700000010000)
+    let is_ok = match ok_res {
+        Result::Ok(v) => v,
+        Result::Err(_) => false
+    }
+    assert(is_ok, "valid attenuated macaroon accepted")
+    let bad_method = a2a_verify_macaroon(root_key, hop4, "api.petshop.internal", "DELETE", "/pets/luna", "NetCap", 1700000010000)
+    let method_denied = match bad_method {
+        Result::Ok(_) => false,
+        Result::Err(e) => str_starts_with(e, "caveat_method_denied")
+    }
+    assert(method_denied, "escalated method denied")
+    let expired = a2a_verify_macaroon(root_key, hop4, "api.petshop.internal", "GET", "/pets/luna", "NetCap", 1700000099999)
+    let exp_denied = match expired {
+        Result::Ok(_) => false,
+        Result::Err(e) => e == "caveat_expired"
+    }
+    assert(exp_denied, "expired macaroon denied")
+    let forged = MacaroonToken { id: hop4.id, location: hop4.location, caveats: hop1.caveats, signature: hop4.signature }
+    let strip_res = a2a_verify_macaroon(root_key, forged, "api.petshop.internal", "DELETE", "/admin", "NetCap", 1700000010000)
+    let strip_denied = match strip_res {
+        Result::Ok(_) => false,
+        Result::Err(e) => e == "invalid_macaroon_signature"
+    }
+    assert(strip_denied, "stripped caveats break HMAC chain")
+    let kv = kv_open()
+    let clk = clock_fixed(1700000000000)
+    let r1 = a2a_replay_check_kv(kv, clk, "msg-unique-1", 60000)
+    let r1_ok = match r1 {
+        Result::Ok(v) => v,
+        Result::Err(_) => false
+    }
+    assert(r1_ok, "first message accepted by kv replay guard")
+    let r2 = a2a_replay_check_kv(kv, clk, "msg-unique-1", 60000)
+    let r2_rejected = match r2 {
+        Result::Ok(_) => false,
+        Result::Err(e) => str_starts_with(e, "replay_detected")
+    }
+    assert(r2_rejected, "replayed message rejected by kv replay guard")
+    let clk_after = clock_fixed(1700000090000)
+    let r3 = a2a_replay_check_kv(kv, clk_after, "msg-unique-1", 60000)
+    let r3_ok = match r3 {
+        Result::Ok(v) => v,
+        Result::Err(_) => false
+    }
+    assert(r3_ok, "expired replay window allows reuse after TTL")
+}

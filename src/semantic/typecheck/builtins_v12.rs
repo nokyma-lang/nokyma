@@ -188,7 +188,8 @@ impl TypeChecker {
         span: &Span,
     ) -> Option<Result<TypeExpr, TypeError>> {
         let expected_arity = match func_name {
-            "json_encode" | "abs" | "list_reverse" | "list_sort" | "list_dedup" | "map_values" => 1,
+            "json_encode" | "abs" | "hash" | "list_reverse" | "list_sort" | "list_dedup"
+            | "map_values" => 1,
             "json_decode" | "min" | "max" | "list_get" | "list_concat" | "list_contains"
             | "list_index_of" | "map_get_opt" => 2,
             "clamp" | "list_slice" => 3,
@@ -269,6 +270,19 @@ impl TypeChecker {
                     "Result",
                     vec![target, Self::simple_type("DecodeError")],
                 ))
+            }
+            "hash" => {
+                if self.type_satisfies_bound(&tys[0], "Hash") {
+                    Ok(Self::simple_type("Int"))
+                } else {
+                    Err(TypeError {
+                        message: format!(
+                            "Restricción de trait no satisfecha en 'hash': el tipo '{}' no implementa 'Hash'",
+                            crate::i18n::type_to_string(&tys[0])
+                        ),
+                        span: span.clone(),
+                    })
+                }
             }
             "abs" => match self.numeric_name(&tys[0]) {
                 Some(_) => Ok(tys[0].clone()),

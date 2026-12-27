@@ -48,6 +48,7 @@ pub struct TypeChecker {
     pub(super) refined_types: HashMap<String, RefinedTypeInfo>,
     pub(super) interfaces: HashMap<String, InterfaceDecl>,
     pub(super) implemented_interfaces: HashSet<(String, String)>,
+    pub(super) active_generic_bounds: std::cell::RefCell<HashMap<String, Vec<String>>>,
     return_provenance: HashMap<String, ReturnProvenance>,
     next_binding_id: AtomicU64,
 }
@@ -55,6 +56,7 @@ pub struct TypeChecker {
 #[derive(Clone)]
 pub(super) struct FnSignature {
     pub(super) generics: Vec<String>,
+    pub(super) generic_bounds: Vec<(String, Vec<String>)>,
     pub(super) params: Vec<TypeExpr>,
     pub(super) return_type: TypeExpr,
 }
@@ -307,6 +309,7 @@ impl TypeChecker {
                 sig.name.to_string(),
                 FnSignature {
                     generics: Vec::new(),
+                    generic_bounds: Vec::new(),
                     params: sig.params,
                     return_type: sig.return_type,
                 },
@@ -336,6 +339,7 @@ impl TypeChecker {
             refined_types: HashMap::new(),
             interfaces: HashMap::new(),
             implemented_interfaces: HashSet::new(),
+            active_generic_bounds: std::cell::RefCell::new(HashMap::new()),
             return_provenance: HashMap::new(),
             next_binding_id: AtomicU64::new(1),
         }
@@ -552,6 +556,7 @@ impl TypeChecker {
                         f.name.clone(),
                         FnSignature {
                             generics: f.generics.clone(),
+                            generic_bounds: f.generic_bounds.clone(),
                             params,
                             return_type,
                         },
@@ -591,6 +596,7 @@ impl TypeChecker {
                         t.name.clone(),
                         FnSignature {
                             generics: Vec::new(),
+                            generic_bounds: Vec::new(),
                             params,
                             return_type: Self::simple_type("Unit"),
                         },
@@ -737,6 +743,7 @@ impl TypeChecker {
                         docs: t.docs.clone(),
                         name: format!("__test_{}", t.name),
                         generics: Vec::new(),
+                        generic_bounds: Vec::new(),
                         params: Vec::new(),
                         return_type: None,
                         contracts: Vec::new(),
@@ -813,15 +820,120 @@ impl TypeChecker {
         local_env
     }
 
+    pub(super) fn active_param_has_bound(&self, type_name: &str, bound: &str) -> bool {
+        let map = self.active_generic_bounds.borrow();
+        let Some(bounds) = map.get(type_name) else {
+            return false;
+        };
+        bounds
+            .iter()
+            .any(|b| b == bound || (bound == "Eq" && b == "Ord"))
+    }
+
+    pub(super) fn type_satisfies_bound(&self, ty: &TypeExpr, bound: &str) -> bool {
+        let resolved = match ty {
+            TypeExpr::Simple { name, .. } => self
+                .refined_types
+                .get(name)
+                .map(|r| r.base_type.clone())
+                .unwrap_or_else(|| ty.clone()),
+            _ => ty.clone(),
+        };
+        match resolved {
+            TypeExpr::Simple { name, generics, .. } => {
+                if self.active_param_has_bound(&name, bound) {
+                    return true;
+                }
+                if name == "Unknown" {
+                    return true;
+                }
+                match bound {
+                    "Eq" => match name.as_str() {
+                        "Int" | "Float" | "Bool" | "String" | "Char" => true,
+                        "List" | "Option" => generics
+                            .first()
+                            .map(|inner| self.type_satisfies_bound(inner, "Eq"))
+                            .unwrap_or(true),
+                        other => {
+                            self.implemented_interfaces
+                                .contains(&(other.to_string(), "Eq".to_string()))
+                                || self
+                                    .implemented_interfaces
+                                    .contains(&(other.to_string(), "Ord".to_string()))
+                        }
+                    },
+                    "Ord" => match name.as_str() {
+                        "Int" | "Float" | "Bool" | "String" | "Char" => true,
+                        other => self
+                            .implemented_interfaces
+                            .contains(&(other.to_string(), "Ord".to_string())),
+                    },
+                    "Hash" => match name.as_str() {
+                        "Int" | "Bool" | "String" | "Char" => true,
+                        "List" | "Option" => generics
+                            .first()
+                            .map(|inner| self.type_satisfies_bound(inner, "Hash"))
+                            .unwrap_or(true),
+                        other => self
+                            .implemented_interfaces
+                            .contains(&(other.to_string(), "Hash".to_string())),
+                    },
+                    iface => self
+                        .implemented_interfaces
+                        .contains(&(name, iface.to_string())),
+                }
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn verify_generic_bounds(
+        &self,
+        func_name: &str,
+        bounds: &[(String, Vec<String>)],
+        substitutions: &HashMap<String, TypeExpr>,
+        span: &Span,
+    ) -> Result<(), TypeError> {
+        for (gp, req_bounds) in bounds {
+            if let Some(concrete) = substitutions.get(gp) {
+                for b in req_bounds {
+                    if !self.type_satisfies_bound(concrete, b) {
+                        return Err(TypeError {
+                            message: format!(
+                                "Restricción de trait no satisfecha en '{}': el tipo concreto '{}' para '{}' no implementa '{}'",
+                                func_name,
+                                crate::mcp::introspect::format_type_expr(concrete),
+                                gp,
+                                b
+                            ),
+                            span: span.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn check_fn(&self, f: &FnDecl, fn_span: &Span) -> Result<(), TypeError> {
         Self::validate_param_qualifiers(&f.params, fn_span)?;
         let mut local_env = self.build_base_env(&f.params);
+
+        let prev_bounds = self.active_generic_bounds.borrow().clone();
+        {
+            let mut active = self.active_generic_bounds.borrow_mut();
+            active.clear();
+            for (gp, bs) in &f.generic_bounds {
+                active.insert(gp.clone(), bs.clone());
+            }
+        }
 
         let expected_ret = f
             .return_type
             .clone()
             .unwrap_or_else(|| Self::simple_type("Unit"));
         if Self::contains_borrow_type(&expected_ret) {
+            *self.active_generic_bounds.borrow_mut() = prev_bounds;
             return Err(TypeError {
                 message: format!(
                     "Error de ownership: la función '{}' no puede devolver un tipo prestado ('borrow').",
@@ -831,10 +943,12 @@ impl TypeChecker {
             });
         }
 
-        self.check_contract_clauses(&f.contracts, &local_env, &expected_ret, fn_span)?;
-        self.check_block(&f.body, &mut local_env, &expected_ret, 0)?;
-
-        Ok(())
+        let res = self
+            .check_contract_clauses(&f.contracts, &local_env, &expected_ret, fn_span)
+            .and_then(|()| self.check_block(&f.body, &mut local_env, &expected_ret, 0))
+            .map(|_| ());
+        *self.active_generic_bounds.borrow_mut() = prev_bounds;
+        res
     }
 
     fn check_task(&self, t: &TaskDecl) -> Result<(), TypeError> {

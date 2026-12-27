@@ -111,6 +111,7 @@ impl LoweringContext {
                         docs: t.docs.clone(),
                         name: format!("__nokyma_test_{}", test_idx),
                         generics: Vec::new(),
+                        generic_bounds: Vec::new(),
                         params: Vec::new(),
                         return_type: None,
                         contracts: Vec::new(),

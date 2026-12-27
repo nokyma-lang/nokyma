@@ -32,6 +32,9 @@ impl BytecodeCompiler {
 
         let params: Vec<String> = func.params.iter().map(|p| p.name.clone()).collect();
         let local_count = Self::lower_to_local_slots(&params, &mut fc.code);
+        if local_count > 0 {
+            Self::optimize_peephole(&mut fc.code);
+        }
 
         Ok(CompiledFunction {
             name: func.name.clone(),
@@ -40,6 +43,121 @@ impl BytecodeCompiler {
             local_count,
             code: fc.code,
         })
+    }
+
+    /// Peephole fusion pass over local-slot bytecode: fuses hot loop patterns
+    /// (`i = i + k`, `i = i - k`, `while i < k`, `while i < n`) while preserving all jump targets.
+    fn optimize_peephole(code: &mut Vec<OpCode>) {
+        use crate::frontend::ast::BinaryOp;
+        if code.len() < 4 {
+            return;
+        }
+        // Collect all jump targets so we never fuse across a basic-block boundary.
+        let mut jump_targets = std::collections::HashSet::new();
+        for op in code.iter() {
+            match *op {
+                OpCode::Jump(t)
+                | OpCode::JumpIfFalse(t)
+                | OpCode::JumpIfLocalGeInt(_, _, t)
+                | OpCode::JumpIfLocalGeLocal(_, _, t)
+                | OpCode::TryMatch { fail_jump: t, .. } => {
+                    jump_targets.insert(t);
+                }
+                _ => {}
+            }
+        }
+
+        let n = code.len();
+        let mut out = Vec::with_capacity(n);
+        let mut ip_map = vec![0usize; n + 1];
+        let mut i = 0usize;
+
+        while i < n {
+            ip_map[i] = out.len();
+            if i + 3 < n
+                && !jump_targets.contains(&(i + 1))
+                && !jump_targets.contains(&(i + 2))
+                && !jump_targets.contains(&(i + 3))
+            {
+                match (&code[i], &code[i + 1], &code[i + 2], &code[i + 3]) {
+                    (
+                        OpCode::LoadLocal(s1) | OpCode::MoveLocal(s1),
+                        OpCode::PushInt(k),
+                        OpCode::Binary(BinaryOp::Add),
+                        OpCode::StoreLocal(s2),
+                    ) if s1 == s2 => {
+                        out.push(OpCode::IncLocal(*s1, *k));
+                        ip_map[i + 1] = out.len();
+                        ip_map[i + 2] = out.len();
+                        ip_map[i + 3] = out.len();
+                        i += 4;
+                        continue;
+                    }
+                    (
+                        OpCode::LoadLocal(s1) | OpCode::MoveLocal(s1),
+                        OpCode::PushInt(k),
+                        OpCode::Binary(BinaryOp::Sub),
+                        OpCode::StoreLocal(s2),
+                    ) if s1 == s2 => {
+                        if let Some(neg) = k.checked_neg() {
+                            out.push(OpCode::IncLocal(*s1, neg));
+                            ip_map[i + 1] = out.len();
+                            ip_map[i + 2] = out.len();
+                            ip_map[i + 3] = out.len();
+                            i += 4;
+                            continue;
+                        }
+                    }
+                    (
+                        OpCode::LoadLocal(s),
+                        OpCode::PushInt(k),
+                        OpCode::Binary(BinaryOp::Lt),
+                        OpCode::JumpIfFalse(tgt),
+                    ) => {
+                        out.push(OpCode::JumpIfLocalGeInt(*s, *k, *tgt));
+                        ip_map[i + 1] = out.len();
+                        ip_map[i + 2] = out.len();
+                        ip_map[i + 3] = out.len();
+                        i += 4;
+                        continue;
+                    }
+                    (
+                        OpCode::LoadLocal(a),
+                        OpCode::LoadLocal(b),
+                        OpCode::Binary(BinaryOp::Lt),
+                        OpCode::JumpIfFalse(tgt),
+                    ) => {
+                        out.push(OpCode::JumpIfLocalGeLocal(*a, *b, *tgt));
+                        ip_map[i + 1] = out.len();
+                        ip_map[i + 2] = out.len();
+                        ip_map[i + 3] = out.len();
+                        i += 4;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            out.push(code[i].clone());
+            i += 1;
+        }
+        ip_map[n] = out.len();
+
+        // Remap jump targets to compacted instruction indices.
+        for op in &mut out {
+            match op {
+                OpCode::Jump(t)
+                | OpCode::JumpIfFalse(t)
+                | OpCode::JumpIfLocalGeInt(_, _, t)
+                | OpCode::JumpIfLocalGeLocal(_, _, t)
+                | OpCode::TryMatch { fail_jump: t, .. }
+                    if *t <= n =>
+                {
+                    *t = ip_map[*t];
+                }
+                _ => {}
+            }
+        }
+        *code = out;
     }
 
     fn lower_to_local_slots(params: &[String], code: &mut [OpCode]) -> usize {

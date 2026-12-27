@@ -61,12 +61,20 @@ pub(crate) fn eval_binary(op: &BinaryOp, l_val: Value, r_val: Value) -> Result<V
         }
         (BinaryOp::Eq, Value::String(l), Value::String(r)) => Ok(Value::Bool(l == r)),
         (BinaryOp::Neq, Value::String(l), Value::String(r)) => Ok(Value::Bool(l != r)),
+        (BinaryOp::Lt, Value::String(l), Value::String(r)) => Ok(Value::Bool(l < r)),
+        (BinaryOp::Lte, Value::String(l), Value::String(r)) => Ok(Value::Bool(l <= r)),
+        (BinaryOp::Gt, Value::String(l), Value::String(r)) => Ok(Value::Bool(l > r)),
+        (BinaryOp::Gte, Value::String(l), Value::String(r)) => Ok(Value::Bool(l >= r)),
 
         // Lógicos y relacionales sobre Bool
         (BinaryOp::And, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l && r)),
         (BinaryOp::Or, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l || r)),
         (BinaryOp::Eq, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l == r)),
         (BinaryOp::Neq, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l != r)),
+        (BinaryOp::Lt, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(!l && r)),
+        (BinaryOp::Lte, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(!l || r)),
+        (BinaryOp::Gt, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l && !r)),
+        (BinaryOp::Gte, Value::Bool(l), Value::Bool(r)) => Ok(Value::Bool(l || !r)),
 
         _ => Err(format!("Operador binario {:?} no soportado", op)),
     }

@@ -7,10 +7,10 @@
 
 | Backend ID | CLI Invocation | Stdlib Primitives Supported | Unsupported Behavior |
 | :--- | :--- | :---: | :--- |
-| `bytecode_vm` | `nokymac run` (default) | 340 / 340 (100%) | Full reference surface |
-| `ir_vm` | `nokymac run --ir` | 340 / 340 (100%) | Full reference surface |
-| `c_aot` | `nokymac build --native` / `--emit-c` | 57 / 340 | Rejects with `NK2601` / `NK2602` |
-| `rust_emit` | `nokymac build --emit-rust` | 48 / 340 | Rejects with `NK2601` / `NK2602` |
+| `bytecode_vm` | `nokymac run` (default) | 346 / 346 (100%) | Full reference surface |
+| `ir_vm` | `nokymac run --ir` | 346 / 346 (100%) | Full reference surface |
+| `c_aot` | `nokymac build --native` / `--emit-c` | 57 / 346 | Rejects with `NK2601` / `NK2602` |
+| `rust_emit` | `nokymac build --emit-rust` | 48 / 346 | Rejects with `NK2601` / `NK2602` |
 
 ## 2. Feature Matrix
 

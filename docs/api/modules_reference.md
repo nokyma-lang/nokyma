@@ -6,12 +6,12 @@
 
 ### `std/a2a.nk` — `CAPABILITY_GATED`
 
-- **Capacidades requeridas en firmas:** `ClockCap, RandCap`
-- **Capacidades instanciadas:** `ninguna`
+- **Capacidades requeridas en firmas:** `ClockCap, KvStore, PgCap, RandCap`
+- **Capacidades instanciadas:** `KvStore`
 
 ```nokyma
 # Nokyma AI Contract Header: std/a2a.nk
-security_profile: CAPABILITY_GATED (required=[ClockCap, RandCap], minted=[])
+security_profile: CAPABILITY_GATED (required=[ClockCap, KvStore, PgCap, RandCap], minted=[KvStore])
 /// Self-hosted Agent-to-Agent (A2A) authenticated messaging envelope using asymmetric
 /// per-agent Ed25519 signatures, audience binding (`aud`), deterministic `ClockCap`
 /// expiration (`exp_ms`), trace propagation (`trace_id`), and stateful replay protection.
@@ -20,6 +20,13 @@ struct AgentEnvelope = { id: String, iss: String, aud: String, iat_ms: Int, exp_
 /// Result of verifying an `AgentEnvelope`: returns both the verified envelope and the
 /// updated replay-guard map (recording `envelope.id`) so callers can reject replays.
 struct A2aVerified = { envelope: AgentEnvelope, replay_seen: Map[String, Int] }
+/// First-party caveat restricting a delegated macaroon token.
+/// Supported kinds: `"host"`, `"method"`, `"path_prefix"`, `"exp_ms"`, `"capability"`.
+struct CapabilityCaveat = { kind: String, value: String }
+/// Cross-process attenuated capability token (Macaroon-style HMAC-SHA256 chain).
+/// Any holder can call `a2a_attenuate` to append narrower caveats without knowing `root_key`;
+/// stripping or modifying any caveat breaks the cryptographic chain.
+struct MacaroonToken = { id: String, location: String, caveats: List[CapabilityCaveat], signature: String }
 fn a2a_canonical_signing_input(id: String, iss: String, aud: String, iat_ms: Int, exp_ms: Int, trace_id: String, kind: String, payload_json: String) -> String
 /// Seals and signs an `AgentEnvelope` with the sender's Ed25519 private key (32-byte hex).
 fn a2a_seal(clock: borrow ClockCap, rand: borrow RandCap, iss: String, aud: String, ttl_ms: Int, trace_id: String, kind: String, payload_json: String, sender_privkey_hex: String) -> AgentEnvelope
@@ -30,6 +37,22 @@ fn a2a_seal(clock: borrow ClockCap, rand: borrow RandCap, iss: String, aud: Stri
 /// 4. Stateful replay guard (`env.id` not already in `replay_seen`)
 /// 5. Asymmetric Ed25519 signature against `trusted_pubkeys[env.iss]`
 fn a2a_verify(clock: borrow ClockCap, raw_json: String, expected_aud: String, trusted_pubkeys: Map[String, String], replay_seen: Map[String, Int]) -> Result[A2aVerified, String]
+/// Mints a root capability token bound to `location` and `id`.
+fn a2a_mint_macaroon(root_key: String, id: String, location: String) -> MacaroonToken
+/// Attenuates an existing `MacaroonToken` by appending a narrower caveat (`host`, `method`,
+/// `path_prefix`, `exp_ms`, or `capability`) and chaining the HMAC-SHA256 tag.
+fn a2a_attenuate(token: MacaroonToken, kind: String, value: String) -> MacaroonToken
+/// Verifies a `MacaroonToken` HMAC chain against `root_key` and enforces every caveat
+/// against the incoming request context (`req_host`, `req_method`, `req_path`, `req_cap`, `now_ms`).
+fn a2a_verify_macaroon(root_key: String, token: MacaroonToken, req_host: String, req_method: String, req_path: String, req_cap: String, now_ms: Int) -> Result[Bool, String]
+/// Durable sliding-window replay guard backed by transactional `KvStore`.
+/// Rejects replayed `msg_id` within its active TTL window; records fresh IDs atomically.
+fn a2a_replay_check_kv(store: borrow KvStore, clock: borrow ClockCap, msg_id: String, ttl_ms: Int) -> Result[Bool, String]
+  implicit_drop KvTx:auto_rollback_on_early_exit
+/// Initializes the PostgreSQL durable sliding-window replay table.
+fn a2a_replay_init_pg(pg: borrow PgCap) -> Result[Int, DriverError]
+/// Durable cross-process sliding-window replay guard backed by PostgreSQL.
+fn a2a_replay_check_pg(pg: borrow PgCap, clock: borrow ClockCap, msg_id: String, ttl_ms: Int) -> Result[Bool, String]
 ```
 
 ### `std/auth.nk` — `CAPABILITY_GATED`
@@ -106,11 +129,14 @@ fn parallel_sum_of_squares(inputs: List[Int], worker_count: Int, queue_cap: Int)
   requires queue_cap > 0
 ```
 
-### `std/context.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+### `std/context.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `RandCap`
+- **Capacidades instanciadas:** `ninguna`
 
 ```nokyma
 # Nokyma AI Contract Header: std/context.nk
-security_profile: PURE_COMPUTATION (zero I/O capabilities)
+security_profile: CAPABILITY_GATED (required=[RandCap], minted=[])
 struct RequestContext = { trace_id: String, lang: String, method: String, path: String, principal_sub: String, principal_roles: String }
 /// Creates a per-request context negotiating the user's preferred language from `Accept-Language`.
 fn req_ctx_new(trace_id: String, accept_lang: String, method: String, path: String) -> RequestContext
@@ -118,6 +144,14 @@ fn req_ctx_new(trace_id: String, accept_lang: String, method: String, path: Stri
 fn req_ctx_with_principal(ctx: RequestContext, sub: String, roles: String) -> RequestContext
 /// Emits a structured JSON log line automatically correlated with trace_id, route, and principal.
 fn req_log(ctx: RequestContext, level: String, msg: String, extra: Map[String, String]) -> String
+/// Generates a W3C Trace Context `traceparent` header (`00-<32hex>-<16hex>-01`) using `RandCap`.
+fn w3c_traceparent_new(rand: borrow RandCap) -> String
+/// Validates basic W3C `traceparent` structure (`00-<32chars>-<16chars>-<2chars>`, total 55 chars).
+fn w3c_traceparent_valid(tp: String) -> Bool
+/// Returns a W3C `traceparent` string derived from `ctx.trace_id` (passing through valid headers).
+fn req_ctx_traceparent(ctx: RequestContext) -> String
+/// Builds a `RequestContext` preserving an incoming W3C `traceparent` (for HTTP or QueueMsg workers).
+fn req_ctx_from_traceparent(tp: String, accept_lang: String, method: String, path: String) -> RequestContext
 ```
 
 ### `std/http_client.nk` — `CAPABILITY_GATED`
