@@ -563,27 +563,37 @@ pub fn classify_static_error(phase: &str, raw: &str) -> Option<(&'static str, Ve
         "typecheck" => {
             if raw.contains("use-after-move") {
                 Some(("NK1201", vec![quoted.first().cloned().unwrap_or_default()]))
+            } else if raw.contains("Conflicto de ownership") {
+                let root = quoted.first().cloned().unwrap_or_else(|| "?".into());
+                Some(("NK1211", vec![root]))
             } else if raw.contains("let _ =") {
-                Some(("NK1203", vec![raw.to_string()]))
+                let res = quoted.first().cloned().unwrap_or_else(|| "unique".into());
+                Some(("NK1203", vec![res]))
             } else if raw.contains("declara dos calificadores") {
                 Some(("NK1209", vec![quoted.first().cloned().unwrap_or_default()]))
             } else if raw.contains("no se puede mover un campo")
                 || raw.contains("desestructurar con 'match'")
             {
-                let detail = quoted.first().cloned().unwrap_or_else(|| raw.to_string());
+                let detail = quoted.first().cloned().unwrap_or_else(|| "borrow".into());
                 Some(("NK1208", vec![detail]))
             } else if raw.contains("no se puede promover")
                 || raw.contains("no puede promocionarse")
                 || raw.contains("no se puede convertir un préstamo compartido")
             {
-                Some(("NK1207", vec![raw.to_string()]))
+                let kind = if raw.contains("borrow mut") {
+                    "borrow -> borrow mut"
+                } else {
+                    "borrow -> owned"
+                };
+                Some(("NK1207", vec![kind.into()]))
             } else if raw.contains("closure no puede capturar") && raw.contains("unique") {
                 Some(("NK1210", vec![quoted.first().cloned().unwrap_or_default()]))
             } else if raw.contains("Error de ownership:")
                 || raw.contains("derivado de un préstamo")
                 || (raw.contains("closure no puede capturar") && raw.contains("borrow"))
             {
-                Some(("NK1206", vec![raw.to_string()]))
+                let detail = quoted.first().cloned().unwrap_or_else(|| "borrow".into());
+                Some(("NK1206", vec![detail]))
             } else if raw.contains("borrow") && raw.contains("unique") {
                 Some(("NK1202", vec![]))
             } else if raw.contains("consume dentro de un bucle") {
@@ -602,12 +612,13 @@ pub fn classify_static_error(phase: &str, raw: &str) -> Option<(&'static str, Ve
                 ))
             } else if raw.contains("Match no exhaustivo") {
                 let target = quoted.first().cloned().unwrap_or_else(|| "value".into());
-                let missing = raw
-                    .split(':')
-                    .nth(1)
-                    .unwrap_or("wildcard '_'")
-                    .trim()
-                    .to_string();
+                let missing = if let (Some(l), Some(r)) = (raw.find('['), raw.rfind(']'))
+                    && l < r
+                {
+                    raw[l..=r].to_string()
+                } else {
+                    "'_'".to_string()
+                };
                 Some(("NK1401", vec![target, missing]))
             } else if raw.contains("no existe en el tipo suma") {
                 Some((

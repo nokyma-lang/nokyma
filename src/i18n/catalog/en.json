@@ -155,6 +155,11 @@
     "m": "Linearity error: closure cannot capture unique variable '{0}'",
     "h": "Pass the unique resource as a parameter or consume it outside the closure."
   },
+  "NK1211": {
+    "t": "Exclusive borrow or move aliasing conflict",
+    "m": "Ownership conflict on '{0}': a mutable borrow ('borrow mut') or ownership move requires exclusive access and cannot overlap with another borrow or move of the same root in the same call",
+    "h": "Split the operation into sequential statements, or pass distinct resources rather than aliasing the same root."
+  },
   "NK1301": {
     "t": "Share-Nothing violation",
     "m": "Share-Nothing concurrency violated: borrowed variable '{0}' cannot cross into 'spawn', 'task', or 'Channel'",

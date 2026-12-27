@@ -183,7 +183,7 @@ fn extract_http_path(expr: &Expr) -> Option<String> {
             }
             _ => None,
         },
-        Expr::Call { callee, args } => {
+        Expr::Call { callee, args, .. } => {
             if matches!(&**callee, Expr::Variable(v) if v == "str_starts_with")
                 && let Some(Expr::Literal(Literal::String(prefix))) = args.get(1)
                 && prefix.starts_with('/')
@@ -229,7 +229,7 @@ fn record_http_json_call(args: &[Expr], codes: &mut Vec<i64>, schemas: &mut BTre
 fn collect_responses_expr(expr: &Expr, codes: &mut Vec<i64>, schemas: &mut BTreeMap<i64, String>) {
     match expr {
         Expr::Pipeline { left, right } => {
-            if let Expr::Call { callee, args } = &**right
+            if let Expr::Call { callee, args, .. } = &**right
                 && let Expr::Variable(name) = &**callee
             {
                 if name == "http_json" {
@@ -246,7 +246,7 @@ fn collect_responses_expr(expr: &Expr, codes: &mut Vec<i64>, schemas: &mut BTree
             collect_responses_expr(left, codes, schemas);
             collect_responses_expr(right, codes, schemas);
         }
-        Expr::Call { callee, args } => {
+        Expr::Call { callee, args, .. } => {
             if let Expr::Variable(name) = &**callee {
                 if name == "http_json" {
                     record_http_json_call(args, codes, schemas);

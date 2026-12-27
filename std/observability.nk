@@ -1,0 +1,66 @@
+/// Ergonomic Prometheus v3 / OpenTelemetry observability helpers for Nokyma services.
+/// Builds low-cardinality label maps and records HTTP counters, latencies, and structured logs.
+
+/// Creates a 1-label map `{k1: v1}`.
+fn obs_labels1(k1: String, v1: String) -> Map[String, String] {
+    return map_new() |> map_set(k1, v1)
+}
+
+/// Creates a 2-label map `{k1: v1, k2: v2}`.
+fn obs_labels2(k1: String, v1: String, k2: String, v2: String) -> Map[String, String] {
+    return map_new() |> map_set(k1, v1) |> map_set(k2, v2)
+}
+
+/// Creates a 3-label map `{k1: v1, k2: v2, k3: v3}`.
+fn obs_labels3(
+    k1: String,
+    v1: String,
+    k2: String,
+    v2: String,
+    k3: String,
+    v3: String
+) -> Map[String, String] {
+    return map_new() |> map_set(k1, v1) |> map_set(k2, v2) |> map_set(k3, v3)
+}
+
+/// Records an HTTP request in both a labeled counter (`<prefix>_requests_total`) and
+/// a latency histogram (`<prefix>_request_duration_seconds`).
+fn obs_record_http(
+    prefix: String,
+    method: String,
+    route: String,
+    status: Int,
+    duration_ms: Float
+) -> Float {
+    let status_str = to_string(status)
+    let req_labels = obs_labels3("method", method, "route", route, "status", status_str)
+    metric_inc_labeled(prefix + "_requests_total", req_labels, 1)
+    let hist_labels = obs_labels2("method", method, "route", route)
+    let seconds = duration_ms / 1000.0
+    return metric_histogram_observe(prefix + "_request_duration_seconds", hist_labels, seconds)
+}
+
+/// Records an application error counter labeled by `kind` and `route`.
+fn obs_record_error(prefix: String, kind: String, route: String) -> Int {
+    let labels = obs_labels2("kind", kind, "route", route)
+    return metric_inc_labeled(prefix + "_errors_total", labels, 1)
+}
+
+/// Updates a labeled gauge value.
+fn obs_set_gauge(name: String, label_key: String, label_val: String, value: Float) -> Float {
+    return metric_gauge_set_labeled(name, obs_labels1(label_key, label_val), value)
+}
+
+test "std/observability prometheus v3 counters gauges and histograms" {
+    let s = obs_record_http("std_obs_test", "GET", "/pets", 200, 12.5)
+    assert(s > 0.0, "histogram observed positive seconds")
+    let errs = obs_record_error("std_obs_test", "decode", "/pets")
+    assert(errs >= 1, "error counter incremented")
+    let g = obs_set_gauge("std_obs_test_active", "pool", "main", 4.0)
+    assert(g == 4.0, "gauge set")
+    let prom = metrics_prometheus()
+    assert(str_contains(prom, "# TYPE std_obs_test_requests_total counter"), "counter TYPE header")
+    assert(str_contains(prom, "# TYPE std_obs_test_request_duration_seconds histogram"), "histogram TYPE header")
+    assert(str_contains(prom, "std_obs_test_request_duration_seconds_bucket{"), "histogram buckets emitted")
+    assert(str_contains(prom, "# TYPE std_obs_test_active gauge"), "gauge TYPE header")
+}

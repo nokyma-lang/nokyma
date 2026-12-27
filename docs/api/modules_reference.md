@@ -4,6 +4,34 @@
 
 ## 2. Manifiestos Semánticos y Ejemplos Compilados por Módulo
 
+### `std/a2a.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `ClockCap, RandCap`
+- **Capacidades instanciadas:** `ninguna`
+
+```nokyma
+# Nokyma AI Contract Header: std/a2a.nk
+security_profile: CAPABILITY_GATED (required=[ClockCap, RandCap], minted=[])
+/// Self-hosted Agent-to-Agent (A2A) authenticated messaging envelope using asymmetric
+/// per-agent Ed25519 signatures, audience binding (`aud`), deterministic `ClockCap`
+/// expiration (`exp_ms`), trace propagation (`trace_id`), and stateful replay protection.
+/// Signed agent-to-agent message envelope.
+struct AgentEnvelope = { id: String, iss: String, aud: String, iat_ms: Int, exp_ms: Int, trace_id: String, kind: String, payload_json: String, sig_hex: String }
+/// Result of verifying an `AgentEnvelope`: returns both the verified envelope and the
+/// updated replay-guard map (recording `envelope.id`) so callers can reject replays.
+struct A2aVerified = { envelope: AgentEnvelope, replay_seen: Map[String, Int] }
+fn a2a_canonical_signing_input(id: String, iss: String, aud: String, iat_ms: Int, exp_ms: Int, trace_id: String, kind: String, payload_json: String) -> String
+/// Seals and signs an `AgentEnvelope` with the sender's Ed25519 private key (32-byte hex).
+fn a2a_seal(clock: borrow ClockCap, rand: borrow RandCap, iss: String, aud: String, ttl_ms: Int, trace_id: String, kind: String, payload_json: String, sender_privkey_hex: String) -> AgentEnvelope
+/// Verifies a raw JSON `AgentEnvelope` against:
+/// 1. Schema decoding (`json_decode[AgentEnvelope]`)
+/// 2. Audience binding (`env.aud == expected_aud`)
+/// 3. Clock expiration (`now_ms <= env.exp_ms` and `env.iat_ms <= now_ms + 30000`)
+/// 4. Stateful replay guard (`env.id` not already in `replay_seen`)
+/// 5. Asymmetric Ed25519 signature against `trusted_pubkeys[env.iss]`
+fn a2a_verify(clock: borrow ClockCap, raw_json: String, expected_aud: String, trusted_pubkeys: Map[String, String], replay_seen: Map[String, Int]) -> Result[A2aVerified, String]
+```
+
 ### `std/auth.nk` — `CAPABILITY_GATED`
 
 - **Capacidades requeridas en firmas:** `ClockCap`
@@ -53,6 +81,12 @@ fn list_any(xs: List[T], pred: Fn(T) -> Bool) -> Bool
 fn list_all(xs: List[T], pred: Fn(T) -> Bool) -> Bool
 /// Returns the first element of `xs` satisfying `pred`, or `Option::None`.
 fn list_find(xs: List[T], pred: Fn(T) -> Bool) -> Option[T]
+/// Reduces `xs` from left to right starting from `init` using accumulator closure `f`.
+fn list_fold(xs: List[A], init: B, f: Fn(B, A) -> B) -> B
+/// Returns a new list containing at most the first `n` elements of `xs`.
+fn list_take(xs: List[T], n: Int) -> List[T]
+/// Returns a new list with the first `n` elements of `xs` omitted.
+fn list_drop(xs: List[T], n: Int) -> List[T]
 ```
 
 ### `std/concurrency.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
@@ -113,7 +147,7 @@ fn route_replace_all(raw: String, needle: String, rep: String) -> String
 fn route_path_only(raw_target: String) -> String
 /// Returns the raw query string after `?` (or `""` if none is present).
 fn route_query_string(raw_target: String) -> String
-/// Decodes common URL query escapes (`+` -> space, `%20`, `%2F`, `%3A`, `%40`).
+/// Decodes RFC 3986 percent-encoding (`%XX` UTF-8) and `+` -> space in URL segments/queries.
 fn route_url_decode(raw: String) -> String
 /// Parses `key=value&key2=value2` from a request target into `Map[String, String]`.
 fn route_parse_query(raw_target: String) -> Map[String, String]
@@ -121,6 +155,67 @@ fn route_parse_query(raw_target: String) -> Map[String, String]
 fn route_match(pattern: String, raw_target: String) -> Bool
 /// Extracts named `:param` segments from `raw_target` according to `pattern`.
 fn route_params(pattern: String, raw_target: String) -> Map[String, String]
+```
+
+### `std/mcp.nk` — `CAPABILITY_GATED`
+
+- **Capacidades requeridas en firmas:** `NetCap, StdioCap`
+- **Capacidades instanciadas:** `ninguna`
+
+```nokyma
+# Nokyma AI Contract Header: std/mcp.nk
+security_profile: CAPABILITY_GATED (required=[NetCap, StdioCap], minted=[])
+/// Self-hosted Model Context Protocol (MCP) JSON-RPC 2.0 server dispatcher and HTTP client.
+/// Enables any Nokyma service to expose deterministic, capability-bounded tools over HTTP
+/// or stdio (`StdioCap`) and call remote MCP servers over `NetCap`.
+/// Tool descriptor published by `tools/list`.
+struct McpTool = { name: String, description: String, input_schema_json: String }
+struct McpIdInt = { id: Int }
+struct McpIdStr = { id: String }
+struct McpMethodProbe = { method: String }
+struct McpCallParams = { name: String, arguments: Option[Map[String, String]] }
+struct McpCallRequest = { params: McpCallParams }
+/// JSON-RPC 2.0 response builder for successful results.
+fn mcp_jsonrpc_ok(id_json: String, result_json: String) -> String
+/// JSON-RPC 2.0 response builder for protocol or tool errors.
+fn mcp_jsonrpc_error(id_json: String, code: Int, message: String) -> String
+/// Formats a tool result payload as MCP `content: [{type: "text", text: ...}]`.
+fn mcp_tool_text_result(text: String, is_error: Bool) -> String
+fn mcp_extract_id_json(raw: String) -> String
+fn mcp_extract_id_safe(raw: String) -> String
+fn mcp_render_tools_list(tools: List[McpTool]) -> String
+/// Dispatches a single MCP JSON-RPC 2.0 request frame (`initialize`,
+/// `notifications/initialized`, `ping`, `tools/list`, `tools/call`).
+/// `handler` receives `(tool_name, args_json)` and returns `Result[String, String]`.
+fn mcp_dispatch_jsonrpc(server_name: String, server_version: String, tools: List[McpTool], raw_request: String, handler: Fn(String, String) -> Result[String, String]) -> String
+/// Runs a line-delimited JSON-RPC 2.0 MCP server loop over `StdioCap` until EOF.
+fn mcp_serve_stdio(stdio: borrow StdioCap, server_name: String, server_version: String, tools: List[McpTool], handler: Fn(String, String) -> Result[String, String]) -> Int
+/// Calls a remote MCP HTTP server's `tools/list` endpoint using `NetCap`.
+fn mcp_client_list_tools(net: borrow NetCap, endpoint_url: String) -> Result[String, DriverError]
+/// Calls a tool on a remote MCP HTTP server using `NetCap`.
+fn mcp_client_call_tool(net: borrow NetCap, endpoint_url: String, tool_name: String, args_json: String) -> Result[String, DriverError]
+```
+
+### `std/observability.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
+
+```nokyma
+# Nokyma AI Contract Header: std/observability.nk
+security_profile: PURE_COMPUTATION (zero I/O capabilities)
+/// Ergonomic Prometheus v3 / OpenTelemetry observability helpers for Nokyma services.
+/// Builds low-cardinality label maps and records HTTP counters, latencies, and structured logs.
+/// Creates a 1-label map `{k1: v1}`.
+fn obs_labels1(k1: String, v1: String) -> Map[String, String]
+/// Creates a 2-label map `{k1: v1, k2: v2}`.
+fn obs_labels2(k1: String, v1: String, k2: String, v2: String) -> Map[String, String]
+/// Creates a 3-label map `{k1: v1, k2: v2, k3: v3}`.
+fn obs_labels3(k1: String, v1: String, k2: String, v2: String, k3: String, v3: String) -> Map[String, String]
+/// Records an HTTP request in both a labeled counter (`<prefix>_requests_total`) and
+/// a latency histogram (`<prefix>_request_duration_seconds`).
+fn obs_record_http(prefix: String, method: String, route: String, status: Int, duration_ms: Float) -> Float
+/// Records an application error counter labeled by `kind` and `route`.
+fn obs_record_error(prefix: String, kind: String, route: String) -> Int
+/// Updates a labeled gauge value.
+fn obs_set_gauge(name: String, label_key: String, label_val: String, value: Float) -> Float
 ```
 
 ### `std/option.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)
@@ -213,10 +308,12 @@ fn result_driver_context(r: Result[T, DriverError], ctx: String) -> Result[T, Dr
 security_profile: CAPABILITY_GATED (required=[ClockCap, KvStore], minted=[KvStore])
 /// Stores a revocable session entry (`exp_ms|sub`) transactionally inside `kv`.
 fn session_put(kv: KvStore, sid: String, sub: String, ttl_ms: Int, clk: ClockCap) -> Unit
+  implicit_drop KvTx:auto_rollback_on_early_exit
 /// Resolves an active session subject if present and not expired; returns `""` otherwise.
 fn session_get_sub(kv: KvStore, sid: String, clk: ClockCap) -> String
 /// Immediately revokes a session by deleting its key transactionally.
 fn session_revoke(kv: KvStore, sid: String) -> Unit
+  implicit_drop KvTx:auto_rollback_on_early_exit
 ```
 
 ### `std/validation.nk` — `PURE_COMPUTATION` (cero capacidades de E/S)

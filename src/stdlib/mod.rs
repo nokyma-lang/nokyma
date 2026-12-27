@@ -17,11 +17,12 @@ pub mod observability;
 pub mod postgres;
 pub mod protocols;
 pub mod queue;
+pub mod regex_nfa;
 pub mod security;
 pub mod tensor;
 pub mod validation;
 
-use crate::frontend::ast::{LinearQualifier, TypeExpr, Variant};
+use crate::frontend::ast::{FieldDecl, LinearQualifier, TypeExpr, Variant};
 use crate::runtime::vm::{MemoryStats, Value, VmLimits};
 
 /// Firma estática para funciones nativas de tipos fijos en `src/stdlib/`.
@@ -92,6 +93,35 @@ pub fn t_driver_result(ok: TypeExpr) -> TypeExpr {
     t_result(ok, t_simple("DriverError"))
 }
 
+/// Structs predeclarados en la plataforma Nokyma (ej. `DecodeError` para `json_decode[T]`).
+pub fn builtin_structs() -> Vec<(&'static str, Vec<FieldDecl>)> {
+    vec![(
+        "DecodeError",
+        vec![
+            FieldDecl {
+                name: "path".into(),
+                type_expr: t_simple("String"),
+                constraint: None,
+            },
+            FieldDecl {
+                name: "expected".into(),
+                type_expr: t_simple("String"),
+                constraint: None,
+            },
+            FieldDecl {
+                name: "found".into(),
+                type_expr: t_simple("String"),
+                constraint: None,
+            },
+            FieldDecl {
+                name: "message".into(),
+                type_expr: t_simple("String"),
+                constraint: None,
+            },
+        ],
+    )]
+}
+
 /// Tipos nativos opacos (capacidades y recursos) reconocidos estáticamente por el compilador.
 pub fn builtin_opaque_types() -> &'static [&'static str] {
     &[
@@ -100,6 +130,8 @@ pub fn builtin_opaque_types() -> &'static [&'static str] {
         "EnvCap",
         "ConfigCap",
         "ClockCap",
+        "RandCap",
+        "StdioCap",
         "Money",
         "JsonDoc",
         "Matrix",
@@ -315,14 +347,30 @@ pub fn all_builtin_names() -> Vec<&'static str> {
         "map_set",
         "map_get",
         "map_get_or",
+        "map_get_opt",
+        "map_values",
         "map_has",
         "map_remove",
         "map_keys",
         "map_len",
+        "list_get",
+        "list_slice",
+        "list_concat",
+        "list_reverse",
+        "list_contains",
+        "list_index_of",
+        "list_sort",
+        "list_dedup",
+        "abs",
+        "min",
+        "max",
+        "clamp",
         "assert",
         "print",
         "to_string",
         "json_stringify",
+        "json_encode",
+        "json_decode",
         "http_json",
         "to_int",
         "to_float",
@@ -1716,6 +1764,329 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             ],
             return_type: t_driver_result(t_simple("Bool")),
         },
+        // Fase 30 (v1.2.0): Zero-Training LLM Core Stdlib, RandCap/StdioCap, Prometheus v3 & Binary Media FsCap/HTTP
+        StdlibSignature {
+            name: "parse_int",
+            params: vec![t_simple("String")],
+            return_type: t_result(t_simple("Int"), t_simple("String")),
+        },
+        StdlibSignature {
+            name: "parse_float",
+            params: vec![t_simple("String")],
+            return_type: t_result(t_simple("Float"), t_simple("String")),
+        },
+        StdlibSignature {
+            name: "parse_bool",
+            params: vec![t_simple("String")],
+            return_type: t_result(t_simple("Bool"), t_simple("String")),
+        },
+        StdlibSignature {
+            name: "pow",
+            params: vec![t_simple("Float"), t_simple("Float")],
+            return_type: t_simple("Float"),
+        },
+        StdlibSignature {
+            name: "int_pow",
+            params: vec![t_simple("Int"), t_simple("Int")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "sqrt",
+            params: vec![t_simple("Float")],
+            return_type: t_simple("Float"),
+        },
+        StdlibSignature {
+            name: "floor",
+            params: vec![t_simple("Float")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "ceil",
+            params: vec![t_simple("Float")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "round",
+            params: vec![t_simple("Float")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "float_is_nan",
+            params: vec![t_simple("Float")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "float_is_finite",
+            params: vec![t_simple("Float")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "str_replace",
+            params: vec![t_simple("String"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "str_replace_first",
+            params: vec![t_simple("String"), t_simple("String"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "str_join",
+            params: vec![t_list(t_simple("String")), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "str_to_upper",
+            params: vec![t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "str_to_lower",
+            params: vec![t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "str_trim_start",
+            params: vec![t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "str_trim_end",
+            params: vec![t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "str_ends_with",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "str_last_index_of",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "str_repeat",
+            params: vec![t_simple("String"), t_simple("Int")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "str_pad_start",
+            params: vec![t_simple("String"), t_simple("Int"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "str_pad_end",
+            params: vec![t_simple("String"), t_simple("Int"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "str_lines",
+            params: vec![t_simple("String")],
+            return_type: t_list(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "str_chars",
+            params: vec![t_simple("String")],
+            return_type: t_list(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "str_char_at",
+            params: vec![t_simple("String"), t_simple("Int")],
+            return_type: t_option(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "str_is_digits",
+            params: vec![t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "char_code",
+            params: vec![t_simple("String")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "char_from_code",
+            params: vec![t_simple("Int")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "url_encode",
+            params: vec![t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "url_decode",
+            params: vec![t_simple("String")],
+            return_type: t_result(t_simple("String"), t_simple("String")),
+        },
+        StdlibSignature {
+            name: "regex_match",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_result(t_simple("Bool"), t_simple("String")),
+        },
+        StdlibSignature {
+            name: "regex_find",
+            params: vec![t_simple("String"), t_simple("String")],
+            return_type: t_result(t_option(t_simple("String")), t_simple("String")),
+        },
+        StdlibSignature {
+            name: "list_range",
+            params: vec![t_simple("Int"), t_simple("Int")],
+            return_type: t_list(t_simple("Int")),
+        },
+        StdlibSignature {
+            name: "rand_system",
+            params: vec![],
+            return_type: t_simple("RandCap"),
+        },
+        StdlibSignature {
+            name: "rand_seeded",
+            params: vec![t_simple("Int")],
+            return_type: t_simple("RandCap"),
+        },
+        StdlibSignature {
+            name: "random_int",
+            params: vec![t_borrow("RandCap"), t_simple("Int"), t_simple("Int")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "random_hex",
+            params: vec![t_borrow("RandCap"), t_simple("Int")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "uuid_v4",
+            params: vec![t_borrow("RandCap")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "stdio_cap",
+            params: vec![],
+            return_type: t_simple("StdioCap"),
+        },
+        StdlibSignature {
+            name: "stdio_read_line_opt",
+            params: vec![t_borrow("StdioCap")],
+            return_type: t_option(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "hex_encode",
+            params: vec![t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "hex_decode_try",
+            params: vec![t_simple("String")],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "base64_encode",
+            params: vec![t_simple("String")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "base64_decode_try",
+            params: vec![t_simple("String")],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "base64_decoded_len",
+            params: vec![t_simple("String")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "base64_sha256",
+            params: vec![t_simple("String")],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "base64_image_mime",
+            params: vec![t_simple("String")],
+            return_type: t_option(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "fs_write_base64_try",
+            params: vec![t_borrow("FsCap"), t_simple("String"), t_simple("String")],
+            return_type: t_driver_result(t_simple("Int")),
+        },
+        StdlibSignature {
+            name: "fs_read_base64_try",
+            params: vec![t_borrow("FsCap"), t_simple("String")],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "http_respond_typed",
+            params: vec![
+                t_unique("HttpReply"),
+                t_simple("Int"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "http_respond_typed_try",
+            params: vec![
+                t_unique("HttpReply"),
+                t_simple("Int"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "http_respond_file_try",
+            params: vec![
+                t_unique("HttpReply"),
+                t_simple("Int"),
+                t_simple("String"),
+                t_borrow("FsCap"),
+                t_simple("String"),
+            ],
+            return_type: t_driver_result(t_simple("Bool")),
+        },
+        StdlibSignature {
+            name: "http_put_json_try",
+            params: vec![t_borrow("NetCap"), t_simple("String"), t_simple("String")],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "http_delete_try",
+            params: vec![t_borrow("NetCap"), t_simple("String"), t_simple("String")],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "http_request_try",
+            params: vec![
+                t_borrow("NetCap"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
+            return_type: t_driver_result(t_simple("String")),
+        },
+        StdlibSignature {
+            name: "metric_inc_labeled",
+            params: vec![t_simple("String"), t_simple("Map"), t_simple("Int")],
+            return_type: t_simple("Int"),
+        },
+        StdlibSignature {
+            name: "metric_gauge_set",
+            params: vec![t_simple("String"), t_simple("Float")],
+            return_type: t_simple("Float"),
+        },
+        StdlibSignature {
+            name: "metric_gauge_set_labeled",
+            params: vec![t_simple("String"), t_simple("Map"), t_simple("Float")],
+            return_type: t_simple("Float"),
+        },
+        StdlibSignature {
+            name: "metric_histogram_observe",
+            params: vec![t_simple("String"), t_simple("Map"), t_simple("Float")],
+            return_type: t_simple("Float"),
+        },
     ]
 }
 
@@ -1751,7 +2122,7 @@ pub fn call_stdlib(
     stats: &mut MemoryStats,
     limits: &VmLimits,
 ) -> Result<Value, String> {
-    if let Some(res) = core::try_call(func_name, &eval_args) {
+    if let Some(res) = core::try_call_with_limits(func_name, &eval_args, limits) {
         return res;
     }
     if let Some(res) = auth::try_call_auth(func_name, &eval_args) {

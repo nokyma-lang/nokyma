@@ -11,6 +11,8 @@
 | `EnvCap` | Capacidad de lectura de variables de entorno restringida por lista blanca. |
 | `ConfigCap` | Capacidad de configuración multi-stage (`default.json` + `<stage>.json` + overrides `EnvCap`). |
 | `ClockCap` | Recurso nativo gestionado por el runtime. |
+| `RandCap` | Recurso nativo gestionado por el runtime. |
+| `StdioCap` | Recurso nativo gestionado por el runtime. |
 | `Money` | Recurso nativo gestionado por el runtime. |
 | `JsonDoc` | Árbol JSON inmutable pre-parseado en una sola pasada (`Arc<JsonVal>`) con acceso `O(log K)` / `O(1)`. |
 | `Matrix` | Matriz 2D contigua `f64` con reutilización de buffer in-place Perceus. |
@@ -205,6 +207,193 @@ fn demo_to_string(n: Int) -> String {
 struct Evento { id: String, ok: Bool }
 fn demo_stringify(e: Evento) -> String {
     return json_stringify(e)
+}
+```
+
+#### `fn json_encode(value: T) -> String`
+
+- **Descripción:** Serializes any pure Nokyma value (`Struct`, `Option`, `List`, `Map`, ADT, scalar) into canonical deterministic JSON.
+- **Memoria / Perceus:** Canonical deterministic JSON (alias of json_stringify)
+
+```nokyma
+test "json_encode" {
+    assert(json_encode([1, 2, 3]) == "[1,2,3]", "json_encode")
+}
+```
+
+#### `fn json_decode[T](raw: String) -> Result[T, DecodeError]`
+
+- **Descripción:** Decodes `raw` JSON into a statically typed target `T` (`json_decode[T](raw)`), validating structs, `Option`, `List`, `Map`, ADTs, and non-aborting `where` refinements into `Result[T, DecodeError]`.
+- **Memoria / Perceus:** Typed JSON decoder with non-aborting where-refinement validation
+
+```nokyma
+struct Item { name: String, qty: Int }
+test "json_decode" {
+    let r = json_decode[Item]("{\"name\":\"bone\",\"qty\":2}")
+    let ok = match r { Result::Ok(it) => it.qty == 2, Result::Err(_) => false }
+    assert(ok, "decoded Item")
+}
+```
+
+#### `fn abs(x: Int | Float) -> Int | Float`
+
+- **Descripción:** Returns the absolute value of an `Int` or `Float`.
+- **Memoria / Perceus:** Polymorphic numeric absolute value
+
+```nokyma
+test "abs" {
+    assert(abs(-7) == 7, "abs int")
+}
+```
+
+#### `fn min(a: Int | Float, b: Int | Float) -> Int | Float`
+
+- **Descripción:** Returns the smaller of two `Int` or `Float` values.
+- **Memoria / Perceus:** Polymorphic minimum
+
+```nokyma
+test "min" {
+    assert(min(3, 9) == 3, "min")
+}
+```
+
+#### `fn max(a: Int | Float, b: Int | Float) -> Int | Float`
+
+- **Descripción:** Returns the larger of two `Int` or `Float` values.
+- **Memoria / Perceus:** Polymorphic maximum
+
+```nokyma
+test "max" {
+    assert(max(3, 9) == 9, "max")
+}
+```
+
+#### `fn clamp(value: Int | Float, lo: Int | Float, hi: Int | Float) -> Int | Float`
+
+- **Descripción:** Clamps `value` into the inclusive range `[lo, hi]`.
+- **Memoria / Perceus:** Polymorphic range clamp
+
+```nokyma
+test "clamp" {
+    assert(clamp(15, 0, 10) == 10, "clamp")
+}
+```
+
+#### `fn map_get_opt(map: Map[String, V], key: String) -> Option[V]`
+
+- **Descripción:** Looks up `key` in `Map[String, V]`, returning `Option::Some(v)` or `Option::None`.
+- **Memoria / Perceus:** Optional map lookup
+
+```nokyma
+test "map_get_opt" {
+    let m = map_new() |> map_set("a", 7)
+    let v = match map_get_opt(m, "a") { Option::Some(x) => x, Option::None => 0 }
+    assert(v == 7, "map_get_opt")
+}
+```
+
+#### `fn map_values(map: Map[String, V]) -> List[V]`
+
+- **Descripción:** Returns the values of `Map[String, V]` in deterministic sorted-key order.
+- **Memoria / Perceus:** Sorted-key map values
+
+```nokyma
+test "map_values" {
+    let m = map_new() |> map_set("b", 2) |> map_set("a", 1)
+    let vs = map_values(m)
+    assert(vs.length == 2 and vs[0] == 1, "map_values")
+}
+```
+
+#### `fn list_get(list: List[T], index: Int) -> Option[T]`
+
+- **Descripción:** Safely reads `list[index]` as `Option[T]` (`Option::None` if out of bounds).
+- **Memoria / Perceus:** Bounds-safe optional list indexing
+
+```nokyma
+test "list_get" {
+    let v = match list_get([10, 20], 1) { Option::Some(x) => x, Option::None => 0 }
+    assert(v == 20, "list_get")
+}
+```
+
+#### `fn list_slice(list: List[T], start: Int, end: Int) -> List[T]`
+
+- **Descripción:** Returns a new sublist covering `[start, end)` clamped to bounds.
+- **Memoria / Perceus:** Clamped sublist copy
+
+```nokyma
+test "list_slice" {
+    let s = list_slice([1, 2, 3, 4], 1, 3)
+    assert(s.length == 2 and s[0] == 2, "list_slice")
+}
+```
+
+#### `fn list_concat(a: List[T], b: List[T]) -> List[T]`
+
+- **Descripción:** Concatenates two lists of the same element type into a new list.
+- **Memoria / Perceus:** Concatenates two lists
+
+```nokyma
+test "list_concat" {
+    assert(list_concat([1, 2], [3]).length == 3, "concat")
+}
+```
+
+#### `fn list_reverse(list: List[T]) -> List[T]`
+
+- **Descripción:** Returns a reversed copy of `list`.
+- **Memoria / Perceus:** Reversed copy of list
+
+```nokyma
+test "list_reverse" {
+    let r = list_reverse([1, 2, 3])
+    assert(r[0] == 3, "reverse")
+}
+```
+
+#### `fn list_contains(list: List[T], item: T) -> Bool`
+
+- **Descripción:** Returns `true` if `item` equals any element of `list`.
+- **Memoria / Perceus:** Element membership test
+
+```nokyma
+test "list_contains" {
+    assert(list_contains(["a", "b"], "b"), "contains")
+}
+```
+
+#### `fn list_index_of(list: List[T], item: T) -> Int`
+
+- **Descripción:** Returns the first 0-based index of `item` in `list`, or `-1`.
+- **Memoria / Perceus:** First 0-based index or -1
+
+```nokyma
+test "list_index_of" {
+    assert(list_index_of([10, 20, 30], 20) == 1, "index_of")
+}
+```
+
+#### `fn list_sort(list: List[Int | Float | String | Bool]) -> List[T]`
+
+- **Descripción:** Returns a deterministically sorted copy of `List[Int|Float|String|Bool]`.
+- **Memoria / Perceus:** Deterministic ascending sort
+
+```nokyma
+test "list_sort" {
+    let s = list_sort([3, 1, 2])
+    assert(s[0] == 1 and s[2] == 3, "sorted")
+}
+```
+
+#### `fn list_dedup(list: List[T]) -> List[T]`
+
+- **Descripción:** Returns a copy of `list` with duplicate elements removed (preserving first-seen order).
+- **Memoria / Perceus:** Deduplicates preserving first-seen order
+
+```nokyma
+test "list_dedup" {
+    assert(list_dedup([1, 2, 1, 3, 2]).length == 3, "dedup")
 }
 ```
 
@@ -432,6 +621,544 @@ test "str trim" {
 test "str split" {
     let parts = str_split("a,b,c", ",")
     assert(parts.length == 3, "3 parts")
+}
+```
+
+#### `fn parse_int(raw: String) -> Result[Int, String]`
+
+- **Descripción:** Parses a base-10 integer string without panicking, returning `Result[Int, String]`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "parse_int" {
+    let ok = match parse_int("42") { Result::Ok(n) => n, Result::Err(_) => 0 }
+    assert(ok == 42, "parsed 42")
+}
+```
+
+#### `fn parse_float(raw: String) -> Result[Float, String]`
+
+- **Descripción:** Parses a finite floating-point string without panicking, returning `Result[Float, String]`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "parse_float" {
+    let ok = match parse_float("3.5") { Result::Ok(x) => x, Result::Err(_) => 0.0 }
+    assert(ok > 3.0, "parsed float")
+}
+```
+
+#### `fn parse_bool(raw: String) -> Result[Bool, String]`
+
+- **Descripción:** Parses `"true"` or `"false"` without panicking, returning `Result[Bool, String]`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "parse_bool" {
+    let ok = match parse_bool("true") { Result::Ok(b) => b, Result::Err(_) => false }
+    assert(ok, "parsed true")
+}
+```
+
+#### `fn pow(base: Float, exp: Float) -> Float`
+
+- **Descripción:** Raises `Float` `base` to `Float` `exp` (`base^exp`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "pow" {
+    assert(pow(2.0, 3.0) == 8.0, "2^3")
+}
+```
+
+#### `fn int_pow(base: Int, exp: Int) -> Int`
+
+- **Descripción:** Raises `Int` `base` to non-negative `Int` `exp` with saturating arithmetic.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "int_pow" {
+    assert(int_pow(2, 10) == 1024, "2^10")
+}
+```
+
+#### `fn sqrt(x: Float) -> Float`
+
+- **Descripción:** Returns the square root of `Float` `x`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "sqrt" {
+    assert(sqrt(9.0) == 3.0, "sqrt 9")
+}
+```
+
+#### `fn floor(x: Float) -> Int`
+
+- **Descripción:** Returns the largest integer value less than or equal to `x` as `Int`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "floor" {
+    assert(floor(3.9) == 3, "floor")
+}
+```
+
+#### `fn ceil(x: Float) -> Int`
+
+- **Descripción:** Returns the smallest integer value greater than or equal to `x` as `Int`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "ceil" {
+    assert(ceil(3.1) == 4, "ceil")
+}
+```
+
+#### `fn round(x: Float) -> Int`
+
+- **Descripción:** Rounds `Float` `x` to the nearest integer value as `Int`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "round" {
+    assert(round(3.6) == 4, "round")
+}
+```
+
+#### `fn float_is_nan(x: Float) -> Bool`
+
+- **Descripción:** Returns `true` if `Float` `x` is NaN.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "float_is_nan" {
+    assert(not float_is_nan(1.0), "not nan")
+}
+```
+
+#### `fn float_is_finite(x: Float) -> Bool`
+
+- **Descripción:** Returns `true` if `Float` `x` is neither infinite nor NaN.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "float_is_finite" {
+    assert(float_is_finite(1.5), "finite")
+}
+```
+
+#### `fn str_replace(s: String, from: String, to: String) -> String`
+
+- **Descripción:** Replaces all non-overlapping occurrences of `from` with `to`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_replace" {
+    assert(str_replace("a-b-c", "-", "_") == "a_b_c", "replace all")
+}
+```
+
+#### `fn str_replace_first(s: String, from: String, to: String) -> String`
+
+- **Descripción:** Replaces only the first occurrence of `from` with `to`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_replace_first" {
+    assert(str_replace_first("a-b-c", "-", "_") == "a_b-c", "replace first")
+}
+```
+
+#### `fn str_join(parts: List[String], sep: String) -> String`
+
+- **Descripción:** Joins a `List[String]` with separator `sep`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_join" {
+    assert(str_join(["a", "b", "c"], ",") == "a,b,c", "join")
+}
+```
+
+#### `fn str_to_upper(s: String) -> String`
+
+- **Descripción:** Converts `s` to Unicode uppercase.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_to_upper" {
+    assert(str_to_upper("hola") == "HOLA", "upper")
+}
+```
+
+#### `fn str_to_lower(s: String) -> String`
+
+- **Descripción:** Converts `s` to Unicode lowercase.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_to_lower" {
+    assert(str_to_lower("HOLA") == "hola", "lower")
+}
+```
+
+#### `fn str_trim_start(s: String) -> String`
+
+- **Descripción:** Trims leading whitespace from `s`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_trim_start" {
+    assert(str_trim_start("  hi ") == "hi ", "trim start")
+}
+```
+
+#### `fn str_trim_end(s: String) -> String`
+
+- **Descripción:** Trims trailing whitespace from `s`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_trim_end" {
+    assert(str_trim_end(" hi  ") == " hi", "trim end")
+}
+```
+
+#### `fn str_ends_with(s: String, suffix: String) -> Bool`
+
+- **Descripción:** Returns `true` if `s` ends with `suffix`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_ends_with" {
+    assert(str_ends_with("pet.png", ".png"), "ends_with")
+}
+```
+
+#### `fn str_last_index_of(s: String, needle: String) -> Int`
+
+- **Descripción:** Returns the last Unicode character index of `needle` in `s`, or `-1`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_last_index_of" {
+    assert(str_last_index_of("ababa", "ba") == 3, "last index")
+}
+```
+
+#### `fn str_repeat(s: String, count: Int) -> String`
+
+- **Descripción:** Repeats `s` `count` times (empty when `count <= 0`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_repeat" {
+    assert(str_repeat("ab", 3) == "ababab", "repeat")
+}
+```
+
+#### `fn str_pad_start(s: String, width: Int, pad: String) -> String`
+
+- **Descripción:** Pads `s` on the left up to `width` characters using `pad`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_pad_start" {
+    assert(str_pad_start("7", 3, "0") == "007", "pad start")
+}
+```
+
+#### `fn str_pad_end(s: String, width: Int, pad: String) -> String`
+
+- **Descripción:** Pads `s` on the right up to `width` characters using `pad`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_pad_end" {
+    assert(str_pad_end("hi", 4, ".") == "hi..", "pad end")
+}
+```
+
+#### `fn str_lines(s: String) -> List[String]`
+
+- **Descripción:** Splits `s` into lines (`\n` / `\r\n`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_lines" {
+    assert(str_lines("a\nb").length == 2, "two lines")
+}
+```
+
+#### `fn str_chars(s: String) -> List[String]`
+
+- **Descripción:** Splits `s` into single-character strings.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_chars" {
+    assert(str_chars("abc").length == 3, "three chars")
+}
+```
+
+#### `fn str_char_at(s: String, index: Int) -> Option[String]`
+
+- **Descripción:** Returns the character at `index` as `Option[String]`, or `Option::None` if out of bounds.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_char_at" {
+    let c = match str_char_at("abc", 1) { Option::Some(ch) => ch, Option::None => "" }
+    assert(c == "b", "char at 1")
+}
+```
+
+#### `fn char_code(ch: String) -> Int`
+
+- **Descripción:** Returns the Unicode scalar value of the first character of `ch` (or `-1` if empty).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "char_code" {
+    assert(char_code("A") == 65, "ASCII A")
+}
+```
+
+#### `fn char_from_code(code: Int) -> String`
+
+- **Descripción:** Converts a Unicode scalar value to a 1-character `String` (or empty string if invalid).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "char_from_code" {
+    assert(char_from_code(65) == "A", "from 65")
+}
+```
+
+#### `fn url_encode(raw: String) -> String`
+
+- **Descripción:** Percent-encodes `raw` according to RFC 3986.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "url_encode" {
+    assert(url_encode("a b") == "a%20b", "url_encode")
+}
+```
+
+#### `fn url_decode(raw: String) -> Result[String, String]`
+
+- **Descripción:** Percent-decodes an RFC 3986 `%XX` UTF-8 string into `Result[String, String]`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "url_decode" {
+    let s = match url_decode("a%20b") { Result::Ok(v) => v, Result::Err(_) => "" }
+    assert(s == "a b", "url_decode")
+}
+```
+
+#### `fn regex_match(pattern: String, text: String) -> Result[Bool, String]`
+
+- **Descripción:** Linear-time ReDoS-immune Thompson NFA regex match returning `Result[Bool, String]`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "regex_match" {
+    let ok = match regex_match("^[a-z]+-[0-9]+$", "pet-42") { Result::Ok(b) => b, Result::Err(_) => false }
+    assert(ok, "regex matched")
+}
+```
+
+#### `fn regex_find(pattern: String, text: String) -> Result[Option[String], String]`
+
+- **Descripción:** Finds the first match of `pattern` in `text` using a linear-time NFA, returning `Result[Option[String], String]`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "regex_find" {
+    let r = regex_find("[0-9]+", "pet-42")
+    let ok = match r { Result::Ok(Option::Some(m)) => m == "42", _ => false }
+    assert(ok, "found 42")
+}
+```
+
+#### `fn list_range(start: Int, end: Int) -> List[Int]`
+
+- **Descripción:** Creates `List[Int]` containing `[start, start+1, ..., end-1]`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "list_range" {
+    let xs = list_range(0, 4)
+    assert(xs.length == 4 and xs[3] == 3, "range 0..4")
+}
+```
+
+#### `fn rand_system() -> RandCap`
+
+- **Descripción:** Mints a `RandCap` backed by OS CSPRNG entropy.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "rand_system" {
+    let r = rand_system()
+    let id = uuid_v4(r)
+    assert(str_is_uuid(id), "valid uuid")
+}
+```
+
+#### `fn rand_seeded(seed: Int) -> RandCap`
+
+- **Descripción:** Mints a deterministic `RandCap` seeded with `seed` for reproducible tests.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "rand_seeded" {
+    let r = rand_seeded(42)
+    let n = random_int(r, 1, 100)
+    assert(n >= 1 and n < 100, "in range")
+}
+```
+
+#### `fn random_int(rand: borrow RandCap, min: Int, max: Int) -> Int`
+
+- **Descripción:** Returns a random integer in `[min, max)` using `RandCap`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+test "random_int" {
+    let r = rand_seeded(7)
+    let n = random_int(r, 10, 20)
+    assert(n >= 10 and n < 20, "bounded")
+}
+```
+
+#### `fn random_hex(rand: borrow RandCap, num_bytes: Int) -> String`
+
+- **Descripción:** Returns `num_bytes` random bytes encoded as lowercase hex using `RandCap`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+test "random_hex" {
+    let r = rand_seeded(9)
+    assert(random_hex(r, 16).length == 32, "16 bytes = 32 hex chars")
+}
+```
+
+#### `fn uuid_v4(rand: borrow RandCap) -> String`
+
+- **Descripción:** Generates an RFC 4122 version-4 UUID string using `RandCap`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+test "uuid_v4" {
+    let r = rand_seeded(1)
+    assert(str_is_uuid(uuid_v4(r)), "uuid v4")
+}
+```
+
+#### `fn stdio_cap() -> StdioCap`
+
+- **Descripción:** Mints a `StdioCap` authorizing bounded line reading from standard input.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+fn demo_stdio() -> StdioCap {
+    return stdio_cap()
+}
+```
+
+#### `fn stdio_read_line_opt(stdio: borrow StdioCap) -> Option[String]`
+
+- **Descripción:** Reads one line from `StdioCap`, returning `Option::None` on EOF.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn read_one(s: borrow StdioCap) -> Option[String] {
+    return stdio_read_line_opt(s)
+}
+```
+
+#### `fn hex_encode(raw: String) -> String`
+
+- **Descripción:** Encodes UTF-8 bytes of `raw` as lowercase hexadecimal.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "hex_encode" {
+    assert(hex_encode("hi") == "6869", "hex")
+}
+```
+
+#### `fn hex_decode_try(hex: String) -> Result[String, DriverError]`
+
+- **Descripción:** Decodes a hexadecimal string into UTF-8 `Result[String, String]`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "hex_decode_try" {
+    let s = match hex_decode_try("6869") { Result::Ok(v) => v, Result::Err(_) => "" }
+    assert(s == "hi", "decoded")
+}
+```
+
+#### `fn base64_encode(raw: String) -> String`
+
+- **Descripción:** Encodes `raw` bytes as RFC 4648 standard Base64.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "base64_encode" {
+    assert(base64_encode("hi") == "aGk=", "b64")
+}
+```
+
+#### `fn base64_decode_try(b64: String) -> Result[String, DriverError]`
+
+- **Descripción:** Decodes RFC 4648 Base64 into UTF-8 `Result[String, String]`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "base64_decode_try" {
+    let s = match base64_decode_try("aGk=") { Result::Ok(v) => v, Result::Err(_) => "" }
+    assert(s == "hi", "b64 dec")
+}
+```
+
+#### `fn base64_decoded_len(b64: String) -> Int`
+
+- **Descripción:** Returns the exact decoded byte length of a Base64 payload (`-1` if invalid).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "base64_decoded_len" {
+    assert(base64_decoded_len("aGk=") == 2, "2 bytes")
+}
+```
+
+#### `fn base64_sha256(b64: String) -> Result[String, DriverError]`
+
+- **Descripción:** Computes the SHA-256 hex digest of the raw bytes decoded from `b64`, returning `Result[String, DriverError]`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "base64_sha256" {
+    let h = match base64_sha256("aGk=") { Result::Ok(v) => v, Result::Err(_) => "" }
+    assert(h.length == 64, "sha256 hex")
+}
+```
+
+#### `fn base64_image_mime(b64: String) -> Option[String]`
+
+- **Descripción:** Sniffs magic bytes of a Base64 payload and returns `Option::Some(mime)` only for safe raster formats (`image/jpeg`, `image/png`, `image/webp`), returning `Option::None` for SVG/HTML/executables.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "base64_image_mime" {
+    let is_none = match base64_image_mime("aGk=") { Option::Some(_) => false, Option::None => true }
+    assert(is_none, "rejects non-image")
 }
 ```
 
@@ -990,6 +1717,17 @@ test "val i18n json" {
     let v = val_new() |> val_check("email", false, "INVALID_EMAIL")
     let body = val_errors_json_i18n(v, "es")
     assert(str_contains(body, "correo"), "spanish message")
+}
+```
+
+#### `fn str_is_digits(s: String) -> Bool`
+
+- **Descripción:** Returns `true` if `s` is non-empty and consists solely of ASCII digits.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "str_is_digits" {
+    assert(str_is_digits("12345"), "digits")
 }
 ```
 
@@ -1693,6 +2431,28 @@ fn demo_fs_list_dir_try(fs: borrow FsCap) -> Result[List[String], DriverError] {
 }
 ```
 
+#### `fn fs_write_base64_try(fs: borrow FsCap, path: String, b64: String) -> Result[Int, DriverError]`
+
+- **Descripción:** Atomically decodes Base64 and writes raw binary bytes inside `FsCap`, returning `Result[Int, DriverError]` (bytes written).
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn save_bin(fs: borrow FsCap, b64: String) -> Result[Int, DriverError] {
+    return fs_write_base64_try(fs, "img.png", b64)
+}
+```
+
+#### `fn fs_read_base64_try(fs: borrow FsCap, path: String) -> Result[String, DriverError]`
+
+- **Descripción:** Reads raw binary bytes inside `FsCap` and returns them Base64-encoded as `Result[String, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn load_bin(fs: borrow FsCap) -> Result[String, DriverError] {
+    return fs_read_base64_try(fs, "img.png")
+}
+```
+
 ### HTTP/1.1 REST Server & Client (NetCap / unique HttpReply)
 
 Real TCP sockets confined by NetCap. unique HttpReply guarantees automatic HTTP 500 on Drop if a handler returns early without replying.
@@ -1928,6 +2688,72 @@ fn demo_http_accept_req_try(srv: borrow HttpListener) -> Result[Bool, DriverErro
 ```nokyma
 fn demo_http_respond_try(reply: unique HttpReply) -> Result[Bool, DriverError] {
     return http_respond_try(reply, 200, "{\"ok\":true}")
+}
+```
+
+#### `fn http_respond_typed(reply: unique HttpReply, status: Int, content_type: String, body: String) -> Bool`
+
+- **Descripción:** Consumes `unique HttpReply` and writes a CRLF-safe response with explicit `Content-Type` and `X-Content-Type-Options: nosniff`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn reply_prom(reply: unique HttpReply) -> Bool {
+    return http_respond_typed(reply, 200, "text/plain; version=0.0.4", "up 1\n")
+}
+```
+
+#### `fn http_respond_typed_try(reply: unique HttpReply, status: Int, content_type: String, body: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Fallible variant of `http_respond_typed` returning `Result[Bool, DriverError]`.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn reply_prom_try(reply: unique HttpReply) -> Result[Bool, DriverError] {
+    return http_respond_typed_try(reply, 200, "text/plain; version=0.0.4", "up 1\n")
+}
+```
+
+#### `fn http_respond_file_try(reply: unique HttpReply, status: Int, content_type: String, fs: borrow FsCap, path: String) -> Result[Bool, DriverError]`
+
+- **Descripción:** Consumes `unique HttpReply` and streams a binary file confined by `FsCap` with `nosniff` and `Cache-Control` headers.
+- **Memoria / Perceus:** Linear (`unique` — moved/consumed or automatic Perceus Drop)
+
+```nokyma
+fn serve_photo(reply: unique HttpReply, fs: borrow FsCap) -> Result[Bool, DriverError] {
+    return http_respond_file_try(reply, 200, "image/jpeg", fs, "luna.jpg")
+}
+```
+
+#### `fn http_put_json_try(net: borrow NetCap, url: String, body: String) -> Result[String, DriverError]`
+
+- **Descripción:** Sends an HTTP/HTTPS `PUT` JSON request confined by `NetCap`, returning `Result[String, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn put_item(net: borrow NetCap, url: String) -> Result[String, DriverError] {
+    return http_put_json_try(net, url, "{\"ok\":true}")
+}
+```
+
+#### `fn http_delete_try(net: borrow NetCap, url: String, token: String) -> Result[String, DriverError]`
+
+- **Descripción:** Sends an HTTP/HTTPS `DELETE` request with optional bearer/token header confined by `NetCap`, returning `Result[String, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn del_item(net: borrow NetCap, url: String) -> Result[String, DriverError] {
+    return http_delete_try(net, url, "")
+}
+```
+
+#### `fn http_request_try(net: borrow NetCap, method: String, url: String, token: String, body: String) -> Result[String, DriverError]`
+
+- **Descripción:** Sends a custom HTTP/HTTPS request with optional token header and body confined by `NetCap`, returning `Result[String, DriverError]`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn custom_req(net: borrow NetCap, url: String) -> Result[String, DriverError] {
+    return http_request_try(net, "GET", url, "", "")
 }
 ```
 
@@ -2766,6 +3592,53 @@ test "prometheus export" {
     let _ = metric_inc("boot_ok", 1)
     let body = metrics_prometheus()
     assert(body != "", "non-empty metrics")
+}
+```
+
+#### `fn metric_inc_labeled(name: String, labels: Map, delta: Int) -> Int`
+
+- **Descripción:** Increments a labeled Prometheus counter by `delta` and returns the new total.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "metric_inc_labeled" {
+    let m = map_new() |> map_set("route", "/pets")
+    assert(metric_inc_labeled("demo_req_total", m, 1) >= 1, "inc")
+}
+```
+
+#### `fn metric_gauge_set(name: String, value: Float) -> Float`
+
+- **Descripción:** Sets an unlabeled Prometheus gauge to `value`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "metric_gauge_set" {
+    assert(metric_gauge_set("demo_up", 1.0) == 1.0, "gauge")
+}
+```
+
+#### `fn metric_gauge_set_labeled(name: String, labels: Map, value: Float) -> Float`
+
+- **Descripción:** Sets a labeled Prometheus gauge to `value`.
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "metric_gauge_set_labeled" {
+    let m = map_new() |> map_set("stage", "dev")
+    assert(metric_gauge_set_labeled("demo_stage_up", m, 1.0) == 1.0, "labeled gauge")
+}
+```
+
+#### `fn metric_histogram_observe(name: String, labels: Map, value: Float) -> Float`
+
+- **Descripción:** Observes a sample into a labeled Prometheus histogram (emitting `_bucket`, `_sum`, `_count`).
+- **Memoria / Perceus:** Pure / immutable value
+
+```nokyma
+test "metric_histogram_observe" {
+    let m = map_new() |> map_set("route", "/pets")
+    assert(metric_histogram_observe("demo_latency_seconds", m, 0.025) > 0.0, "hist")
 }
 ```
 

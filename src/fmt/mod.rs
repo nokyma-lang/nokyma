@@ -490,8 +490,22 @@ impl Formatter {
         match expr {
             Expr::Literal(lit) => self.fmt_literal(lit),
             Expr::Variable(v) => self.out.push_str(v),
-            Expr::Call { callee, args } => {
+            Expr::Call {
+                callee,
+                type_args,
+                args,
+            } => {
                 self.fmt_expr(callee, 9);
+                if !type_args.is_empty() {
+                    self.out.push('[');
+                    for (i, t) in type_args.iter().enumerate() {
+                        if i > 0 {
+                            self.out.push_str(", ");
+                        }
+                        self.fmt_type(t);
+                    }
+                    self.out.push(']');
+                }
                 self.out.push('(');
                 for (i, a) in args.iter().enumerate() {
                     if i > 0 {

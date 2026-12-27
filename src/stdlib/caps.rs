@@ -35,6 +35,49 @@ pub enum NativeHandle {
     Money(nokyma_i18n::money::Money),
     TcpConn(Arc<std::sync::Mutex<Option<std::net::TcpStream>>>),
     CancellationToken(CancellationTokenHandle),
+    RandCap(Arc<std::sync::Mutex<RandCapSource>>),
+    StdioCap,
+}
+
+pub enum RandCapSource {
+    System,
+    Seeded(u64),
+}
+
+impl RandCapSource {
+    fn fill_bytes(&mut self, buf: &mut [u8]) -> Result<(), String> {
+        match self {
+            RandCapSource::System => {
+                use std::io::Read;
+                let mut f = std::fs::File::open("/dev/urandom")
+                    .map_err(|e| format!("RandCap OS entropy unavailable: {}", e))?;
+                f.read_exact(buf)
+                    .map_err(|e| format!("RandCap OS entropy read failed: {}", e))
+            }
+            RandCapSource::Seeded(state) => {
+                for chunk in buf.chunks_mut(8) {
+                    let word = splitmix64_next(state);
+                    let bytes = word.to_le_bytes();
+                    chunk.copy_from_slice(&bytes[..chunk.len()]);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn next_u64(&mut self) -> Result<u64, String> {
+        let mut b = [0u8; 8];
+        self.fill_bytes(&mut b)?;
+        Ok(u64::from_le_bytes(b))
+    }
+}
+
+fn splitmix64_next(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
 impl fmt::Debug for NativeHandle {
@@ -69,12 +112,124 @@ impl fmt::Debug for NativeHandle {
             ),
             NativeHandle::TcpConn(_) => write!(f, "TcpConn(<socket>)"),
             NativeHandle::CancellationToken(_) => write!(f, "CancellationToken(<opaque>)"),
+            NativeHandle::RandCap(_) => write!(f, "RandCap(<entropy>)"),
+            NativeHandle::StdioCap => write!(f, "StdioCap(<stdio>)"),
         }
     }
 }
 
 pub fn try_call_caps(func_name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     match func_name {
+        "rand_system" => Some(if args.is_empty() {
+            Ok(Value::Handle(NativeHandle::RandCap(Arc::new(
+                std::sync::Mutex::new(RandCapSource::System),
+            ))))
+        } else {
+            Err("rand_system expects 0 arguments".into())
+        }),
+        "rand_seeded" => Some(match args.first() {
+            Some(Value::Int(seed)) => Ok(Value::Handle(NativeHandle::RandCap(Arc::new(
+                std::sync::Mutex::new(RandCapSource::Seeded(*seed as u64)),
+            )))),
+            _ => Err("rand_seeded expects (Int)".into()),
+        }),
+        "random_int" => Some(match (args.first(), args.get(1), args.get(2)) {
+            (
+                Some(Value::Handle(NativeHandle::RandCap(rng))),
+                Some(Value::Int(lo)),
+                Some(Value::Int(hi)),
+            ) => {
+                if *lo >= *hi {
+                    return Some(Err(format!(
+                        "random_int: invalid range [{}..{}) (min must be < max)",
+                        lo, hi
+                    )));
+                }
+                let span = (*hi as i128 - *lo as i128) as u64;
+                let mut guard = rng.lock().unwrap();
+                // Rejection sampling for unbiased uniform range
+                let threshold = u64::MAX - (u64::MAX % span);
+                loop {
+                    match guard.next_u64() {
+                        Ok(r) => {
+                            if span == 1 {
+                                return Some(Ok(Value::Int(*lo)));
+                            }
+                            if r < threshold {
+                                let offset = (r % span) as i128;
+                                return Some(Ok(Value::Int((*lo as i128 + offset) as i64)));
+                            }
+                        }
+                        Err(e) => return Some(Err(e)),
+                    }
+                }
+            }
+            _ => Err("random_int expects (borrow RandCap, Int, Int)".into()),
+        }),
+        "random_hex" => Some(match (args.first(), args.get(1)) {
+            (Some(Value::Handle(NativeHandle::RandCap(rng))), Some(Value::Int(n_bytes))) => {
+                if *n_bytes < 0 || *n_bytes > 4096 {
+                    return Some(Err(format!(
+                        "random_hex: byte count {} out of allowed range 0..=4096",
+                        n_bytes
+                    )));
+                }
+                let mut buf = vec![0u8; *n_bytes as usize];
+                let mut guard = rng.lock().unwrap();
+                guard
+                    .fill_bytes(&mut buf)
+                    .map(|_| Value::String(nokyma_sec::bytes_to_hex(&buf)))
+            }
+            _ => Err("random_hex expects (borrow RandCap, Int)".into()),
+        }),
+        "uuid_v4" => Some(match args.first() {
+            Some(Value::Handle(NativeHandle::RandCap(rng))) => {
+                let mut b = [0u8; 16];
+                let mut guard = rng.lock().unwrap();
+                if let Err(e) = guard.fill_bytes(&mut b) {
+                    return Some(Err(e));
+                }
+                b[6] = (b[6] & 0x0F) | 0x40; // version 4
+                b[8] = (b[8] & 0x3F) | 0x80; // RFC 4122 variant
+                let h = nokyma_sec::bytes_to_hex(&b);
+                Ok(Value::String(format!(
+                    "{}-{}-{}-{}-{}",
+                    &h[0..8],
+                    &h[8..12],
+                    &h[12..16],
+                    &h[16..20],
+                    &h[20..32]
+                )))
+            }
+            _ => Err("uuid_v4 expects (borrow RandCap)".into()),
+        }),
+        "stdio_cap" => Some(if args.is_empty() {
+            Ok(Value::Handle(NativeHandle::StdioCap))
+        } else {
+            Err("stdio_cap expects 0 arguments".into())
+        }),
+        "stdio_read_line_opt" => Some(match args.first() {
+            Some(Value::Handle(NativeHandle::StdioCap)) => {
+                let mut line = String::new();
+                match std::io::stdin().read_line(&mut line) {
+                    Ok(0) => Ok(Value::Enum {
+                        enum_name: "Option".into(),
+                        variant: "None".into(),
+                        args: vec![],
+                    }),
+                    Ok(_) => {
+                        let trimmed = line.trim_end_matches(['\r', '\n']).to_string();
+                        Ok(Value::Enum {
+                            enum_name: "Option".into(),
+                            variant: "Some".into(),
+                            args: vec![Value::String(trimmed)],
+                        })
+                    }
+                    Err(e) => Err(format!("stdio_read_line_opt failed: {}", e)),
+                }
+            }
+            _ => Err("stdio_read_line_opt expects (borrow StdioCap)".into()),
+        }),
         "fs_sandbox" => Some(match args.first() {
             Some(Value::String(root)) => FsCapData::new_sandbox(root)
                 .map(|cap| Value::Handle(NativeHandle::FsCap(Arc::new(cap)))),

@@ -355,9 +355,23 @@ fn write_expr(out: &mut String, expr: &Expr) {
             write_expr(out, right);
             out.push(')');
         }
-        Expr::Call { callee, args } => {
+        Expr::Call {
+            callee,
+            type_args,
+            args,
+        } => {
             out.push_str("CALL(");
             write_expr(out, callee);
+            if !type_args.is_empty() {
+                out.push('[');
+                for (i, t) in type_args.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write_type_expr(out, t);
+                }
+                out.push(']');
+            }
             for a in args {
                 out.push(',');
                 write_expr(out, a);

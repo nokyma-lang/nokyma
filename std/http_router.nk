@@ -41,15 +41,13 @@ fn route_query_string(raw_target: String) -> String {
     return parts[1]
 }
 
-/// Decodes common URL query escapes (`+` -> space, `%20`, `%2F`, `%3A`, `%40`).
+/// Decodes RFC 3986 percent-encoding (`%XX` UTF-8) and `+` -> space in URL segments/queries.
 fn route_url_decode(raw: String) -> String {
-    let s1 = route_replace_all(raw, "+", " ")
-    let s2 = route_replace_all(s1, "%20", " ")
-    let s3 = route_replace_all(s2, "%2F", "/")
-    let s4 = route_replace_all(s3, "%2f", "/")
-    let s5 = route_replace_all(s4, "%3A", ":")
-    let s6 = route_replace_all(s5, "%3a", ":")
-    return route_replace_all(s6, "%40", "@")
+    let plus_spaces = str_replace(raw, "+", " ")
+    return match url_decode(plus_spaces) {
+        Result::Ok(decoded) => decoded,
+        Result::Err(_) => plus_spaces
+    }
 }
 
 /// Parses `key=value&key2=value2` from a request target into `Map[String, String]`.
@@ -139,8 +137,10 @@ test "std_http_router_declarative_matching_params_and_query" {
     assert(not route_match("/pets/:id", "/pets/"), "empty param rejected")
     let params = route_params("/pets/:id/quote", "/pets/pet-42/quote?currency=EUR")
     assert(map_get_or(params, "id", "") == "pet-42", "extracted :id")
-    let q = route_parse_query("/pets/pet-42/quote?currency=EUR&name=Luna%20Cat")
+    let q = route_parse_query("/pets/pet-42/quote?currency=EUR&name=Luna%20Cat&city=Espa%C3%B1a")
     assert(map_get_or(q, "currency", "USD") == "EUR", "query currency")
     assert(map_get_or(q, "name", "") == "Luna Cat", "url decoded query value")
+    assert(map_get_or(q, "city", "") == "España", "full UTF-8 percent decoding")
     assert(map_get_or(q, "missing", "fallback") == "fallback", "map_get_or fallback")
 }
+

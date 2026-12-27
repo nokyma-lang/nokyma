@@ -17,6 +17,11 @@ impl Parser {
             } else {
                 name
             };
+            let type_args = if self.check(Token::LBracket) {
+                self.try_parse_call_type_args(true)?.unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             let args = if self.match_token(Token::LParen) {
                 self.parse_arg_list()?
             } else {
@@ -26,6 +31,7 @@ impl Parser {
                 left: Box::new(expr),
                 right: Box::new(Expr::Call {
                     callee: Box::new(Expr::Variable(callee_name)),
+                    type_args,
                     args,
                 }),
             };
@@ -338,6 +344,7 @@ impl Parser {
             if self.match_token(Token::LParen) {
                 expr = Expr::Call {
                     callee: Box::new(expr),
+                    type_args: Vec::new(),
                     args: self.parse_arg_list()?,
                 };
             } else if self.match_token(Token::Dot) {
@@ -345,13 +352,23 @@ impl Parser {
                     base: Box::new(expr),
                     field: self.expect_identifier()?,
                 };
-            } else if self.match_token(Token::LBracket) {
-                let index = self.parse_expr()?;
-                self.expect(Token::RBracket)?;
-                expr = Expr::Index {
-                    base: Box::new(expr),
-                    index: Box::new(index),
-                };
+            } else if self.check(Token::LBracket) {
+                if let Some(type_args) = self.try_parse_call_type_args(false)? {
+                    self.expect(Token::LParen)?;
+                    expr = Expr::Call {
+                        callee: Box::new(expr),
+                        type_args,
+                        args: self.parse_arg_list()?,
+                    };
+                } else {
+                    self.expect(Token::LBracket)?;
+                    let index = self.parse_expr()?;
+                    self.expect(Token::RBracket)?;
+                    expr = Expr::Index {
+                        base: Box::new(expr),
+                        index: Box::new(index),
+                    };
+                }
             } else if self.match_token(Token::Question) {
                 expr = Expr::Try(Box::new(expr));
             } else {
@@ -359,6 +376,41 @@ impl Parser {
             }
         }
         Ok(expr)
+    }
+
+    /// Speculatively parses `[T1, T2, ...]`. In normal postfix calls (`allow_without_lparen = false`),
+    /// succeeds only when `]` is immediately followed by `(`, restoring `self.cursor` otherwise so
+    /// list/map indexing `xs[i]` never collides with generic call syntax.
+    fn try_parse_call_type_args(
+        &mut self,
+        allow_without_lparen: bool,
+    ) -> Result<Option<Vec<TypeExpr>>, ParseError> {
+        let saved = self.cursor;
+        if !self.match_token(Token::LBracket) {
+            return Ok(None);
+        }
+        let mut tys = Vec::new();
+        while !self.check(Token::RBracket) && !self.is_at_end() {
+            match self.parse_type_expr() {
+                Ok(ty) => tys.push(ty),
+                Err(_) => {
+                    self.cursor = saved;
+                    return Ok(None);
+                }
+            }
+            if !self.match_token(Token::Comma) {
+                break;
+            }
+        }
+        if tys.is_empty() || !self.match_token(Token::RBracket) {
+            self.cursor = saved;
+            return Ok(None);
+        }
+        if !allow_without_lparen && !self.check(Token::LParen) {
+            self.cursor = saved;
+            return Ok(None);
+        }
+        Ok(Some(tys))
     }
 
     fn parse_arg_list(&mut self) -> Result<Vec<Expr>, ParseError> {

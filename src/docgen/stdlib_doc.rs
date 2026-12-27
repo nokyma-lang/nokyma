@@ -313,6 +313,86 @@ pub fn collect_stdlib_categories() -> Vec<StdlibCategory> {
                     "Canonical deterministic JSON",
                 ),
                 (
+                    "json_encode",
+                    "fn json_encode(value: T) -> String",
+                    "Canonical deterministic JSON (alias of json_stringify)",
+                ),
+                (
+                    "json_decode",
+                    "fn json_decode[T](raw: String) -> Result[T, DecodeError]",
+                    "Typed JSON decoder with non-aborting where-refinement validation",
+                ),
+                (
+                    "abs",
+                    "fn abs(x: Int | Float) -> Int | Float",
+                    "Polymorphic numeric absolute value",
+                ),
+                (
+                    "min",
+                    "fn min(a: Int | Float, b: Int | Float) -> Int | Float",
+                    "Polymorphic minimum",
+                ),
+                (
+                    "max",
+                    "fn max(a: Int | Float, b: Int | Float) -> Int | Float",
+                    "Polymorphic maximum",
+                ),
+                (
+                    "clamp",
+                    "fn clamp(value: Int | Float, lo: Int | Float, hi: Int | Float) -> Int | Float",
+                    "Polymorphic range clamp",
+                ),
+                (
+                    "map_get_opt",
+                    "fn map_get_opt(map: Map[String, V], key: String) -> Option[V]",
+                    "Optional map lookup",
+                ),
+                (
+                    "map_values",
+                    "fn map_values(map: Map[String, V]) -> List[V]",
+                    "Sorted-key map values",
+                ),
+                (
+                    "list_get",
+                    "fn list_get(list: List[T], index: Int) -> Option[T]",
+                    "Bounds-safe optional list indexing",
+                ),
+                (
+                    "list_slice",
+                    "fn list_slice(list: List[T], start: Int, end: Int) -> List[T]",
+                    "Clamped sublist copy",
+                ),
+                (
+                    "list_concat",
+                    "fn list_concat(a: List[T], b: List[T]) -> List[T]",
+                    "Concatenates two lists",
+                ),
+                (
+                    "list_reverse",
+                    "fn list_reverse(list: List[T]) -> List[T]",
+                    "Reversed copy of list",
+                ),
+                (
+                    "list_contains",
+                    "fn list_contains(list: List[T], item: T) -> Bool",
+                    "Element membership test",
+                ),
+                (
+                    "list_index_of",
+                    "fn list_index_of(list: List[T], item: T) -> Int",
+                    "First 0-based index or -1",
+                ),
+                (
+                    "list_sort",
+                    "fn list_sort(list: List[Int | Float | String | Bool]) -> List[T]",
+                    "Deterministic ascending sort",
+                ),
+                (
+                    "list_dedup",
+                    "fn list_dedup(list: List[T]) -> List[T]",
+                    "Deduplicates preserving first-seen order",
+                ),
+                (
                     "to_int",
                     "fn to_int(value: Int | Float | Bool | String) -> Int",
                     "Explicit conversion",

@@ -74,8 +74,13 @@ fn substitute_vars_in_expr(expr: &Expr, map: &HashMap<String, String>) -> Expr {
             base: Box::new(substitute_vars_in_expr(base, map)),
             field: field.clone(),
         },
-        Expr::Call { callee, args } => Expr::Call {
+        Expr::Call {
+            callee,
+            type_args,
+            args,
+        } => Expr::Call {
             callee: Box::new(substitute_vars_in_expr(callee, map)),
+            type_args: type_args.clone(),
             args: args
                 .iter()
                 .map(|a| substitute_vars_in_expr(a, map))

@@ -155,6 +155,11 @@
     "m": "Erro de linearidade: a closure não pode capturar a variável unique '{0}'",
     "h": "Passe o recurso unique como parâmetro ou consuma-o fora da closure."
   },
+  "NK1211": {
+    "t": "Conflito de aliasing por empréstimo mutável ou movimento",
+    "m": "Conflito de ownership em '{0}': um empréstimo mutável ('borrow mut') ou movimento exige acesso exclusivo e não pode sobrepor outro empréstimo ou movimento da mesma raiz na mesma chamada",
+    "h": "Divida a operação em instruções sequenciais ou passe recursos distintos em vez de sobrepor a mesma raiz."
+  },
   "NK1301": {
     "t": "Violação Share-Nothing",
     "m": "Concorrência Share-Nothing violada: variável 'borrow' '{0}' não pode cruzar 'spawn', 'task' ou 'Channel'",

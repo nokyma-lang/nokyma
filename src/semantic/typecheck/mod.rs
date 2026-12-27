@@ -19,6 +19,7 @@
 #![allow(unused_variables)]
 
 mod builtins_check;
+mod builtins_v12;
 mod captures;
 mod expr;
 pub(crate) mod interfaces;
@@ -254,6 +255,8 @@ impl TypeChecker {
                             | "EnvCap"
                             | "ConfigCap"
                             | "ClockCap"
+                            | "RandCap"
+                            | "StdioCap"
                             | "Matrix"
                             | "KvStore"
                             | "KvTx"
@@ -310,6 +313,11 @@ impl TypeChecker {
             );
         }
 
+        let mut structs = HashMap::new();
+        for (name, fields) in crate::stdlib::builtin_structs() {
+            structs.insert(name.to_string(), fields);
+        }
+
         let mut enums = HashMap::new();
         for (name, variants) in crate::stdlib::builtin_enums() {
             enums.insert(name.to_string(), variants);
@@ -321,7 +329,7 @@ impl TypeChecker {
 
         Self {
             functions,
-            structs: HashMap::new(),
+            structs,
             struct_generics: HashMap::new(),
             enums,
             enum_generics,
@@ -1636,6 +1644,7 @@ fn conflict(unique matrix: Matrix) {
 
         let unknown_result = Expr::Call {
             callee: Box::new(Expr::Variable("external_factory".into())),
+            type_args: vec![],
             args: vec![],
         };
         assert!(
@@ -1651,6 +1660,7 @@ fn conflict(unique matrix: Matrix) {
 
         let fresh_result = Expr::Call {
             callee: Box::new(Expr::Variable("pg_begin".into())),
+            type_args: vec![],
             args: vec![resource.clone()],
         };
         assert!(

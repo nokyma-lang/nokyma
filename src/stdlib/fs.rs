@@ -204,6 +204,94 @@ pub fn try_call_fs(
                 _ => Err("fs_list_dir espera (FsCap, String)".into()),
             }
         }),
+        "fs_write_base64_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let outcome = (|| {
+                let cap = borrow_fs_cap(args.first(), "fs_write_base64_try").map_err(|e| {
+                    DriverFailure::new(ErrorKind::PermissionDenied, "fs_write_base64_try", e)
+                })?;
+                require_writable(cap, "fs_write_base64_try").map_err(|e| {
+                    DriverFailure::new(ErrorKind::PermissionDenied, "fs_write_base64_try", e)
+                })?;
+                let (Some(Value::String(rel_path)), Some(Value::String(b64))) =
+                    (args.get(1), args.get(2))
+                else {
+                    return Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "fs_write_base64_try",
+                        "expects (borrow FsCap, String, String)",
+                    ));
+                };
+                let raw = nokyma_sec::base64_decode(b64).map_err(|e| {
+                    DriverFailure::new(ErrorKind::InvalidInput, "fs_write_base64_try", e)
+                })?;
+                limits
+                    .check_alloc(raw.len(), "FileWriteBytes")
+                    .map_err(|e| {
+                        DriverFailure::new(ErrorKind::ResourceExhausted, "fs_write_base64_try", e)
+                    })?;
+                let target = cap
+                    .resolve_confined(rel_path, true)
+                    .map_err(|e| DriverFailure::from_message("fs_write_base64_try", &e))?;
+                let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+                let tmp_name = format!(
+                    ".nk_tmp_{}_{}_{}",
+                    std::process::id(),
+                    seq,
+                    target
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("blob")
+                );
+                let tmp_path = target.with_file_name(tmp_name);
+                fs::write(&tmp_path, &raw).map_err(|e| {
+                    DriverFailure::from_message(
+                        "fs_write_base64_try",
+                        &format!("Error writing temp file: {}", e),
+                    )
+                })?;
+                if let Err(e) = fs::rename(&tmp_path, &target) {
+                    let _ = fs::remove_file(&tmp_path);
+                    return Err(DriverFailure::from_message(
+                        "fs_write_base64_try",
+                        &format!("Error renaming atomic file: {}", e),
+                    ));
+                }
+                Ok(Value::Int(raw.len() as i64))
+            })();
+            Ok(into_result_value(outcome))
+        }),
+        "fs_read_base64_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let outcome = (|| {
+                let cap = borrow_fs_cap(args.first(), "fs_read_base64_try").map_err(|e| {
+                    DriverFailure::new(ErrorKind::PermissionDenied, "fs_read_base64_try", e)
+                })?;
+                let Some(Value::String(rel_path)) = args.get(1) else {
+                    return Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "fs_read_base64_try",
+                        "expects (borrow FsCap, String)",
+                    ));
+                };
+                let target = cap
+                    .resolve_confined(rel_path, false)
+                    .map_err(|e| DriverFailure::from_message("fs_read_base64_try", &e))?;
+                let raw = fs::read(&target).map_err(|e| {
+                    DriverFailure::from_message(
+                        "fs_read_base64_try",
+                        &format!("Error reading '{}': {}", rel_path, e),
+                    )
+                })?;
+                limits
+                    .check_alloc(raw.len(), "FileReadBytes")
+                    .map_err(|e| {
+                        DriverFailure::new(ErrorKind::ResourceExhausted, "fs_read_base64_try", e)
+                    })?;
+                Ok(Value::String(nokyma_sec::base64_encode(&raw)))
+            })();
+            Ok(into_result_value(outcome))
+        }),
         "fs_write_text_try" | "fs_append_text_try" | "fs_read_text_try" | "fs_exists_try"
         | "fs_delete_try" | "fs_list_dir_try" => {
             use super::failure::{DriverFailure, ErrorKind, into_result_value};

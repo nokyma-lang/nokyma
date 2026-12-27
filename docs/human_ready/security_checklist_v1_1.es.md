@@ -1,6 +1,6 @@
 > [🇬🇧 English](security_checklist_v1_1.md) | 🇪🇸 **Español**
 
-# Nokyma `v1.1.2` — Checklist Interno de Evidencia de Ingeniería y Seguridad
+# Nokyma `v1.2.0` — Checklist Interno de Evidencia de Ingeniería y Seguridad
 
 > [!IMPORTANT]
 > **Estado: Evidencia Interna de Ingeniería (Sin Auditoría Externa Aún).**
@@ -33,7 +33,7 @@
 
 ## 3. Compilador, Solidez de Tipos y Endurecimiento AOT Nativo (Evidencia Interna)
 - **Solidez de Tipos y Linealidad (`tests/p14_01_typed_fn_and_soundness.rs`, `tests/p20_hygiene_gaps_and_parity.rs`)**: Firmas `Fn(T1, ...) -> R`, ADTs genéricos de usuario (`type Res[T] = Ok(T) | Err(String)`), prohibición de captura `unique` en closures multi-llamada y de `borrow` en `spawn`.
-- **Confinamiento de `import` (`NK0203`, `src/frontend/loader.rs`)**: Rutas `import` confinadas estrictamente a la raíz del proyecto / dependencias de política; 11 módulos embebidos `std/*.nk` compilados dentro de binarios standalone.
+- **Confinamiento de `import` (`NK0203`, `src/frontend/loader.rs`)**: Rutas `import` confinadas estrictamente a la raíz del proyecto / dependencias de política; 14 módulos embebidos `std/*.nk` compilados dentro de binarios standalone.
 - **Endurecimiento de Memoria, Aislamiento de Tareas y UB en AOT C11 (`tests/p14_04_*`, `tests/p14_06_*`, `tests/p20_*`)**:
   - Cero UB por overflow en `i64` ni SIGFPE en `INT64_MIN / -1` (`__builtin_*_overflow` activo por defecto).
   - Aislamiento real `setjmp(nk_task_jmp)` activado en trampolines `pthread` del AOT, propagando fallos de contrato y aritméticos limpiamente a `sync`.

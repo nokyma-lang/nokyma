@@ -263,12 +263,15 @@ fn find_std_roots() -> Vec<PathBuf> {
 
 /// Canonical sorted list of embedded self-hosted `std/*.nk` modules.
 pub const EMBEDDED_STD_MODULES: &[&str] = &[
+    "std/a2a.nk",
     "std/auth.nk",
     "std/collections.nk",
     "std/concurrency.nk",
     "std/context.nk",
     "std/http_client.nk",
     "std/http_router.nk",
+    "std/mcp.nk",
+    "std/observability.nk",
     "std/option.nk",
     "std/resp.nk",
     "std/result.nk",
@@ -280,12 +283,15 @@ pub const EMBEDDED_STD_MODULES: &[&str] = &[
 /// resolve `import "std/..."` anywhere without requiring a sibling `std/` folder.
 pub fn embedded_std_module(std_sub: &str) -> Option<&'static str> {
     match std_sub {
+        "a2a.nk" => Some(include_str!("../../std/a2a.nk")),
         "auth.nk" => Some(include_str!("../../std/auth.nk")),
         "collections.nk" => Some(include_str!("../../std/collections.nk")),
         "concurrency.nk" => Some(include_str!("../../std/concurrency.nk")),
         "context.nk" => Some(include_str!("../../std/context.nk")),
         "http_client.nk" => Some(include_str!("../../std/http_client.nk")),
         "http_router.nk" => Some(include_str!("../../std/http_router.nk")),
+        "mcp.nk" => Some(include_str!("../../std/mcp.nk")),
+        "observability.nk" => Some(include_str!("../../std/observability.nk")),
         "option.nk" => Some(include_str!("../../std/option.nk")),
         "resp.nk" => Some(include_str!("../../std/resp.nk")),
         "result.nk" => Some(include_str!("../../std/result.nk")),

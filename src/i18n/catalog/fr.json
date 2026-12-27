@@ -155,6 +155,11 @@
     "m": "Erreur de linéarité : la closure ne peut pas capturer la variable unique '{0}'",
     "h": "Passez la ressource unique en paramètre ou consommez-la hors de la closure."
   },
+  "NK1211": {
+    "t": "Conflit d'aliasing par emprunt mutable ou déplacement",
+    "m": "Conflit de propriété sur '{0}' : un emprunt mutable ('borrow mut') ou un déplacement exige un accès exclusif et ne peut pas chevaucher un autre emprunt ou déplacement de la même racine dans un même appel",
+    "h": "Séparez l'opération en instructions séquentielles ou passez des ressources distinctes."
+  },
   "NK1301": {
     "t": "Violation Share-Nothing",
     "m": "Concurrence Share-Nothing violée : la variable empruntée '{0}' ne peut pas traverser 'spawn', 'task' ou 'Channel'",

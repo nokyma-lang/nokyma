@@ -284,7 +284,7 @@ fn infer_suggested_fix(
         }
     }
 
-    // 4. Unknown variable or function typo (NK1002 / NK1003) -> closest Levenshtein match (<= 2)
+    // 4. Unknown variable or function typo (NK1002 / NK1003) -> synonym table (MachineApplicable) then Levenshtein (<= 2)
     let is_undef_var = code == Some("NK1002") || fallback_message.contains("Variable no declarada");
     let is_undef_fn = code == Some("NK1003")
         || fallback_message.contains("Función no declarada")
@@ -295,6 +295,16 @@ fn infer_suggested_fix(
         && let Some(slice) = src.get(sp.start..sp.end)
         && let Some(rel) = slice.find(bad_name)
     {
+        if is_undef_fn && let Some(canonical) = lookup_stdlib_synonym(bad_name) {
+            let repl_start = sp.start + rel;
+            let repl_end = repl_start + bad_name.len();
+            return Some(SuggestedFix {
+                title: format!("Replace '{}' with Nokyma stdlib '{}'", bad_name, canonical),
+                applicability: "machine_applicable",
+                span: repl_start..repl_end,
+                replacement: canonical.to_string(),
+            });
+        }
         let candidates = collect_declared_identifiers(src, is_undef_fn, is_undef_var);
         let mut best: Vec<(&str, usize)> = candidates
             .iter()
@@ -324,6 +334,44 @@ fn infer_suggested_fix(
     }
 
     None
+}
+
+fn lookup_stdlib_synonym(name: &str) -> Option<&'static str> {
+    match name {
+        "sort" | "sorted" => Some("list_sort"),
+        "reverse" | "reversed" => Some("list_reverse"),
+        "dedup" | "unique_items" => Some("list_dedup"),
+        "range" => Some("list_range"),
+        "concat" => Some("list_concat"),
+        "slice" => Some("list_slice"),
+        "join" => Some("str_join"),
+        "split" => Some("str_split"),
+        "trim" | "strip" => Some("str_trim"),
+        "trim_start" | "lstrip" | "trimLeft" => Some("str_trim_start"),
+        "trim_end" | "rstrip" | "trimRight" => Some("str_trim_end"),
+        "replace" => Some("str_replace"),
+        "upper" | "to_upper" | "toUpperCase" | "uppercase" => Some("str_to_upper"),
+        "lower" | "to_lower" | "toLowerCase" | "lowercase" => Some("str_to_lower"),
+        "starts_with" | "startsWith" => Some("str_starts_with"),
+        "ends_with" | "endsWith" => Some("str_ends_with"),
+        "contains" | "includes" => Some("str_contains"),
+        "index_of" | "indexOf" => Some("str_index_of"),
+        "repeat" => Some("str_repeat"),
+        "lines" => Some("str_lines"),
+        "chars" => Some("str_chars"),
+        "atoi" | "int_parse" | "parseInt" => Some("parse_int"),
+        "atof" | "float_parse" | "parseFloat" => Some("parse_float"),
+        "bool_parse" | "parseBool" => Some("parse_bool"),
+        "uuid" | "uuid4" | "new_uuid" => Some("uuid_v4"),
+        "json_dumps" | "json_marshal" => Some("json_encode"),
+        "json_loads" | "json_unmarshal" => Some("json_decode"),
+        "b64_encode" => Some("base64_encode"),
+        "b64_decode" | "base64_decode" => Some("base64_decode_try"),
+        "hex_decode" => Some("hex_decode_try"),
+        "urlencode" => Some("url_encode"),
+        "urldecode" => Some("url_decode"),
+        _ => None,
+    }
 }
 
 impl Diagnostic {

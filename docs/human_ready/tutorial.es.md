@@ -1,6 +1,6 @@
 > [🇬🇧 English](tutorial.md) | 🇪🇸 **Español**
 
-# Tutorial Rápido de Nokyma (`v1.1.2`)
+# Tutorial Rápido de Nokyma (`v1.2.0`)
 
 Esta guía práctica te lleva en 10 minutos desde tu primer programa `.nk` hasta contratos ejecutables, ADTs genéricos, closures, concurrencia Share-Nothing, compilación nativa AOT y `--emit-rust`.
 
@@ -130,4 +130,4 @@ nokymac test --json .
 
 - Lee el [Manual de Referencia del Lenguaje (LRM)](language_reference.es.md).
 - Consulta la [Arquitectura del Compilador y Workspace](architecture.es.md) y los [Benchmarks y Frontera AOT/VM](benchmarks.es.md).
-- Explora los 11 módulos embebidos `std/*.nk` y las 264 primitivas stdlib en [`../api/stdlib_reference.md`](../api/stdlib_reference.md).
+- Explora los 14 módulos embebidos `std/*.nk` y las 340 primitivas stdlib en [`../api/stdlib_reference.md`](../api/stdlib_reference.md).
