@@ -137,6 +137,8 @@ pub struct FnDecl {
     pub name: String,
     #[serde(default)]
     pub generics: Vec<String>,
+    #[serde(default)]
+    pub generic_bounds: Vec<(String, Vec<String>)>,
     pub params: Vec<Param>,
     pub return_type: Option<TypeExpr>,
     pub contracts: Vec<ContractClause>,

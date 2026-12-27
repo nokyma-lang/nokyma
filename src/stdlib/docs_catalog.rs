@@ -891,10 +891,28 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         example: "fn demo_qopen() -> QueueCap {\n    return queue_open(3)\n}",
     },
     PrimitiveDocMeta {
+        name: "queue_open_durable",
+        param_names: &["fs", "ruta", "max_intentos"],
+        summary: "Abre o restaura una cola durable en disco (snapshot atómico con DLQ e idempotencia persistentes).",
+        example: "fn demo_qopen_durable(fs: borrow FsCap) -> Int {\n    let q = queue_open_durable(fs, \"orders.json\", 3)\n    return queue_len(q)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_open_pg",
+        param_names: &["pg", "topic", "max_intentos"],
+        summary: "Abre una cola durable distribuida sobre PostgreSQL (`FOR UPDATE SKIP LOCKED` + `NOTIFY` + DLQ persistente).",
+        example: "fn demo_qopen_pg(pg: borrow PgCap) -> Int {\n    let q = queue_open_pg(pg, \"orders\", 3)\n    return queue_len(q)\n}",
+    },
+    PrimitiveDocMeta {
         name: "queue_push",
         param_names: &["cola", "payload"],
         summary: "Encola un mensaje al final de `cola`.",
         example: "fn demo_qpush(q: QueueCap) -> Bool {\n    return queue_push(q, \"tarea-01\")\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_push_idempotent",
+        param_names: &["cola", "payload", "idempotency_key", "traceparent"],
+        summary: "Encola un mensaje deduplicado por `idempotency_key` adjuntando cabecera W3C `traceparent`.",
+        example: "fn demo_qpush_idem(q: QueueCap) -> Bool {\n    return queue_push_idempotent(q, \"tarea-01\", \"idem-1\", \"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\")\n}",
     },
     PrimitiveDocMeta {
         name: "queue_lease",
@@ -909,10 +927,28 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         example: "fn demo_qbody(borrow m: QueueMsg) -> String {\n    return queue_msg_body(m)\n}",
     },
     PrimitiveDocMeta {
+        name: "queue_msg_traceparent",
+        param_names: &["mensaje"],
+        summary: "Devuelve la cabecera W3C `traceparent` propagada en `QueueMsg` sin consumir el lease.",
+        example: "fn demo_qtp(borrow m: QueueMsg) -> String {\n    return queue_msg_traceparent(m)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "queue_msg_idempotency_key",
+        param_names: &["mensaje"],
+        summary: "Devuelve la clave de idempotencia asociada a `QueueMsg` sin consumir el lease.",
+        example: "fn demo_qidem(borrow m: QueueMsg) -> String {\n    return queue_msg_idempotency_key(m)\n}",
+    },
+    PrimitiveDocMeta {
         name: "queue_msg_attempts",
         param_names: &["mensaje"],
         summary: "Devuelve el número de entregas acumuladas por `mensaje`.",
         example: "fn demo_qatt(borrow m: QueueMsg) -> Int {\n    return queue_msg_attempts(m)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "hash",
+        param_names: &["valor"],
+        summary: "Calcula el hash determinista FNV-1a de 64 bits para cualquier tipo que satisfaga el trait `Hash`.",
+        example: "fn demo_hash() -> Int {\n    return hash(\"nokyma\")\n}",
     },
     PrimitiveDocMeta {
         name: "queue_ack",

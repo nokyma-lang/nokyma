@@ -43,6 +43,12 @@
         "max_p95_ms": 3000.0,
         "max_peak_rss_mb": 96.0
       }
+    },
+    "fullstack_http_pg": {
+      "Nokyma VM (HTTP + json_decode + TX)": {
+        "max_p95_ms": 250.0,
+        "max_peak_rss_mb": 128.0
+      }
     }
   }
 }

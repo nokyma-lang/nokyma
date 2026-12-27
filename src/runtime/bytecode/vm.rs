@@ -186,13 +186,14 @@ impl BytecodeVm {
     ) -> Result<Value, concurrency::ExecutionError> {
         let mut stack: Vec<Value> = Vec::with_capacity(32);
         let mut ip: usize = 0;
+        let max_steps = self.limits.max_steps.unwrap_or(u64::MAX);
 
         while ip < code.len() {
-            if self.cancellation.is_cancelled() {
+            if (self.stats.steps & 63) == 0 && self.cancellation.is_cancelled() {
                 return Err(concurrency::ExecutionError::Cancelled);
             }
             self.stats.steps += 1;
-            if self.limits.max_steps.is_some() {
+            if self.stats.steps > max_steps {
                 self.limits.check_steps(self.stats.steps)?;
             }
 
@@ -259,6 +260,35 @@ impl BytecodeVm {
                         return Err("IncLocal requiere Int".into());
                     }
                     ip += 1;
+                }
+                OpCode::JumpIfLocalGeInt(slot, k, target) => {
+                    if let Value::Int(n) = locals[*slot] {
+                        if n >= *k {
+                            ip = *target;
+                        } else {
+                            ip += 1;
+                        }
+                    } else {
+                        return Err("JumpIfLocalGeInt requiere Int".into());
+                    }
+                }
+                OpCode::JumpIfLocalGeLocal(a, b, target) => {
+                    let is_lt = match (&locals[*a], &locals[*b]) {
+                        (Value::Int(va), Value::Int(vb)) => va < vb,
+                        (Value::Float(va), Value::Float(vb)) => va < vb,
+                        (Value::String(va), Value::String(vb)) => va < vb,
+                        (Value::Bool(va), Value::Bool(vb)) => !*va && *vb,
+                        _ => {
+                            return Err(
+                                "JumpIfLocalGeLocal requiere tipos comparables (Ord)".into()
+                            );
+                        }
+                    };
+                    if !is_lt {
+                        ip = *target;
+                    } else {
+                        ip += 1;
+                    }
                 }
                 OpCode::LoadVar(name) => {
                     let val =

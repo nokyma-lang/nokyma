@@ -362,6 +362,7 @@ pub fn all_builtin_names() -> Vec<&'static str> {
         "list_sort",
         "list_dedup",
         "abs",
+        "hash",
         "min",
         "max",
         "clamp",

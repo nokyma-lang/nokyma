@@ -62,6 +62,8 @@ impl TypeChecker {
             | "kv_load_snapshot"
             | "kv_load_snapshot_try"
             | "queue_open"
+            | "queue_open_durable"
+            | "queue_open_pg"
             | "queue_open_try"
             | "queue_lease"
             | "queue_lease_try"
@@ -235,6 +237,12 @@ impl TypeChecker {
             substitutions
                 .entry(generic.clone())
                 .or_insert_with(|| Self::simple_type("Unknown"));
+        }
+
+        if let Some(sig) = self.functions.get(func_name)
+            && !sig.generic_bounds.is_empty()
+        {
+            self.verify_generic_bounds(func_name, &sig.generic_bounds, &substitutions, span)?;
         }
 
         let resolved_expected: Vec<TypeExpr> = expected_types
@@ -900,10 +908,13 @@ impl TypeChecker {
                     },
                     BinaryOp::Lt | BinaryOp::Lte | BinaryOp::Gt | BinaryOp::Gte => {
                         match type_name {
-                            "Int" | "Float" => Ok(Self::simple_type("Bool")),
+                            "Int" | "Float" | "String" | "Bool" => Ok(Self::simple_type("Bool")),
+                            other if self.active_param_has_bound(other, "Ord") => {
+                                Ok(Self::simple_type("Bool"))
+                            }
                             _ => Err(TypeError {
                                 message: format!(
-                                    "El operador de orden {:?} solo aplica a Int o Float, encontrado '{}'",
+                                    "El operador de orden {:?} requiere Int, Float, String, Bool o un parámetro genérico con restricción ': Ord', encontrado '{}'",
                                     op, type_name
                                 ),
                                 span: span.clone(),
@@ -912,9 +923,15 @@ impl TypeChecker {
                     }
                     BinaryOp::Eq | BinaryOp::Neq => match type_name {
                         "Int" | "Float" | "Bool" | "String" => Ok(Self::simple_type("Bool")),
+                        other
+                            if self.active_param_has_bound(other, "Eq")
+                                || self.active_param_has_bound(other, "Ord") =>
+                        {
+                            Ok(Self::simple_type("Bool"))
+                        }
                         _ => Err(TypeError {
                             message: format!(
-                                "El operador de igualdad {:?} no está soportado para el tipo '{}'",
+                                "El operador de igualdad {:?} no está soportado para el tipo '{}' (declara ': Eq' si es genérico)",
                                 op, type_name
                             ),
                             span: span.clone(),

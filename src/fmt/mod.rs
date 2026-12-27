@@ -273,7 +273,20 @@ impl Formatter {
         self.out.push_str(&f.name);
         if !f.generics.is_empty() {
             self.out.push('[');
-            self.out.push_str(&f.generics.join(", "));
+            let parts: Vec<String> = f
+                .generics
+                .iter()
+                .map(|g| {
+                    if let Some((_, bs)) = f.generic_bounds.iter().find(|(gp, _)| gp == g)
+                        && !bs.is_empty()
+                    {
+                        format!("{}: {}", g, bs.join(" + "))
+                    } else {
+                        g.clone()
+                    }
+                })
+                .collect();
+            self.out.push_str(&parts.join(", "));
             self.out.push(']');
         }
         self.fmt_params(&f.params);

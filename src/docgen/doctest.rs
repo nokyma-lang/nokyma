@@ -183,6 +183,7 @@ pub fn verify_file_doctests(file_path: &Path, single_prog: &Program) -> Result<u
         docs: vec![],
         name: String::new(),
         generics: vec![],
+        generic_bounds: vec![],
         params: vec![],
         return_type: None,
         contracts: vec![],

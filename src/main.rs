@@ -1512,30 +1512,25 @@ fn main() {
 
     if json_mode {
         begin_stdout_capture();
-        let vm_name = if use_ir_vm { "ir" } else { "bytecode" };
+        let vm_name = "bytecode";
         let started = Instant::now();
         let mut captured_stack: Vec<String> = Vec::new();
         let mut captured_profile: Vec<(String, u64, u128)> = Vec::new();
         let mut captured_stats = vm::MemoryStats::default();
-        let exec_res = if use_ir_vm {
-            let mut runtime = vm::VirtualMachine::new(&ir_module).with_limits(limits);
-            runtime.execute_function(main_func, input_args)
-        } else {
-            match bytecode::BytecodeCompiler::compile_module(&ir_module) {
-                Ok(compiled) => {
-                    let mut runtime = bytecode::BytecodeVm::new(compiled)
-                        .with_limits(limits)
-                        .with_profiling(profile_mode);
-                    let res = runtime.execute_function("main", input_args);
-                    captured_stack = runtime.stack_trace().to_vec();
-                    if profile_mode {
-                        captured_profile = runtime.profile_report();
-                        captured_stats = runtime.memory_stats().clone();
-                    }
-                    res
+        let exec_res = match bytecode::BytecodeCompiler::compile_module(&ir_module) {
+            Ok(compiled) => {
+                let mut runtime = bytecode::BytecodeVm::new(compiled)
+                    .with_limits(limits)
+                    .with_profiling(profile_mode);
+                let res = runtime.execute_function("main", input_args);
+                captured_stack = runtime.stack_trace().to_vec();
+                if profile_mode {
+                    captured_profile = runtime.profile_report();
+                    captured_stats = runtime.memory_stats().clone();
                 }
-                Err(e) => Err(e),
+                res
             }
+            Err(e) => Err(e),
         };
         let elapsed_us = started.elapsed().as_micros();
         let stdout_lines = finish_stdout_capture();
@@ -1609,65 +1604,48 @@ fn main() {
     }
 
     if use_ir_vm {
-        println!(
-            "🚀 Nokyma IR VM (referencia): Ejecutando '{}'...\n",
-            filename
+        eprintln!(
+            "ℹ️  Nota: '--ir' está deprecado desde v1.4 y unificado en la Bytecode VM rápida."
         );
-        let mut runtime = vm::VirtualMachine::new(&ir_module).with_limits(limits);
-        match runtime.execute_function(main_func, input_args) {
-            Ok(result) => {
-                println!("\n✅ Proceso completado.");
-                println!(">> RESULTADO FINAL: {:?}", result);
-            }
-            Err(e) => {
-                let loc = i18n::localize_runtime_error(&e, lang);
-                eprintln!("\n🚨 [{}] ({}) {}", loc.code, loc.category, loc.message);
-                if let Some(h) = loc.help {
-                    eprintln!("  help: {}", h);
+    }
+    let compiled = bytecode::BytecodeCompiler::compile_module(&ir_module).unwrap_or_else(|e| {
+        eprintln!("❌ Error compilando a bytecode: {}", e);
+        process::exit(1);
+    });
+    println!("⚡ Nokyma Bytecode VM v1.4: Ejecutando '{}'...\n", filename);
+    let mut runtime = bytecode::BytecodeVm::new(compiled)
+        .with_limits(limits)
+        .with_profiling(profile_mode);
+    match runtime.execute_function("main", input_args) {
+        Ok(result) => {
+            println!("\n✅ Proceso completado.");
+            println!(">> RESULTADO FINAL: {:?}", result);
+            if profile_mode {
+                let st = runtime.memory_stats();
+                println!("\n📊 Profile Report:");
+                for (name, calls, ns) in runtime.profile_report() {
+                    println!("  - {:<24} calls={:<6} time={} µs", name, calls, ns / 1000);
                 }
-                process::exit(1);
+                println!(
+                    "  Perceus: steps={} dups={} drops={} moves={} in_place_reuses={}",
+                    st.steps, st.dups, st.drops, st.moves, st.in_place_reuses
+                );
             }
         }
-    } else {
-        let compiled = bytecode::BytecodeCompiler::compile_module(&ir_module).unwrap_or_else(|e| {
-            eprintln!("❌ Error compilando a bytecode: {}", e);
+        Err(e) => {
+            let loc = i18n::localize_runtime_error(&e, lang);
+            eprintln!("\n🚨 [{}] ({}) {}", loc.code, loc.category, loc.message);
+            if let Some(h) = loc.help {
+                eprintln!("  help: {}", h);
+            }
+            let trace = runtime.stack_trace();
+            if !trace.is_empty() {
+                eprintln!("Stack trace:");
+                for frame in trace.iter().rev() {
+                    eprintln!("  at {}()", frame);
+                }
+            }
             process::exit(1);
-        });
-        println!("⚡ Nokyma Bytecode VM v1.0: Ejecutando '{}'...\n", filename);
-        let mut runtime = bytecode::BytecodeVm::new(compiled)
-            .with_limits(limits)
-            .with_profiling(profile_mode);
-        match runtime.execute_function("main", input_args) {
-            Ok(result) => {
-                println!("\n✅ Proceso completado.");
-                println!(">> RESULTADO FINAL: {:?}", result);
-                if profile_mode {
-                    let st = runtime.memory_stats();
-                    println!("\n📊 Profile Report:");
-                    for (name, calls, ns) in runtime.profile_report() {
-                        println!("  - {:<24} calls={:<6} time={} µs", name, calls, ns / 1000);
-                    }
-                    println!(
-                        "  Perceus: steps={} dups={} drops={} moves={} in_place_reuses={}",
-                        st.steps, st.dups, st.drops, st.moves, st.in_place_reuses
-                    );
-                }
-            }
-            Err(e) => {
-                let loc = i18n::localize_runtime_error(&e, lang);
-                eprintln!("\n🚨 [{}] ({}) {}", loc.code, loc.category, loc.message);
-                if let Some(h) = loc.help {
-                    eprintln!("  help: {}", h);
-                }
-                let trace = runtime.stack_trace();
-                if !trace.is_empty() {
-                    eprintln!("Stack trace:");
-                    for frame in trace.iter().rev() {
-                        eprintln!("  at {}()", frame);
-                    }
-                }
-                process::exit(1);
-            }
         }
     }
 }

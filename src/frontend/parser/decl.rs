@@ -2,6 +2,8 @@ use super::{ParseError, Parser};
 use crate::frontend::ast::*;
 use crate::frontend::lexer::Token;
 
+type GenericParamsWithBounds = (Vec<String>, Vec<(String, Vec<String>)>);
+
 impl Parser {
     pub(super) fn parse_import_decl(&mut self) -> Result<String, ParseError> {
         self.expect(Token::KwImport)?;
@@ -24,17 +26,34 @@ impl Parser {
     }
 
     fn parse_optional_generic_params(&mut self) -> Result<Vec<String>, ParseError> {
+        let (generics, _) = self.parse_optional_generic_params_with_bounds()?;
+        Ok(generics)
+    }
+
+    fn parse_optional_generic_params_with_bounds(
+        &mut self,
+    ) -> Result<GenericParamsWithBounds, ParseError> {
         let mut generics = Vec::new();
+        let mut bounds = Vec::new();
         if self.match_token(Token::LBracket) {
             while !self.check(Token::RBracket) && !self.is_at_end() {
-                generics.push(self.expect_identifier()?);
+                let param = self.expect_identifier()?;
+                if self.match_token(Token::Colon) {
+                    let mut param_bounds = Vec::new();
+                    param_bounds.push(self.expect_identifier()?);
+                    while self.match_token(Token::Plus) {
+                        param_bounds.push(self.expect_identifier()?);
+                    }
+                    bounds.push((param.clone(), param_bounds));
+                }
+                generics.push(param);
                 if !self.match_token(Token::Comma) {
                     break;
                 }
             }
             self.expect(Token::RBracket)?;
         }
-        Ok(generics)
+        Ok((generics, bounds))
     }
 
     pub(super) fn parse_struct_decl(
@@ -306,7 +325,7 @@ impl Parser {
     pub(super) fn parse_fn_decl(&mut self, docs: Vec<String>) -> Result<FnDecl, ParseError> {
         self.expect(Token::KwFn)?;
         let name = self.expect_identifier()?;
-        let generics = self.parse_optional_generic_params()?;
+        let (generics, generic_bounds) = self.parse_optional_generic_params_with_bounds()?;
         self.expect(Token::LParen)?;
         let mut params = Vec::new();
         while !self.check(Token::RParen) && !self.is_at_end() {
@@ -336,6 +355,7 @@ impl Parser {
             docs,
             name,
             generics,
+            generic_bounds,
             params,
             return_type,
             contracts,

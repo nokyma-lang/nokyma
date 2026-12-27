@@ -37,7 +37,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BENCH_DIR = ROOT / "benchmarks"
-ALL_WORKLOADS = ["compute_collatz", "map_100k", "json_parse", "workers_pool", "http_json"]
+ALL_WORKLOADS = [
+    "compute_collatz",
+    "map_100k",
+    "json_parse",
+    "workers_pool",
+    "http_json",
+    "fullstack_http_pg",
+]
 
 
 def find_nokymac(override: str | None = None) -> str:
@@ -258,6 +265,91 @@ def measure_http_server(
         if compile_ms is not None:
             entry["compile_ms"] = compile_ms
         return entry
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def measure_fullstack_http_server(
+    cmd: list[str],
+    port: int,
+    total_reqs: int = 120,
+    concurrency: int = 4,
+) -> dict:
+    """Measure concurrent POST JSON + transactional persistence + isolated peak RSS."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    time_bin = "/usr/bin/time"
+    wrapped = [time_bin, "-v"] + cmd if Path(time_bin).exists() else cmd
+    proc = subprocess.Popen(
+        wrapped,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=str(ROOT),
+    )
+    try:
+        deadline = time.time() + 10.0
+        ready = False
+        while time.time() < deadline:
+            line = proc.stdout.readline() if proc.stdout else ""
+            if "READY" in line:
+                ready = True
+                break
+        if not ready:
+            raise RuntimeError(f"Fullstack server did not become ready: {cmd}")
+
+        payload = json.dumps({"sku": "pet-food-pro", "qty": 3, "unit_cents": 1950}).encode("utf-8")
+
+        def send_one(_idx: int) -> float:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/orders",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            t0 = time.perf_counter()
+            with urllib.request.urlopen(req, timeout=5) as r:
+                body = r.read()
+                if r.status != 201 or b'"total_cents":5850' not in body:
+                    raise RuntimeError(f"Unexpected fullstack response: {r.status} {body!r}")
+            return (time.perf_counter() - t0) * 1000.0
+
+        # Warmup
+        for w in range(4):
+            send_one(w)
+
+        t_start = time.perf_counter()
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            lat_ms = list(pool.map(send_one, range(total_reqs)))
+        total_s = time.perf_counter() - t_start
+
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/__stop", timeout=5) as r:
+                r.read()
+        except Exception:
+            pass
+        _, stderr_txt = proc.communicate(timeout=5)
+        peak_rss_mb = 0.0
+        for line in (stderr_txt or "").splitlines():
+            if "Maximum resident set size" in line:
+                try:
+                    kb = float(line.split(":")[-1].strip())
+                    peak_rss_mb = round(kb / 1024.0, 2)
+                except ValueError:
+                    pass
+
+        stats = compute_stats(lat_ms)
+        return {
+            "requests": total_reqs,
+            "concurrency": concurrency,
+            "req_per_sec": round(total_reqs / total_s, 1),
+            "p50_ms": round(stats["p50_ms"], 3),
+            "p95_ms": round(stats["p95_ms"], 3),
+            "p99_ms": round(stats["p99_ms"], 3),
+            "stddev_ms": round(stats["stddev_ms"], 3),
+            "peak_rss_mb": peak_rss_mb,
+        }
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -531,6 +623,17 @@ def main(argv: list[str] | None = None) -> int:
                     ["python3", str(BENCH_DIR / "http_json/server.py")], 18993, 500
                 )
             results["benchmarks"]["http_json"] = entries
+
+        if "fullstack_http_pg" in selected:
+            print("Running fullstack_http_pg...")
+            entries = {}
+            entries["Nokyma VM (HTTP + json_decode + TX)"] = measure_fullstack_http_server(
+                [nokymac, "run", str(BENCH_DIR / "fullstack_http_pg/server.nk")],
+                18995,
+                total_reqs=120,
+                concurrency=4,
+            )
+            results["benchmarks"]["fullstack_http_pg"] = entries
 
     exit_code = 0
     if args.check_slo:

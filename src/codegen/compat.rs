@@ -41,8 +41,8 @@ impl BackendTarget {
 
     pub fn display_name(self) -> &'static str {
         match self {
-            Self::BytecodeVm => "Bytecode VM (default `nokymac run`)",
-            Self::IrVm => "Reference IR VM (`nokymac run --ir`)",
+            Self::BytecodeVm => "Bytecode VM (unified default `nokymac run`)",
+            Self::IrVm => "Deprecated alias of Bytecode VM (`--ir` unified into `bytecode_vm`)",
             Self::CAot => "Native ISO C11 AOT (`nokymac build --native`)",
             Self::RustEmit => "Shared-IR Rust Emitter (`nokymac build --emit-rust`)",
         }

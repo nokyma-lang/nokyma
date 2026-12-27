@@ -1,6 +1,27 @@
 use crate::runtime::vm::{ChannelHandle, Value};
 use std::sync::{Mutex, OnceLock};
 
+fn fnv1a_bytes(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+fn fnv1a_value_hash(val: &Value) -> i64 {
+    let repr = match val {
+        Value::Int(n) => format!("I:{}", n),
+        Value::Bool(b) => format!("B:{}", b),
+        Value::String(s) => format!("S:{}", s),
+        Value::Float(f) => format!("F:{}", f.to_bits()),
+        Value::Unit => "U".into(),
+        other => format!("V:{}", format_value(other)),
+    };
+    (fnv1a_bytes(repr.as_bytes()) & 0x7fff_ffff_ffff_ffff) as i64
+}
+
 fn stdout_sink() -> &'static Mutex<Option<Vec<String>>> {
     static SINK: OnceLock<Mutex<Option<Vec<String>>>> = OnceLock::new();
     SINK.get_or_init(|| Mutex::new(None))
@@ -345,6 +366,11 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             Ok(Value::String(format_value(val)))
         } else {
             Err("to_string espera 1 argumento".into())
+        }),
+        "hash" => Some(if let Some(val) = eval_args.first() {
+            Ok(Value::Int(fnv1a_value_hash(val)))
+        } else {
+            Err("hash espera 1 argumento".into())
         }),
         "to_int" => Some(match eval_args.first() {
             Some(Value::Int(i)) => Ok(Value::Int(*i)),
