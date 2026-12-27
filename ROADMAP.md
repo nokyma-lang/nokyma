@@ -16,32 +16,43 @@ Every phase from **Phase 21 onward** is governed by explicit **Continuity Gates 
 
 ```mermaid
 flowchart LR
-    P1_27["Phases 1–28 & Step 0 ✅ COMPLETED<br/>Compiler, VM, AOT, IR-backed --emit-rust,<br/>Option/Result ?, *_try Contracts, NK25xx/26xx,<br/>10-Tool MCP, Backend Matrix & Gate E SLOs"]
-    V12["Milestone · Base Solid v1.2 ✅<br/>Build real apps in Nokyma<br/>end-to-end with AI agents"]
-    P29["Phase 29 · DEFERRED / Post-v1.2<br/>Native .nk Drivers (#115)<br/>(after v1.2 field validation)"]
+    V13["Phases 1–33 (v1.3.0) ✅ COMPLETED<br/>Compiler, BytecodeVm, C11 AOT, --emit-rust, WASM,<br/>Contracts & Diff, Auto-MCP/A2A, Macaroons,<br/>Durable QueueCap, Generic Traits, OS Sandbox"]
+    V14["Eje A · Phases 34–36 (v1.4) 🚧<br/>CompactValue 16B, Fast VM (<1.5s)<br/>& Native AOT Enterprise I/O (<10MB RSS)"]
+    V15["Eje B · Phases 37–39 (v1.5) 🚧<br/>Surgical Impact/Patch MCP, Top-20 Fix-Its,<br/>GBNF Grammar & Live Multi-Model Sweep"]
+    V16["Eje C · Phases 40–42 (v1.6) 🚧<br/>A2A HTTP/SSE v0.2+, nokymac new,<br/>GHCR <25MB, Skill IA & macOS/Win"]
+    V17["Eje D · Phase 43 (v1.7) 🚧<br/>PetShop 0 EUR/mo on Google Cloud Run"]
+    P29["Phase 29 · DEFERRED<br/>Native .nk Drivers (#115)"]
 
-    P1_27 --> V12
-    V12 -.-> P29
+    V13 --> V14 --> V15 --> V16 --> V17
+    V13 -.-> P29
 ```
 
 ---
 
-## Active Roadmap (Sequential Execution Order 🚧)
+## Active Roadmap (Sequential Atomic Phases 34–43 🚧)
 
 | Order / Phase | Repository | Milestone & Issues | Exit Criterion |
 | :--- | :--- | :--- | :--- |
-| **Phase 30 (`v1.2.0`)** — AI-First Stable Foundation & Pet Shop Showcase | `nokyma` + `nokyma-examples` | [Milestone #26](https://github.com/nokyma-lang/nokyma/milestone/26): `#169`–`#174` · [`nokyma-examples` #6](https://github.com/nokyma-lang/nokyma-examples/milestone/6): `#18` | Typed `json_decode[T]` with non-aborting `where` refinements, Zero-Training LLM Core Stdlib + `NK1003` synonyms, `std/mcp.nk`, `std/a2a.nk` (Ed25519 + replay guard), `std/observability.nk`, uniform 8-language diagnostics (`NK1211`/`NK1401`), Prometheus v3 + binary `FsCap`/`HttpReply`, `compatibility_policy.md`, and live Pet Shop showcase with photos + Grafana. |
-| **Post-`v1.2` (`v1.3`)** — Zero-Training LLM & Agent UX | `nokyma` | [Milestone #27](https://github.com/nokyma-lang/nokyma/milestone/27): `#175`–`#177` | Full multi-language comparative benchmark re-run (`evals/v2`), deeper MCP/LSP workflows, and expanded stdlib ergonomics. |
-| **Post-`v1.2` (`v1.4`)** — Backend Parity & Multi-Target AOT | `nokyma` | [Milestone #28](https://github.com/nokyma-lang/nokyma/milestone/28): `#178`–`#180` | Expanded C11 AOT and `--emit-rust` coverage, macOS/Windows prebuilt release targets, and native packaging. |
-| **Post-`v1.2` (`v1.5`)** — Ecosystem & Governance | `nokyma` | [Milestone #29](https://github.com/nokyma-lang/nokyma/milestone/29): `#181`–`#183` | Package registry ergonomics, production operations playbooks, and long-term LTS planning. |
-| **Phase 29 (Deferred — Post-`v1.2`)** — Native Driver Conformance & Migration | `nokyma` | [Milestone #25](https://github.com/nokyma-lang/nokyma/milestone/25): [#115](https://github.com/nokyma-lang/nokyma/issues/115) (tracking) | **Intentionally paused until `v1.2` is complete and validated with real-world applications.** Progressive migration of external Rust drivers to native `.nk` implementations passing the Phase 28 conformance suite without breaking public contracts. |
+| **Phase 34 (`v1.4-a`)** — Compact VM Memory & String Interning | `nokyma` | [Milestone #30](https://github.com/nokyma-lang/nokyma/milestone/30): [#186](https://github.com/nokyma-lang/nokyma/issues/186), [#187](https://github.com/nokyma-lang/nokyma/issues/187) | `size_of::<Value>() <= 16`, string interning + compact `Map`; `map_100k` VM RSS drops from `24.8 MB` to **`< 12 MB`**. |
+| **Phase 35 (`v1.4-b`)** — Fast `BytecodeVm` Dispatch & Zero-Copy Calls | `nokyma` | [Milestone #31](https://github.com/nokyma-lang/nokyma/milestone/31): [#188](https://github.com/nokyma-lang/nokyma/issues/188), [#189](https://github.com/nokyma-lang/nokyma/issues/189) | Zero-clone call frames + slot-to-slot ALU superinstructions; `compute_collatz` VM drops from `9.5s` to **`< 1.5s`** (faster than Python 3.12). |
+| **Phase 36 (`v1.4`)** — Native AOT Enterprise I/O & Closures | `nokyma` | [Milestone #32](https://github.com/nokyma-lang/nokyma/milestone/32): [#190](https://github.com/nokyma-lang/nokyma/issues/190), [#191](https://github.com/nokyma-lang/nokyma/issues/191) | First-class closures + expanded `nokyma-rt-cabi` (HTTP, JSON, `FsCap`, `PgCap`, MCP/A2A) in `c_aot`; native service **`< 10 MB` RSS** & `< 10 ms` cold-start. |
+| **Phase 37 (`v1.5-a`)** — Surgical Code Modification for Agents | `nokyma` | [Milestone #33](https://github.com/nokyma-lang/nokyma/milestone/33): [#192](https://github.com/nokyma-lang/nokyma/issues/192), [#193](https://github.com/nokyma-lang/nokyma/issues/193) | `nokymac impact --symbol <name> --json` + atomic MCP `nokyma_apply_edit` (`patch + check + test + contract diff` in 1 turn). |
+| **Phase 38 (`v1.5-b`)** — Top-20 Deterministic Fix-Its & GBNF Grammar | `nokyma` | [Milestone #34](https://github.com/nokyma-lang/nokyma/milestone/34): [#194](https://github.com/nokyma-lang/nokyma/issues/194), [#195](https://github.com/nokyma-lang/nokyma/issues/195) | `>= 15` recurring LLM error classes auto-repaired by `check --fix`; `nokymac grammar --gbnf` parses 100% of `std/` & `evals/v2`. |
+| **Phase 39 (`v1.5`)** — Live Multi-Model Empirical Sweep & Hallucination Loop | `nokyma` | [Milestone #35](https://github.com/nokyma-lang/nokyma/milestone/35): [#196](https://github.com/nokyma-lang/nokyma/issues/196), [#197](https://github.com/nokyma-lang/nokyma/issues/197) | Live OpenAI + Anthropic + Gemini `evals/v2` JSONL + blind DER published in `RESULTS.md`, followed by targeted fixes for top-5 empirical failure modes. |
+| **Phase 40 (`v1.6-a`)** — Networked A2A Protocol v0.2+ & Streamable MCP HTTP | `nokyma` | [Milestone #36](https://github.com/nokyma-lang/nokyma/milestone/36): [#198](https://github.com/nokyma-lang/nokyma/issues/198), [#199](https://github.com/nokyma-lang/nokyma/issues/199) | `nokymac mcp-serve --http :PORT` (`POST /mcp`, `GET /.well-known/agent.json`, `POST /a2a/tasks/send`) + `a2a_discover` with Ed25519 + Macaroon negotiation. |
+| **Phase 41 (`v1.6-b`)** — AI-First Scaffolding & Ultra-Light GHCR Images | `nokyma` | [Milestone #37](https://github.com/nokyma-lang/nokyma/milestone/37): [#200](https://github.com/nokyma-lang/nokyma/issues/200), [#201](https://github.com/nokyma-lang/nokyma/issues/201) | `nokymac new <mcp-tool\|a2a-agent\|api-service>` passes `check`/`fmt`/`test` out of the box; multi-arch `ghcr.io/nokyma-lang/nokymac` `< 25 MB`. |
+| **Phase 42 (`v1.6`)** — Zero-Friction Agent Distribution (OpenAI, Gemini, Claude) | `nokyma` | [Milestone #38](https://github.com/nokyma-lang/nokyma/milestone/38): [#202](https://github.com/nokyma-lang/nokyma/issues/202), [#203](https://github.com/nokyma-lang/nokyma/issues/203) | Official `nokyma-agent-skill`, `npx @nokyma/mcp`, 1-line configs for Claude Code / Cursor / Codex / Gemini CLI, plus macOS `arm64` & Windows `x86_64` releases. |
+| **Phase 43 (`v1.7`)** — Zero-Cost Google Cloud Run Deployment for PetShop | `nokyma-examples` | [Milestone #7](https://github.com/nokyma-lang/nokyma-examples/milestone/7): [#22](https://github.com/nokyma-lang/nokyma-examples/issues/22), [#23](https://github.com/nokyma-lang/nokyma-examples/issues/23) | Single-container `pet_shop` deployable at **0 EUR/mo** on Google Cloud Run Always Free Tier + Neon Postgres Free + MongoDB Atlas M0 Free + Grafana Cloud Free. |
+| **Phase 29 (Deferred)** — Native Driver Conformance & Migration | `nokyma` | [Milestone #25](https://github.com/nokyma-lang/nokyma/milestone/25): [#115](https://github.com/nokyma-lang/nokyma/issues/115) (tracking) | **Intentionally paused.** Progressive migration of external Rust drivers to native `.nk` implementations passing the Phase 28 conformance suite without breaking public contracts. |
 
 ---
 
-## Completed Milestones (Phases 1–28 & Step 0 ✅)
+## Completed Milestones (Phases 1–33 & `v1.3.0` ✅)
 
 | Phase / Milestone | Verified Deliverables |
 | :--- | :--- |
+| **Phases 31–33 (`v1.3.0`, `#175`–`#183`)** | Ed25519-signed `nokyma.contract.json` & CI `contract diff` (`#175`); zero-boilerplate `agent-card`, `mcp-codegen` & `mcp-serve` (`#176`); Macaroon capability attenuation, `KvStore`/`PgCap` anti-replay & `nokyma.policy.json` key rotation/revocation (`#177`); durable disk & PostgreSQL `QueueCap` with idempotency, persistent DLQ & W3C `traceparent` (`#178`); unified fast `BytecodeVm` superinstructions (`#179`); full-stack HTTP + `json_decode[T]` + TX Gate E SLOs (`#180`); generic `Eq`/`Ord`/`Hash` trait bounds & `hash()` (`#181`); Linux `run --sandbox` (rlimits/seccomp-BPF/Landlock) & deterministic WebAssembly 1.0 target (`#182`); continuous differential fuzzing, Gate C sweep automation & v1.5 audit dossier (`#183`). |
+| **Phase 30 (`v1.2.0`, `#169`–`#174`, `examples#18`)** | Typed `json_decode[T]` with non-aborting `where` refinements, Zero-Training LLM Core Stdlib + `NK1003` synonyms, `std/mcp.nk`, `std/a2a.nk`, `std/observability.nk`, uniform 8-language diagnostics (`NK1211`/`NK1401`), Prometheus v3 + binary `FsCap`/`HttpReply`, `compatibility_policy.md`, and live PetShop showcase with photos + Grafana. |
 | **Phases 1–4** | Perceus linear memory, Liskov `interface`/`impl`, Zero-Trust capabilities, PostgreSQL v3 + Outbox + MongoDB 7 CQRS, OpenAPI 3.1 schemas, `ConfigCap`, `JsonDoc`, 11 decoupled crates, Native AOT `-O3` SIMD, Ed25519 signed packages. |
 | **Phase 5 (`#9`–`#11`)** | Machine CLI (`--lang`, `run --json`, `version --json`) and extracted standalone 8-language [`nokyma-playground`](https://github.com/nokyma-lang/nokyma-playground). |
 | **Phase 6 (`#12`–`#15`)** | 56 stable diagnostic codes `NK0001`–`NK2900` in 8 languages, `nokymac explain`, zero-dependency `nokyma-i18n` (13 CLDR locales, exact ISO 4217 `Money`, 22 IANA TZs with DST, plurals, ICU messages, `Accept-Language`), `ClockCap`, and bilingual EN/ES docs. |
