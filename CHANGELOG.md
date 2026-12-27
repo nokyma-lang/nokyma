@@ -3,6 +3,28 @@
 All notable changes to Nokyma (`nokymac`) are documented in this file.
 This project follows [Semantic Versioning 2.0.0](https://semver.org/) and the [Compatibility & Stability Policy](docs/human_ready/compatibility_policy.md).
 
+## [1.3.0] - 2026-12-27
+
+### Added
+- **Ed25519-Signed Inter-Agent Contracts & CI Diff (`#175`)**:
+  - `nokymac contract emit|verify|diff` generating `nokyma.contract.json` with canonical AST SHA-256, JSON Schema 2020-12, OpenAPI 3.1.0, and optional Ed25519 signatures, plus CI breaking-change detection.
+- **Zero-Boilerplate Auto-MCP & A2A Agent Card (`#176`)**:
+  - `nokymac agent-card`, `nokymac mcp-codegen`, and `nokymac mcp-serve` discovering `/// @mcp` / `/// @a2a` annotated functions without manual JSON Schema strings.
+- **Macaroon Capability Attenuation, Persistent Anti-Replay & Key Rotation (`#177`)**:
+  - `a2a_mint_macaroon`, `a2a_attenuate`, `a2a_verify_macaroon` (HMAC-SHA256 caveat chains for `host`, `method`, `path_prefix`, `exp_ms`, `capability`), plus `a2a_replay_check_kv`, `a2a_replay_init_pg`, and `a2a_replay_check_pg` in `std/a2a.nk`.
+  - Key rotation & revocation (`trusted_keys`, `revoked_kids`) in `nokyma.policy.json`.
+- **Durable Distributed `QueueCap` & W3C `traceparent` (`#178`)**:
+  - `queue_open_durable` (atomic disk snapshot), `queue_open_pg` (PostgreSQL `FOR UPDATE SKIP LOCKED` + `NOTIFY` + `nokyma_queue_dlq`), `queue_push_idempotent`, `queue_msg_traceparent`, and `queue_msg_idempotency_key`.
+  - W3C Trace Context helpers in `std/context.nk` (`w3c_traceparent_new`, `w3c_traceparent_valid`, `req_ctx_traceparent`, `req_ctx_from_traceparent`).
+- **Unified Fast `BytecodeVm`, Full-Stack Gate E SLOs & Generic Trait Constraints (`#179`–`#181`)**:
+  - Peephole superinstructions (`IncLocal`, `JumpIfLocalGeInt`, `JumpIfLocalGeLocal`) and amortized cancellation polling; `nokymac run --ir` unified into `BytecodeVm`.
+  - Concurrent full-stack HTTP + `json_decode[T]` + transactional storage Gate E benchmark (`benchmarks/fullstack_http_pg/server.nk`) enforced in CI.
+  - Generic trait bounds (`Eq`, `Ord`, `Hash`, user interfaces) on generic functions (`fn min_of[T: Ord]`, `fn fingerprint[T: Eq + Hash]`) and deterministic 64-bit FNV-1a `hash(x)`.
+- **Hardened OS Sandbox, Deterministic WASM Target & Continuous Fuzzing (`#182`–`#183`)**:
+  - `nokymac run --sandbox` (Linux `setrlimit`, `PR_SET_NO_NEW_PRIVS`, `seccomp-BPF` on `x86_64`/`aarch64`, Landlock LSM).
+  - `nokymac build --target wasm` emitting standalone WebAssembly 1.0 binaries with zero ambient capabilities and deterministic `__nokyma_steps` fuel metering.
+  - Continuous parser/typechecker & 3-backend differential fuzzing (`.github/workflows/fuzz.yml`), external security audit dossier (`docs/security_audit_v1_5.md`), and usage guide (`docs/guides/mcp_a2a_contracts_guide.md`).
+
 ## [1.2.0] - 2026-12-27
 
 ### Added
