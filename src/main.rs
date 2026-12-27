@@ -1105,9 +1105,11 @@ fn main() {
     let mut inspect_contracts = false;
     let mut inspect_symbol: Option<String> = None;
     let mut use_ir_vm = false;
+    let mut sandbox_mode = false;
     let mut profile_mode = false;
     let mut emit_c_only = false;
     let mut emit_rust_only = false;
+    let mut emit_wasm_only = false;
     let mut output_path: Option<String> = None;
     let mut limits = vm::VmLimits::default();
     let mut filename: Option<String> = None;
@@ -1121,19 +1123,23 @@ fn main() {
             "--target" => {
                 i += 1;
                 let raw = args.get(i).cloned().unwrap_or_else(|| {
-                    eprintln!("❌ '--target' requires one of: vm, ir, aot, rust.");
+                    eprintln!("❌ '--target' requires one of: vm, ir, aot, rust, wasm.");
                     process::exit(1);
                 });
-                target_backend = match nokymac::codegen::BackendTarget::parse(&raw) {
-                    Some(t) => Some(t),
-                    None => {
-                        eprintln!(
-                            "❌ Unknown backend target '{}'. Expected: vm, ir, aot, rust.",
-                            raw
-                        );
-                        process::exit(1);
-                    }
-                };
+                if raw.eq_ignore_ascii_case("wasm") {
+                    emit_wasm_only = true;
+                } else {
+                    target_backend = match nokymac::codegen::BackendTarget::parse(&raw) {
+                        Some(t) => Some(t),
+                        None => {
+                            eprintln!(
+                                "❌ Unknown backend target '{}'. Expected: vm, ir, aot, rust, wasm.",
+                                raw
+                            );
+                            process::exit(1);
+                        }
+                    };
+                }
             }
             "--repro-dir" => {
                 i += 1;
@@ -1153,10 +1159,12 @@ fn main() {
                 inspect_symbol = Some(sym);
             }
             "--ir" => use_ir_vm = true,
+            "--sandbox" => sandbox_mode = true,
             "--profile" => profile_mode = true,
             "--native" => {}
             "--emit-c" => emit_c_only = true,
             "--emit-rust" => emit_rust_only = true,
+            "--emit-wasm" => emit_wasm_only = true,
             "-o" | "--out" => {
                 i += 1;
                 let out = args.get(i).cloned().unwrap_or_else(|| {
@@ -1429,6 +1437,38 @@ fn main() {
                 }
             }
         }
+        if emit_wasm_only {
+            let wasm_opts = nokymac::codegen::WasmEmitOptions {
+                max_steps: limits.max_steps.unwrap_or(1_000_000),
+            };
+            match nokymac::codegen::emit_wasm_binary(&ir_module, &wasm_opts) {
+                Ok(wasm_bytes) => {
+                    let default_wasm = format!(
+                        "{}.wasm",
+                        Path::new(&filename)
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("module")
+                    );
+                    let target_wasm = output_path.unwrap_or(default_wasm);
+                    if let Err(e) = std::fs::write(&target_wasm, &wasm_bytes) {
+                        eprintln!("❌ Error escribiendo '{}': {}", target_wasm, e);
+                        process::exit(1);
+                    }
+                    println!(
+                        "✅ Módulo WASM determinista emitido en '{}' ({} bytes, max_steps={}).",
+                        target_wasm,
+                        wasm_bytes.len(),
+                        wasm_opts.max_steps
+                    );
+                    return;
+                }
+                Err(e) => {
+                    eprintln!("❌ Error emitiendo WASM: {}", e);
+                    process::exit(1);
+                }
+            }
+        }
         if emit_c_only {
             match nokymac::codegen::emit_c11_program(&ir_module) {
                 Ok(c_src) => {
@@ -1509,6 +1549,20 @@ fn main() {
     } else {
         vec![vm::Value::Tensor(100)]
     };
+
+    if sandbox_mode {
+        if limits.max_steps.is_none() {
+            limits.max_steps = Some(1_000_000);
+        }
+        if limits.max_collection_items.is_none() {
+            limits.max_collection_items = Some(100_000);
+        }
+        let policy = nokymac::sandbox::SandboxPolicy::default();
+        if let Err(e) = nokymac::sandbox::apply_os_sandbox(&policy) {
+            eprintln!("❌ OS Sandbox (--sandbox) fail-closed: {}", e);
+            process::exit(1);
+        }
+    }
 
     if json_mode {
         begin_stdout_capture();

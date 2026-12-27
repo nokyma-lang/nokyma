@@ -28,7 +28,7 @@
 | MCP Server (10 tools) | `src/mcp/server.rs`, `src/mcp/introspect.rs` | `nokyma_check`, `nokyma_inspect` (`full`/`index`/`contracts`/`symbol`), `nokyma_run`, `nokyma_test`, `nokyma_fmt`, `nokyma_stdlib`, `nokyma_apply_fix`, `nokyma_repro`, `nokyma_disasm`, `nokyma_explain` |
 | Test Runner & Repro | `src/test_runner/mod.rs`, `src/repro.rs` | Isolated Bytecode VM test runner (`--filter`, `--max-steps`, `--max-alloc`) & deterministic 4-file repro bundles |
 | Formatter & LSP | `src/fmt/mod.rs`, `src/lsp/mod.rs` | Canonical `.nk` formatting, multi-file hover/definition/quickfix |
-| Stdlib & Docs Catalog | `src/stdlib/mod.rs`, `src/stdlib/docs_catalog.rs` | 340 primitives, `*_try` recoverable contracts, 100% documented examples |
+| Stdlib & Docs Catalog | `src/stdlib/mod.rs`, `src/stdlib/docs_catalog.rs` | 346 primitives, `*_try` recoverable contracts, 100% documented examples |
 | CLI Entry Point | `src/main.rs` | Machine (`--json`, `--lang`) and human CLI routing |
 
 ---

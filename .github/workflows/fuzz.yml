@@ -1,0 +1,59 @@
+name: Continuous Differential Fuzzing & Gate C Sweep
+
+on:
+  schedule:
+    - cron: "0 4 * * 1" # Weekly Monday 04:00 UTC
+  workflow_dispatch:
+    inputs:
+      run_live_eval_sweep:
+        description: "Run live multi-model Gate C sweep (requires OPENAI/ANTHROPIC/GEMINI secrets)"
+        type: boolean
+        default: false
+      reps:
+        description: "Repetitions per model x task x arm"
+        type: string
+        default: "5"
+
+jobs:
+  differential-fuzz:
+    name: Differential Fuzzing (Parser + TypeChecker + VM/IR/WASM)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Phase 33 Sandbox, WASM & Differential Fuzz Suite
+        run: cargo test --locked --test p33_sandbox_wasm_fuzz --test p27_02_differential_backend_parity
+
+  gate-c-sweep:
+    name: Gate C Multi-Model Verification & Optional Live Sweep
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release nokymac
+        run: cargo build --release --locked -p nokymac
+      - name: Verify Arm B budgets & 96/96 offline oracles
+        env:
+          PATH: "${{ github.workspace }}/target/release:${{ env.PATH }}"
+        run: |
+          python3 evals/v2/harness/runner.py verify-arm-budgets
+          python3 evals/v2/harness/runner.py verify-reference --langs nokyma,python
+      - name: Execute live multi-model sweep (when requested and secrets are configured)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_live_eval_sweep }}
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PATH: "${{ github.workspace }}/target/release:${{ env.PATH }}"
+        run: |
+          python3 evals/v2/harness/runner.py live \
+            --models gpt-4.1,claude-sonnet-4-20250514,gemini-2.5-pro \
+            --langs nokyma,typescript,python,rust \
+            --arms A,B,C \
+            --reps "${{ inputs.reps }}" \
+            --temperature 0.2 \
+            --max-repairs 3 \
+            --out evals/v2/artifacts/live_sweep.jsonl
+          python3 evals/v2/harness/runner.py analyze evals/v2/artifacts/live_sweep.jsonl

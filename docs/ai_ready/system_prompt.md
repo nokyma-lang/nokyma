@@ -26,7 +26,7 @@ Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs.
     - Unconsumed linear handles trigger automatic SQL `ROLLBACK` / KV rollback / HTTP 500 / queue requeue on `PERCEUS_DROP`.
 11. **Honest Backend Matrix (`VM`, `IR`, `AOT`, `--emit-rust`):**
     - Run `nokymac backends [--json|--markdown]` or `nokymac check --target <vm|ir|aot|rust> <file.nk>` before targeting a native backend; unsupported reachable features/primitives fail explicitly at compile time with `NK2601` / `NK2602` (see [`backend_compatibility_matrix.md`](backend_compatibility_matrix.md)).
-    - Use `nokymac build --native` for compute, `Map`, zero-copy JSON, SIMD `Matrix`, and `pthreads` concurrency (~0.5 MB RSS); `nokymac run` (Bytecode VM) for all 340 primitives including enterprise I/O (`pg_*`, `mongo_*`, `http_*`, TLS, closures); or `nokymac build --emit-rust` for IR-backed Rust output.
+    - Use `nokymac build --native` for compute, `Map`, zero-copy JSON, SIMD `Matrix`, and `pthreads` concurrency (~0.5 MB RSS); `nokymac run` (Bytecode VM) for all 346 primitives including enterprise I/O (`pg_*`, `mongo_*`, `http_*`, TLS, closures); or `nokymac build --emit-rust` for IR-backed Rust output.
 12. **Call-Scoped Loans (`borrow` / `borrow mut`) & Recoverable Drivers (`*_try`):**
     - `borrow` (shared) and `borrow mut` (exclusive mutable loan) are call-scoped and cannot escape in locals/structs/closures or alias another loan of the same root.
     - Prefer additive `*_try` driver functions returning `Result[T, DriverError]` (with `ErrorKind::AmbiguousWrite` on uncertain commits) and propagate with `?`.

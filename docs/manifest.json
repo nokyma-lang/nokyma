@@ -2,9 +2,9 @@
   "version": "1.2.0",
   "version_tag": "v1.2.0",
   "workspace_crates": 13,
-  "stdlib_primitives_total": 340,
-  "stdlib_primitives_fixed": 300,
-  "stdlib_primitives_polymorphic": 40,
+  "stdlib_primitives_total": 346,
+  "stdlib_primitives_fixed": 305,
+  "stdlib_primitives_polymorphic": 41,
   "std_modules_count": 14,
   "std_modules": [
     "std/a2a.nk",
