@@ -2853,6 +2853,30 @@ fn demo_qopen() -> QueueCap {
 }
 ```
 
+#### `fn queue_open_durable(fs: borrow FsCap, ruta: String, max_intentos: Int) -> QueueCap`
+
+- **Descripción:** Abre o restaura una cola durable en disco (snapshot atómico con DLQ e idempotencia persistentes).
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_qopen_durable(fs: borrow FsCap) -> Int {
+    let q = queue_open_durable(fs, "orders.json", 3)
+    return queue_len(q)
+}
+```
+
+#### `fn queue_open_pg(pg: borrow PgCap, topic: String, max_intentos: Int) -> QueueCap`
+
+- **Descripción:** Abre una cola durable distribuida sobre PostgreSQL (`FOR UPDATE SKIP LOCKED` + `NOTIFY` + DLQ persistente).
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_qopen_pg(pg: borrow PgCap) -> Int {
+    let q = queue_open_pg(pg, "orders", 3)
+    return queue_len(q)
+}
+```
+
 #### `fn queue_push(cola: borrow QueueCap, payload: String) -> Bool`
 
 - **Descripción:** Encola un mensaje al final de `cola`.
@@ -2861,6 +2885,17 @@ fn demo_qopen() -> QueueCap {
 ```nokyma
 fn demo_qpush(q: QueueCap) -> Bool {
     return queue_push(q, "tarea-01")
+}
+```
+
+#### `fn queue_push_idempotent(cola: borrow QueueCap, payload: String, idempotency_key: String, traceparent: String) -> Bool`
+
+- **Descripción:** Encola un mensaje deduplicado por `idempotency_key` adjuntando cabecera W3C `traceparent`.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_qpush_idem(q: QueueCap) -> Bool {
+    return queue_push_idempotent(q, "tarea-01", "idem-1", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
 }
 ```
 
@@ -2886,6 +2921,28 @@ fn demo_qlease(q: QueueCap) -> Bool {
 ```nokyma
 fn demo_qbody(borrow m: QueueMsg) -> String {
     return queue_msg_body(m)
+}
+```
+
+#### `fn queue_msg_traceparent(mensaje: borrow QueueMsg) -> String`
+
+- **Descripción:** Devuelve la cabecera W3C `traceparent` propagada en `QueueMsg` sin consumir el lease.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_qtp(borrow m: QueueMsg) -> String {
+    return queue_msg_traceparent(m)
+}
+```
+
+#### `fn queue_msg_idempotency_key(mensaje: borrow QueueMsg) -> String`
+
+- **Descripción:** Devuelve la clave de idempotencia asociada a `QueueMsg` sin consumir el lease.
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_qidem(borrow m: QueueMsg) -> String {
+    return queue_msg_idempotency_key(m)
 }
 ```
 

@@ -10,6 +10,8 @@
       "A2aVerified": {"properties":{"envelope": {"$ref":"#/components/schemas/AgentEnvelope"}, "replay_seen": {"type":"string"}},"required":["envelope", "replay_seen"],"type":"object"},
       "AgentEnvelope": {"properties":{"aud": {"type":"string"}, "exp_ms": {"type":"integer"}, "iat_ms": {"type":"integer"}, "id": {"type":"string"}, "iss": {"type":"string"}, "kind": {"type":"string"}, "payload_json": {"type":"string"}, "sig_hex": {"type":"string"}, "trace_id": {"type":"string"}},"required":["aud", "exp_ms", "iat_ms", "id", "iss", "kind", "payload_json", "sig_hex", "trace_id"],"type":"object"},
       "AuthPrincipal": {"properties":{"roles": {"type":"string"}, "scopes": {"type":"string"}, "sub": {"type":"string"}},"required":["roles", "scopes", "sub"],"type":"object"},
+      "CapabilityCaveat": {"properties":{"kind": {"type":"string"}, "value": {"type":"string"}},"required":["kind", "value"],"type":"object"},
+      "MacaroonToken": {"properties":{"caveats": {"items":{"$ref":"#/components/schemas/CapabilityCaveat"},"type":"array"}, "id": {"type":"string"}, "location": {"type":"string"}, "signature": {"type":"string"}},"required":["caveats", "id", "location", "signature"],"type":"object"},
       "McpCallParams": {"properties":{"arguments": {"type":"string"}, "name": {"type":"string"}},"required":["arguments", "name"],"type":"object"},
       "McpCallRequest": {"properties":{"params": {"$ref":"#/components/schemas/McpCallParams"}},"required":["params"],"type":"object"},
       "McpIdInt": {"properties":{"id": {"type":"integer"}},"required":["id"],"type":"object"},
