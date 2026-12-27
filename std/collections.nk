@@ -198,7 +198,6 @@ test "std/collections generics Page[T], first_or, list_map and list_filter" {
         Option::None => true
     }
     assert(missing_ok, "list_find returns None when absent")
-
     let folded = list_fold([1, 2, 3, 4], 10, (acc: Int, x: Int) => acc + x)
     assert(folded == 20, "list_fold sums with init")
     let taken = list_take([10, 20, 30, 40], 2)
@@ -206,4 +205,3 @@ test "std/collections generics Page[T], first_or, list_map and list_filter" {
     let dropped = list_drop([10, 20, 30, 40], 2)
     assert(dropped.length == 2 and dropped[0] == 30, "list_drop first 2")
 }
-

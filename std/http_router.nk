@@ -143,4 +143,3 @@ test "std_http_router_declarative_matching_params_and_query" {
     assert(map_get_or(q, "city", "") == "España", "full UTF-8 percent decoding")
     assert(map_get_or(q, "missing", "fallback") == "fallback", "map_get_or fallback")
 }
-

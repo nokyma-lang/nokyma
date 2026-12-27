@@ -1,7 +1,6 @@
 /// Self-hosted Agent-to-Agent (A2A) authenticated messaging envelope using asymmetric
 /// per-agent Ed25519 signatures, audience binding (`aud`), deterministic `ClockCap`
 /// expiration (`exp_ms`), trace propagation (`trace_id`), and stateful replay protection.
-
 /// Signed agent-to-agent message envelope.
 struct AgentEnvelope {
     id: String,
@@ -22,82 +21,33 @@ struct A2aVerified {
     replay_seen: Map[String, Int]
 }
 
-fn a2a_canonical_signing_input(
-    id: String,
-    iss: String,
-    aud: String,
-    iat_ms: Int,
-    exp_ms: Int,
-    trace_id: String,
-    kind: String,
-    payload_json: String
-) -> String {
+fn a2a_canonical_signing_input(id: String, iss: String, aud: String, iat_ms: Int, exp_ms: Int, trace_id: String, kind: String, payload_json: String) -> String {
     let canonical_payload = if json_valid(payload_json) {
         json_canonicalize(payload_json)
     } else {
         json_encode(payload_json)
     }
-    return "nokyma-a2a-v1|"
-        + id
-        + "|"
-        + iss
-        + "|"
-        + aud
-        + "|"
-        + to_string(iat_ms)
-        + "|"
-        + to_string(exp_ms)
-        + "|"
-        + trace_id
-        + "|"
-        + kind
-        + "|"
-        + canonical_payload
+    return "nokyma-a2a-v1|" + id + "|" + iss + "|" + aud + "|" + to_string(iat_ms) + "|" + to_string(exp_ms) + "|" + trace_id + "|" + kind + "|" + canonical_payload
 }
 
 /// Seals and signs an `AgentEnvelope` with the sender's Ed25519 private key (32-byte hex).
-fn a2a_seal(
-    clock: borrow ClockCap,
-    rand: borrow RandCap,
-    iss: String,
-    aud: String,
-    ttl_ms: Int,
-    trace_id: String,
-    kind: String,
-    payload_json: String,
-    sender_privkey_hex: String
-) -> AgentEnvelope {
+fn a2a_seal(clock: borrow ClockCap, rand: borrow RandCap, iss: String, aud: String, ttl_ms: Int, trace_id: String, kind: String, payload_json: String, sender_privkey_hex: String) -> AgentEnvelope {
     let id = uuid_v4(rand)
     let iat_ms = clock_now_ms(clock)
-    let safe_ttl = if ttl_ms > 0 { ttl_ms } else { 60000 }
+    let safe_ttl = if ttl_ms > 0 {
+        ttl_ms
+    } else {
+        60000
+    }
     let exp_ms = iat_ms + safe_ttl
     let canonical_payload = if json_valid(payload_json) {
         json_canonicalize(payload_json)
     } else {
         json_encode(payload_json)
     }
-    let signing_input = a2a_canonical_signing_input(
-        id,
-        iss,
-        aud,
-        iat_ms,
-        exp_ms,
-        trace_id,
-        kind,
-        canonical_payload
-    )
+    let signing_input = a2a_canonical_signing_input(id, iss, aud, iat_ms, exp_ms, trace_id, kind, canonical_payload)
     let sig_hex = ed25519_sign(sender_privkey_hex, signing_input)
-    return AgentEnvelope {
-        id: id,
-        iss: iss,
-        aud: aud,
-        iat_ms: iat_ms,
-        exp_ms: exp_ms,
-        trace_id: trace_id,
-        kind: kind,
-        payload_json: canonical_payload,
-        sig_hex: sig_hex
-    }
+    return AgentEnvelope { id: id, iss: iss, aud: aud, iat_ms: iat_ms, exp_ms: exp_ms, trace_id: trace_id, kind: kind, payload_json: canonical_payload, sig_hex: sig_hex }
 }
 
 /// Verifies a raw JSON `AgentEnvelope` against:
@@ -106,27 +56,20 @@ fn a2a_seal(
 /// 3. Clock expiration (`now_ms <= env.exp_ms` and `env.iat_ms <= now_ms + 30000`)
 /// 4. Stateful replay guard (`env.id` not already in `replay_seen`)
 /// 5. Asymmetric Ed25519 signature against `trusted_pubkeys[env.iss]`
-fn a2a_verify(
-    clock: borrow ClockCap,
-    raw_json: String,
-    expected_aud: String,
-    trusted_pubkeys: Map[String, String],
-    replay_seen: Map[String, Int]
-) -> Result[A2aVerified, String] {
+fn a2a_verify(clock: borrow ClockCap, raw_json: String, expected_aud: String, trusted_pubkeys: Map[String, String], replay_seen: Map[String, Int]) -> Result[A2aVerified, String] {
     let decoded = json_decode[AgentEnvelope](raw_json)
     let env = match decoded {
         Result::Ok(e) => e,
-        Result::Err(err) => { return Result::Err("invalid_envelope: " + err.message) }
+        Result::Err(err) => {
+            return Result::Err("invalid_envelope: " + err.message)
+        }
     }
-
     if env.id.length == 0 or env.iss.length == 0 {
         return Result::Err("invalid_envelope: empty id or issuer")
     }
-
     if env.aud != expected_aud {
         return Result::Err("audience_mismatch: expected " + expected_aud + ", got " + env.aud)
     }
-
     let now_ms = clock_now_ms(clock)
     if now_ms > env.exp_ms {
         return Result::Err("envelope_expired")
@@ -134,35 +77,19 @@ fn a2a_verify(
     if env.iat_ms > now_ms + 30000 {
         return Result::Err("envelope_not_yet_valid")
     }
-
     if map_has(replay_seen, env.id) {
         return Result::Err("replay_detected: " + env.id)
     }
-
     if not map_has(trusted_pubkeys, env.iss) {
         return Result::Err("untrusted_issuer: " + env.iss)
     }
     let pubkey_hex = map_get(trusted_pubkeys, env.iss, "")
-
-    let signing_input = a2a_canonical_signing_input(
-        env.id,
-        env.iss,
-        env.aud,
-        env.iat_ms,
-        env.exp_ms,
-        env.trace_id,
-        env.kind,
-        env.payload_json
-    )
+    let signing_input = a2a_canonical_signing_input(env.id, env.iss, env.aud, env.iat_ms, env.exp_ms, env.trace_id, env.kind, env.payload_json)
     if not ed25519_verify(pubkey_hex, signing_input, env.sig_hex) {
         return Result::Err("invalid_signature")
     }
-
     let updated_seen = map_set(replay_seen, env.id, env.exp_ms)
-    return Result::Ok(A2aVerified {
-        envelope: env,
-        replay_seen: updated_seen
-    })
+    return Result::Ok(A2aVerified { envelope: env, replay_seen: updated_seen })
 }
 
 test "std/a2a asymmetric ed25519 seal verify audience expiry and replay guard" {
@@ -171,20 +98,8 @@ test "std/a2a asymmetric ed25519 seal verify audience expiry and replay guard" {
     let trusted = map_new() |> map_set("agent-planner", pub_a)
     let clk = clock_fixed(1700000000000)
     let rng = rand_seeded(42)
-
-    let env = a2a_seal(
-        clk,
-        rng,
-        "agent-planner",
-        "agent-executor",
-        60000,
-        "trace-abc-1",
-        "task.dispatch",
-        "{\"pet_id\":\"pet-1\",\"action\":\"adopt\"}",
-        priv_a
-    )
+    let env = a2a_seal(clk, rng, "agent-planner", "agent-executor", 60000, "trace-abc-1", "task.dispatch", "{\"pet_id\":\"pet-1\",\"action\":\"adopt\"}", priv_a)
     let wire = json_encode(env)
-
     let seen0: Map[String, Int] = map_new()
     let v1 = a2a_verify(clk, wire, "agent-executor", trusted, seen0)
     let seen1 = match v1 {
@@ -192,30 +107,24 @@ test "std/a2a asymmetric ed25519 seal verify audience expiry and replay guard" {
             assert(ok.envelope.iss == "agent-planner", "verified issuer")
             assert(ok.envelope.trace_id == "trace-abc-1", "preserved trace_id")
             ok.replay_seen
-        }
+        },
         Result::Err(e) => {
             assert(false, "expected valid envelope, got: " + e)
             seen0
         }
     }
-
-    // Replay must be rejected
     let replay_res = a2a_verify(clk, wire, "agent-executor", trusted, seen1)
     let is_replay_err = match replay_res {
         Result::Ok(_) => false,
         Result::Err(e) => str_starts_with(e, "replay_detected")
     }
     assert(is_replay_err, "replay attack rejected")
-
-    // Wrong audience must be rejected
     let wrong_aud = a2a_verify(clk, wire, "agent-other", trusted, seen0)
     let is_aud_err = match wrong_aud {
         Result::Ok(_) => false,
         Result::Err(e) => str_starts_with(e, "audience_mismatch")
     }
     assert(is_aud_err, "wrong audience rejected")
-
-    // Expired clock must be rejected
     let late_clk = clock_fixed(1700000120000)
     let expired_res = a2a_verify(late_clk, wire, "agent-executor", trusted, seen0)
     let is_exp_err = match expired_res {
@@ -223,8 +132,6 @@ test "std/a2a asymmetric ed25519 seal verify audience expiry and replay guard" {
         Result::Err(e) => e == "envelope_expired"
     }
     assert(is_exp_err, "expired envelope rejected")
-
-    // Tampered payload must fail Ed25519 verification
     let tampered = str_replace(wire, "adopt", "delete")
     let tamper_res = a2a_verify(clk, tampered, "agent-executor", trusted, seen0)
     let is_sig_err = match tamper_res {

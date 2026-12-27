@@ -1,6 +1,5 @@
 /// Ergonomic Prometheus v3 / OpenTelemetry observability helpers for Nokyma services.
 /// Builds low-cardinality label maps and records HTTP counters, latencies, and structured logs.
-
 /// Creates a 1-label map `{k1: v1}`.
 fn obs_labels1(k1: String, v1: String) -> Map[String, String] {
     return map_new() |> map_set(k1, v1)
@@ -12,26 +11,13 @@ fn obs_labels2(k1: String, v1: String, k2: String, v2: String) -> Map[String, St
 }
 
 /// Creates a 3-label map `{k1: v1, k2: v2, k3: v3}`.
-fn obs_labels3(
-    k1: String,
-    v1: String,
-    k2: String,
-    v2: String,
-    k3: String,
-    v3: String
-) -> Map[String, String] {
+fn obs_labels3(k1: String, v1: String, k2: String, v2: String, k3: String, v3: String) -> Map[String, String] {
     return map_new() |> map_set(k1, v1) |> map_set(k2, v2) |> map_set(k3, v3)
 }
 
 /// Records an HTTP request in both a labeled counter (`<prefix>_requests_total`) and
 /// a latency histogram (`<prefix>_request_duration_seconds`).
-fn obs_record_http(
-    prefix: String,
-    method: String,
-    route: String,
-    status: Int,
-    duration_ms: Float
-) -> Float {
+fn obs_record_http(prefix: String, method: String, route: String, status: Int, duration_ms: Float) -> Float {
     let status_str = to_string(status)
     let req_labels = obs_labels3("method", method, "route", route, "status", status_str)
     metric_inc_labeled(prefix + "_requests_total", req_labels, 1)
