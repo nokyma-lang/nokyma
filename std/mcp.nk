@@ -1,0 +1,221 @@
+/// Self-hosted Model Context Protocol (MCP) JSON-RPC 2.0 server dispatcher and HTTP client.
+/// Enables any Nokyma service to expose deterministic, capability-bounded tools over HTTP
+/// or stdio (`StdioCap`) and call remote MCP servers over `NetCap`.
+/// Tool descriptor published by `tools/list`.
+struct McpTool {
+    name: String,
+    description: String,
+    input_schema_json: String
+}
+
+/// JSON-RPC 2.0 response builder for successful results.
+fn mcp_jsonrpc_ok(id_json: String, result_json: String) -> String {
+    return "{\"jsonrpc\":\"2.0\",\"id\":" + id_json + ",\"result\":" + result_json + "}"
+}
+
+/// JSON-RPC 2.0 response builder for protocol or tool errors.
+fn mcp_jsonrpc_error(id_json: String, code: Int, message: String) -> String {
+    return "{\"jsonrpc\":\"2.0\",\"id\":" + id_json + ",\"error\":{\"code\":" + to_string(code) + ",\"message\":" + json_encode(message) + "}}"
+}
+
+/// Formats a tool result payload as MCP `content: [{type: "text", text: ...}]`.
+fn mcp_tool_text_result(text: String, is_error: Bool) -> String {
+    let err_flag = if is_error {
+        "true"
+    } else {
+        "false"
+    }
+    return "{\"content\":[{\"type\":\"text\",\"text\":" + json_encode(text) + "}],\"isError\":" + err_flag + "}"
+}
+
+fn mcp_extract_id_json(raw: String) -> String {
+    if not json_has_key(raw, "id") {
+        return "null"
+    }
+    let as_str = json_get_str(raw, "id")
+    if as_str.length > 0 {
+        return json_encode(as_str)
+    }
+    return "null"
+}
+
+fn mcp_extract_id_safe(raw: String) -> String {
+    if not json_has_key(raw, "id") {
+        return "null"
+    }
+    let int_probe = json_decode[McpIdInt](raw)
+    match int_probe {
+        Result::Ok(v) => {
+            return to_string(v.id)
+        },
+        Result::Err(_) => {}
+    }
+    let str_probe = json_decode[McpIdStr](raw)
+    match str_probe {
+        Result::Ok(v) => {
+            return json_encode(v.id)
+        },
+        Result::Err(_) => {
+            return "null"
+        }
+    }
+}
+
+struct McpIdInt {
+    id: Int
+}
+
+struct McpIdStr {
+    id: String
+}
+
+struct McpMethodProbe {
+    method: String
+}
+
+struct McpCallParams {
+    name: String,
+    arguments: Option[Map[String, String]]
+}
+
+struct McpCallRequest {
+    params: McpCallParams
+}
+
+fn mcp_render_tools_list(tools: List[McpTool]) -> String {
+    let mut parts: List[String] = []
+    let mut i = 0
+    while i < tools.length {
+        let t = tools[i]
+        let schema = if json_valid(t.input_schema_json) {
+            t.input_schema_json
+        } else {
+            "{\"type\":\"object\",\"properties\":{}}"
+        }
+        let entry = "{\"name\":" + json_encode(t.name) + ",\"description\":" + json_encode(t.description) + ",\"inputSchema\":" + schema + "}"
+        parts.push(entry)
+        i = i + 1
+    }
+    return "{\"tools\":[" + str_join(parts, ",") + "]}"
+}
+
+/// Dispatches a single MCP JSON-RPC 2.0 request frame (`initialize`,
+/// `notifications/initialized`, `ping`, `tools/list`, `tools/call`).
+/// `handler` receives `(tool_name, args_json)` and returns `Result[String, String]`.
+fn mcp_dispatch_jsonrpc(server_name: String, server_version: String, tools: List[McpTool], raw_request: String, handler: Fn(String, String) -> Result[String, String]) -> String {
+    if not json_valid(raw_request) {
+        return mcp_jsonrpc_error("null", -32700, "Parse error: invalid JSON")
+    }
+    let id_json = mcp_extract_id_safe(raw_request)
+    let method_res = json_decode[McpMethodProbe](raw_request)
+    let method = match method_res {
+        Result::Ok(m) => m.method,
+        Result::Err(_) => {
+            return mcp_jsonrpc_error(id_json, -32600, "Invalid Request: missing 'method'")
+        }
+    }
+    if method == "initialize" {
+        let res = "{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":" + json_encode(server_name) + ",\"version\":" + json_encode(server_version) + "}}"
+        return mcp_jsonrpc_ok(id_json, res)
+    }
+    if method == "notifications/initialized" {
+        return ""
+    }
+    if method == "ping" {
+        return mcp_jsonrpc_ok(id_json, "{}")
+    }
+    if method == "tools/list" {
+        return mcp_jsonrpc_ok(id_json, mcp_render_tools_list(tools))
+    }
+    if method == "tools/call" {
+        let req_res = json_decode[McpCallRequest](raw_request)
+        let call_params = match req_res {
+            Result::Ok(r) => r.params,
+            Result::Err(err) => {
+                return mcp_jsonrpc_error(id_json, -32602, "Invalid params: " + err.message)
+            }
+        }
+        let args_json = match call_params.arguments {
+            Option::Some(m) => json_encode(m),
+            Option::None => "{}"
+        }
+        let outcome = handler(call_params.name, args_json)
+        return match outcome {
+            Result::Ok(text) => mcp_jsonrpc_ok(id_json, mcp_tool_text_result(text, false)),
+            Result::Err(msg) => mcp_jsonrpc_ok(id_json, mcp_tool_text_result(msg, true))
+        }
+    }
+    return mcp_jsonrpc_error(id_json, -32601, "Method not found: " + method)
+}
+
+/// Runs a line-delimited JSON-RPC 2.0 MCP server loop over `StdioCap` until EOF.
+fn mcp_serve_stdio(stdio: borrow StdioCap, server_name: String, server_version: String, tools: List[McpTool], handler: Fn(String, String) -> Result[String, String]) -> Int {
+    let mut handled = 0
+    let mut running = true
+    while running {
+        let next = stdio_read_line_opt(stdio)
+        match next {
+            Option::None => {
+                running = false
+            },
+            Option::Some(line) => {
+                let trimmed = str_trim(line)
+                if trimmed.length > 0 {
+                    let reply = mcp_dispatch_jsonrpc(server_name, server_version, tools, trimmed, handler)
+                    if reply.length > 0 {
+                        print(reply)
+                    }
+                    handled = handled + 1
+                }
+            }
+        }
+    }
+    return handled
+}
+
+/// Calls a remote MCP HTTP server's `tools/list` endpoint using `NetCap`.
+fn mcp_client_list_tools(net: borrow NetCap, endpoint_url: String) -> Result[String, DriverError] {
+    let body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}"
+    return http_post_json_try(net, endpoint_url, body)
+}
+
+/// Calls a tool on a remote MCP HTTP server using `NetCap`.
+fn mcp_client_call_tool(net: borrow NetCap, endpoint_url: String, tool_name: String, args_json: String) -> Result[String, DriverError] {
+    let safe_args = if json_valid(args_json) {
+        args_json
+    } else {
+        "{}"
+    }
+    let body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":" + json_encode(tool_name) + ",\"arguments\":" + safe_args + "}}"
+    return http_post_json_try(net, endpoint_url, body)
+}
+
+test "std/mcp jsonrpc initialize tools_list tools_call and errors" {
+    let tools = [McpTool { name: "echo", description: "Echoes the provided message", input_schema_json: "{\"type\":\"object\",\"properties\":{\"msg\":{\"type\":\"string\"}}}" }]
+    let handler = (name: String, args_json: String) => {
+        if name == "echo" {
+            let msg = if json_has_key(args_json, "msg") {
+                json_get_str(args_json, "msg")
+            } else {
+                ""
+            }
+            return Result::Ok("echo:" + msg)
+        }
+        return Result::Err("unknown tool: " + name)
+    }
+    let init_resp = mcp_dispatch_jsonrpc("demo-mcp", "1.2.0", tools, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", handler)
+    assert(str_contains(init_resp, "\"protocolVersion\":\"2025-03-26\""), "initialize protocolVersion")
+    assert(str_contains(init_resp, "\"name\":\"demo-mcp\""), "initialize serverInfo")
+    let notif = mcp_dispatch_jsonrpc("demo-mcp", "1.2.0", tools, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", handler)
+    assert(notif == "", "notification produces empty response")
+    let list_resp = mcp_dispatch_jsonrpc("demo-mcp", "1.2.0", tools, "{\"jsonrpc\":\"2.0\",\"id\":\"req-2\",\"method\":\"tools/list\"}", handler)
+    assert(str_contains(list_resp, "\"name\":\"echo\""), "tools/list includes echo")
+    assert(str_contains(list_resp, "\"id\":\"req-2\""), "preserves string id")
+    let call_resp = mcp_dispatch_jsonrpc("demo-mcp", "1.2.0", tools, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{\"msg\":\"hola\"}}}", handler)
+    assert(str_contains(call_resp, "echo:hola"), "tools/call invokes handler")
+    assert(str_contains(call_resp, "\"isError\":false"), "tools/call success flag")
+    let bad_resp = mcp_dispatch_jsonrpc("demo-mcp", "1.2.0", tools, "{not-json", handler)
+    assert(str_contains(bad_resp, "-32700"), "parse error code")
+    let missing_resp = mcp_dispatch_jsonrpc("demo-mcp", "1.2.0", tools, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"unknown/method\"}", handler)
+    assert(str_contains(missing_resp, "-32601"), "method not found code")
+}

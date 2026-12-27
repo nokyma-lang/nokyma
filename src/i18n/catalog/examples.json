@@ -34,5 +34,9 @@
   "NK2101": {
     "bad": "type Positive = Float where value > 0.0\nfn check(p: Positive) -> Float { return p }\nfn main() -> Float { return check(-5.0) }",
     "good": "type Positive = Float where value > 0.0\nfn check(p: Positive) -> Float { return p }\nfn main() -> Float { return check(19.95) }"
+  },
+  "NK1211": {
+    "bad": "fn collide(borrow mut a: Matrix, borrow b: Matrix) -> Int { return 0 }\nfn main(unique m: Matrix) -> Int { return collide(m, m) }",
+    "good": "fn inspect(borrow a: Matrix, borrow b: Matrix) -> Int { return 0 }\nfn main(unique m: Matrix) -> Int { return inspect(m, m) }"
   }
 }

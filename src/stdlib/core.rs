@@ -473,6 +473,553 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             )),
             _ => Err("str_split expects (String, String)".into()),
         }),
+        _ => try_call_extended_core(
+            func_name,
+            eval_args,
+            &crate::runtime::vm::VmLimits::default(),
+        ),
+    }
+}
+
+pub fn try_call_with_limits(
+    func_name: &str,
+    eval_args: &[Value],
+    limits: &crate::runtime::vm::VmLimits,
+) -> Option<Result<Value, String>> {
+    if matches!(func_name, "str_repeat" | "list_range") {
+        return try_call_extended_core(func_name, eval_args, limits);
+    }
+    try_call(func_name, eval_args)
+}
+
+fn value_eq_structural(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Unit, Value::Unit) => true,
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::Int(x), Value::Int(y)) => x == y,
+        (Value::Float(x), Value::Float(y)) => x == y,
+        (Value::String(x), Value::String(y)) => x == y,
+        (Value::List(xs), Value::List(ys)) => {
+            xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| value_eq_structural(x, y))
+        }
+        (
+            Value::Enum {
+                enum_name: ea,
+                variant: va,
+                args: aa,
+            },
+            Value::Enum {
+                enum_name: eb,
+                variant: vb,
+                args: ab,
+            },
+        ) => {
+            ea == eb
+                && va == vb
+                && aa.len() == ab.len()
+                && aa.iter().zip(ab).all(|(x, y)| value_eq_structural(x, y))
+        }
+        (
+            Value::Struct {
+                name: na,
+                fields: fa,
+            },
+            Value::Struct {
+                name: nb,
+                fields: fb,
+            },
+        ) => {
+            na == nb
+                && fa.len() == fb.len()
+                && fa
+                    .iter()
+                    .all(|(k, va)| fb.get(k).is_some_and(|vb| value_eq_structural(va, vb)))
+        }
+        _ => false,
+    }
+}
+
+fn value_cmp_scalar(a: &Value, b: &Value) -> std::cmp::Ordering {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => x.cmp(y),
+        (Value::Float(x), Value::Float(y)) => x.total_cmp(y),
+        (Value::String(x), Value::String(y)) => x.cmp(y),
+        (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
+        _ => std::cmp::Ordering::Equal,
+    }
+}
+
+fn mk_option(opt: Option<Value>) -> Value {
+    match opt {
+        Some(v) => Value::Enum {
+            enum_name: "Option".into(),
+            variant: "Some".into(),
+            args: vec![v],
+        },
+        None => Value::Enum {
+            enum_name: "Option".into(),
+            variant: "None".into(),
+            args: vec![],
+        },
+    }
+}
+
+fn mk_str_result(res: Result<Value, String>) -> Value {
+    match res {
+        Ok(v) => Value::Enum {
+            enum_name: "Result".into(),
+            variant: "Ok".into(),
+            args: vec![v],
+        },
+        Err(e) => Value::Enum {
+            enum_name: "Result".into(),
+            variant: "Err".into(),
+            args: vec![Value::String(e)],
+        },
+    }
+}
+
+fn try_call_extended_core(
+    func_name: &str,
+    eval_args: &[Value],
+    limits: &crate::runtime::vm::VmLimits,
+) -> Option<Result<Value, String>> {
+    match func_name {
+        // --- Non-panicking scalar parsers ---
+        "parse_int" => Some(match eval_args.first() {
+            Some(Value::String(s)) => Ok(mk_str_result(
+                s.trim()
+                    .parse::<i64>()
+                    .map(Value::Int)
+                    .map_err(|_| format!("invalid integer literal: '{}'", s)),
+            )),
+            _ => Err("parse_int expects (String)".into()),
+        }),
+        "parse_float" => Some(match eval_args.first() {
+            Some(Value::String(s)) => Ok(mk_str_result(
+                s.trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|f| f.is_finite())
+                    .map(Value::Float)
+                    .ok_or_else(|| format!("invalid finite float literal: '{}'", s)),
+            )),
+            _ => Err("parse_float expects (String)".into()),
+        }),
+        "parse_bool" => Some(match eval_args.first() {
+            Some(Value::String(s)) => {
+                let res = match s.trim().to_ascii_lowercase().as_str() {
+                    "true" | "1" => Ok(Value::Bool(true)),
+                    "false" | "0" => Ok(Value::Bool(false)),
+                    _ => Err(format!("invalid boolean literal: '{}'", s)),
+                };
+                Ok(mk_str_result(res))
+            }
+            _ => Err("parse_bool expects (String)".into()),
+        }),
+
+        // --- Polymorphic & Scalar Math ---
+        "abs" => Some(match eval_args.first() {
+            Some(Value::Int(i)) => Ok(Value::Int(i.saturating_abs())),
+            Some(Value::Float(f)) => Ok(Value::Float(f.abs())),
+            _ => Err("abs expects (Int) or (Float)".into()),
+        }),
+        "min" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::Int(a)), Some(Value::Int(b))) => Ok(Value::Int((*a).min(*b))),
+            (Some(Value::Float(a)), Some(Value::Float(b))) => Ok(Value::Float(a.min(*b))),
+            _ => Err("min expects (Int, Int) or (Float, Float)".into()),
+        }),
+        "max" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::Int(a)), Some(Value::Int(b))) => Ok(Value::Int((*a).max(*b))),
+            (Some(Value::Float(a)), Some(Value::Float(b))) => Ok(Value::Float(a.max(*b))),
+            _ => Err("max expects (Int, Int) or (Float, Float)".into()),
+        }),
+        "clamp" => Some(
+            match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+                (Some(Value::Int(x)), Some(Value::Int(lo)), Some(Value::Int(hi))) => {
+                    if lo > hi {
+                        Err(format!("clamp: low bound {} exceeds high bound {}", lo, hi))
+                    } else {
+                        Ok(Value::Int((*x).clamp(*lo, *hi)))
+                    }
+                }
+                (Some(Value::Float(x)), Some(Value::Float(lo)), Some(Value::Float(hi))) => {
+                    if lo > hi {
+                        Err(format!("clamp: low bound {} exceeds high bound {}", lo, hi))
+                    } else {
+                        Ok(Value::Float(x.clamp(*lo, *hi)))
+                    }
+                }
+                _ => Err("clamp expects (Int, Int, Int) or (Float, Float, Float)".into()),
+            },
+        ),
+        "pow" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::Float(base)), Some(Value::Float(exp))) => {
+                Ok(Value::Float(base.powf(*exp)))
+            }
+            _ => Err("pow expects (Float, Float)".into()),
+        }),
+        "int_pow" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::Int(base)), Some(Value::Int(exp))) => {
+                if *exp < 0 {
+                    Err("int_pow requires non-negative exponent (exp >= 0)".into())
+                } else {
+                    Ok(Value::Int(base.saturating_pow(*exp as u32)))
+                }
+            }
+            _ => Err("int_pow expects (Int, Int)".into()),
+        }),
+        "sqrt" => Some(match eval_args.first() {
+            Some(Value::Float(x)) => Ok(Value::Float(x.sqrt())),
+            _ => Err("sqrt expects (Float)".into()),
+        }),
+        "floor" => Some(match eval_args.first() {
+            Some(Value::Float(x)) => Ok(Value::Int(x.floor() as i64)),
+            _ => Err("floor expects (Float)".into()),
+        }),
+        "ceil" => Some(match eval_args.first() {
+            Some(Value::Float(x)) => Ok(Value::Int(x.ceil() as i64)),
+            _ => Err("ceil expects (Float)".into()),
+        }),
+        "round" => Some(match eval_args.first() {
+            Some(Value::Float(x)) => Ok(Value::Int(x.round() as i64)),
+            _ => Err("round expects (Float)".into()),
+        }),
+        "float_is_nan" => Some(match eval_args.first() {
+            Some(Value::Float(x)) => Ok(Value::Bool(x.is_nan())),
+            _ => Err("float_is_nan expects (Float)".into()),
+        }),
+        "float_is_finite" => Some(match eval_args.first() {
+            Some(Value::Float(x)) => Ok(Value::Bool(x.is_finite())),
+            _ => Err("float_is_finite expects (Float)".into()),
+        }),
+
+        // --- Strings, Characters & URL Encoding ---
+        "str_replace" => Some(
+            match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+                (Some(Value::String(s)), Some(Value::String(from)), Some(Value::String(to))) => {
+                    Ok(Value::String(s.replace(from.as_str(), to.as_str())))
+                }
+                _ => Err("str_replace expects (String, String, String)".into()),
+            },
+        ),
+        "str_replace_first" => Some(
+            match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+                (Some(Value::String(s)), Some(Value::String(from)), Some(Value::String(to))) => {
+                    Ok(Value::String(s.replacen(from.as_str(), to.as_str(), 1)))
+                }
+                _ => Err("str_replace_first expects (String, String, String)".into()),
+            },
+        ),
+        "str_join" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::List(items)), Some(Value::String(sep))) => {
+                let mut parts = Vec::with_capacity(items.len());
+                for it in items {
+                    match it {
+                        Value::String(s) => parts.push(s.as_str()),
+                        _ => return Some(Err("str_join expects List[String]".into())),
+                    }
+                }
+                Ok(Value::String(parts.join(sep.as_str())))
+            }
+            _ => Err("str_join expects (List[String], String)".into()),
+        }),
+        "str_to_upper" => Some(match eval_args.first() {
+            Some(Value::String(s)) => Ok(Value::String(s.to_uppercase())),
+            _ => Err("str_to_upper expects (String)".into()),
+        }),
+        "str_to_lower" => Some(match eval_args.first() {
+            Some(Value::String(s)) => Ok(Value::String(s.to_lowercase())),
+            _ => Err("str_to_lower expects (String)".into()),
+        }),
+        "str_trim_start" => Some(match eval_args.first() {
+            Some(Value::String(s)) => Ok(Value::String(s.trim_start().to_string())),
+            _ => Err("str_trim_start expects (String)".into()),
+        }),
+        "str_trim_end" => Some(match eval_args.first() {
+            Some(Value::String(s)) => Ok(Value::String(s.trim_end().to_string())),
+            _ => Err("str_trim_end expects (String)".into()),
+        }),
+        "str_ends_with" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::String(s)), Some(Value::String(suf))) => {
+                Ok(Value::Bool(s.ends_with(suf.as_str())))
+            }
+            _ => Err("str_ends_with expects (String, String)".into()),
+        }),
+        "str_last_index_of" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::String(s)), Some(Value::String(sub))) => {
+                let idx = s
+                    .rfind(sub.as_str())
+                    .map(|byte_idx| s[..byte_idx].chars().count() as i64)
+                    .unwrap_or(-1);
+                Ok(Value::Int(idx))
+            }
+            _ => Err("str_last_index_of expects (String, String)".into()),
+        }),
+        "str_repeat" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::String(s)), Some(Value::Int(count))) => {
+                if *count <= 0 || s.is_empty() {
+                    return Some(Ok(Value::String(String::new())));
+                }
+                let n = *count as usize;
+                let total_bytes = s.len().saturating_mul(n);
+                if let Err(e) = limits.check_alloc(total_bytes, "str_repeat") {
+                    return Some(Err(e));
+                }
+                if total_bytes > 16 * 1024 * 1024 {
+                    return Some(Err("str_repeat quota exceeded (max 16 MiB)".into()));
+                }
+                Ok(Value::String(s.repeat(n)))
+            }
+            _ => Err("str_repeat expects (String, Int)".into()),
+        }),
+        "str_pad_start" | "str_pad_end" => Some(
+            match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+                (Some(Value::String(s)), Some(Value::Int(width)), Some(Value::String(pad))) => {
+                    let target_w = (*width).max(0) as usize;
+                    let cur_len = s.chars().count();
+                    if cur_len >= target_w {
+                        return Some(Ok(Value::String(s.clone())));
+                    }
+                    let fill_ch = pad.chars().next().unwrap_or(' ');
+                    let pad_str: String =
+                        std::iter::repeat_n(fill_ch, target_w - cur_len).collect();
+                    if func_name == "str_pad_start" {
+                        Ok(Value::String(format!("{}{}", pad_str, s)))
+                    } else {
+                        Ok(Value::String(format!("{}{}", s, pad_str)))
+                    }
+                }
+                _ => Err(format!("{} expects (String, Int, String)", func_name)),
+            },
+        ),
+        "str_lines" => Some(match eval_args.first() {
+            Some(Value::String(s)) => Ok(Value::List(
+                s.lines().map(|l| Value::String(l.to_string())).collect(),
+            )),
+            _ => Err("str_lines expects (String)".into()),
+        }),
+        "str_chars" => Some(match eval_args.first() {
+            Some(Value::String(s)) => Ok(Value::List(
+                s.chars().map(|c| Value::String(c.to_string())).collect(),
+            )),
+            _ => Err("str_chars expects (String)".into()),
+        }),
+        "str_char_at" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::String(s)), Some(Value::Int(idx))) => {
+                let opt = if *idx < 0 {
+                    None
+                } else {
+                    s.chars()
+                        .nth(*idx as usize)
+                        .map(|c| Value::String(c.to_string()))
+                };
+                Ok(mk_option(opt))
+            }
+            _ => Err("str_char_at expects (String, Int)".into()),
+        }),
+        "str_is_digits" => Some(match eval_args.first() {
+            Some(Value::String(s)) => Ok(Value::Bool(
+                !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()),
+            )),
+            _ => Err("str_is_digits expects (String)".into()),
+        }),
+        "char_code" => Some(match eval_args.first() {
+            Some(Value::String(s)) => {
+                Ok(Value::Int(s.chars().next().map(|c| c as i64).unwrap_or(-1)))
+            }
+            _ => Err("char_code expects (String)".into()),
+        }),
+        "char_from_code" => Some(match eval_args.first() {
+            Some(Value::Int(code)) => {
+                let s = u32::try_from(*code)
+                    .ok()
+                    .and_then(char::from_u32)
+                    .map(|c| c.to_string())
+                    .unwrap_or_default();
+                Ok(Value::String(s))
+            }
+            _ => Err("char_from_code expects (Int)".into()),
+        }),
+        "url_encode" => Some(match eval_args.first() {
+            Some(Value::String(s)) => {
+                let mut out = String::with_capacity(s.len());
+                for b in s.as_bytes() {
+                    if b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'_' | b'.' | b'~') {
+                        out.push(*b as char);
+                    } else {
+                        out.push_str(&format!("%{:02X}", b));
+                    }
+                }
+                Ok(Value::String(out))
+            }
+            _ => Err("url_encode expects (String)".into()),
+        }),
+        "url_decode" => Some(match eval_args.first() {
+            Some(Value::String(s)) => {
+                let bytes = s.as_bytes();
+                let mut raw = Vec::with_capacity(bytes.len());
+                let mut i = 0;
+                let mut err_msg = None;
+                while i < bytes.len() {
+                    match bytes[i] {
+                        b'+' => {
+                            raw.push(b' ');
+                            i += 1;
+                        }
+                        b'%' => {
+                            if i + 2 >= bytes.len() {
+                                err_msg = Some("incomplete '%XX' escape in url_decode".to_string());
+                                break;
+                            }
+                            let hex = &s[i + 1..i + 3];
+                            match u8::from_str_radix(hex, 16) {
+                                Ok(v) => {
+                                    raw.push(v);
+                                    i += 3;
+                                }
+                                Err(_) => {
+                                    err_msg = Some(format!("invalid percent escape '%{}'", hex));
+                                    break;
+                                }
+                            }
+                        }
+                        other => {
+                            raw.push(other);
+                            i += 1;
+                        }
+                    }
+                }
+                let res = match err_msg {
+                    Some(e) => Err(e),
+                    None => String::from_utf8(raw)
+                        .map(Value::String)
+                        .map_err(|_| "decoded URL bytes are not valid UTF-8".to_string()),
+                };
+                Ok(mk_str_result(res))
+            }
+            _ => Err("url_decode expects (String)".into()),
+        }),
+
+        // --- Linear-time Thompson NFA Regex ---
+        "regex_match" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::String(pat)), Some(Value::String(text))) => Ok(mk_str_result(
+                crate::stdlib::regex_nfa::regex_match(pat, text).map(Value::Bool),
+            )),
+            _ => Err("regex_match expects (String, String)".into()),
+        }),
+        "regex_find" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::String(pat)), Some(Value::String(text))) => Ok(mk_str_result(
+                crate::stdlib::regex_nfa::regex_find(pat, text)
+                    .map(|opt| mk_option(opt.map(Value::String))),
+            )),
+            _ => Err("regex_find expects (String, String)".into()),
+        }),
+
+        // --- Polymorphic Lists & Maps ---
+        "list_get" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::List(xs)), Some(Value::Int(idx))) => {
+                let opt = if *idx < 0 {
+                    None
+                } else {
+                    xs.get(*idx as usize).cloned()
+                };
+                Ok(mk_option(opt))
+            }
+            _ => Err("list_get expects (List[T], Int)".into()),
+        }),
+        "list_slice" => Some(
+            match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+                (Some(Value::List(xs)), Some(Value::Int(start)), Some(Value::Int(end))) => {
+                    let st = (*start).max(0) as usize;
+                    let en = (*end).max(0) as usize;
+                    let st_c = st.min(xs.len());
+                    let en_c = en.min(xs.len()).max(st_c);
+                    Ok(Value::List(xs[st_c..en_c].to_vec()))
+                }
+                _ => Err("list_slice expects (List[T], Int, Int)".into()),
+            },
+        ),
+        "list_concat" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::List(a)), Some(Value::List(b))) => {
+                let mut out = Vec::with_capacity(a.len() + b.len());
+                out.extend(a.iter().cloned());
+                out.extend(b.iter().cloned());
+                Ok(Value::List(out))
+            }
+            _ => Err("list_concat expects (List[T], List[T])".into()),
+        }),
+        "list_reverse" => Some(match eval_args.first() {
+            Some(Value::List(xs)) => {
+                let mut out = xs.clone();
+                out.reverse();
+                Ok(Value::List(out))
+            }
+            _ => Err("list_reverse expects (List[T])".into()),
+        }),
+        "list_contains" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::List(xs)), Some(target)) => Ok(Value::Bool(
+                xs.iter().any(|x| value_eq_structural(x, target)),
+            )),
+            _ => Err("list_contains expects (List[T], T)".into()),
+        }),
+        "list_index_of" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::List(xs)), Some(target)) => {
+                let pos = xs
+                    .iter()
+                    .position(|x| value_eq_structural(x, target))
+                    .map(|i| i as i64)
+                    .unwrap_or(-1);
+                Ok(Value::Int(pos))
+            }
+            _ => Err("list_index_of expects (List[T], T)".into()),
+        }),
+        "list_sort" => Some(match eval_args.first() {
+            Some(Value::List(xs)) => {
+                let mut out = xs.clone();
+                out.sort_by(value_cmp_scalar);
+                Ok(Value::List(out))
+            }
+            _ => Err("list_sort expects (List[T])".into()),
+        }),
+        "list_dedup" => Some(match eval_args.first() {
+            Some(Value::List(xs)) => {
+                let mut out: Vec<Value> = Vec::with_capacity(xs.len());
+                for item in xs {
+                    if !out.iter().any(|seen| value_eq_structural(seen, item)) {
+                        out.push(item.clone());
+                    }
+                }
+                Ok(Value::List(out))
+            }
+            _ => Err("list_dedup expects (List[T])".into()),
+        }),
+        "list_range" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::Int(start)), Some(Value::Int(end))) => {
+                if *end <= *start {
+                    return Some(Ok(Value::List(Vec::new())));
+                }
+                let count_i128 = *end as i128 - *start as i128;
+                if count_i128 > 1_000_000 {
+                    return Some(Err("list_range quota exceeded (max 1,000,000 items)".into()));
+                }
+                let count = count_i128 as usize;
+                if let Err(e) = limits.check_alloc(count, "list_range") {
+                    return Some(Err(e));
+                }
+                let out: Vec<Value> = (*start..*end).map(Value::Int).collect();
+                Ok(Value::List(out))
+            }
+            _ => Err("list_range expects (Int, Int)".into()),
+        }),
+        "map_get_opt" => Some(match (eval_args.first(), eval_args.get(1)) {
+            (Some(Value::Map(m)), Some(Value::String(k))) => Ok(mk_option(m.get(k).cloned())),
+            _ => Err("map_get_opt expects (Map[String, V], String)".into()),
+        }),
+        "map_values" => Some(match eval_args.first() {
+            Some(Value::Map(m)) => Ok(Value::List(m.values().cloned().collect())),
+            _ => Err("map_values expects (Map[String, V])".into()),
+        }),
         _ => None,
     }
 }

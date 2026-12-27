@@ -195,6 +195,8 @@ pub enum Expr {
     Variable(String),
     Call {
         callee: Box<Expr>,
+        #[serde(default)]
+        type_args: Vec<TypeExpr>,
         args: Vec<Expr>,
     },
     FieldAccess {

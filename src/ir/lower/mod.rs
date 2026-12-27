@@ -1,5 +1,6 @@
 mod contracts;
 mod interfaces;
+mod json_decode;
 
 use crate::frontend::ast::*;
 use crate::ir::*;
@@ -16,6 +17,10 @@ pub struct LoweringContext {
     top_level_names: HashSet<String>,
     lifted_lambdas: Vec<IrFunction>,
     lambda_counter: usize,
+    json_struct_decls: HashMap<String, StructDecl>,
+    json_type_decls: HashMap<String, TypeDecl>,
+    json_refine_cache: HashMap<String, String>,
+    json_counter: usize,
 }
 
 impl LoweringContext {
@@ -44,6 +49,10 @@ impl LoweringContext {
             top_level_names,
             lifted_lambdas: Vec::new(),
             lambda_counter: 0,
+            json_struct_decls: HashMap::new(),
+            json_type_decls: HashMap::new(),
+            json_refine_cache: HashMap::new(),
+            json_counter: 0,
         }
     }
 
@@ -51,6 +60,17 @@ impl LoweringContext {
         self.resolver.index_program(prog);
 
         // Pre-pasada: recolectar variantes unitarias, nombres globales y predicados de tipos refinados
+        for decl in &prog.declarations {
+            match &decl.node {
+                TopLevelDecl::Struct(sd) => {
+                    self.json_struct_decls.insert(sd.name.clone(), sd.clone());
+                }
+                TopLevelDecl::Type(td) => {
+                    self.json_type_decls.insert(td.name.clone(), td.clone());
+                }
+                _ => {}
+            }
+        }
         for decl in &prog.declarations {
             match &decl.node {
                 TopLevelDecl::Fn(f) => {
@@ -374,7 +394,11 @@ impl LoweringContext {
             }),
             Statement::Break => out.push(IrStmt::Break),
             Statement::Continue => out.push(IrStmt::Continue),
-            Statement::Expr(Expr::Call { callee, args }) => {
+            Statement::Expr(Expr::Call {
+                callee,
+                type_args,
+                args,
+            }) => {
                 if let Expr::FieldAccess { base, field } = &**callee
                     && field == "push"
                     && args.len() == 1
@@ -389,6 +413,7 @@ impl LoweringContext {
                 }
                 out.push(IrStmt::Expr(self.lower_expr(&Expr::Call {
                     callee: callee.clone(),
+                    type_args: type_args.clone(),
                     args: args.clone(),
                 })));
             }
@@ -436,7 +461,19 @@ impl LoweringContext {
                 base: Box::new(self.lower_expr(base)),
                 field: field.clone(),
             },
-            Expr::Call { callee, args } => {
+            Expr::Call {
+                callee,
+                type_args,
+                args,
+            } => {
+                if let Expr::Variable(fname) = &**callee
+                    && fname == "json_decode"
+                    && type_args.len() == 1
+                    && args.len() == 1
+                {
+                    let raw = self.lower_expr(&args[0]);
+                    return self.lower_json_decode(&type_args[0], raw);
+                }
                 if let Expr::FieldAccess { base, field } = &**callee {
                     let recv_type = self.resolver.resolve_receiver_type(base, field);
                     let mangled = mangle_method_name(&recv_type, field);
@@ -457,6 +494,19 @@ impl LoweringContext {
                 }
             }
             Expr::Pipeline { left, right } => {
+                if let Expr::Call {
+                    callee,
+                    type_args,
+                    args,
+                } = &**right
+                    && let Expr::Variable(fname) = &**callee
+                    && fname == "json_decode"
+                    && type_args.len() == 1
+                    && args.is_empty()
+                {
+                    let raw = self.lower_expr(left);
+                    return self.lower_json_decode(&type_args[0], raw);
+                }
                 let lower_left = self.lower_expr(left);
                 match self.lower_expr(right) {
                     IrExpr::Call { callee, mut args } => {
@@ -652,7 +702,7 @@ impl LoweringContext {
                     free.insert(name.clone());
                 }
             }
-            Expr::Call { callee, args } => {
+            Expr::Call { callee, args, .. } => {
                 if let Expr::Variable(fname) = &**callee {
                     if !self.top_level_names.contains(fname) && !bound.contains(fname) {
                         free.insert(fname.clone());

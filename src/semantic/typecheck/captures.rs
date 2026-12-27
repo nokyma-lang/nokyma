@@ -61,7 +61,7 @@ impl TypeChecker {
                 self.verify_spawn_captures(left, env, span)?;
                 self.verify_spawn_captures(right, env, span)?;
             }
-            Expr::Call { callee, args } => {
+            Expr::Call { callee, args, .. } => {
                 self.verify_spawn_captures(callee, env, span)?;
                 for arg in args {
                     self.verify_spawn_captures(arg, env, span)?;

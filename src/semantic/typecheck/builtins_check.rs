@@ -6,21 +6,34 @@ impl TypeChecker {
     /// Verifica llamadas a primitivas polimórficas de stdlib (`channel`, `send`, `recv`,
     /// `print`, `to_string`, `to_int`, `to_float`). Devuelve `Some(Result)` si `func_name`
     /// es una primitiva polimórfica, o `None` para continuar con resolución normal de `self.functions`.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn try_check_polymorphic_builtin(
         &self,
         func_name: &str,
+        type_args: &[TypeExpr],
         args: &[Expr],
         env: &mut HashMap<String, VarBinding>,
         fn_return_type: &TypeExpr,
         loop_depth: usize,
         span: &Span,
     ) -> Option<Result<TypeExpr, TypeError>> {
+        if let Some(res) = self.try_check_v12_builtin(
+            func_name,
+            type_args,
+            args,
+            env,
+            fn_return_type,
+            loop_depth,
+            span,
+        ) {
+            return Some(res);
+        }
         match func_name {
             "channel" => {
                 if !args.is_empty() {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'channel()' no espera argumentos, se pasaron {}",
+                            "La función 'channel' espera 0 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -34,7 +47,7 @@ impl TypeChecker {
                 if args.len() != 1 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'channel_bounded(cap)' expects 1 argument, got {}",
+                            "La función 'channel_bounded' espera 1 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -58,7 +71,7 @@ impl TypeChecker {
                 if args.len() != 3 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'recv_timeout_or(ch, timeout_ms, default)' expects 3 arguments, got {}",
+                            "La función 'recv_timeout_or' espera 3 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -123,7 +136,10 @@ impl TypeChecker {
             "map_new" => {
                 if !args.is_empty() {
                     return Some(Err(TypeError {
-                        message: format!("'map_new()' expects 0 arguments, got {}", args.len()),
+                        message: format!(
+                            "La función 'map_new' espera 0 argumentos, pero se pasaron {}",
+                            args.len()
+                        ),
                         span: span.clone(),
                     }));
                 }
@@ -137,7 +153,7 @@ impl TypeChecker {
                 if args.len() != 3 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'map_set(map, key, value)' expects 3 arguments, got {}",
+                            "La función 'map_set' espera 3 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -170,7 +186,7 @@ impl TypeChecker {
                 if args.len() != 3 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'map_get(map, key, default)' expects 3 arguments, got {}",
+                            "La función 'map_get' espera 3 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -194,7 +210,7 @@ impl TypeChecker {
                 if args.len() != 2 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'map_has(map, key)' expects 2 arguments, got {}",
+                            "La función 'map_has' espera 2 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -217,7 +233,7 @@ impl TypeChecker {
                 if args.len() != 2 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'map_remove(map, key)' expects 2 arguments, got {}",
+                            "La función 'map_remove' espera 2 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -241,7 +257,10 @@ impl TypeChecker {
             "map_keys" => {
                 if args.len() != 1 {
                     return Some(Err(TypeError {
-                        message: format!("'map_keys(map)' expects 1 argument, got {}", args.len()),
+                        message: format!(
+                            "La función 'map_keys' espera 1 argumentos, pero se pasaron {}",
+                            args.len()
+                        ),
                         span: span.clone(),
                     }));
                 }
@@ -257,7 +276,10 @@ impl TypeChecker {
             "map_len" => {
                 if args.len() != 1 {
                     return Some(Err(TypeError {
-                        message: format!("'map_len(map)' expects 1 argument, got {}", args.len()),
+                        message: format!(
+                            "La función 'map_len' espera 1 argumentos, pero se pasaron {}",
+                            args.len()
+                        ),
                         span: span.clone(),
                     }));
                 }
@@ -270,7 +292,7 @@ impl TypeChecker {
                 if args.len() != 2 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'err_context(result, msg)' expects 2 arguments, got {}",
+                            "La función 'err_context' espera 2 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -295,7 +317,7 @@ impl TypeChecker {
                 if args.len() != 2 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'assert(cond, msg)' expects 2 arguments, got {}",
+                            "La función 'assert' espera 2 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -323,7 +345,7 @@ impl TypeChecker {
                 if args.len() != 1 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'print(valor)' espera 1 argumento, se pasaron {}",
+                            "La función 'print' espera 1 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -338,7 +360,7 @@ impl TypeChecker {
                 if args.len() != 1 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'{}' espera 1 argumento, se pasaron {}",
+                            "La función '{}' espera 1 argumentos, pero se pasaron {}",
                             func_name,
                             args.len()
                         ),
@@ -354,7 +376,7 @@ impl TypeChecker {
                 if args.len() != 1 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'to_int(valor)' espera 1 argumento, se pasaron {}",
+                            "La función 'to_int' espera 1 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -381,7 +403,7 @@ impl TypeChecker {
                 if args.len() != 1 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "'to_float(valor)' espera 1 argumento, se pasaron {}",
+                            "La función 'to_float' espera 1 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -422,7 +444,7 @@ impl TypeChecker {
         if args.len() != 3 {
             return Err(TypeError {
                 message: format!(
-                    "'http_json(reply, status, struct_payload)' espera 3 argumentos, se pasaron {}",
+                    "La función 'http_json' espera 3 argumentos, pero se pasaron {}",
                     args.len()
                 ),
                 span: span.clone(),
@@ -477,7 +499,7 @@ impl TypeChecker {
         if args.len() != 2 {
             return Err(TypeError {
                 message: format!(
-                    "'send(canal, valor)' espera 2 argumentos, se pasaron {}",
+                    "La función 'send' espera 2 argumentos, pero se pasaron {}",
                     args.len()
                 ),
                 span: span.clone(),
@@ -527,7 +549,7 @@ impl TypeChecker {
         if args.len() != 1 {
             return Err(TypeError {
                 message: format!(
-                    "'recv(canal)' espera 1 argumento, se pasaron {}",
+                    "La función 'recv' espera 1 argumentos, pero se pasaron {}",
                     args.len()
                 ),
                 span: span.clone(),
@@ -555,7 +577,7 @@ impl TypeChecker {
         if args.len() != 3 {
             return Err(TypeError {
                 message: format!(
-                    "'send_cancelable(ch, value, token)' expects 3 arguments, got {}",
+                    "La función 'send_cancelable' espera 3 argumentos, pero se pasaron {}",
                     args.len()
                 ),
                 span: span.clone(),
@@ -615,7 +637,7 @@ impl TypeChecker {
         if args.len() != expected {
             return Err(TypeError {
                 message: format!(
-                    "'{}' expects {} arguments, got {}",
+                    "La función '{}' espera {} argumentos, pero se pasaron {}",
                     if timed {
                         "recv_timeout_cancelable"
                     } else {

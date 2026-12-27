@@ -8,6 +8,8 @@ const CAPABILITY_TYPES: &[&str] = &[
     "EnvCap",
     "ConfigCap",
     "ClockCap",
+    "RandCap",
+    "StdioCap",
     "QueueCap",
     "QueueMsg",
     "SftpCap",
@@ -66,6 +68,7 @@ pub struct FunctionSummary {
     pub requires: Vec<String>,
     pub ensures: Vec<String>,
     pub capabilities: Vec<String>,
+    pub implicit_drops: Vec<String>,
 }
 
 pub fn format_type_expr(ty: &TypeExpr) -> String {
@@ -155,9 +158,23 @@ pub fn format_expr_compact(expr: &Expr) -> String {
                 format_expr_compact(right)
             )
         }
-        Expr::Call { callee, args } => {
+        Expr::Call {
+            callee,
+            type_args,
+            args,
+        } => {
             let a: Vec<String> = args.iter().map(format_expr_compact).collect();
-            format!("{}({})", format_expr_compact(callee), a.join(", "))
+            if type_args.is_empty() {
+                format!("{}({})", format_expr_compact(callee), a.join(", "))
+            } else {
+                let ta: Vec<String> = type_args.iter().map(format_type_expr).collect();
+                format!(
+                    "{}[{}]({})",
+                    format_expr_compact(callee),
+                    ta.join(", "),
+                    a.join(", ")
+                )
+            }
         }
         _ => "<expr>".into(),
     }
@@ -193,6 +210,171 @@ fn collect_caps_from_type(ty: &TypeExpr, out: &mut BTreeSet<String>) {
             }
         }
     }
+}
+
+fn drop_effect_for_type(name: &str) -> Option<&'static str> {
+    match name {
+        "PgTx" => Some("PgTx:auto_rollback_on_early_exit"),
+        "KvTx" => Some("KvTx:auto_rollback_on_early_exit"),
+        "HttpReply" => Some("HttpReply:auto_http_500_if_unanswered"),
+        "QueueMsg" => Some("QueueMsg:auto_requeue_if_unacked"),
+        _ => None,
+    }
+}
+
+fn collect_drop_effects_from_type(ty: &TypeExpr, out: &mut BTreeSet<String>) {
+    match ty {
+        TypeExpr::Simple {
+            qualifier,
+            name,
+            generics,
+        } => {
+            if matches!(qualifier, None | Some(LinearQualifier::Unique))
+                && let Some(effect) = drop_effect_for_type(name)
+            {
+                out.insert(effect.into());
+            }
+            for g in generics {
+                collect_drop_effects_from_type(g, out);
+            }
+        }
+        TypeExpr::Channel(inner) => collect_drop_effects_from_type(inner, out),
+        TypeExpr::Fn { params, ret } => {
+            for p in params {
+                collect_drop_effects_from_type(p, out);
+            }
+            collect_drop_effects_from_type(ret, out);
+        }
+        TypeExpr::Sum(variants) => {
+            for v in variants {
+                for p in &v.parameters {
+                    collect_drop_effects_from_type(p, out);
+                }
+            }
+        }
+        TypeExpr::Product(fields) => {
+            for f in fields {
+                collect_drop_effects_from_type(&f.type_expr, out);
+            }
+        }
+    }
+}
+
+fn scan_block_drop_effects(block: &Block, drops: &mut BTreeSet<String>) {
+    for stmt in &block.statements {
+        match &stmt.node {
+            Statement::Let {
+                type_expr, value, ..
+            } => {
+                if let Some(ty) = type_expr {
+                    collect_drop_effects_from_type(ty, drops);
+                }
+                scan_expr_drop_effects(value, drops);
+            }
+            Statement::Assignment { value, .. }
+            | Statement::Expr(value)
+            | Statement::Spawn(value) => scan_expr_drop_effects(value, drops),
+            Statement::Return(Some(e)) => scan_expr_drop_effects(e, drops),
+            Statement::While { condition, body } => {
+                scan_expr_drop_effects(condition, drops);
+                scan_block_drop_effects(body, drops);
+            }
+            Statement::Sync(inner) => scan_block_drop_effects(inner, drops),
+            Statement::Return(None) | Statement::Break | Statement::Continue => {}
+        }
+    }
+}
+
+fn scan_expr_drop_effects(expr: &Expr, drops: &mut BTreeSet<String>) {
+    match expr {
+        Expr::Call { callee, args, .. } => {
+            if let Expr::Variable(name) = &**callee {
+                match name.as_str() {
+                    "pg_begin" | "pg_begin_try" => {
+                        drops.insert("PgTx:auto_rollback_on_early_exit".into());
+                    }
+                    "kv_begin" | "kv_begin_try" => {
+                        drops.insert("KvTx:auto_rollback_on_early_exit".into());
+                    }
+                    "http_accept_once" | "http_accept_req" | "http_accept_req_try" => {
+                        drops.insert("HttpReply:auto_http_500_if_unanswered".into());
+                    }
+                    "queue_lease" | "queue_lease_try" => {
+                        drops.insert("QueueMsg:auto_requeue_if_unacked".into());
+                    }
+                    _ => {}
+                }
+            }
+            scan_expr_drop_effects(callee, drops);
+            for a in args {
+                scan_expr_drop_effects(a, drops);
+            }
+        }
+        Expr::Pipeline { left, right } | Expr::Binary { left, right, .. } => {
+            scan_expr_drop_effects(left, drops);
+            scan_expr_drop_effects(right, drops);
+        }
+        Expr::Unary { operand, .. }
+        | Expr::FieldAccess { base: operand, .. }
+        | Expr::Try(operand) => scan_expr_drop_effects(operand, drops),
+        Expr::Index { base, index } => {
+            scan_expr_drop_effects(base, drops);
+            scan_expr_drop_effects(index, drops);
+        }
+        Expr::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            scan_expr_drop_effects(condition, drops);
+            scan_block_drop_effects(then_branch, drops);
+            if let Some(eb) = else_branch {
+                scan_block_drop_effects(eb, drops);
+            }
+        }
+        Expr::Block(b) => scan_block_drop_effects(b, drops),
+        Expr::ListLiteral(items) => {
+            for e in items {
+                scan_expr_drop_effects(e, drops);
+            }
+        }
+        Expr::StructInit { fields, .. } => {
+            for (_, v) in fields {
+                scan_expr_drop_effects(v, drops);
+            }
+        }
+        Expr::Path {
+            args: Some(list), ..
+        } => {
+            for a in list {
+                scan_expr_drop_effects(a, drops);
+            }
+        }
+        Expr::Match { target, arms } => {
+            scan_expr_drop_effects(target, drops);
+            for arm in arms {
+                scan_expr_drop_effects(&arm.body, drops);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn summarize_implicit_drops(params: &[Param], body: Option<&Block>) -> Vec<String> {
+    let mut drops = BTreeSet::new();
+    for p in params {
+        let mut effective_ty = p.type_expr.clone();
+        if let (Some(q), TypeExpr::Simple { qualifier: tq, .. }) = (&p.qualifier, &mut effective_ty)
+            && tq.is_none()
+        {
+            *tq = Some(q.clone());
+        }
+        collect_drop_effects_from_type(&effective_ty, &mut drops);
+    }
+    if let Some(b) = body {
+        scan_block_drop_effects(b, &mut drops);
+    }
+    drops.into_iter().collect()
 }
 
 fn summarize_params_and_caps(
@@ -259,7 +441,7 @@ fn scan_block_minted_caps(block: &Block, minted: &mut BTreeSet<String>) {
 
 fn scan_expr_minted_caps(expr: &Expr, minted: &mut BTreeSet<String>) {
     match expr {
-        Expr::Call { callee, args } => {
+        Expr::Call { callee, args, .. } => {
             if let Expr::Variable(name) = &**callee {
                 match name.as_str() {
                     "fs_sandbox" => {
@@ -277,22 +459,28 @@ fn scan_expr_minted_caps(expr: &Expr, minted: &mut BTreeSet<String>) {
                     "clock_system" => {
                         minted.insert("ClockCap".into());
                     }
-                    "kv_open" | "kv_load_snapshot" => {
+                    "rand_system" => {
+                        minted.insert("RandCap".into());
+                    }
+                    "stdio_cap" => {
+                        minted.insert("StdioCap".into());
+                    }
+                    "kv_open" | "kv_load_snapshot" | "kv_open_try" => {
                         minted.insert("KvStore".into());
                     }
-                    "queue_open" => {
+                    "queue_open" | "queue_open_try" => {
                         minted.insert("QueueCap".into());
                     }
-                    "sftp_connect" => {
+                    "sftp_connect" | "sftp_connect_try" => {
                         minted.insert("SftpCap".into());
                     }
-                    "email_sandbox" => {
+                    "email_sandbox" | "email_sandbox_try" => {
                         minted.insert("EmailCap".into());
                     }
-                    "pg_connect" => {
+                    "pg_connect" | "pg_connect_try" => {
                         minted.insert("PgCap".into());
                     }
-                    "mongo_connect" => {
+                    "mongo_connect" | "mongo_connect_try" => {
                         minted.insert("MongoCap".into());
                     }
                     _ => {}
@@ -405,6 +593,7 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                     let (params, return_type, capabilities) =
                         summarize_params_and_caps(&m.params, m.return_type.as_ref(), &mut all_caps);
                     let (requires, ensures) = extract_contracts(&m.contracts);
+                    let implicit_drops = summarize_implicit_drops(&m.params, None);
                     m_summaries.push(FunctionSummary {
                         docs: m.docs.clone(),
                         name: m.name.clone(),
@@ -414,6 +603,7 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                         requires,
                         ensures,
                         capabilities,
+                        implicit_drops,
                     });
                 }
                 interfaces.push(InterfaceSummary {
@@ -439,6 +629,7 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                     summarize_params_and_caps(&f.params, f.return_type.as_ref(), &mut all_caps);
                 scan_block_minted_caps(&f.body, &mut minted_caps);
                 let (requires, ensures) = extract_contracts(&f.contracts);
+                let implicit_drops = summarize_implicit_drops(&f.params, Some(&f.body));
                 functions.push(FunctionSummary {
                     docs: f.docs.clone(),
                     name: f.name.clone(),
@@ -448,12 +639,14 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                     requires,
                     ensures,
                     capabilities,
+                    implicit_drops,
                 });
             }
             TopLevelDecl::Task(t) => {
                 let (params, return_type, capabilities) =
                     summarize_params_and_caps(&t.params, None, &mut all_caps);
                 scan_block_minted_caps(&t.body, &mut minted_caps);
+                let implicit_drops = summarize_implicit_drops(&t.params, Some(&t.body));
                 functions.push(FunctionSummary {
                     docs: t.docs.clone(),
                     name: t.name.clone(),
@@ -463,6 +656,7 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                     requires: vec![],
                     ensures: vec![],
                     capabilities,
+                    implicit_drops,
                 });
             }
             TopLevelDecl::Test(t) => {
@@ -585,6 +779,9 @@ impl ModuleManifest {
             for e in &f.ensures {
                 out.push_str(&format!("  ensures {}\n", e));
             }
+            for d in &f.implicit_drops {
+                out.push_str(&format!("  implicit_drop {}\n", d));
+            }
         }
         out
     }
@@ -687,7 +884,10 @@ impl ModuleManifest {
             .functions
             .iter()
             .filter(|f| {
-                !f.requires.is_empty() || !f.ensures.is_empty() || !f.capabilities.is_empty()
+                !f.requires.is_empty()
+                    || !f.ensures.is_empty()
+                    || !f.capabilities.is_empty()
+                    || !f.implicit_drops.is_empty()
             })
             .map(|f| fn_summary_to_json(f, false))
             .collect();
@@ -885,11 +1085,20 @@ fn fn_summary_to_json(f: &FunctionSummary, include_docs: bool) -> String {
     } else {
         String::new()
     };
+    let drops_field = if !f.implicit_drops.is_empty() {
+        format!(
+            ",\"implicit_drops\":[{}]",
+            join_json_strs(&f.implicit_drops)
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "{{\"capabilities\":[{}]{},\"ensures\":[{}],\"kind\":{},\"name\":{},\"params\":[{}],\"requires\":[{}],\"return_type\":{}}}",
+        "{{\"capabilities\":[{}]{},\"ensures\":[{}]{},\"kind\":{},\"name\":{},\"params\":[{}],\"requires\":[{}],\"return_type\":{}}}",
         join_json_strs(&f.capabilities),
         docs_field,
         join_json_strs(&f.ensures),
+        drops_field,
         escape_json_str(kind),
         escape_json_str(&f.name),
         join_json_strs(&f.params),

@@ -136,6 +136,19 @@ fn resolve_or_build_rt_cabi() -> Result<PathBuf, String> {
             return Ok(p);
         }
     }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+    {
+        let exe_candidates = [
+            exe_dir.join("libnokyma_rt_cabi.a"),
+            exe_dir.join("../lib/libnokyma_rt_cabi.a"),
+        ];
+        for c in &exe_candidates {
+            if c.exists() {
+                return Ok(c.clone());
+            }
+        }
+    }
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let candidates = [
         manifest_dir.join("target/release/libnokyma_rt_cabi.a"),

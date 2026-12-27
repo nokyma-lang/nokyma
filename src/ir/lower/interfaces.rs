@@ -271,12 +271,52 @@ impl MethodResolver {
     fn infer_expr_type_expr(&self, expr: &Expr) -> Option<TypeExpr> {
         match expr {
             Expr::Variable(name) => self.var_type_exprs.get(name).cloned(),
-            Expr::Call { callee, .. } => match &**callee {
+            Expr::Call {
+                callee,
+                type_args,
+                args,
+            } => match &**callee {
                 Expr::Variable(name) if name == "json_parse" => Some(TypeExpr::Simple {
                     qualifier: None,
                     name: "JsonParseResult".into(),
                     generics: vec![],
                 }),
+                Expr::Variable(name) if name == "json_decode" => Some(TypeExpr::Simple {
+                    qualifier: None,
+                    name: "Result".into(),
+                    generics: vec![
+                        type_args.first().cloned().unwrap_or(TypeExpr::Simple {
+                            qualifier: None,
+                            name: "Unknown".into(),
+                            generics: vec![],
+                        }),
+                        TypeExpr::Simple {
+                            qualifier: None,
+                            name: "DecodeError".into(),
+                            generics: vec![],
+                        },
+                    ],
+                }),
+                Expr::Variable(name)
+                    if (name == "list_get" || name == "map_get_opt") && !args.is_empty() =>
+                {
+                    let container = self.infer_expr_type_expr(&args[0]);
+                    let idx = if name == "list_get" { 0 } else { 1 };
+                    let inner = match container {
+                        Some(TypeExpr::Simple { generics, .. }) => generics.get(idx).cloned(),
+                        _ => None,
+                    }
+                    .unwrap_or(TypeExpr::Simple {
+                        qualifier: None,
+                        name: "Unknown".into(),
+                        generics: vec![],
+                    });
+                    Some(TypeExpr::Simple {
+                        qualifier: None,
+                        name: "Option".into(),
+                        generics: vec![inner],
+                    })
+                }
                 Expr::Variable(name) => self.fn_return_type_exprs.get(name).cloned(),
                 _ => self
                     .infer_expr_type_name(expr)
@@ -393,10 +433,36 @@ impl MethodResolver {
                 let base_ty = self.resolve_alias(&self.infer_expr_type_name(base)?);
                 self.struct_fields.get(&base_ty)?.get(field).cloned()
             }
-            Expr::Call { callee, args } => match &**callee {
+            Expr::Call { callee, args, .. } => match &**callee {
                 Expr::Variable(fn_name) if fn_name == "err_context" && !args.is_empty() => {
                     self.infer_expr_type_name(&args[0])
                 }
+                Expr::Variable(fn_name) if fn_name == "json_decode" => Some("Result".into()),
+                Expr::Variable(fn_name) if fn_name == "list_get" || fn_name == "map_get_opt" => {
+                    Some("Option".into())
+                }
+                Expr::Variable(fn_name)
+                    if matches!(fn_name.as_str(), "abs" | "min" | "max" | "clamp")
+                        && !args.is_empty() =>
+                {
+                    self.infer_expr_type_name(&args[0])
+                }
+                Expr::Variable(fn_name)
+                    if matches!(
+                        fn_name.as_str(),
+                        "list_slice"
+                            | "list_concat"
+                            | "list_reverse"
+                            | "list_sort"
+                            | "list_dedup"
+                            | "map_values"
+                    ) =>
+                {
+                    Some("List".into())
+                }
+                Expr::Variable(fn_name) if fn_name == "json_encode" => Some("String".into()),
+                Expr::Variable(fn_name) if fn_name == "list_contains" => Some("Bool".into()),
+                Expr::Variable(fn_name) if fn_name == "list_index_of" => Some("Int".into()),
                 Expr::Variable(fn_name) if fn_name == "json_parse" => {
                     Some("JsonParseResult".into())
                 }

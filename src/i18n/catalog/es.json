@@ -155,6 +155,11 @@
     "m": "Error de linealidad: el closure no puede capturar la variable unique '{0}'",
     "h": "Pasa el recurso unique como parámetro o consúmelo fuera del closure."
   },
+  "NK1211": {
+    "t": "Conflicto de aliasing por préstamo mutable o movimiento",
+    "m": "Conflicto de ownership en '{0}': un préstamo mutable ('borrow mut') o movimiento requiere acceso exclusivo y no puede solaparse con otro préstamo o movimiento de la misma raíz en la misma llamada",
+    "h": "Divide la operación en sentencias secuenciales o pasa recursos distintos en lugar de solapar la misma raíz."
+  },
   "NK1301": {
     "t": "Violación Share-Nothing",
     "m": "Concurrencia Share-Nothing violada: la variable prestada '{0}' no puede cruzar a 'spawn', 'task' ni 'Channel'",

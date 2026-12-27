@@ -160,6 +160,7 @@ fn parse_http_request<R: BufRead>(
 
     let mut content_len = None;
     let mut token_hdr = String::new();
+    let mut bearer_hdr = String::new();
     let mut accept_lang_hdr = String::new();
     let mut host_seen = false;
     let mut transfer_encoding_seen = false;
@@ -218,6 +219,13 @@ fn parse_http_request<R: BufRead>(
             host_seen = true;
         } else if name.eq_ignore_ascii_case("x-nokyma-token") {
             token_hdr = value.to_string();
+        } else if name.eq_ignore_ascii_case("authorization") {
+            if let Some(rest) = value
+                .strip_prefix("Bearer ")
+                .or_else(|| value.strip_prefix("bearer "))
+            {
+                bearer_hdr = rest.trim().to_string();
+            }
         } else if name.eq_ignore_ascii_case("accept-language") {
             accept_lang_hdr = value.to_string();
         }
@@ -259,7 +267,11 @@ fn parse_http_request<R: BufRead>(
     Ok(ParsedHttpRequest {
         method: method.to_string(),
         path: path.to_string(),
-        token: token_hdr,
+        token: if token_hdr.is_empty() {
+            bearer_hdr
+        } else {
+            token_hdr
+        },
         accept_language: accept_lang_hdr,
         body: String::from_utf8_lossy(&body_buf).to_string(),
     })
@@ -321,11 +333,35 @@ pub fn accept_http_once_with_timeout(
         .map_err(|error| format!("Error parsing HTTP request: {}", error))
 }
 
-/// Sends the single response associated with this reply handle.
+/// Sends the single JSON response associated with this reply handle.
 ///
 /// The stream is taken before I/O begins. A second call therefore returns an error, and
 /// a failed write does not restore the stream or trigger a second fallback response.
 pub fn write_http_reply(reply: HttpReplyHandle, status: i64, body: &str) -> Result<(), String> {
+    write_http_reply_bytes(reply, status, "application/json", &[], body.as_bytes())
+}
+
+/// Sends a single HTTP/1.1 response with an explicit CRLF-validated `Content-Type`,
+/// optional extra security/cache headers, `X-Content-Type-Options: nosniff`, and raw bytes.
+pub fn write_http_reply_bytes(
+    reply: HttpReplyHandle,
+    status: i64,
+    content_type: &str,
+    extra_headers: &[(&str, &str)],
+    body: &[u8],
+) -> Result<(), String> {
+    let ct_trimmed = content_type.trim();
+    if ct_trimmed.is_empty() {
+        return Err("Invalid HTTP Content-Type (must not be empty)".into());
+    }
+    reject_control_or_crlf("Content-Type", ct_trimmed, true)?;
+    for &(hk, hv) in extra_headers {
+        if !is_http_token(hk) {
+            return Err(format!("Invalid HTTP response header name: '{}'", hk));
+        }
+        reject_control_or_crlf(hk, hv, true)?;
+    }
+
     let mut guard = reply.0.lock().unwrap();
     let mut stream = match guard.stream.take() {
         Some(s) => s,
@@ -341,20 +377,33 @@ pub fn write_http_reply(reply: HttpReplyHandle, status: i64, body: &str) -> Resu
         403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
+        413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
         422 => "Unprocessable Entity",
+        429 => "Too Many Requests",
         500 => "Internal Server Error",
         503 => "Service Unavailable",
         _ => "Response",
     };
-    let wire = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        status,
-        reason,
-        body.len(),
-        body
+
+    let mut head = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nX-Content-Type-Options: nosniff\r\n",
+        status, reason, ct_trimmed
     );
+    for &(hk, hv) in extra_headers {
+        head.push_str(hk);
+        head.push_str(": ");
+        head.push_str(hv);
+        head.push_str("\r\n");
+    }
+    head.push_str(&format!(
+        "Content-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    ));
+
     stream
-        .write_all(wire.as_bytes())
+        .write_all(head.as_bytes())
+        .and_then(|_| stream.write_all(body))
         .and_then(|_| stream.flush())
         .map_err(|e| format!("Error enviando respuesta HTTP: {}", e))
 }

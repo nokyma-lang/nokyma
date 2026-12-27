@@ -107,6 +107,110 @@ pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value
             },
             _ => Err("ed25519_verify espera (String, String, String)".into()),
         }),
+        "hex_encode" => Some(match args.first() {
+            Some(Value::String(s)) => Ok(Value::String(bytes_to_hex(s.as_bytes()))),
+            _ => Err("hex_encode expects (String)".into()),
+        }),
+        "hex_decode_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = match args.first() {
+                Some(Value::String(hex)) => match hex_to_bytes(hex) {
+                    Ok(raw) => String::from_utf8(raw).map(Value::String).map_err(|_| {
+                        DriverFailure::new(
+                            ErrorKind::Malformed,
+                            "hex_decode_try",
+                            "decoded bytes are not valid UTF-8",
+                        )
+                    }),
+                    Err(e) => Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "hex_decode_try",
+                        e,
+                    )),
+                },
+                _ => Err(DriverFailure::new(
+                    ErrorKind::InvalidInput,
+                    "hex_decode_try",
+                    "expects (String)",
+                )),
+            };
+            Ok(into_result_value(res))
+        }),
+        "base64_encode" => Some(match args.first() {
+            Some(Value::String(s)) => Ok(Value::String(nokyma_sec::base64_encode(s.as_bytes()))),
+            _ => Err("base64_encode expects (String)".into()),
+        }),
+        "base64_decode_try" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = match args.first() {
+                Some(Value::String(b64)) => match nokyma_sec::base64_decode(b64) {
+                    Ok(raw) => String::from_utf8(raw).map(Value::String).map_err(|_| {
+                        DriverFailure::new(
+                            ErrorKind::Malformed,
+                            "base64_decode_try",
+                            "decoded bytes are not valid UTF-8",
+                        )
+                    }),
+                    Err(e) => Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "base64_decode_try",
+                        e,
+                    )),
+                },
+                _ => Err(DriverFailure::new(
+                    ErrorKind::InvalidInput,
+                    "base64_decode_try",
+                    "expects (String)",
+                )),
+            };
+            Ok(into_result_value(res))
+        }),
+        "base64_decoded_len" => Some(match args.first() {
+            Some(Value::String(b64)) => match nokyma_sec::base64_decode(b64) {
+                Ok(raw) => Ok(Value::Int(raw.len() as i64)),
+                Err(_) => Ok(Value::Int(-1)),
+            },
+            _ => Err("base64_decoded_len expects (String)".into()),
+        }),
+        "base64_sha256" => Some({
+            use super::failure::{DriverFailure, ErrorKind, into_result_value};
+            let res = match args.first() {
+                Some(Value::String(b64)) => match nokyma_sec::base64_decode(b64) {
+                    Ok(raw) => Ok(Value::String(bytes_to_hex(&sha256_bytes(&raw)))),
+                    Err(e) => Err(DriverFailure::new(
+                        ErrorKind::InvalidInput,
+                        "base64_sha256",
+                        e,
+                    )),
+                },
+                _ => Err(DriverFailure::new(
+                    ErrorKind::InvalidInput,
+                    "base64_sha256",
+                    "expects (String)",
+                )),
+            };
+            Ok(into_result_value(res))
+        }),
+        "base64_image_mime" => Some(match args.first() {
+            Some(Value::String(b64)) => {
+                let opt_mime = nokyma_sec::base64_decode(b64)
+                    .ok()
+                    .and_then(|raw| nokyma_sec::sniff_safe_image_mime(&raw));
+                Ok(match opt_mime {
+                    Some(mime) => Value::Enum {
+                        enum_name: "Option".into(),
+                        variant: "Some".into(),
+                        args: vec![Value::String(mime.to_string())],
+                    },
+                    None => Value::Enum {
+                        enum_name: "Option".into(),
+                        variant: "None".into(),
+                        args: vec![],
+                    },
+                })
+            }
+            _ => Err("base64_image_mime expects (String)".into()),
+        }),
         _ => None,
     }
 }

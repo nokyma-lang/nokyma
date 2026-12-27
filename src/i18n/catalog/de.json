@@ -155,6 +155,11 @@
     "m": "Linearitätsfehler: Closure darf die unique-Variable '{0}' nicht erfassen",
     "h": "Übergebe die unique-Ressource als Parameter oder verbrauche sie außerhalb der Closure."
   },
+  "NK1211": {
+    "t": "Aliasing-Konflikt durch veränderlichen Borrow oder Move",
+    "m": "Ownership-Konflikt bei '{0}': ein veränderlicher Borrow ('borrow mut') oder Move erfordert exklusiven Zugriff und darf sich im selben Aufruf nicht mit einem weiteren Borrow oder Move derselben Wurzel überschneiden",
+    "h": "Teilen Sie den Aufruf in sequenzielle Anweisungen auf oder übergeben Sie getrennte Ressourcen."
+  },
   "NK1301": {
     "t": "Share-Nothing-Verletzung",
     "m": "Share-Nothing-Nebenläufigkeit verletzt: 'borrow'-Variable '{0}' darf nicht in 'spawn', 'task' oder 'Channel' gelangen",

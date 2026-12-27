@@ -12,9 +12,11 @@ pub(super) enum ArgumentProvenance {
 }
 
 struct CallContext<'a> {
+    func_name: &'a str,
     arguments: &'a [&'a Expr],
     expected_types: &'a [TypeExpr],
     generic_params: &'a [String],
+    explicit_type_args: &'a [TypeExpr],
     precomputed_first: Option<&'a TypeExpr>,
     fn_return_type: &'a TypeExpr,
     loop_depth: usize,
@@ -73,6 +75,9 @@ impl TypeChecker {
             | "sftp_connect_try"
             | "email_sandbox"
             | "email_sandbox_try"
+            | "rand_system"
+            | "rand_seeded"
+            | "stdio_cap"
             | "matrix_zeros"
             | "matrix_fill"
             | "matrix_identity"
@@ -113,7 +118,7 @@ impl TypeChecker {
 
         match expr {
             Expr::Try(inner) => self.argument_provenance(inner, expected, env, allow_moved_source),
-            Expr::Call { callee, args } => {
+            Expr::Call { callee, args, .. } => {
                 if let Expr::Variable(name) = &**callee {
                     match self
                         .return_provenance
@@ -134,7 +139,7 @@ impl TypeChecker {
                 }
             }
             Expr::Pipeline { left, right } => {
-                if let Expr::Call { callee, args } = &**right
+                if let Expr::Call { callee, args, .. } = &**right
                     && let Expr::Variable(name) = &**callee
                 {
                     match self
@@ -172,9 +177,11 @@ impl TypeChecker {
         env: &mut HashMap<String, VarBinding>,
     ) -> Result<HashMap<String, TypeExpr>, TypeError> {
         let CallContext {
+            func_name,
             arguments,
             expected_types,
             generic_params,
+            explicit_type_args,
             precomputed_first,
             fn_return_type,
             loop_depth,
@@ -183,7 +190,8 @@ impl TypeChecker {
         if arguments.len() != expected_types.len() {
             return Err(TypeError {
                 message: format!(
-                    "Número incorrecto de argumentos: esperados {}, encontrados {}",
+                    "La función '{}' espera {} argumentos, pero se pasaron {}",
+                    func_name,
                     expected_types.len(),
                     arguments.len()
                 ),
@@ -192,6 +200,22 @@ impl TypeChecker {
         }
 
         let mut substitutions = HashMap::new();
+        if !explicit_type_args.is_empty() {
+            if explicit_type_args.len() != generic_params.len() {
+                return Err(TypeError {
+                    message: format!(
+                        "La función '{}' espera {} argumentos de tipo, pero se pasaron {}",
+                        func_name,
+                        generic_params.len(),
+                        explicit_type_args.len()
+                    ),
+                    span: span.clone(),
+                });
+            }
+            for (gp, ta) in generic_params.iter().zip(explicit_type_args) {
+                substitutions.insert(gp.clone(), ta.clone());
+            }
+        }
         let mut actual_types = Vec::with_capacity(arguments.len());
         for (index, (argument, expected)) in arguments.iter().zip(expected_types).enumerate() {
             let actual = if index == 0 {
@@ -309,8 +333,25 @@ impl TypeChecker {
                         || matches!(places[left].1, 2 | 3)
                         || matches!(places[right].1, 2 | 3))
                 {
+                    let root_id = match (&places[left].0, &places[right].0) {
+                        (ArgumentProvenance::Place(p), _) | (_, ArgumentProvenance::Place(p)) => {
+                            Some(p.root)
+                        }
+                        _ => None,
+                    };
+                    let root_name = root_id
+                        .and_then(|id| {
+                            env.iter()
+                                .filter(|(_, b)| b.id == id)
+                                .map(|(n, _)| n.clone())
+                                .min()
+                        })
+                        .unwrap_or_else(|| "?".to_string());
                     return Err(TypeError {
-                        message: "Conflicto de ownership: un préstamo mutable o un movimiento requiere acceso exclusivo y no puede solaparse con otro préstamo o movimiento de la misma raíz.".into(),
+                        message: format!(
+                            "Conflicto de ownership en '{}': un préstamo mutable o un movimiento requiere acceso exclusivo y no puede solaparse con otro préstamo o movimiento de la misma raíz.",
+                            root_name
+                        ),
                         span: span.clone(),
                     });
                 }
@@ -704,6 +745,8 @@ impl TypeChecker {
                     let provided_refs = provided.iter().collect::<Vec<_>>();
                     let substitutions = self.check_call_arguments(
                         CallContext {
+                            func_name: member,
+                            explicit_type_args: &[],
                             arguments: &provided_refs,
                             expected_types: &signature.params,
                             generic_params: &signature.generics,
@@ -982,7 +1025,11 @@ impl TypeChecker {
             }
 
             Expr::Pipeline { left, right } => {
-                if let Expr::Call { callee, args } = &**right
+                if let Expr::Call {
+                    callee,
+                    type_args,
+                    args,
+                } = &**right
                     && let Expr::Variable(func_name) = &**callee
                 {
                     let mut full_args = Vec::with_capacity(args.len() + 1);
@@ -1002,6 +1049,7 @@ impl TypeChecker {
 
                     if let Some(res) = self.try_check_polymorphic_builtin(
                         func_name,
+                        type_args,
                         &full_args,
                         env,
                         fn_return_type,
@@ -1030,6 +1078,8 @@ impl TypeChecker {
                         call_arguments.extend(args.iter());
                         let substitutions = self.check_call_arguments(
                             CallContext {
+                                func_name,
+                                explicit_type_args: type_args,
                                 arguments: &call_arguments,
                                 expected_types: &signature.params,
                                 generic_params: &signature.generics,
@@ -1068,6 +1118,8 @@ impl TypeChecker {
                             call_arguments.extend(args.iter());
                             self.check_call_arguments(
                                 CallContext {
+                                    func_name,
+                                    explicit_type_args: &[],
                                     arguments: &call_arguments,
                                     expected_types: &params,
                                     generic_params: &[],
@@ -1129,7 +1181,11 @@ impl TypeChecker {
                 })
             }
 
-            Expr::Call { callee, args } => {
+            Expr::Call {
+                callee,
+                type_args,
+                args,
+            } => {
                 // 1. Llamadas con receptor `base.metodo(...)` (incluyendo `lista.push(...)`)
                 if let Expr::FieldAccess { base, field } = &**callee {
                     if field == "push" {
@@ -1189,6 +1245,8 @@ impl TypeChecker {
                     call_arguments.extend(args.iter());
                     let substitutions = self.check_call_arguments(
                         CallContext {
+                            func_name: field,
+                            explicit_type_args: &[],
                             arguments: &call_arguments,
                             expected_types: &signature.params,
                             generic_params: &signature.generics,
@@ -1220,6 +1278,7 @@ impl TypeChecker {
 
                     if let Some(res) = self.try_check_polymorphic_builtin(
                         func_name,
+                        type_args,
                         args,
                         env,
                         fn_return_type,
@@ -1244,6 +1303,8 @@ impl TypeChecker {
                         let args_refs = args.iter().collect::<Vec<_>>();
                         let substitutions = self.check_call_arguments(
                             CallContext {
+                                func_name,
+                                explicit_type_args: type_args,
                                 arguments: &args_refs,
                                 expected_types: &signature.params,
                                 generic_params: &signature.generics,
@@ -1286,6 +1347,8 @@ impl TypeChecker {
                             let args_refs = args.iter().collect::<Vec<_>>();
                             self.check_call_arguments(
                                 CallContext {
+                                    func_name,
+                                    explicit_type_args: &[],
                                     arguments: &args_refs,
                                     expected_types: &params,
                                     generic_params: &[],

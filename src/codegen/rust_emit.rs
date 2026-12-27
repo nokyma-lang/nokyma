@@ -136,6 +136,89 @@ pub fn nk_str_slice(s: String, start: i64, end: i64) -> String {
     chars[s_idx..e_idx].iter().collect()
 }
 
+pub fn nk_str_ends_with(s: String, suffix: String) -> bool {
+    s.ends_with(&suffix)
+}
+
+pub fn nk_str_index_of(s: String, needle: String) -> i64 {
+    if needle.is_empty() {
+        return 0;
+    }
+    match s.find(&needle) {
+        Some(byte_idx) => s[..byte_idx].chars().count() as i64,
+        None => -1,
+    }
+}
+
+pub fn nk_str_to_upper(s: String) -> String {
+    s.to_uppercase()
+}
+
+pub fn nk_str_to_lower(s: String) -> String {
+    s.to_lowercase()
+}
+
+pub fn nk_str_replace(s: String, from: String, to: String) -> String {
+    if from.is_empty() {
+        return s;
+    }
+    s.replace(&from, &to)
+}
+
+pub fn nk_str_join(parts: Vec<String>, sep: String) -> String {
+    parts.join(&sep)
+}
+
+pub fn nk_str_repeat(s: String, n: i64) -> String {
+    if n <= 0 {
+        return String::new();
+    }
+    s.repeat(n as usize)
+}
+
+pub trait NkNum: Copy + PartialOrd {
+    fn nk_abs(self) -> Self;
+}
+impl NkNum for i64 {
+    fn nk_abs(self) -> Self {
+        self.saturating_abs()
+    }
+}
+impl NkNum for f64 {
+    fn nk_abs(self) -> Self {
+        self.abs()
+    }
+}
+
+pub fn nk_abs<T: NkNum>(v: T) -> T {
+    v.nk_abs()
+}
+
+pub fn nk_min<T: NkNum>(a: T, b: T) -> T {
+    if a <= b { a } else { b }
+}
+
+pub fn nk_max<T: NkNum>(a: T, b: T) -> T {
+    if a >= b { a } else { b }
+}
+
+pub fn nk_clamp<T: NkNum>(v: T, lo: T, hi: T) -> T {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+pub fn nk_int_pow(base: i64, exp: i64) -> i64 {
+    if exp < 0 { 0 } else { base.saturating_pow(exp as u32) }
+}
+
+pub fn nk_list_reverse<T>(mut xs: Vec<T>) -> Vec<T> {
+    xs.reverse();
+    xs
+}
+
+pub fn nk_list_range(start: i64, end: i64) -> Vec<i64> {
+    if start >= end { Vec::new() } else { (start..end).collect() }
+}
+
 pub fn nk_str_is_email(s: String) -> bool {
     let t = s.trim();
     if let Some((local, dom)) = t.split_once('@') {
@@ -332,8 +415,12 @@ pub fn nk_recv<T>(ch: NkChannel<T>) -> T {
         .recv()
         .expect("channel closed")
 }
-pub fn nk_err_context<T>(r: T, _ctx: String) -> T {
-    r
+pub trait NkErrContext {
+    fn nk_with_context(self, ctx: String) -> Self;
+}
+
+pub fn nk_err_context<T: NkErrContext>(r: T, ctx: String) -> T {
+    r.nk_with_context(ctx)
 }
 
 /// Non-`Clone` linear resource representation for `unique Tensor` in generated Rust.
@@ -724,6 +811,18 @@ impl<'a> RustEmitter<'a> {
             }
             self.indent -= 1;
             self.line("}");
+            if name == "Result" {
+                self.line("impl<T> NkErrContext for Result<T, String> {");
+                self.line("    fn nk_with_context(self, ctx: String) -> Self {");
+                self.line("        match self { Result::Err(e) => Result::Err(format!(\"{ctx}: {e}\")), ok => ok }");
+                self.line("    }");
+                self.line("}");
+                self.line("impl<T> NkErrContext for Result<T, DriverError> {");
+                self.line("    fn nk_with_context(self, ctx: String) -> Self {");
+                self.line("        match self { Result::Err(DriverError::Failure(k, d)) => Result::Err(DriverError::Failure(k, format!(\"{ctx}: {d}\"))), ok => ok }");
+                self.line("    }");
+                self.line("}");
+            }
             self.line("");
         }
     }
@@ -758,6 +857,21 @@ impl<'a> RustEmitter<'a> {
                 }
                 self.indent -= 1;
                 self.line("}");
+                let has_string_err = variants.iter().any(|v| {
+                    v.name == "Err"
+                        && v.parameters.len() == 1
+                        && matches!(&v.parameters[0], TypeExpr::Simple { name, .. } if name == "String")
+                });
+                if has_string_err && td.generics.is_empty() {
+                    self.line(&format!("impl NkErrContext for {} {{", td.name));
+                    self.line("    fn nk_with_context(self, ctx: String) -> Self {");
+                    self.line(&format!(
+                        "        match self {{ {}::Err(e) => {}::Err(format!(\"{{ctx}}: {{e}}\")), other => other }}",
+                        td.name, td.name
+                    ));
+                    self.line("    }");
+                    self.line("}");
+                }
                 self.line("");
             }
             other => {
@@ -1427,10 +1541,24 @@ impl<'a> RustEmitter<'a> {
                 "str_trim" => "nk_str_trim",
                 "str_split" => "nk_str_split",
                 "str_starts_with" => "nk_str_starts_with",
+                "str_ends_with" => "nk_str_ends_with",
                 "str_contains" => "nk_str_contains",
+                "str_index_of" => "nk_str_index_of",
                 "str_slice" => "nk_str_slice",
+                "str_to_upper" => "nk_str_to_upper",
+                "str_to_lower" => "nk_str_to_lower",
+                "str_replace" => "nk_str_replace",
+                "str_join" => "nk_str_join",
+                "str_repeat" => "nk_str_repeat",
                 "str_is_email" => "nk_str_is_email",
                 "str_is_uuid" => "nk_str_is_uuid",
+                "abs" => "nk_abs",
+                "min" => "nk_min",
+                "max" => "nk_max",
+                "clamp" => "nk_clamp",
+                "int_pow" => "nk_int_pow",
+                "list_reverse" => "nk_list_reverse",
+                "list_range" => "nk_list_range",
                 "map_new" => "nk_map_new",
                 "map_set" => "nk_map_set",
                 "map_get" => "nk_map_get",
@@ -1571,10 +1699,24 @@ pub(crate) const RUST_EMIT_STDLIB_NAMES: &[&str] = &[
     "str_trim",
     "str_split",
     "str_starts_with",
+    "str_ends_with",
     "str_contains",
+    "str_index_of",
     "str_slice",
+    "str_to_upper",
+    "str_to_lower",
+    "str_replace",
+    "str_join",
+    "str_repeat",
     "str_is_email",
     "str_is_uuid",
+    "abs",
+    "min",
+    "max",
+    "clamp",
+    "int_pow",
+    "list_reverse",
+    "list_range",
     "map_new",
     "map_set",
     "map_get",

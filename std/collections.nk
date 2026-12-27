@@ -122,6 +122,38 @@ fn list_find[T](xs: List[T], pred: Fn(T) -> Bool) -> Option[T] {
     return Option::None
 }
 
+/// Reduces `xs` from left to right starting from `init` using accumulator closure `f`.
+fn list_fold[A, B](xs: List[A], init: B, f: Fn(B, A) -> B) -> B {
+    let mut acc = init
+    let mut i = 0
+    while i < xs.length {
+        acc = f(acc, xs[i])
+        i = i + 1
+    }
+    return acc
+}
+
+/// Returns a new list containing at most the first `n` elements of `xs`.
+fn list_take[T](xs: List[T], n: Int) -> List[T] {
+    if n <= 0 {
+        let empty: List[T] = []
+        return empty
+    }
+    return list_slice(xs, 0, n)
+}
+
+/// Returns a new list with the first `n` elements of `xs` omitted.
+fn list_drop[T](xs: List[T], n: Int) -> List[T] {
+    if n <= 0 {
+        return list_slice(xs, 0, xs.length)
+    }
+    if n >= xs.length {
+        let empty: List[T] = []
+        return empty
+    }
+    return list_slice(xs, n, xs.length)
+}
+
 test "std/collections list_sum, list_contains_str and map_merge_str" {
     assert(list_sum([10, 20, 12]) == 42, "list_sum")
     assert(list_contains_str(["eur", "usd", "jpy"], "usd"), "contains usd")
@@ -166,4 +198,10 @@ test "std/collections generics Page[T], first_or, list_map and list_filter" {
         Option::None => true
     }
     assert(missing_ok, "list_find returns None when absent")
+    let folded = list_fold([1, 2, 3, 4], 10, (acc: Int, x: Int) => acc + x)
+    assert(folded == 20, "list_fold sums with init")
+    let taken = list_take([10, 20, 30, 40], 2)
+    assert(taken.length == 2 and taken[1] == 20, "list_take first 2")
+    let dropped = list_drop([10, 20, 30, 40], 2)
+    assert(dropped.length == 2 and dropped[0] == 30, "list_drop first 2")
 }

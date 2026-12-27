@@ -131,7 +131,7 @@ impl TypeChecker {
                 self.consume_spawn_captures(left, env, span)?;
                 self.consume_spawn_captures(right, env, span)?;
             }
-            Expr::Call { callee, args } => {
+            Expr::Call { callee, args, .. } => {
                 self.consume_spawn_captures(callee, env, span)?;
                 for arg in args {
                     self.consume_spawn_captures(arg, env, span)?;
@@ -191,7 +191,7 @@ impl TypeChecker {
                 self.consume_spawn_captures_excluding(left, env, bound, span)?;
                 self.consume_spawn_captures_excluding(right, env, bound, span)?;
             }
-            Expr::Call { callee, args } => {
+            Expr::Call { callee, args, .. } => {
                 self.consume_spawn_captures_excluding(callee, env, bound, span)?;
                 for arg in args {
                     self.consume_spawn_captures_excluding(arg, env, bound, span)?;
@@ -265,7 +265,7 @@ impl TypeChecker {
                         .get(name)
                         .is_some_and(|binding| Self::contains_borrow_type(&binding.ty))
             }
-            Expr::Call { callee, args } => {
+            Expr::Call { callee, args, .. } => {
                 self.expr_uses_borrowed_binding_inner(callee, env, bound)
                     || args
                         .iter()
@@ -452,7 +452,7 @@ impl TypeChecker {
                 self.forbid_unique_captures_in_lambda(left, outer_env, bound, span)?;
                 self.forbid_unique_captures_in_lambda(right, outer_env, bound, span)?;
             }
-            Expr::Call { callee, args } => {
+            Expr::Call { callee, args, .. } => {
                 self.forbid_unique_captures_in_lambda(callee, outer_env, bound, span)?;
                 for a in args {
                     self.forbid_unique_captures_in_lambda(a, outer_env, bound, span)?;
