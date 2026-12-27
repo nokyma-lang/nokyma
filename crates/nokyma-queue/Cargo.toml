@@ -8,3 +8,5 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+nokyma-json = { path = "../nokyma-json" }
+nokyma-postgres = { path = "../nokyma-postgres" }

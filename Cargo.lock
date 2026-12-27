@@ -283,6 +283,10 @@ dependencies = [
 [[package]]
 name = "nokyma-queue"
 version = "1.2.0"
+dependencies = [
+ "nokyma-json",
+ "nokyma-postgres",
+]
 
 [[package]]
 name = "nokyma-rt-cabi"

@@ -51,6 +51,18 @@ fn print_usage() {
         "  pkg <keygen|sign|verify> [opciones]                : Firma Ed25519 y auditoría Zero-Trust de paquetes .nk."
     );
     eprintln!(
+        "  contract <emit|verify|diff> [opciones]             : Contratos inter-agente firmados Ed25519 (AST hash + JSON Schema/OpenAPI) y diff en CI."
+    );
+    eprintln!(
+        "  agent-card <f.nk> [--name N] [--url U] [--out F]   : Genera A2A Agent Card (/.well-known/agent.json) desde módulo .nk."
+    );
+    eprintln!(
+        "  mcp-codegen <f.nk> [--out server.nk]               : Genera servidor MCP + A2A tipado en .nk sin esquemas manuales."
+    );
+    eprintln!(
+        "  mcp-serve <f.nk> [--name N] [--max-steps N]        : Expone funciones anotadas de <f.nk> como servidor MCP JSON-RPC 2.0 stdio."
+    );
+    eprintln!(
         "  migrate <up|status|verify> [--json] [--url URL] <dir> : Migraciones SQL deterministas con checksum SHA-256 y PgTx."
     );
     eprintln!(
@@ -755,6 +767,22 @@ fn main() {
     }
     if command == "pkg" {
         handle_pkg_subcommand(&args[2..]);
+        return;
+    }
+    if command == "contract" {
+        handle_contract_subcommand(&args[2..]);
+        return;
+    }
+    if command == "agent-card" {
+        handle_agent_card_subcommand(&args[2..]);
+        return;
+    }
+    if command == "mcp-codegen" {
+        handle_mcp_codegen_subcommand(&args[2..]);
+        return;
+    }
+    if command == "mcp-serve" {
+        handle_mcp_serve_subcommand(&args[2..]);
         return;
     }
     if command == "migrate" {
@@ -1641,5 +1669,375 @@ fn main() {
                 process::exit(1);
             }
         }
+    }
+}
+
+fn handle_contract_subcommand(args: &[String]) {
+    if args.is_empty() {
+        eprintln!(
+            "Uso: nokymac contract <emit|verify|diff> [opciones]\n  emit <f.nk> [--out nokyma.contract.json] [--sign-key <hex_or_file>]\n  verify <contract.json> [--pubkey <hex>]\n  diff <old.contract.json> <new.contract.json> [--json]"
+        );
+        process::exit(1);
+    }
+    match args[0].as_str() {
+        "emit" => {
+            let mut file: Option<String> = None;
+            let mut out_path: Option<String> = None;
+            let mut sign_key: Option<String> = None;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--out" | "-o" if i + 1 < args.len() => {
+                        out_path = Some(args[i + 1].clone());
+                        i += 2;
+                    }
+                    "--sign-key" if i + 1 < args.len() => {
+                        let raw = &args[i + 1];
+                        let key_str = if Path::new(raw).exists() {
+                            std::fs::read_to_string(raw)
+                                .unwrap_or_else(|e| {
+                                    eprintln!("Error leyendo clave '{}': {}", raw, e);
+                                    process::exit(1);
+                                })
+                                .trim()
+                                .to_string()
+                        } else {
+                            raw.clone()
+                        };
+                        sign_key = Some(key_str);
+                        i += 2;
+                    }
+                    "--json" => i += 1,
+                    other if !other.starts_with('-') => {
+                        file = Some(other.to_string());
+                        i += 1;
+                    }
+                    other => {
+                        eprintln!("Opción desconocida para contract emit: {}", other);
+                        process::exit(1);
+                    }
+                }
+            }
+            let Some(f) = file else {
+                eprintln!(
+                    "Uso: nokymac contract emit <f.nk> [--out nokyma.contract.json] [--sign-key <hex>]"
+                );
+                process::exit(1);
+            };
+            match nokymac::pkg::emit_contract_from_file(Path::new(&f), sign_key.as_deref()) {
+                Ok(doc) => {
+                    let json = doc.to_json_string();
+                    if let Some(out) = out_path {
+                        if let Err(e) = std::fs::write(&out, &json) {
+                            eprintln!("Error escribiendo '{}': {}", out, e);
+                            process::exit(1);
+                        }
+                    } else {
+                        println!("{}", json);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("❌ {}", e);
+                    process::exit(1);
+                }
+            }
+        }
+        "verify" => {
+            let mut file: Option<String> = None;
+            let mut pubkey: Option<String> = None;
+            let mut json_mode = false;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--pubkey" if i + 1 < args.len() => {
+                        pubkey = Some(args[i + 1].clone());
+                        i += 2;
+                    }
+                    "--json" => {
+                        json_mode = true;
+                        i += 1;
+                    }
+                    other if !other.starts_with('-') => {
+                        file = Some(other.to_string());
+                        i += 1;
+                    }
+                    other => {
+                        eprintln!("Opción desconocida para contract verify: {}", other);
+                        process::exit(1);
+                    }
+                }
+            }
+            let Some(f) = file else {
+                eprintln!("Uso: nokymac contract verify <contract.json> [--pubkey <hex>]");
+                process::exit(1);
+            };
+            let raw = std::fs::read_to_string(&f).unwrap_or_else(|e| {
+                eprintln!("Error leyendo '{}': {}", f, e);
+                process::exit(1);
+            });
+            let doc = nokymac::pkg::ContractDocument::from_json_str(&raw).unwrap_or_else(|e| {
+                eprintln!("❌ Contrato inválido: {}", e);
+                process::exit(1);
+            });
+            match nokymac::pkg::verify_contract_signature(&doc, pubkey.as_deref()) {
+                Ok(()) => {
+                    if json_mode {
+                        println!(
+                            r#"{{"ok":true,"module":"{}","ast_sha256":"{}"}}"#,
+                            doc.module, doc.ast_sha256
+                        );
+                    } else {
+                        println!(
+                            "✅ Contrato '{}' verificado (Ed25519 + SHA-256 ok, ast_sha256={})",
+                            doc.module, doc.ast_sha256
+                        );
+                    }
+                }
+                Err(e) => {
+                    if json_mode {
+                        println!(r#"{{"ok":false,"error":"{}"}}"#, e.replace('"', "\\\""));
+                    } else {
+                        eprintln!("❌ Verificación fallida: {}", e);
+                    }
+                    process::exit(1);
+                }
+            }
+        }
+        "diff" => {
+            let mut files: Vec<String> = Vec::new();
+            let mut json_mode = false;
+            for arg in &args[1..] {
+                if arg == "--json" {
+                    json_mode = true;
+                } else if !arg.starts_with('-') {
+                    files.push(arg.clone());
+                }
+            }
+            if files.len() != 2 {
+                eprintln!(
+                    "Uso: nokymac contract diff <old.contract.json> <new.contract.json> [--json]"
+                );
+                process::exit(1);
+            }
+            let old_raw = std::fs::read_to_string(&files[0]).unwrap_or_else(|e| {
+                eprintln!("Error leyendo '{}': {}", files[0], e);
+                process::exit(1);
+            });
+            let new_raw = std::fs::read_to_string(&files[1]).unwrap_or_else(|e| {
+                eprintln!("Error leyendo '{}': {}", files[1], e);
+                process::exit(1);
+            });
+            let old_doc =
+                nokymac::pkg::ContractDocument::from_json_str(&old_raw).unwrap_or_else(|e| {
+                    eprintln!("❌ Contrato base inválido: {}", e);
+                    process::exit(1);
+                });
+            let new_doc =
+                nokymac::pkg::ContractDocument::from_json_str(&new_raw).unwrap_or_else(|e| {
+                    eprintln!("❌ Contrato nuevo inválido: {}", e);
+                    process::exit(1);
+                });
+            let report = nokymac::pkg::diff_contracts(&old_doc, &new_doc);
+            if json_mode {
+                println!("{}", report.to_json_string());
+            } else if report.is_compatible() {
+                println!(
+                    "✅ Contrato compatible ({} cambios no rupturistas, ast_changed={})",
+                    report.non_breaking.len(),
+                    report.ast_changed
+                );
+            } else {
+                eprintln!(
+                    "❌ Se detectaron {} cambios BREAKING:",
+                    report.breaking.len()
+                );
+                for b in &report.breaking {
+                    eprintln!("  - [{}] {}: {}", b.kind, b.symbol, b.detail);
+                }
+            }
+            if !report.is_compatible() {
+                process::exit(1);
+            }
+        }
+        other => {
+            eprintln!("Acción desconocida '{}'. Usa emit, verify o diff.", other);
+            process::exit(1);
+        }
+    }
+}
+
+fn handle_agent_card_subcommand(args: &[String]) {
+    let mut file: Option<String> = None;
+    let mut name: Option<String> = None;
+    let mut version = "1.0.0".to_string();
+    let mut url = "http://localhost:8080".to_string();
+    let mut out_path: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--name" if i + 1 < args.len() => {
+                name = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--version" if i + 1 < args.len() => {
+                version = args[i + 1].clone();
+                i += 2;
+            }
+            "--url" if i + 1 < args.len() => {
+                url = args[i + 1].clone();
+                i += 2;
+            }
+            "--out" | "-o" if i + 1 < args.len() => {
+                out_path = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--json" => i += 1,
+            other if !other.starts_with('-') => {
+                file = Some(other.to_string());
+                i += 1;
+            }
+            other => {
+                eprintln!("Opción desconocida para agent-card: {}", other);
+                process::exit(1);
+            }
+        }
+    }
+    let Some(f) = file else {
+        eprintln!(
+            "Uso: nokymac agent-card <f.nk> [--name N] [--version V] [--url U] [--out agent.json]"
+        );
+        process::exit(1);
+    };
+    match mcp::generate_agent_card_from_file(Path::new(&f), name.as_deref(), &version, &url) {
+        Ok(json) => {
+            if let Some(out) = out_path {
+                if let Err(e) = std::fs::write(&out, &json) {
+                    eprintln!("Error escribiendo '{}': {}", out, e);
+                    process::exit(1);
+                }
+            } else {
+                println!("{}", json);
+            }
+        }
+        Err(e) => {
+            eprintln!("❌ Error generando Agent Card: {}", e);
+            process::exit(1);
+        }
+    }
+}
+
+fn handle_mcp_codegen_subcommand(args: &[String]) {
+    let mut file: Option<String> = None;
+    let mut name: Option<String> = None;
+    let mut version = "1.0.0".to_string();
+    let mut url = "http://localhost:8080".to_string();
+    let mut out_path: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--name" if i + 1 < args.len() => {
+                name = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--version" if i + 1 < args.len() => {
+                version = args[i + 1].clone();
+                i += 2;
+            }
+            "--url" if i + 1 < args.len() => {
+                url = args[i + 1].clone();
+                i += 2;
+            }
+            "--out" | "-o" if i + 1 < args.len() => {
+                out_path = Some(args[i + 1].clone());
+                i += 2;
+            }
+            other if !other.starts_with('-') => {
+                file = Some(other.to_string());
+                i += 1;
+            }
+            other => {
+                eprintln!("Opción desconocida para mcp-codegen: {}", other);
+                process::exit(1);
+            }
+        }
+    }
+    let Some(f) = file else {
+        eprintln!(
+            "Uso: nokymac mcp-codegen <f.nk> [--name N] [--version V] [--url U] [--out server.nk]"
+        );
+        process::exit(1);
+    };
+    let path = Path::new(&f);
+    let (prog, _src) = match nokymac::frontend::loader::load_program_raw_no_policy(path) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("❌ {}", e.message);
+            process::exit(1);
+        }
+    };
+    let srv_name = name.unwrap_or_else(|| {
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("nokyma-mcp")
+            .to_string()
+    });
+    let import_stem = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("module.nk");
+    let code = mcp::generate_mcp_wrapper_nk(import_stem, &prog, &srv_name, &version, &url);
+    if let Some(out) = out_path {
+        if let Err(e) = std::fs::write(&out, &code) {
+            eprintln!("Error escribiendo '{}': {}", out, e);
+            process::exit(1);
+        }
+    } else {
+        print!("{}", code);
+    }
+}
+
+fn handle_mcp_serve_subcommand(args: &[String]) {
+    let mut file: Option<String> = None;
+    let mut name: Option<String> = None;
+    let mut version = "1.0.0".to_string();
+    let mut limits = nokymac::runtime::vm::VmLimits::default();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--name" if i + 1 < args.len() => {
+                name = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--version" if i + 1 < args.len() => {
+                version = args[i + 1].clone();
+                i += 2;
+            }
+            "--max-steps" if i + 1 < args.len() => {
+                limits.max_steps = args[i + 1].parse().ok();
+                i += 2;
+            }
+            "--max-alloc" if i + 1 < args.len() => {
+                limits.max_collection_items = args[i + 1].parse().ok();
+                i += 2;
+            }
+            other if !other.starts_with('-') => {
+                file = Some(other.to_string());
+                i += 1;
+            }
+            other => {
+                eprintln!("Opción desconocida para mcp-serve: {}", other);
+                process::exit(1);
+            }
+        }
+    }
+    let Some(f) = file else {
+        eprintln!(
+            "Uso: nokymac mcp-serve <f.nk> [--name N] [--version V] [--max-steps N] [--max-alloc N]"
+        );
+        process::exit(1);
+    };
+    if let Err(e) = mcp::run_module_mcp_stdio(Path::new(&f), name.as_deref(), &version, limits) {
+        eprintln!("❌ Error en mcp-serve: {}", e);
+        process::exit(1);
     }
 }

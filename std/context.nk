@@ -33,3 +33,47 @@ test "std/context correlates trace_id, Accept-Language and principal without Thr
     assert(str_contains(line, "usr_42"), "principal sub present")
     assert(str_contains(line, "ord_1"), "extra field present")
 }
+
+/// Generates a W3C Trace Context `traceparent` header (`00-<32hex>-<16hex>-01`) using `RandCap`.
+fn w3c_traceparent_new(rand: borrow RandCap) -> String {
+    let raw_trace = str_replace(uuid_v4(rand), "-", "")
+    let raw_span = str_slice(str_replace(uuid_v4(rand), "-", ""), 0, 16)
+    return "00-" + raw_trace + "-" + raw_span + "-01"
+}
+
+/// Validates basic W3C `traceparent` structure (`00-<32chars>-<16chars>-<2chars>`, total 55 chars).
+fn w3c_traceparent_valid(tp: String) -> Bool {
+    if tp.length != 55 {
+        return false
+    }
+    let parts = str_split(tp, "-")
+    if parts.length != 4 {
+        return false
+    }
+    return parts[0] == "00" and parts[1].length == 32 and parts[2].length == 16 and parts[3].length == 2
+}
+
+/// Returns a W3C `traceparent` string derived from `ctx.trace_id` (passing through valid headers).
+fn req_ctx_traceparent(ctx: RequestContext) -> String {
+    if w3c_traceparent_valid(ctx.trace_id) {
+        return ctx.trace_id
+    }
+    let h = sha256(ctx.trace_id)
+    return "00-" + str_slice(h, 0, 32) + "-" + str_slice(h, 32, 48) + "-01"
+}
+
+/// Builds a `RequestContext` preserving an incoming W3C `traceparent` (for HTTP or QueueMsg workers).
+fn req_ctx_from_traceparent(tp: String, accept_lang: String, method: String, path: String) -> RequestContext {
+    return req_ctx_new(tp, accept_lang, method, path)
+}
+
+test "std/context W3C traceparent generation validation and QueueMsg propagation" {
+    let rng = rand_seeded(77)
+    let tp = w3c_traceparent_new(rng)
+    assert(w3c_traceparent_valid(tp), "generated W3C traceparent is valid")
+    let ctx = req_ctx_from_traceparent(tp, "en-US", "QUEUE", "/jobs/adopt")
+    assert(req_ctx_traceparent(ctx) == tp, "traceparent preserved round-trip")
+    let legacy = req_ctx_new("req-legacy-42", "es", "GET", "/pets")
+    let derived = req_ctx_traceparent(legacy)
+    assert(w3c_traceparent_valid(derived), "legacy trace_id deterministically lifted to W3C traceparent")
+}

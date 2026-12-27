@@ -830,8 +830,28 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             return_type: t_simple("QueueCap"),
         },
         StdlibSignature {
+            name: "queue_open_durable",
+            params: vec![t_borrow("FsCap"), t_simple("String"), t_simple("Int")],
+            return_type: t_simple("QueueCap"),
+        },
+        StdlibSignature {
+            name: "queue_open_pg",
+            params: vec![t_borrow("PgCap"), t_simple("String"), t_simple("Int")],
+            return_type: t_simple("QueueCap"),
+        },
+        StdlibSignature {
             name: "queue_push",
             params: vec![t_borrow("QueueCap"), t_simple("String")],
+            return_type: t_simple("Bool"),
+        },
+        StdlibSignature {
+            name: "queue_push_idempotent",
+            params: vec![
+                t_borrow("QueueCap"),
+                t_simple("String"),
+                t_simple("String"),
+                t_simple("String"),
+            ],
             return_type: t_simple("Bool"),
         },
         StdlibSignature {
@@ -841,6 +861,16 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
         },
         StdlibSignature {
             name: "queue_msg_body",
+            params: vec![t_borrow("QueueMsg")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "queue_msg_traceparent",
+            params: vec![t_borrow("QueueMsg")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "queue_msg_idempotency_key",
             params: vec![t_borrow("QueueMsg")],
             return_type: t_simple("String"),
         },
