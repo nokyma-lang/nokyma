@@ -15,6 +15,7 @@
 //! ```
 
 pub mod codegen;
+pub mod impact;
 pub mod introspect;
 pub mod server;
 
@@ -22,6 +23,9 @@ pub use codegen::{
     ExportedToolSpec, discover_exported_tools, dispatch_module_mcp_jsonrpc,
     generate_agent_card_from_file, generate_agent_card_from_program, generate_mcp_wrapper_nk,
     run_module_mcp_stdio,
+};
+pub use impact::{
+    AtomicEditReport, AtomicEditSpec, ImpactReport, analyze_symbol_impact, apply_atomic_edit,
 };
 pub use introspect::{ModuleManifest, inspect_program};
 pub use server::{handle_mcp_request_line, run_stdio_server};

@@ -242,6 +242,8 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
         "nokyma_stdlib" => handle_nokyma_stdlib(&args),
         "nokyma_apply_fix" => handle_nokyma_apply_fix(&args, lang),
         "nokyma_repro" => handle_nokyma_repro(&args, lang),
+        "nokyma_impact" => handle_nokyma_impact(&args),
+        "nokyma_apply_edit" => handle_nokyma_apply_edit(&args),
         unknown => {
             return jsonrpc_error(
                 id_json,
@@ -919,6 +921,12 @@ fn tools_list_json() -> &'static str {
         "{\"description\":\"Generates a deterministic minimal reproduction bundle (repro.nk, diagnostic.json, metadata.json, repro.sh) for a check or test failure.\",",
         "\"inputSchema\":{\"properties\":{\"filter\":{\"type\":\"string\"},\"lang\":{\"type\":\"string\"},\"mode\":{\"enum\":[\"check\",\"test\"],\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"required\":[\"out_dir\"],\"type\":\"object\"},",
         "\"name\":\"nokyma_repro\"},",
+        "{\"description\":\"Computes deterministic symbol impact analysis (direct/transitive callers, dependent types, affected tests, capabilities, and blast radius) across multi-file imports.\",",
+        "\"inputSchema\":{\"properties\":{\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"},\"symbol\":{\"type\":\"string\"}},\"required\":[\"symbol\"],\"type\":\"object\"},",
+        "\"name\":\"nokyma_impact\"},",
+        "{\"description\":\"Atomically applies a surgical edit (old_text/new_text or start_line/end_line), runs check + contract diff + tests in 1 turn, and rolls back automatically on failure or breaking contract changes.\",",
+        "\"inputSchema\":{\"properties\":{\"allow_breaking\":{\"type\":\"boolean\"},\"end_line\":{\"type\":\"integer\"},\"new_text\":{\"type\":\"string\"},\"old_text\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"rollback_on_error\":{\"type\":\"boolean\"},\"start_line\":{\"type\":\"integer\"}},\"required\":[\"path\",\"new_text\"],\"type\":\"object\"},",
+        "\"name\":\"nokyma_apply_edit\"},",
         "{\"description\":\"Disassembles a Nokyma program showing stack opcodes and deterministic Perceus instructions (PERCEUS_DUP, PERCEUS_DROP, MOVE_VAR).\",",
         "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_disasm\"},",
@@ -927,4 +935,82 @@ fn tools_list_json() -> &'static str {
         "\"name\":\"nokyma_explain\"}",
         "]}"
     )
+}
+
+fn get_str<'a>(args: &'a BTreeMap<String, JsonVal>, key: &str) -> Option<&'a str> {
+    match args.get(key) {
+        Some(JsonVal::Str(s)) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+fn handle_nokyma_impact(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
+    let Some(symbol) = get_str(args, "symbol") else {
+        return (
+            true,
+            r#"{"ok":false,"error":"nokyma_impact requires 'symbol'"}"#.to_string(),
+        );
+    };
+    let loaded = if let Some(path) = get_str(args, "path") {
+        let p = Path::new(path);
+        crate::frontend::loader::load_program_raw_no_policy(p)
+            .map(|(prog, _)| {
+                let name = p
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("module.nk")
+                    .to_string();
+                (prog, name)
+            })
+            .map_err(|e| e.message)
+    } else if let Some(src) = get_str(args, "source") {
+        crate::frontend::loader::load_program_from_source("<inline>", src)
+            .map(|prog| (prog, "<inline>".to_string()))
+            .map_err(|e| e.message)
+    } else {
+        Err("nokyma_impact requires 'path' or 'source'".to_string())
+    };
+    match loaded {
+        Ok((prog, mod_name)) => {
+            let report = crate::mcp::impact::analyze_symbol_impact(&prog, &mod_name, symbol);
+            (false, report.to_json())
+        }
+        Err(e) => (
+            true,
+            format!("{{\"ok\":false,\"error\":{}}}", escape_json_str(&e)),
+        ),
+    }
+}
+
+fn handle_nokyma_apply_edit(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
+    let Some(path) = get_str(args, "path") else {
+        return (
+            true,
+            r#"{"ok":false,"error":"nokyma_apply_edit requires 'path'"}"#.to_string(),
+        );
+    };
+    let Some(new_text) = get_str(args, "new_text") else {
+        return (
+            true,
+            r#"{"ok":false,"error":"nokyma_apply_edit requires 'new_text'"}"#.to_string(),
+        );
+    };
+    let get_usize = |k: &str| match args.get(k) {
+        Some(JsonVal::Num(n)) if *n >= 0.0 => Some(*n as usize),
+        _ => None,
+    };
+    let get_bool_val = |k: &str| match args.get(k) {
+        Some(JsonVal::Bool(b)) => Some(*b),
+        _ => None,
+    };
+    let spec = crate::mcp::impact::AtomicEditSpec {
+        old_text: get_str(args, "old_text").map(|s| s.to_string()),
+        new_text: new_text.to_string(),
+        start_line: get_usize("start_line"),
+        end_line: get_usize("end_line"),
+        allow_breaking: get_bool_val("allow_breaking").unwrap_or(false),
+        rollback_on_error: get_bool_val("rollback_on_error").unwrap_or(true),
+    };
+    let report = crate::mcp::impact::apply_atomic_edit(Path::new(path), &spec);
+    (!report.ok, report.to_json())
 }

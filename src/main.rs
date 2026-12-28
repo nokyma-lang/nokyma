@@ -1091,6 +1091,142 @@ fn main() {
         }
     }
 
+    if command == "impact" {
+        let mut file_arg: Option<String> = None;
+        let mut symbol_arg: Option<String> = None;
+        let mut json_out = false;
+        let mut idx = 2;
+        while idx < args.len() {
+            match args[idx].as_str() {
+                "--symbol" if idx + 1 < args.len() => {
+                    symbol_arg = Some(args[idx + 1].clone());
+                    idx += 2;
+                }
+                "--json" => {
+                    json_out = true;
+                    idx += 1;
+                }
+                other if !other.starts_with('-') && file_arg.is_none() => {
+                    file_arg = Some(other.to_string());
+                    idx += 1;
+                }
+                other => {
+                    eprintln!("❌ Unknown option for 'impact': {}", other);
+                    process::exit(1);
+                }
+            }
+        }
+        let (Some(f), Some(sym)) = (file_arg, symbol_arg) else {
+            eprintln!("Usage: nokymac impact <file.nk> --symbol <name> [--json]");
+            process::exit(1);
+        };
+        let p = Path::new(&f);
+        let (prog, _) = loader::load_program_raw_no_policy(p).unwrap_or_else(|e| {
+            eprintln!("❌ {}", e.message);
+            process::exit(1);
+        });
+        let mod_name = p
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("module.nk");
+        let report = nokymac::mcp::analyze_symbol_impact(&prog, mod_name, &sym);
+        if json_out {
+            println!("{}", report.to_json());
+        } else {
+            println!(
+                "Impact for '{}' ({}): blast_radius={}, direct_callers={:?}, transitive_callers={:?}, dependent_types={:?}, affected_tests={:?}, capabilities={:?}",
+                report.symbol,
+                report.kind,
+                report.blast_radius,
+                report.direct_callers,
+                report.transitive_callers,
+                report.dependent_types,
+                report.affected_tests,
+                report.capabilities
+            );
+        }
+        return;
+    }
+
+    if command == "patch" {
+        let mut file_arg: Option<String> = None;
+        let mut old_text: Option<String> = None;
+        let mut new_text: Option<String> = None;
+        let mut start_line: Option<usize> = None;
+        let mut end_line: Option<usize> = None;
+        let mut allow_breaking = false;
+        let mut rollback_on_error = true;
+        let mut json_out = false;
+        let mut idx = 2;
+        while idx < args.len() {
+            match args[idx].as_str() {
+                "--old" if idx + 1 < args.len() => {
+                    old_text = Some(args[idx + 1].clone());
+                    idx += 2;
+                }
+                "--new" | "--replacement" if idx + 1 < args.len() => {
+                    new_text = Some(args[idx + 1].clone());
+                    idx += 2;
+                }
+                "--start-line" if idx + 1 < args.len() => {
+                    start_line = args[idx + 1].parse::<usize>().ok();
+                    idx += 2;
+                }
+                "--end-line" if idx + 1 < args.len() => {
+                    end_line = args[idx + 1].parse::<usize>().ok();
+                    idx += 2;
+                }
+                "--allow-breaking" => {
+                    allow_breaking = true;
+                    idx += 1;
+                }
+                "--no-rollback" => {
+                    rollback_on_error = false;
+                    idx += 1;
+                }
+                "--json" => {
+                    json_out = true;
+                    idx += 1;
+                }
+                other if !other.starts_with('-') && file_arg.is_none() => {
+                    file_arg = Some(other.to_string());
+                    idx += 1;
+                }
+                other => {
+                    eprintln!("❌ Unknown option for 'patch': {}", other);
+                    process::exit(1);
+                }
+            }
+        }
+        let (Some(f), Some(rep)) = (file_arg, new_text) else {
+            eprintln!("Usage: nokymac patch <file.nk> (--old <text> | --start-line <n> --end-line <m>) --new <text> [--allow-breaking] [--no-rollback] [--json]");
+            process::exit(1);
+        };
+        let spec = nokymac::mcp::AtomicEditSpec {
+            old_text,
+            new_text: rep,
+            start_line,
+            end_line,
+            allow_breaking,
+            rollback_on_error,
+        };
+        let report = nokymac::mcp::apply_atomic_edit(Path::new(&f), &spec);
+        if json_out {
+            println!("{}", report.to_json());
+        } else if report.ok {
+            println!("✅ {}", report.message);
+        } else {
+            eprintln!(
+                "❌ Patch failed at '{}' (rolled_back={}): {}",
+                report.phase, report.rolled_back, report.message
+            );
+        }
+        if !report.ok {
+            process::exit(1);
+        }
+        return;
+    }
+
     if args.len() < 3 {
         print_usage();
         process::exit(1);
