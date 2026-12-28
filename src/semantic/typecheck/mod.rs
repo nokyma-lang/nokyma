@@ -259,6 +259,7 @@ impl TypeChecker {
                             | "ClockCap"
                             | "RandCap"
                             | "StdioCap"
+                            | "SignCap"
                             | "Matrix"
                             | "KvStore"
                             | "KvTx"

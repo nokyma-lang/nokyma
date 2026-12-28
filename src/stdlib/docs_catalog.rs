@@ -1235,6 +1235,24 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         summary: "Verifica criptográficamente una firma Ed25519 (RFC 8032) usando únicamente la clave pública del emisor.",
         example: "fn demo_ed_ver(pub_hex: String, msg: String, sig_hex: String) -> Bool {\n    return ed25519_verify(pub_hex, msg, sig_hex)\n}",
     },
+    PrimitiveDocMeta {
+        name: "sign_cap_from_seed",
+        param_names: &["seed_hex"],
+        summary: "Mints an opaque `SignCap` Ed25519 signing capability from a 32-byte hex seed without exposing private key bytes to user code.",
+        example: "fn demo_sign_cap(seed_hex: String) -> String {\n    let cap = sign_cap_from_seed(seed_hex)\n    return sign_cap_public_key(cap)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "sign_cap_public_key",
+        param_names: &["signer"],
+        summary: "Returns the 64-char hex Ed25519 public key associated with a borrowed opaque `SignCap`.",
+        example: "fn demo_sign_pub(borrow signer: SignCap) -> String {\n    return sign_cap_public_key(signer)\n}",
+    },
+    PrimitiveDocMeta {
+        name: "sign_cap_sign",
+        param_names: &["signer", "message"],
+        summary: "Signs `message` with Ed25519 (RFC 8032) using a borrowed opaque `SignCap` without passing raw private key strings.",
+        example: "fn demo_sign_msg(borrow signer: SignCap, msg: String) -> String {\n    return sign_cap_sign(signer, msg)\n}",
+    },
     // --- Internacionalización, Reloj Determinista (ClockCap) y Dinero Exacto ISO 4217 (27) ---
     PrimitiveDocMeta {
         name: "clock_system",

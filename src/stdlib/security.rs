@@ -93,6 +93,23 @@ pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value
             }
             _ => Err("ed25519_sign espera (String, String)".into()),
         }),
+        "sign_cap_from_seed" => Some(match args.first() {
+            Some(Value::String(seed_hex)) => parse_32_hex(seed_hex, "sign_cap_from_seed")
+                .map(|seed| Value::handle(crate::stdlib::caps::NativeHandle::SignCap(std::sync::Arc::new(seed)))),
+            _ => Err("sign_cap_from_seed expects (String)".into()),
+        }),
+        "sign_cap_public_key" => Some(match args.first().and_then(Value::as_handle) {
+            Some(crate::stdlib::caps::NativeHandle::SignCap(seed)) => {
+                Ok(Value::from_string(bytes_to_hex(&ed25519_public_from_seed(seed))))
+            }
+            _ => Err("sign_cap_public_key expects (SignCap)".into()),
+        }),
+        "sign_cap_sign" => Some(match (args.first().and_then(Value::as_handle), args.get(1)) {
+            (Some(crate::stdlib::caps::NativeHandle::SignCap(seed)), Some(Value::String(msg))) => {
+                Ok(Value::from_string(bytes_to_hex(&ed25519_sign_bytes(seed, msg.as_bytes()))))
+            }
+            _ => Err("sign_cap_sign expects (SignCap, String)".into()),
+        }),
         "ed25519_verify" => Some(match (args.first(), args.get(1), args.get(2)) {
             (
                 Some(Value::String(pub_hex)),

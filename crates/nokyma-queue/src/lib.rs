@@ -15,9 +15,37 @@
 use nokyma_json::{JsonVal, parse_json_str};
 use nokyma_postgres::PgCapData;
 use std::collections::{BTreeMap, HashSet, VecDeque};
-use std::fs;
-use std::path::PathBuf;
+use std::fs::{self, File, OpenOptions};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn lock_path_for(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".lock");
+    PathBuf::from(os)
+}
+
+fn acquire_durable_lock(path: &Path) -> Result<File, String> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Error creando directorio '{}': {}", parent.display(), e))?;
+    }
+    let lpath = lock_path_for(path);
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&lpath)
+        .map_err(|e| format!("Error abriendo lockfile '{}': {}", lpath.display(), e))?;
+    file.lock()
+        .map_err(|e| format!("Error bloqueando lockfile '{}': {}", lpath.display(), e))?;
+    Ok(file)
+}
 
 #[derive(Clone, Debug)]
 pub struct QueuedItem {
@@ -46,6 +74,51 @@ pub struct QueueState {
 }
 
 impl QueueState {
+    fn reload_from_disk_locked(&mut self) {
+        let Some(ref path) = self.durable_path else {
+            return;
+        };
+        let Ok(raw) = fs::read_to_string(path) else {
+            return;
+        };
+        let Ok(JsonVal::Obj(map)) = parse_json_str(&raw) else {
+            return;
+        };
+        if let Some(JsonVal::Num(n)) = map.get("acked") {
+            self.acked = *n as usize;
+        }
+        if let Some(JsonVal::Num(n)) = map.get("requeued") {
+            self.requeued = *n as usize;
+        }
+        if let Some(JsonVal::Num(n)) = map.get("next_id") {
+            self.next_id = (*n as u64).max(1);
+        }
+        self.ready.clear();
+        if let Some(JsonVal::Arr(arr)) = map.get("ready") {
+            for v in arr {
+                if let Some(it) = item_from_json(v) {
+                    self.ready.push_back(it);
+                }
+            }
+        }
+        self.dlq.clear();
+        if let Some(JsonVal::Arr(arr)) = map.get("dlq") {
+            for v in arr {
+                if let Some(it) = item_from_json(v) {
+                    self.dlq.push(it);
+                }
+            }
+        }
+        self.seen_idempotency.clear();
+        if let Some(JsonVal::Arr(arr)) = map.get("seen_idempotency") {
+            for v in arr {
+                if let JsonVal::Str(s) = v {
+                    self.seen_idempotency.insert(s.clone());
+                }
+            }
+        }
+    }
+
     fn persist_if_durable(&self) {
         let Some(ref path) = self.durable_path else {
             return;
@@ -73,10 +146,15 @@ impl QueueState {
             JsonVal::Arr(seen_sorted.into_iter().map(JsonVal::Str).collect()),
         );
         let serialized = JsonVal::Obj(root).to_canonical_string();
-        let tmp = path.with_extension("json.tmp");
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
             let _ = fs::create_dir_all(parent);
         }
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let mut tmp_os = path.as_os_str().to_os_string();
+        tmp_os.push(format!(".{}.{}.tmp", std::process::id(), seq));
+        let tmp = PathBuf::from(tmp_os);
         if fs::write(&tmp, serialized).is_ok() {
             let _ = fs::rename(&tmp, path);
         }
@@ -164,8 +242,9 @@ impl QueueCapHandle {
         })))
     }
 
-    /// Abre o restaura una cola durable respaldada por disco (snapshot atómico + DLQ persistente).
+    /// Abre o restaura una cola durable respaldada por disco (snapshot atómico + lock POSIX + DLQ persistente).
     pub fn open_durable(path: PathBuf, max_attempts: u32) -> Result<Self, String> {
+        let _lock = acquire_durable_lock(&path)?;
         let mut state = QueueState {
             ready: VecDeque::new(),
             dlq: Vec::new(),
@@ -178,40 +257,7 @@ impl QueueCapHandle {
             pg_backend: None,
         };
         if path.exists() {
-            let raw = fs::read_to_string(&path)
-                .map_err(|e| format!("Error leyendo cola durable '{}': {}", path.display(), e))?;
-            if let Ok(JsonVal::Obj(map)) = parse_json_str(&raw) {
-                if let Some(JsonVal::Num(n)) = map.get("acked") {
-                    state.acked = *n as usize;
-                }
-                if let Some(JsonVal::Num(n)) = map.get("requeued") {
-                    state.requeued = *n as usize;
-                }
-                if let Some(JsonVal::Num(n)) = map.get("next_id") {
-                    state.next_id = (*n as u64).max(1);
-                }
-                if let Some(JsonVal::Arr(arr)) = map.get("ready") {
-                    for v in arr {
-                        if let Some(it) = item_from_json(v) {
-                            state.ready.push_back(it);
-                        }
-                    }
-                }
-                if let Some(JsonVal::Arr(arr)) = map.get("dlq") {
-                    for v in arr {
-                        if let Some(it) = item_from_json(v) {
-                            state.dlq.push(it);
-                        }
-                    }
-                }
-                if let Some(JsonVal::Arr(arr)) = map.get("seen_idempotency") {
-                    for v in arr {
-                        if let JsonVal::Str(s) = v {
-                            state.seen_idempotency.insert(s.clone());
-                        }
-                    }
-                }
-            }
+            state.reload_from_disk_locked();
         } else {
             state.persist_if_durable();
         }
@@ -315,6 +361,15 @@ impl QueueCapHandle {
             return Ok(false);
         }
 
+        let _durable_lock = match guard.durable_path.clone() {
+            Some(ref p) => {
+                let lock = acquire_durable_lock(p)?;
+                guard.reload_from_disk_locked();
+                Some(lock)
+            }
+            None => None,
+        };
+
         if let Some(ref idem) = norm_idem {
             if guard.seen_idempotency.contains(idem) {
                 return Ok(false);
@@ -380,6 +435,15 @@ impl QueueCapHandle {
             }))));
         }
 
+        let _durable_lock = match guard.durable_path.clone() {
+            Some(ref p) => {
+                let lock = acquire_durable_lock(p).ok()?;
+                guard.reload_from_disk_locked();
+                Some(lock)
+            }
+            None => None,
+        };
+
         guard.ready.pop_front().map(|mut item| {
             item.attempts += 1;
             guard.persist_if_durable();
@@ -394,7 +458,7 @@ impl QueueCapHandle {
     }
 
     pub fn ready_len(&self) -> usize {
-        let guard = self.0.lock().unwrap();
+        let mut guard = self.0.lock().unwrap();
         if let Some(ref pg_b) = guard.pg_backend
             && let Ok(rows) = pg_b.pg.query_rows_pooled_typed(
                 "SELECT COUNT(*) AS cnt FROM nokyma_queue_messages WHERE topic = $1 AND status = 'ready'",
@@ -408,11 +472,16 @@ impl QueueCapHandle {
                 _ => 0,
             };
         }
+        if let Some(p) = guard.durable_path.clone()
+            && let Ok(_lock) = acquire_durable_lock(&p)
+        {
+            guard.reload_from_disk_locked();
+        }
         guard.ready.len()
     }
 
     pub fn dlq_len(&self) -> usize {
-        let guard = self.0.lock().unwrap();
+        let mut guard = self.0.lock().unwrap();
         if let Some(ref pg_b) = guard.pg_backend
             && let Ok(rows) = pg_b.pg.query_rows_pooled_typed(
                 "SELECT COUNT(*) AS cnt FROM nokyma_queue_dlq WHERE topic = $1",
@@ -425,6 +494,11 @@ impl QueueCapHandle {
                 Some(JsonVal::Str(s)) => s.parse::<usize>().unwrap_or(0),
                 _ => 0,
             };
+        }
+        if let Some(p) = guard.durable_path.clone()
+            && let Ok(_lock) = acquire_durable_lock(&p)
+        {
+            guard.reload_from_disk_locked();
         }
         guard.dlq.len()
     }
@@ -473,6 +547,11 @@ impl QueueMsgInner {
                     }
                     return;
                 }
+                let _durable_lock = q.durable_path.clone().and_then(|p| {
+                    let lock = acquire_durable_lock(&p).ok()?;
+                    q.reload_from_disk_locked();
+                    Some(lock)
+                });
                 if item.attempts >= q.max_attempts {
                     q.dlq.push(item);
                 } else {
@@ -503,6 +582,14 @@ impl QueueMsgInner {
             q.acked += 1;
             return Ok(());
         }
+        let _durable_lock = match q.durable_path.clone() {
+            Some(ref p) => {
+                let lock = acquire_durable_lock(p)?;
+                q.reload_from_disk_locked();
+                Some(lock)
+            }
+            None => None,
+        };
         q.acked += 1;
         q.persist_if_durable();
         Ok(())
