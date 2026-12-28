@@ -6,44 +6,64 @@
 
 ### `std/a2a.nk` — `CAPABILITY_GATED`
 
-- **Capacidades requeridas en firmas:** `ClockCap, KvStore, PgCap, RandCap`
+- **Capacidades requeridas en firmas:** `ClockCap, KvStore, PgCap, RandCap, SignCap`
 - **Capacidades instanciadas:** `KvStore`
 
 ```nokyma
 # Nokyma AI Contract Header: std/a2a.nk
-security_profile: CAPABILITY_GATED (required=[ClockCap, KvStore, PgCap, RandCap], minted=[KvStore])
-/// Self-hosted Agent-to-Agent (A2A) authenticated messaging envelope using asymmetric
-/// per-agent Ed25519 signatures, audience binding (`aud`), deterministic `ClockCap`
-/// expiration (`exp_ms`), trace propagation (`trace_id`), and stateful replay protection.
+security_profile: CAPABILITY_GATED (required=[ClockCap, KvStore, PgCap, RandCap, SignCap], minted=[KvStore])
+/// Self-hosted Agent-to-Agent (A2A) authenticated messaging envelope using opaque
+/// `SignCap` Ed25519 signing capabilities, audience binding (`aud`), deterministic
+/// `ClockCap` expiration (`exp_ms`), trace & conversation correlation (`trace_id`,
+/// `in_reply_to`, `seq`, `schema_sha256`), and TTL-pruned replay protection.
+/// 
 /// Signed agent-to-agent message envelope.
-struct AgentEnvelope = { id: String, iss: String, aud: String, iat_ms: Int, exp_ms: Int, trace_id: String, kind: String, payload_json: String, sig_hex: String }
+struct AgentEnvelope = { id: String, iss: String, aud: String, iat_ms: Int, exp_ms: Int, trace_id: String, in_reply_to: String, seq: Int, kind: String, schema_sha256: String, payload_json: String, sig_hex: String }
 /// Result of verifying an `AgentEnvelope`: returns both the verified envelope and the
-/// updated replay-guard map (recording `envelope.id`) so callers can reject replays.
+/// TTL-pruned replay-guard map (recording `envelope.id`) so callers can reject replays
+/// without unbounded memory growth.
 struct A2aVerified = { envelope: AgentEnvelope, replay_seen: Map[String, Int] }
-/// First-party caveat restricting a delegated macaroon token.
+/// Closed ADT of first-party caveats for type-safe Macaroon attenuation.
+/// Using `Caveat` prevents caveat-kind typos at compile time.
+adt Caveat = Host(String) | Method(String) | PathPrefix(String) | Capability(String) | ExpiresAt(Int)
+/// Wire representation of a first-party caveat restricting a delegated macaroon token.
 /// Supported kinds: `"host"`, `"method"`, `"path_prefix"`, `"exp_ms"`, `"capability"`.
+/// Any other kind is rejected fail-closed by `a2a_verify_macaroon`.
 struct CapabilityCaveat = { kind: String, value: String }
-/// Cross-process attenuated capability token (Macaroon-style HMAC-SHA256 chain).
-/// Any holder can call `a2a_attenuate` to append narrower caveats without knowing `root_key`;
-/// stripping or modifying any caveat breaks the cryptographic chain.
+/// Cross-process attenuated capability token (Macaroon-style length-prefixed HMAC-SHA256 chain).
+/// Any holder can call `a2a_attenuate_caveat` (or `a2a_attenuate`) to append narrower caveats
+/// without knowing `root_key`; stripping, reordering, or re-labeling any caveat breaks the chain.
 struct MacaroonToken = { id: String, location: String, caveats: List[CapabilityCaveat], signature: String }
-fn a2a_canonical_signing_input(id: String, iss: String, aud: String, iat_ms: Int, exp_ms: Int, trace_id: String, kind: String, payload_json: String) -> String
-/// Seals and signs an `AgentEnvelope` with the sender's Ed25519 private key (32-byte hex).
-fn a2a_seal(clock: borrow ClockCap, rand: borrow RandCap, iss: String, aud: String, ttl_ms: Int, trace_id: String, kind: String, payload_json: String, sender_privkey_hex: String) -> AgentEnvelope
+/// Length-prefixed canonical framing (`<len>:<text>`) that prevents delimiter injection
+/// across concatenated fields in cryptographic signing inputs and HMAC chains.
+fn a2a_lp(s: String) -> String
+fn a2a_canonical_signing_input(id: String, iss: String, aud: String, iat_ms: Int, exp_ms: Int, trace_id: String, in_reply_to: String, seq: Int, kind: String, schema_sha256: String, payload_json: String) -> String
+/// Prunes expired message IDs (`exp_ms < now_ms`) from an in-memory replay map so
+/// long-running A2A agents keep replay memory bounded.
+fn a2a_prune_replay(replay_seen: Map[String, Int], now_ms: Int) -> Map[String, Int]
+/// Seals and signs an `AgentEnvelope` using an opaque `SignCap` (private key material is
+/// never passed as a raw hex string).
+fn a2a_seal(clock: borrow ClockCap, rand: borrow RandCap, signer: borrow SignCap, iss: String, aud: String, ttl_ms: Int, trace_id: String, in_reply_to: String, seq: Int, kind: String, schema_sha256: String, payload_json: String) -> AgentEnvelope
+/// Convenience wrapper for `a2a_seal` when `in_reply_to`, `seq`, and explicit
+/// `schema_sha256` are not needed (defaults to `""`, `0`, and `sha256(canonical_payload)`).
+fn a2a_seal_simple(clock: borrow ClockCap, rand: borrow RandCap, signer: borrow SignCap, iss: String, aud: String, ttl_ms: Int, trace_id: String, kind: String, payload_json: String) -> AgentEnvelope
 /// Verifies a raw JSON `AgentEnvelope` against:
 /// 1. Schema decoding (`json_decode[AgentEnvelope]`)
 /// 2. Audience binding (`env.aud == expected_aud`)
 /// 3. Clock expiration (`now_ms <= env.exp_ms` and `env.iat_ms <= now_ms + 30000`)
-/// 4. Stateful replay guard (`env.id` not already in `replay_seen`)
+/// 4. Stateful replay guard with automatic TTL pruning (`env.id` not active in `replay_seen`)
 /// 5. Asymmetric Ed25519 signature against `trusted_pubkeys[env.iss]`
 fn a2a_verify(clock: borrow ClockCap, raw_json: String, expected_aud: String, trusted_pubkeys: Map[String, String], replay_seen: Map[String, Int]) -> Result[A2aVerified, String]
-/// Mints a root capability token bound to `location` and `id`.
+/// Mints a root capability token bound to `location` and `id` using length-prefixed HMAC framing.
 fn a2a_mint_macaroon(root_key: String, id: String, location: String) -> MacaroonToken
-/// Attenuates an existing `MacaroonToken` by appending a narrower caveat (`host`, `method`,
-/// `path_prefix`, `exp_ms`, or `capability`) and chaining the HMAC-SHA256 tag.
+/// Attenuates an existing `MacaroonToken` by appending a caveat `(kind, value)` and chaining
+/// the HMAC-SHA256 tag with unambiguous length-prefixed framing (`<len>:<kind>|<len>:<value>`).
 fn a2a_attenuate(token: MacaroonToken, kind: String, value: String) -> MacaroonToken
-/// Verifies a `MacaroonToken` HMAC chain against `root_key` and enforces every caveat
-/// against the incoming request context (`req_host`, `req_method`, `req_path`, `req_cap`, `now_ms`).
+/// Type-safe Macaroon attenuation using the closed `Caveat` ADT.
+fn a2a_attenuate_caveat(token: MacaroonToken, caveat: Caveat) -> MacaroonToken
+/// Verifies a `MacaroonToken` HMAC chain against `root_key` **first** (constant-time),
+/// and then enforces every caveat fail-closed against the incoming request context
+/// (`req_host`, `req_method`, `req_path`, `req_cap`, `now_ms`). Unknown caveat kinds are rejected.
 fn a2a_verify_macaroon(root_key: String, token: MacaroonToken, req_host: String, req_method: String, req_path: String, req_cap: String, now_ms: Int) -> Result[Bool, String]
 /// Durable sliding-window replay guard backed by transactional `KvStore`.
 /// Rejects replayed `msg_id` within its active TTL window; records fresh IDs atomically.
