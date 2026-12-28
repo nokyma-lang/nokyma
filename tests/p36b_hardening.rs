@@ -12,10 +12,7 @@ fn nokymac_bin() -> &'static str {
 
 #[test]
 fn s4_durable_queue_six_concurrent_processes_zero_lost_messages() {
-    let dir = std::env::temp_dir().join(format!(
-        "nokyma_p36b_mp_queue_{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("nokyma_p36b_mp_queue_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 
@@ -116,10 +113,7 @@ fn main() -> Int {{
 
 #[test]
 fn s1_s6_sign_cap_redaction_and_macaroon_adversarial() {
-    let dir = std::env::temp_dir().join(format!(
-        "nokyma_p36b_s1_s6_{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("nokyma_p36b_s1_s6_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 

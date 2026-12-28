@@ -15,10 +15,7 @@ fn nokymac_bin() -> &'static str {
 
 #[test]
 fn s2_s3_mcp_serve_and_codegen_external_python_json_conformance() {
-    let dir = std::env::temp_dir().join(format!(
-        "nokyma_p36c_mcp_{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("nokyma_p36c_mcp_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 
@@ -50,7 +47,14 @@ fn order_total(o: Order, unit_price: Int) -> Int {
     ];
 
     let mut child = Command::new(nokymac_bin())
-        .args(["mcp-serve", mod_path.to_str().unwrap(), "--name", "calc", "--version", "1.4.0"])
+        .args([
+            "mcp-serve",
+            mod_path.to_str().unwrap(),
+            "--name",
+            "calc",
+            "--version",
+            "1.4.0",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -105,7 +109,11 @@ print("PYTHON_MCP_CONFORMANCE_OK")
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn python3");
-    py.stdin.as_mut().unwrap().write_all(stdout.as_bytes()).unwrap();
+    py.stdin
+        .as_mut()
+        .unwrap()
+        .write_all(stdout.as_bytes())
+        .unwrap();
     let py_out = py.wait_with_output().expect("wait python3");
     assert!(
         py_out.status.success(),
@@ -151,10 +159,7 @@ print("PYTHON_MCP_CONFORMANCE_OK")
 
 #[test]
 fn s5_contract_refinements_openapi_diff_and_strict_verify() {
-    let dir = std::env::temp_dir().join(format!(
-        "nokyma_p36c_contract_{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("nokyma_p36c_contract_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 
@@ -252,7 +257,11 @@ print(doc["signature"]["pubkey"])
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn python3");
-    py.stdin.as_mut().unwrap().write_all(raw_c1.as_bytes()).unwrap();
+    py.stdin
+        .as_mut()
+        .unwrap()
+        .write_all(raw_c1.as_bytes())
+        .unwrap();
     let py_out = py.wait_with_output().expect("wait python3");
     assert!(
         py_out.status.success(),

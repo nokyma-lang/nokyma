@@ -1042,6 +1042,9 @@ impl<'a> GeneralEmitter<'a> {
     }
 
     fn emit_stmt(&mut self, st: &IrStmt, dst: Option<&str>) -> Result<(), String> {
+        if self.emit_cancel {
+            let _ = writeln!(self.out, "    nk_cancel_checkpoint();");
+        }
         match st {
             IrStmt::Dup(_) => {
                 if let Some(d) = dst {
@@ -2009,10 +2012,7 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
 
 /// Static reachability analysis from `spawn`/`sync`/`cancel_token` sites so pure
 /// single-threaded functions emit zero cancellation checkpoints.
-fn compute_cancel_reachable_fns(
-    module: &IrModule,
-    user_fns: &HashSet<String>,
-) -> HashSet<String> {
+fn compute_cancel_reachable_fns(module: &IrModule, user_fns: &HashSet<String>) -> HashSet<String> {
     let mut roots: HashSet<String> = HashSet::new();
     let mut call_graph: HashMap<String, Vec<String>> = HashMap::new();
 

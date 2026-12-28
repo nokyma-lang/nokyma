@@ -38,6 +38,7 @@ fn acquire_durable_lock(path: &Path) -> Result<File, String> {
     let lpath = lock_path_for(path);
     let file = OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(&lpath)

@@ -82,20 +82,7 @@ fn a2a_seal(clock: borrow ClockCap, rand: borrow RandCap, signer: borrow SignCap
     }
     let signing_input = a2a_canonical_signing_input(id, iss, aud, iat_ms, exp_ms, trace_id, in_reply_to, seq, kind, resolved_schema, canonical_payload)
     let sig_hex = sign_cap_sign(signer, signing_input)
-    return AgentEnvelope {
-        id: id,
-        iss: iss,
-        aud: aud,
-        iat_ms: iat_ms,
-        exp_ms: exp_ms,
-        trace_id: trace_id,
-        in_reply_to: in_reply_to,
-        seq: seq,
-        kind: kind,
-        schema_sha256: resolved_schema,
-        payload_json: canonical_payload,
-        sig_hex: sig_hex
-    }
+    return AgentEnvelope { id: id, iss: iss, aud: aud, iat_ms: iat_ms, exp_ms: exp_ms, trace_id: trace_id, in_reply_to: in_reply_to, seq: seq, kind: kind, schema_sha256: resolved_schema, payload_json: canonical_payload, sig_hex: sig_hex }
 }
 
 /// Convenience wrapper for `a2a_seal` when `in_reply_to`, `seq`, and explicit
@@ -258,7 +245,6 @@ fn a2a_attenuate_caveat(token: MacaroonToken, caveat: Caveat) -> MacaroonToken {
 /// and then enforces every caveat fail-closed against the incoming request context
 /// (`req_host`, `req_method`, `req_path`, `req_cap`, `now_ms`). Unknown caveat kinds are rejected.
 fn a2a_verify_macaroon(root_key: String, token: MacaroonToken, req_host: String, req_method: String, req_path: String, req_cap: String, now_ms: Int) -> Result[Bool, String] {
-    // 1. Recompute and verify the entire length-prefixed HMAC chain BEFORE evaluating caveats.
     let mut sig = hmac_sha256(root_key, "nokyma-macaroon-v2|" + a2a_lp(token.location) + "|" + a2a_lp(token.id))
     let mut i = 0
     while i < token.caveats.length {
@@ -269,7 +255,6 @@ fn a2a_verify_macaroon(root_key: String, token: MacaroonToken, req_host: String,
     if not constant_time_eq(sig, token.signature) {
         return Result::Err("invalid_macaroon_signature")
     }
-    // 2. Enforce every caveat fail-closed (unknown caveat kinds are rejected).
     let mut j = 0
     while j < token.caveats.length {
         let cav = token.caveats[j]
@@ -277,34 +262,42 @@ fn a2a_verify_macaroon(root_key: String, token: MacaroonToken, req_host: String,
             if cav.value != req_host {
                 return Result::Err("caveat_host_denied: expected " + cav.value + ", got " + req_host)
             }
-        } else if cav.kind == "method" {
-            if cav.value != req_method {
-                return Result::Err("caveat_method_denied: expected " + cav.value + ", got " + req_method)
-            }
-        } else if cav.kind == "path_prefix" {
-            if not str_starts_with(req_path, cav.value) {
-                return Result::Err("caveat_path_denied: path must start with " + cav.value)
-            }
-        } else if cav.kind == "capability" {
-            if cav.value != req_cap {
-                return Result::Err("caveat_capability_denied: expected " + cav.value + ", got " + req_cap)
-            }
-        } else if cav.kind == "exp_ms" {
-            let parsed_exp = json_decode[Int](cav.value)
-            let exp_val = match parsed_exp {
-                Result::Ok(v) => v,
-                Result::Err(_) => {
-                    return Result::Err("invalid_caveat_exp_ms: " + cav.value)
+        } else {
+            if cav.kind == "method" {
+                if cav.value != req_method {
+                    return Result::Err("caveat_method_denied: expected " + cav.value + ", got " + req_method)
+                }
+            } else {
+                if cav.kind == "path_prefix" {
+                    if not str_starts_with(req_path, cav.value) {
+                        return Result::Err("caveat_path_denied: path must start with " + cav.value)
+                    }
+                } else {
+                    if cav.kind == "capability" {
+                        if cav.value != req_cap {
+                            return Result::Err("caveat_capability_denied: expected " + cav.value + ", got " + req_cap)
+                        }
+                    } else {
+                        if cav.kind == "exp_ms" {
+                            let parsed_exp = json_decode[Int](cav.value)
+                            let exp_val = match parsed_exp {
+                                Result::Ok(v) => v,
+                                Result::Err(_) => {
+                                    return Result::Err("invalid_caveat_exp_ms: " + cav.value)
+                                }
+                            }
+                            if exp_val <= 0 or to_string(exp_val) != cav.value {
+                                return Result::Err("invalid_caveat_exp_ms: " + cav.value)
+                            }
+                            if now_ms > exp_val {
+                                return Result::Err("caveat_expired")
+                            }
+                        } else {
+                            return Result::Err("unknown_caveat_kind: " + cav.kind)
+                        }
+                    }
                 }
             }
-            if exp_val <= 0 or to_string(exp_val) != cav.value {
-                return Result::Err("invalid_caveat_exp_ms: " + cav.value)
-            }
-            if now_ms > exp_val {
-                return Result::Err("caveat_expired")
-            }
-        } else {
-            return Result::Err("unknown_caveat_kind: " + cav.kind)
         }
         j = j + 1
     }
@@ -383,7 +376,6 @@ test "std/a2a macaroon fail-closed caveats, length-prefixed HMAC and kv anti-rep
         Result::Err(e) => e == "caveat_expired"
     }
     assert(exp_denied, "expired macaroon denied")
-    // Adversarial 1: unknown caveat typo must fail CLOSED (not silently ignored)
     let typo_tok = a2a_attenuate(root_tok, "path-prefix", "/pets")
     let typo_res = a2a_verify_macaroon(root_key, typo_tok, "api.petshop.internal", "GET", "/admin", "NetCap", 1700000010000)
     let typo_denied = match typo_res {
@@ -391,7 +383,6 @@ test "std/a2a macaroon fail-closed caveats, length-prefixed HMAC and kv anti-rep
         Result::Err(e) => str_starts_with(e, "unknown_caveat_kind: path-prefix")
     }
     assert(typo_denied, "unknown caveat typo fails closed")
-    // Adversarial 2: '=' delimiter re-labeling attack must break HMAC signature
     let eq_tok = a2a_attenuate(root_tok, "path_prefix", "/files?scope=ro")
     let mut relabeled_cavs: List[CapabilityCaveat] = []
     relabeled_cavs.push(CapabilityCaveat { kind: "path_prefix=/files?scope", value: "ro" })
@@ -402,7 +393,6 @@ test "std/a2a macaroon fail-closed caveats, length-prefixed HMAC and kv anti-rep
         Result::Err(e) => e == "invalid_macaroon_signature"
     }
     assert(relabel_denied, "delimiter re-labeling breaks length-prefixed HMAC chain")
-    // Adversarial 3: stripped caveats break HMAC chain before caveat evaluation
     let forged = MacaroonToken { id: hop4.id, location: hop4.location, caveats: hop1.caveats, signature: hop4.signature }
     let strip_res = a2a_verify_macaroon(root_key, forged, "api.petshop.internal", "DELETE", "/admin", "NetCap", 1700000010000)
     let strip_denied = match strip_res {
@@ -410,7 +400,6 @@ test "std/a2a macaroon fail-closed caveats, length-prefixed HMAC and kv anti-rep
         Result::Err(e) => e == "invalid_macaroon_signature"
     }
     assert(strip_denied, "stripped caveats break HMAC chain")
-    // KV persistent anti-replay
     let kv = kv_open()
     let clk = clock_fixed(1700000000000)
     let r1 = a2a_replay_check_kv(kv, clk, "msg-unique-1", 60000)

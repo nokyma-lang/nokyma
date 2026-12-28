@@ -1805,7 +1805,9 @@ fn handle_contract_subcommand(args: &[String]) {
                 }
             }
             let Some(f) = file else {
-                eprintln!("Uso: nokymac contract verify <contract.json> --pubkey <hex> [--json] (o --allow-self-signed solo para integridad)");
+                eprintln!(
+                    "Uso: nokymac contract verify <contract.json> --pubkey <hex> [--json] (o --allow-self-signed solo para integridad)"
+                );
                 process::exit(1);
             };
             if pubkey.is_none() && !allow_self_signed {

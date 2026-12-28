@@ -216,15 +216,14 @@ fn apply_refinement_to_schema(expr: &Expr, obj: &mut BTreeMap<String, JsonVal>) 
             apply_refinement_to_schema(right, obj);
             return;
         }
-        let is_value_var = matches!(left.as_ref(), Expr::Variable(v) if v == "value" || v == "it" || v == "self");
+        let is_value_var =
+            matches!(left.as_ref(), Expr::Variable(v) if v == "value" || v == "it" || v == "self");
         let is_value_len = matches!(
             left.as_ref(),
             Expr::FieldAccess { base, field }
             if field == "length" && matches!(base.as_ref(), Expr::Variable(v) if v == "value" || v == "it" || v == "self")
         );
-        if is_value_var
-            && let Some(n) = expr_to_num(right)
-        {
+        if is_value_var && let Some(n) = expr_to_num(right) {
             match op {
                 BinaryOp::Gte => {
                     obj.insert("minimum".into(), JsonVal::Num(n));
@@ -240,9 +239,7 @@ fn apply_refinement_to_schema(expr: &Expr, obj: &mut BTreeMap<String, JsonVal>) 
                 }
                 _ => {}
             }
-        } else if is_value_len
-            && let Some(n) = expr_to_num(right)
-        {
+        } else if is_value_len && let Some(n) = expr_to_num(right) {
             match op {
                 BinaryOp::Gte => {
                     obj.insert("minLength".into(), JsonVal::Num(n));
@@ -307,11 +304,7 @@ pub fn type_expr_to_json_schema_with_aliases(
                 if let Some(val_ty) = generics.get(1) {
                     obj.insert(
                         "additionalProperties".into(),
-                        type_expr_to_json_schema_with_aliases(
-                            val_ty,
-                            known_structs,
-                            known_aliases,
-                        ),
+                        type_expr_to_json_schema_with_aliases(val_ty, known_structs, known_aliases),
                     );
                 }
             }
@@ -541,14 +534,7 @@ pub fn emit_contract_from_program(
                         )
                     })
                     .unwrap_or((&[], &[], &[]));
-                let cf = build_contract_function(
-                    f,
-                    caps,
-                    req,
-                    ens,
-                    &known_structs,
-                    &known_aliases,
-                );
+                let cf = build_contract_function(f, caps, req, ens, &known_structs, &known_aliases);
                 functions.insert(f.name.clone(), cf);
             }
             TopLevelDecl::Struct(sd) => {
@@ -1235,7 +1221,10 @@ fn diff_function(
         breaking.push(ContractChange {
             kind: "function_requires_tightened".into(),
             symbol: sym.to_string(),
-            detail: format!("Precondición 'requires' añadida o endurecida en '{}': {}", sym, added),
+            detail: format!(
+                "Precondición 'requires' añadida o endurecida en '{}': {}",
+                sym, added
+            ),
         });
     }
     for removed in old_req.difference(&new_req) {
@@ -1252,7 +1241,10 @@ fn diff_function(
         breaking.push(ContractChange {
             kind: "function_ensures_weakened".into(),
             symbol: sym.to_string(),
-            detail: format!("Postcondición 'ensures' eliminada o debilitada en '{}': {}", sym, removed),
+            detail: format!(
+                "Postcondición 'ensures' eliminada o debilitada en '{}': {}",
+                sym, removed
+            ),
         });
     }
     for added in new_ens.difference(&old_ens) {
