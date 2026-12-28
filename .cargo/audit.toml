@@ -1,0 +1,9 @@
+# RustSec cargo-audit policy for Nokyma
+[advisories]
+ignore = [
+    # RUSTSEC-2026-0620 (curve25519-dalek 4.x AVX-512 backend):
+    # Only affects nightly builds with AVX-512 backend enabled.
+    # Nokyma compiles exclusively on stable Rust (serial/simd AVX2 backends are unaffected).
+    # Remove once ed25519-dalek upgrades to curve25519-dalek >= 5.1.0.
+    "RUSTSEC-2026-0620",
+]
