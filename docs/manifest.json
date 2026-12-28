@@ -1,6 +1,6 @@
 {
-  "version": "1.5.0",
-  "version_tag": "v1.5.0",
+  "version": "1.6.0",
+  "version_tag": "v1.6.0",
   "workspace_crates": 13,
   "stdlib_primitives_total": 349,
   "stdlib_primitives_fixed": 308,
