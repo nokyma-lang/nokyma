@@ -2,7 +2,6 @@ pub use nokyma_json::{JsonVal, count_json_nodes, escape_json_str, parse_json_str
 
 use crate::runtime::vm::Value;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 /// Convierte cualquier `Value` de Nokyma a JSON canónico determinista (claves ordenadas).
 pub fn value_to_canonical_json(val: &Value) -> String {
@@ -17,14 +16,7 @@ pub fn value_to_canonical_json(val: &Value) -> String {
             format!("[{}]", parts.join(","))
         }
         Value::Map(map) => {
-            let parts: Vec<String> = map
-                .iter()
-                .map(|(k, v)| format!("{}:{}", escape_json_str(k), value_to_canonical_json(v)))
-                .collect();
-            format!("{{{}}}", parts.join(","))
-        }
-        Value::Struct { fields, .. } => {
-            let mut sorted: Vec<(&String, &Value)> = fields.iter().collect();
+            let mut sorted: Vec<(&String, &Value)> = map.iter().collect();
             sorted.sort_by_key(|(k, _)| *k);
             let parts: Vec<String> = sorted
                 .into_iter()
@@ -32,26 +24,31 @@ pub fn value_to_canonical_json(val: &Value) -> String {
                 .collect();
             format!("{{{}}}", parts.join(","))
         }
-        Value::Enum {
-            enum_name,
-            variant,
-            args,
-        } => {
-            if enum_name == "Option" {
-                return match (variant.as_str(), args.first()) {
+        Value::Struct(s) => {
+            let mut sorted: Vec<(&String, &Value)> = s.fields.iter().collect();
+            sorted.sort_by_key(|(k, _)| *k);
+            let parts: Vec<String> = sorted
+                .into_iter()
+                .map(|(k, v)| format!("{}:{}", escape_json_str(k), value_to_canonical_json(v)))
+                .collect();
+            format!("{{{}}}", parts.join(","))
+        }
+        Value::Enum(e) => {
+            if e.enum_name == "Option" {
+                return match (e.variant.as_str(), e.args.first()) {
                     ("None", _) => "null".into(),
                     ("Some", Some(inner)) => value_to_canonical_json(inner),
                     _ => "null".into(),
                 };
             }
-            if args.is_empty() {
-                format!("{{\"tag\":{}}}", escape_json_str(variant))
+            if e.args.is_empty() {
+                format!("{{\"tag\":{}}}", escape_json_str(&e.variant))
             } else {
-                let parts: Vec<String> = args.iter().map(value_to_canonical_json).collect();
+                let parts: Vec<String> = e.args.iter().map(value_to_canonical_json).collect();
                 format!(
                     "{{\"args\":[{}],\"tag\":{}}}",
                     parts.join(","),
-                    escape_json_str(variant)
+                    escape_json_str(&e.variant)
                 )
             }
         }
@@ -60,29 +57,18 @@ pub fn value_to_canonical_json(val: &Value) -> String {
 }
 
 pub fn make_decode_error_value(path: &str, expected: &str, found: &str, message: &str) -> Value {
-    let mut fields = std::collections::HashMap::new();
-    fields.insert("path".to_string(), Value::String(path.to_string()));
-    fields.insert("expected".to_string(), Value::String(expected.to_string()));
-    fields.insert("found".to_string(), Value::String(found.to_string()));
-    fields.insert("message".to_string(), Value::String(message.to_string()));
-    Value::Struct {
-        name: "DecodeError".to_string(),
-        fields,
-    }
+    let mut fields = crate::runtime::vm::new_fast_map_with_capacity(4);
+    fields.insert("path".to_string(), Value::str(path));
+    fields.insert("expected".to_string(), Value::str(expected));
+    fields.insert("found".to_string(), Value::str(found));
+    fields.insert("message".to_string(), Value::str(message));
+    Value::struct_val("DecodeError", fields)
 }
 
 fn wrap_decode_result(res: Result<Value, Value>) -> Value {
     match res {
-        Ok(v) => Value::Enum {
-            enum_name: "Result".into(),
-            variant: "Ok".into(),
-            args: vec![v],
-        },
-        Err(e) => Value::Enum {
-            enum_name: "Result".into(),
-            variant: "Err".into(),
-            args: vec![e],
-        },
+        Ok(v) => Value::enum_val("Result", "Ok", vec![v]),
+        Err(e) => Value::enum_val("Result", "Err", vec![e]),
     }
 }
 
@@ -201,7 +187,7 @@ fn decode_against_schema(val: &JsonVal, schema: &JsonVal, path: &str) -> Result<
             }
         },
         "String" => match val {
-            JsonVal::Str(s) => Ok(Value::String(s.clone())),
+            JsonVal::Str(s) => Ok(Value::from_string(s.clone())),
             other => {
                 let found = describe_json_val(other);
                 Err(make_decode_error_value(
@@ -214,21 +200,13 @@ fn decode_against_schema(val: &JsonVal, schema: &JsonVal, path: &str) -> Result<
         },
         "Option" => {
             if matches!(val, JsonVal::Null) {
-                return Ok(Value::Enum {
-                    enum_name: "Option".into(),
-                    variant: "None".into(),
-                    args: vec![],
-                });
+                return Ok(Value::enum_val("Option", "None", vec![]));
             }
             let inner_schema = sobj.get("inner").ok_or_else(|| {
                 make_decode_error_value(path, &expected_label, "schema", "Missing Option inner")
             })?;
             let inner_val = decode_against_schema(val, inner_schema, path)?;
-            Ok(Value::Enum {
-                enum_name: "Option".into(),
-                variant: "Some".into(),
-                args: vec![inner_val],
-            })
+            Ok(Value::enum_val("Option", "Some", vec![inner_val]))
         }
         "List" => {
             let JsonVal::Arr(items) = val else {
@@ -251,7 +229,7 @@ fn decode_against_schema(val: &JsonVal, schema: &JsonVal, path: &str) -> Result<
                 let item_path = format!("{}[{}]", path, idx);
                 out.push(decode_against_schema(item, inner_schema, &item_path)?);
             }
-            Ok(Value::List(out))
+            Ok(Value::list(out))
         }
         "Map" => {
             let JsonVal::Obj(entries) = val else {
@@ -269,7 +247,7 @@ fn decode_against_schema(val: &JsonVal, schema: &JsonVal, path: &str) -> Result<
             let inner_schema = sobj.get("inner").ok_or_else(|| {
                 make_decode_error_value(path, &expected_label, "schema", "Missing Map inner")
             })?;
-            let mut out = BTreeMap::new();
+            let mut out = crate::runtime::vm::new_fast_map_with_capacity(entries.len());
             for (k, v) in entries {
                 let entry_path = format!("{}.{}", path, k);
                 out.insert(
@@ -277,7 +255,7 @@ fn decode_against_schema(val: &JsonVal, schema: &JsonVal, path: &str) -> Result<
                     decode_against_schema(v, inner_schema, &entry_path)?,
                 );
             }
-            Ok(Value::Map(Arc::new(out)))
+            Ok(Value::map(out))
         }
         "Struct" => {
             let struct_name = schema_str(sobj, "name").unwrap_or("Struct");
@@ -301,7 +279,7 @@ fn decode_against_schema(val: &JsonVal, schema: &JsonVal, path: &str) -> Result<
                     "Missing struct fields descriptor",
                 ));
             };
-            let mut out_fields = std::collections::HashMap::new();
+            let mut out_fields = crate::runtime::vm::new_fast_map_with_capacity(fields_spec.len());
             for fspec in fields_spec {
                 let JsonVal::Obj(fobj) = fspec else { continue };
                 let Some(fname) = schema_str(fobj, "n") else {
@@ -324,11 +302,7 @@ fn decode_against_schema(val: &JsonVal, schema: &JsonVal, path: &str) -> Result<
                         if is_opt {
                             out_fields.insert(
                                 fname.to_string(),
-                                Value::Enum {
-                                    enum_name: "Option".into(),
-                                    variant: "None".into(),
-                                    args: vec![],
-                                },
+                                Value::enum_val("Option", "None", vec![]),
                             );
                         } else {
                             let exp = describe_schema(fschema);
@@ -345,10 +319,7 @@ fn decode_against_schema(val: &JsonVal, schema: &JsonVal, path: &str) -> Result<
                     }
                 }
             }
-            Ok(Value::Struct {
-                name: struct_name.to_string(),
-                fields: out_fields,
-            })
+            Ok(Value::struct_val(struct_name.to_string(), out_fields))
         }
         "Enum" => {
             let enum_name = schema_str(sobj, "name").unwrap_or("Enum");
@@ -432,11 +403,11 @@ fn decode_against_schema(val: &JsonVal, schema: &JsonVal, path: &str) -> Result<
                     let apath = format!("{}.args[{}]", path, i);
                     decoded_args.push(decode_against_schema(rarg, pschema, &apath)?);
                 }
-                return Ok(Value::Enum {
-                    enum_name: enum_name.to_string(),
-                    variant: tag_str.to_string(),
-                    args: decoded_args,
-                });
+                return Ok(Value::enum_val(
+                    enum_name.to_string(),
+                    tag_str.to_string(),
+                    decoded_args,
+                ));
             }
 
             Err(make_decode_error_value(
@@ -468,7 +439,7 @@ fn get_obj_field(raw: &str, key: &str) -> Result<Option<JsonVal>, String> {
 pub fn try_call_json(func_name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     match func_name {
         "json_stringify" | "json_encode" => Some(match args.first() {
-            Some(v) => Ok(Value::String(value_to_canonical_json(v))),
+            Some(v) => Ok(Value::from_string(value_to_canonical_json(v))),
             None => Err(format!("{} expects 1 argument", func_name)),
         }),
         "__json_decode_schema" => Some(match (args.first(), args.get(1)) {
@@ -508,7 +479,7 @@ pub fn try_call_json(func_name: &str, args: &[Value]) -> Option<Result<Value, St
         }),
         "json_canonicalize" => Some(match args.first() {
             Some(Value::String(s)) => {
-                parse_json_str(s).map(|v| Value::String(v.to_canonical_string()))
+                parse_json_str(s).map(|v| Value::from_string(v.to_canonical_string()))
             }
             _ => Err("json_canonicalize espera (String)".into()),
         }),
@@ -520,7 +491,7 @@ pub fn try_call_json(func_name: &str, args: &[Value]) -> Option<Result<Value, St
         }),
         "json_get_str" => Some(match (args.first(), args.get(1)) {
             (Some(Value::String(raw)), Some(Value::String(key))) => match get_obj_field(raw, key) {
-                Ok(Some(JsonVal::Str(s))) => Ok(Value::String(s)),
+                Ok(Some(JsonVal::Str(s))) => Ok(Value::from_string(s)),
                 Ok(Some(_)) => Err(format!("El campo JSON '{}' no es String", key)),
                 Ok(None) => Err(format!("Clave JSON '{}' no encontrada", key)),
                 Err(e) => Err(e),
@@ -572,7 +543,9 @@ pub fn try_call_json(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                             items.len()
                         ))
                     } else {
-                        Ok(Value::String(items[*idx as usize].to_canonical_string()))
+                        Ok(Value::from_string(
+                            items[*idx as usize].to_canonical_string(),
+                        ))
                     }
                 }
                 Ok(_) => Err("json_array_get: se esperaba un array JSON '[...]'".into()),

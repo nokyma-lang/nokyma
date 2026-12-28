@@ -15,35 +15,205 @@ use crate::frontend::ast::Literal;
 use crate::ir::*;
 use crate::stdlib::caps::NativeHandle;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::hash::{BuildHasherDefault, Hasher};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::thread;
 
-/// Representación dinámica unificada de valores en tiempo de ejecución.
+/// Hasher FNV-1a de 64 bits sin sobrecarga SipHash para mapas de ejecución (`NkFastMap`).
+/// El orden canónico determinista se preserva en serialización (`json_encode`, `map_keys`, `format_value`).
+#[derive(Default, Clone, Copy)]
+pub struct FnvHasher(u64);
+
+impl Hasher for FnvHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = if self.0 == 0 {
+            0xcbf29ce484222325u64
+        } else {
+            self.0
+        };
+        for &b in bytes {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3u64);
+        }
+        self.0 = h;
+    }
+}
+
+/// Mapa compacto de alto rendimiento respaldado por FNV-1a (`O(1)` lookup/insert).
+pub type NkFastMap = HashMap<String, Value, BuildHasherDefault<FnvHasher>>;
+
+/// Construye un [`NkFastMap`] vacío.
+#[inline]
+pub fn new_fast_map() -> NkFastMap {
+    HashMap::with_hasher(BuildHasherDefault::<FnvHasher>::default())
+}
+
+/// Construye un [`NkFastMap`] con capacidad inicial reservada.
+#[inline]
+pub fn new_fast_map_with_capacity(cap: usize) -> NkFastMap {
+    HashMap::with_capacity_and_hasher(cap, BuildHasherDefault::<FnvHasher>::default())
+}
+
+const INTERN_MAX_LEN: usize = 64;
+const INTERN_MAX_ENTRIES: usize = 65_536;
+
+type InternTable = HashMap<String, Arc<String>, BuildHasherDefault<FnvHasher>>;
+
+static STRING_INTERNER: OnceLock<RwLock<InternTable>> = OnceLock::new();
+
+/// Interna cadenas cortas (`<= 64` bytes) en una tabla acotada para compartir `Arc<String>`
+/// entre constantes de bytecode, claves JSON y nombres de campos sin fugas de memoria.
+#[inline]
+pub fn intern_str(s: &str) -> Arc<String> {
+    if s.len() > INTERN_MAX_LEN {
+        return Arc::new(s.to_owned());
+    }
+    let table = STRING_INTERNER.get_or_init(|| {
+        RwLock::new(HashMap::with_hasher(
+            BuildHasherDefault::<FnvHasher>::default(),
+        ))
+    });
+    if let Ok(guard) = table.read()
+        && let Some(existing) = guard.get(s)
+    {
+        return Arc::clone(existing);
+    }
+    if let Ok(mut guard) = table.write() {
+        if let Some(existing) = guard.get(s) {
+            return Arc::clone(existing);
+        }
+        let arc = Arc::new(s.to_owned());
+        if guard.len() < INTERN_MAX_ENTRIES {
+            guard.insert(s.to_owned(), Arc::clone(&arc));
+        }
+        return arc;
+    }
+    Arc::new(s.to_owned())
+}
+
+/// Payload en heap para variantes `Value::Enum`.
+#[derive(Debug, Clone)]
+pub struct EnumData {
+    pub enum_name: String,
+    pub variant: String,
+    pub args: Vec<Value>,
+}
+
+/// Payload en heap para variantes `Value::Struct`.
+#[derive(Debug, Clone)]
+pub struct StructData {
+    pub name: String,
+    pub fields: NkFastMap,
+}
+
+/// Payload en heap para variantes `Value::Closure`.
+#[derive(Debug, Clone)]
+pub struct ClosureData {
+    pub fn_name: String,
+    pub captures: Vec<Value>,
+}
+
+/// Representación dinámica compacta de valores en tiempo de ejecución (`<= 16` bytes en 64-bit).
 #[derive(Debug, Clone)]
 pub enum Value {
     Int(i64),
     Float(f64),
     Bool(bool),
-    String(String),
+    String(Arc<String>),
     Tensor(i64),
-    List(Vec<Value>),
-    Map(Arc<std::collections::BTreeMap<String, Value>>),
+    List(Box<Vec<Value>>),
+    Map(Arc<NkFastMap>),
     Channel(ChannelHandle),
-    Handle(NativeHandle),
-    Enum {
-        enum_name: String,
-        variant: String,
-        args: Vec<Value>,
-    },
-    Struct {
-        name: String,
-        fields: HashMap<String, Value>,
-    },
-    Closure {
-        fn_name: String,
-        captures: Vec<Value>,
-    },
+    Handle(Arc<NativeHandle>),
+    Enum(Box<EnumData>),
+    Struct(Box<StructData>),
+    Closure(Box<ClosureData>),
     Unit,
+}
+
+impl Value {
+    /// Crea un `Value::String` usando la tabla de interning para cadenas cortas.
+    #[inline]
+    pub fn str(s: impl AsRef<str>) -> Self {
+        let r = s.as_ref();
+        if r.len() <= INTERN_MAX_LEN {
+            Value::String(intern_str(r))
+        } else {
+            Value::String(Arc::new(r.to_owned()))
+        }
+    }
+
+    /// Crea un `Value::String` desde un `String` ya alocado sin bloquear el interner global.
+    #[inline]
+    pub fn from_string(s: String) -> Self {
+        Value::String(Arc::new(s))
+    }
+
+    #[inline]
+    pub fn list(items: Vec<Value>) -> Self {
+        Value::List(Box::new(items))
+    }
+
+    #[inline]
+    pub fn map(map: NkFastMap) -> Self {
+        Value::Map(Arc::new(map))
+    }
+
+    #[inline]
+    pub fn handle(h: NativeHandle) -> Self {
+        Value::Handle(Arc::new(h))
+    }
+
+    #[inline]
+    pub fn enum_val(
+        enum_name: impl Into<String>,
+        variant: impl Into<String>,
+        args: Vec<Value>,
+    ) -> Self {
+        Value::Enum(Box::new(EnumData {
+            enum_name: enum_name.into(),
+            variant: variant.into(),
+            args,
+        }))
+    }
+
+    #[inline]
+    pub fn struct_val(name: impl Into<String>, fields: NkFastMap) -> Self {
+        Value::Struct(Box::new(StructData {
+            name: name.into(),
+            fields,
+        }))
+    }
+
+    #[inline]
+    pub fn closure_val(fn_name: impl Into<String>, captures: Vec<Value>) -> Self {
+        Value::Closure(Box::new(ClosureData {
+            fn_name: fn_name.into(),
+            captures,
+        }))
+    }
+
+    #[inline]
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Value::String(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub fn as_handle(&self) -> Option<&NativeHandle> {
+        match self {
+            Value::Handle(h) => Some(h.as_ref()),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -456,7 +626,7 @@ impl VirtualMachine {
             IrExpr::Literal(Literal::Int(v)) => Ok(BlockFlow::Next(Value::Int(*v))),
             IrExpr::Literal(Literal::Float(v)) => Ok(BlockFlow::Next(Value::Float(*v))),
             IrExpr::Literal(Literal::Bool(v)) => Ok(BlockFlow::Next(Value::Bool(*v))),
-            IrExpr::Literal(Literal::String(v)) => Ok(BlockFlow::Next(Value::String(v.clone()))),
+            IrExpr::Literal(Literal::String(v)) => Ok(BlockFlow::Next(Value::str(v))),
 
             IrExpr::Var(name) => {
                 let val = self
@@ -479,15 +649,15 @@ impl VirtualMachine {
                 Ok(BlockFlow::Next(val))
             }
             IrExpr::StructInit { name, fields } => {
-                let mut eval_fields = HashMap::new();
+                let mut eval_fields = new_fast_map_with_capacity(fields.len());
                 for (field_name, field_expr) in fields {
                     let val = eval_val!(self, field_expr);
                     eval_fields.insert(field_name.clone(), val);
                 }
-                Ok(BlockFlow::Next(Value::Struct {
-                    name: name.clone(),
-                    fields: eval_fields,
-                }))
+                Ok(BlockFlow::Next(Value::struct_val(
+                    name.clone(),
+                    eval_fields,
+                )))
             }
             IrExpr::ListLiteral(elements) => {
                 self.limits.check_alloc(elements.len(), "List")?;
@@ -495,7 +665,7 @@ impl VirtualMachine {
                 for elem in elements {
                     items.push(eval_val!(self, elem));
                 }
-                Ok(BlockFlow::Next(Value::List(items)))
+                Ok(BlockFlow::Next(Value::list(items)))
             }
             IrExpr::Index { base, index } => {
                 let base_val = eval_val!(self, base);
@@ -513,7 +683,7 @@ impl VirtualMachine {
                         Ok(BlockFlow::Next(items[idx as usize].clone()))
                     }
                     (Value::Map(map), Value::String(key)) => Ok(map
-                        .get(&key)
+                        .get(key.as_str())
                         .cloned()
                         .map(BlockFlow::Next)
                         .ok_or_else(|| format!("Map key '{}' not found", key))?),
@@ -529,11 +699,11 @@ impl VirtualMachine {
                 for arg in args {
                     eval_args.push(eval_val!(self, arg));
                 }
-                Ok(BlockFlow::Next(Value::Enum {
-                    enum_name: enum_name.clone(),
-                    variant: variant.clone(),
-                    args: eval_args,
-                }))
+                Ok(BlockFlow::Next(Value::enum_val(
+                    enum_name.clone(),
+                    variant.clone(),
+                    eval_args,
+                )))
             }
             IrExpr::Block(stmts) => self.execute_block(stmts),
             IrExpr::Match { target, arms } => {
@@ -593,11 +763,9 @@ impl VirtualMachine {
                 }
 
                 // Stack Frames aislados para closures capturados en variables locales
-                if let Some(Value::Closure {
-                    fn_name: lambda_fn,
-                    captures,
-                }) = self.env.get(&func_name).cloned()
-                {
+                if let Some(Value::Closure(closure)) = self.env.get(&func_name).cloned() {
+                    let lambda_fn = closure.fn_name;
+                    let captures = closure.captures;
                     let user_func = self
                         .functions
                         .get(&lambda_fn)
@@ -656,30 +824,36 @@ impl VirtualMachine {
                     })?;
                     cap_vals.push(v);
                 }
-                Ok(BlockFlow::Next(Value::Closure {
-                    fn_name: fn_name.clone(),
-                    captures: cap_vals,
-                }))
+                Ok(BlockFlow::Next(Value::closure_val(
+                    fn_name.clone(),
+                    cap_vals,
+                )))
             }
             IrExpr::FieldAccess { base, field } => {
                 let base_val = eval_val!(self, base);
-                let val = match (base_val, field.as_str()) {
-                    (Value::Tensor(v), "length") => Ok(Value::Int(v)),
-                    (Value::Handle(NativeHandle::Matrix(m)), "length") => {
-                        Ok(Value::Int((m.rows * m.cols) as i64))
-                    }
-                    (Value::String(s), "length") => Ok(Value::Int(s.chars().count() as i64)),
-                    (Value::List(items), "length") => Ok(Value::Int(items.len() as i64)),
-                    (Value::Map(m), "length") => Ok(Value::Int(m.len() as i64)),
-                    (Value::Struct { name, fields }, f) => fields
-                        .get(f)
-                        .cloned()
-                        .ok_or_else(|| format!("Campo '{}' no existe en struct '{}'", f, name)),
-                    _ => Err(format!(
-                        "Acceso a campo '{}' no soportado en este tipo",
-                        field
-                    )),
-                }?;
+                let val =
+                    match (&base_val, field.as_str()) {
+                        (Value::Tensor(v), "length") => Ok(Value::Int(*v)),
+                        (Value::Handle(h), "length")
+                            if matches!(h.as_ref(), NativeHandle::Matrix(_)) =>
+                        {
+                            if let NativeHandle::Matrix(m) = h.as_ref() {
+                                Ok(Value::Int((m.rows * m.cols) as i64))
+                            } else {
+                                unreachable!()
+                            }
+                        }
+                        (Value::String(s), "length") => Ok(Value::Int(s.chars().count() as i64)),
+                        (Value::List(items), "length") => Ok(Value::Int(items.len() as i64)),
+                        (Value::Map(m), "length") => Ok(Value::Int(m.len() as i64)),
+                        (Value::Struct(s), f) => s.fields.get(f).cloned().ok_or_else(|| {
+                            format!("Campo '{}' no existe en struct '{}'", f, s.name)
+                        }),
+                        _ => Err(format!(
+                            "Acceso a campo '{}' no soportado en este tipo",
+                            field
+                        )),
+                    }?;
                 Ok(BlockFlow::Next(val))
             }
             IrExpr::Unary { op, operand } => {
@@ -763,5 +937,22 @@ mod cancellation_checkpoint_tests {
             result,
             Err(message) if message == "VIOLACIÓN DE CONTRATO: parent failure"
         ));
+    }
+
+    #[test]
+    fn compact_value_size_is_at_most_16_bytes() {
+        let sz = std::mem::size_of::<super::Value>();
+        assert!(
+            sz <= 16,
+            "Value must stay <= 16 bytes for cache locality and low RSS, got {} bytes",
+            sz
+        );
+    }
+
+    #[test]
+    fn string_interning_shares_arc_for_short_strings() {
+        let a = super::intern_str("pet_shop_key");
+        let b = super::intern_str("pet_shop_key");
+        assert!(std::sync::Arc::ptr_eq(&a, &b));
     }
 }

@@ -138,7 +138,7 @@ fn main(ch: Channel[String]) -> Int {{
             .recv_timeout_or(0, Value::Int(-1))
             .expect("read worker completion");
         assert!(
-            matches!(completed, Value::String(ref value) if value == "TASK_FINISHED"),
+            matches!(completed, Value::String(ref value) if value.as_str() == "TASK_FINISHED"),
             "IR VM {case} returned before joining its spawned task: {completed:?}"
         );
     }

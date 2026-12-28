@@ -23,11 +23,7 @@ pub const MAX_DETAIL_CHARS: usize = 512;
 pub use nokyma_driver_error::ErrorKind;
 
 fn error_kind_to_value(kind: ErrorKind) -> Value {
-    Value::Enum {
-        enum_name: "ErrorKind".into(),
-        variant: kind.variant_name().into(),
-        args: vec![],
-    }
+    Value::enum_val("ErrorKind", kind.variant_name(), vec![])
 }
 
 /// Fallo recuperable de un driver, ya clasificado y redactado.
@@ -77,14 +73,14 @@ impl DriverFailure {
 
     /// Valor Nokyma `DriverError::Failure(ErrorKind::<k>, "<detalle>")`.
     pub fn to_value(&self) -> Value {
-        Value::Enum {
-            enum_name: "DriverError".into(),
-            variant: "Failure".into(),
-            args: vec![
+        Value::enum_val(
+            "DriverError",
+            "Failure",
+            vec![
                 error_kind_to_value(self.kind),
-                Value::String(self.detail.clone()),
+                Value::from_string(self.detail.clone()),
             ],
-        }
+        )
     }
 }
 
@@ -220,38 +216,22 @@ pub fn classify_message(msg: &str) -> ErrorKind {
 
 /// Valor Nokyma `Result::Ok(value)`.
 pub fn result_ok(value: Value) -> Value {
-    Value::Enum {
-        enum_name: "Result".into(),
-        variant: "Ok".into(),
-        args: vec![value],
-    }
+    Value::enum_val("Result", "Ok", vec![value])
 }
 
 /// Valor Nokyma `Result::Err(DriverError::Failure(...))`.
 pub fn result_err(failure: &DriverFailure) -> Value {
-    Value::Enum {
-        enum_name: "Result".into(),
-        variant: "Err".into(),
-        args: vec![failure.to_value()],
-    }
+    Value::enum_val("Result", "Err", vec![failure.to_value()])
 }
 
 /// Valor Nokyma `Option::Some(value)`.
 pub fn option_some(value: Value) -> Value {
-    Value::Enum {
-        enum_name: "Option".into(),
-        variant: "Some".into(),
-        args: vec![value],
-    }
+    Value::enum_val("Option", "Some", vec![value])
 }
 
 /// Valor Nokyma `Option::None`.
 pub fn option_none() -> Value {
-    Value::Enum {
-        enum_name: "Option".into(),
-        variant: "None".into(),
-        args: vec![],
-    }
+    Value::enum_val("Option", "None", vec![])
 }
 
 /// Traduce el resultado de un driver al `Result[T, DriverError]` público.
@@ -539,24 +519,23 @@ mod tests {
     fn values_have_public_nokyma_shape() {
         let f = DriverFailure::new(ErrorKind::AuthFailed, "mongo_find_one", "auth required");
         match result_err(&f) {
-            Value::Enum {
-                enum_name,
-                variant,
-                args,
-            } => {
-                assert_eq!((enum_name.as_str(), variant.as_str()), ("Result", "Err"));
+            Value::Enum(e) => {
+                assert_eq!(
+                    (e.enum_name.as_str(), e.variant.as_str()),
+                    ("Result", "Err")
+                );
                 assert!(matches!(
-                    &args[0],
-                    Value::Enum { enum_name, variant, args }
-                        if enum_name == "DriverError" && variant == "Failure"
-                        && matches!(&args[0], Value::Enum { variant, .. } if variant == "AuthFailed")
+                    &e.args[0],
+                    Value::Enum(inner)
+                        if inner.enum_name == "DriverError" && inner.variant == "Failure"
+                        && matches!(&inner.args[0], Value::Enum(k) if k.variant == "AuthFailed")
                 ));
             }
             other => panic!("unexpected {other:?}"),
         }
         assert!(matches!(
             into_result_value(Ok(Value::Int(1))),
-            Value::Enum { variant, .. } if variant == "Ok"
+            Value::Enum(e) if e.variant == "Ok"
         ));
     }
 }

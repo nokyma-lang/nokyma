@@ -54,7 +54,7 @@ fn main() -> String {
 "#;
     let res = run_both_vms(src);
     match res {
-        Value::String(s) => assert_eq!(s, "{\"a\":10,\"b\":20}"),
+        Value::String(s) => assert_eq!(s.as_str(), "{\"a\":10,\"b\":20}"),
         other => panic!("expected canonical JSON string, got {:?}", other),
     }
 }
@@ -100,7 +100,7 @@ fn main() -> String {
 "#;
     let res = run_both_vms(src);
     match res {
-        Value::String(s) => assert_eq!(s, "42|JSON_ERR|invalid_price"),
+        Value::String(s) => assert_eq!(s.as_str(), "42|JSON_ERR|invalid_price"),
         other => panic!("expected '42|JSON_ERR|invalid_price', got {:?}", other),
     }
 

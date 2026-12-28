@@ -43,7 +43,8 @@ typedef enum {
     NK_MAT = 8,
     NK_MAP = 9,
     NK_CHAN = 10,
-    NK_CANCEL_TOKEN = 11
+    NK_CANCEL_TOKEN = 11,
+    NK_CLOSURE = 12
 } NkTag;
 
 typedef struct NkVal NkVal;
@@ -54,6 +55,9 @@ typedef struct NkEnum NkEnum;
 typedef struct NkMat NkMat;
 typedef struct NkMap NkMap;
 typedef struct NkChan NkChan;
+typedef struct NkClosure NkClosure;
+
+typedef NkVal (*NkClosureFn)(const NkVal* captures, size_t n_caps, const NkVal* args, size_t n_args);
 
 typedef struct NkCancelContext NkCancelContext;
 typedef struct NkCancelWaiterReg NkCancelWaiterReg;
@@ -90,7 +94,15 @@ struct NkVal {
         NkMap* map;
         NkChan* ch;
         NkCancelContext* cancel;
+        NkClosure* closure;
     } u;
+};
+
+struct NkClosure {
+    uint32_t rc;
+    NkClosureFn fn_ptr;
+    size_t cap_count;
+    NkVal* captures;
 };
 
 static inline NkVal nk_enum_new(
@@ -306,6 +318,7 @@ static inline NkVal nk_retain(NkVal v) {
         case NK_MAP: NK_RC_INC(v.u.map); break;
         case NK_CHAN: NK_RC_INC(v.u.ch); break;
         case NK_CANCEL_TOKEN: nk_cancel_context_retain(v.u.cancel); break;
+        case NK_CLOSURE: NK_RC_INC(v.u.closure); break;
         default: break;
     }
     return v;
@@ -363,6 +376,15 @@ static void nk_release(NkVal v) {
         case NK_CANCEL_TOKEN:
             nk_cancel_context_destroy(v.u.cancel);
             break;
+        case NK_CLOSURE:
+            if (NK_RC_DEC_ZERO(v.u.closure)) {
+                for (size_t i = 0; i < v.u.closure->cap_count; i++) {
+                    nk_release(v.u.closure->captures[i]);
+                }
+                free(v.u.closure->captures);
+                free(v.u.closure);
+            }
+            break;
         case NK_CHAN:
             if (NK_RC_DEC_ZERO(v.u.ch)) {
                 NkChan* c = v.u.ch;
@@ -378,6 +400,39 @@ static void nk_release(NkVal v) {
             break;
         default: break;
     }
+}
+
+static inline NkVal nk_closure_new(NkClosureFn fn_ptr, size_t cap_count, const NkVal* captures) {
+    NkClosure* cl = (NkClosure*)nk_xmalloc(sizeof(NkClosure));
+    cl->rc = 1;
+    cl->fn_ptr = fn_ptr;
+    cl->cap_count = cap_count;
+    if (cap_count > 0) {
+        cl->captures = (NkVal*)nk_xmalloc(sizeof(NkVal) * cap_count);
+        for (size_t i = 0; i < cap_count; i++) {
+            cl->captures[i] = captures[i];
+        }
+    } else {
+        cl->captures = NULL;
+    }
+    NkVal v;
+    v.tag = NK_CLOSURE;
+    v.u.closure = cl;
+    return v;
+}
+
+static inline NkVal nk_closure_call(NkVal callee, size_t argc, const NkVal* args) {
+    if (callee.tag != NK_CLOSURE || callee.u.closure == NULL || callee.u.closure->fn_ptr == NULL) {
+        fprintf(stderr, "FATAL: Attempted indirect call on non-closure value (tag=%d)\n", (int)callee.tag);
+        exit(2);
+    }
+    NkClosure* cl = callee.u.closure;
+    NkVal res = cl->fn_ptr(cl->captures, cl->cap_count, args, argc);
+    for (size_t i = 0; i < argc; i++) {
+        nk_release(args[i]);
+    }
+    nk_release(callee);
+    return res;
 }
 
 typedef struct NkCleanupSlot {
@@ -2242,5 +2297,176 @@ static NkVal nk_std_clock_fixed(NkVal ms) {
 
 static NkVal nk_std_clock_now_ms(NkVal clk) {
     return clk;
+}
+
+/* ================= Phase 36 (#191): FsCap, NetCap/HTTP, Crypto, JSON, PgCap ================= */
+extern bool nk_cabi_json_valid(const char* raw);
+extern char* nk_cabi_json_escape(const char* raw);
+extern char* nk_cabi_sha256_hex(const char* data);
+extern char* nk_cabi_hmac_sha256_hex(const char* key, const char* data);
+extern char* nk_cabi_base64_encode(const char* data);
+extern char* nk_cabi_base64_decode(const char* data);
+extern int64_t nk_cabi_fs_sandbox(const char* root);
+extern bool nk_cabi_fs_write_text(int64_t handle, const char* rel_path, const char* content);
+extern char* nk_cabi_fs_read_text(int64_t handle, const char* rel_path);
+extern bool nk_cabi_fs_exists(int64_t handle, const char* rel_path);
+extern int64_t nk_cabi_net_sandbox(const char* endpoints_nl);
+extern int64_t nk_cabi_http_listen(int64_t net_handle, const char* addr);
+extern char* nk_cabi_http_listener_addr(int64_t handle);
+extern char* nk_cabi_http_accept_once(int64_t handle, int64_t* out_reply_id);
+extern bool nk_cabi_http_respond(int64_t reply_id, int64_t status, const char* body);
+extern int64_t nk_cabi_pg_connect(int64_t net_handle, const char* endpoint, const char* user, const char* pass, const char* db);
+extern int64_t nk_cabi_pg_exec(int64_t pg_handle, const char* sql);
+extern char* nk_cabi_pg_query_json(int64_t pg_handle, const char* sql);
+
+static NkVal nk_std_json_valid(NkVal raw) {
+    bool ok = nk_cabi_json_valid(raw.u.s->data);
+    nk_release(raw);
+    return nk_bool(ok);
+}
+
+static NkVal nk_std_json_escape(NkVal raw) {
+    NkVal out = nk_cabi_take_str(nk_cabi_json_escape(raw.u.s->data));
+    nk_release(raw);
+    return out;
+}
+
+static NkVal nk_std_sha256_hex(NkVal data) {
+    NkVal out = nk_cabi_take_str(nk_cabi_sha256_hex(data.u.s->data));
+    nk_release(data);
+    return out;
+}
+
+static NkVal nk_std_hmac_sha256_hex(NkVal key, NkVal data) {
+    NkVal out = nk_cabi_take_str(nk_cabi_hmac_sha256_hex(key.u.s->data, data.u.s->data));
+    nk_release(key); nk_release(data);
+    return out;
+}
+
+static NkVal nk_std_base64_encode(NkVal data) {
+    NkVal out = nk_cabi_take_str(nk_cabi_base64_encode(data.u.s->data));
+    nk_release(data);
+    return out;
+}
+
+static NkVal nk_std_base64_decode(NkVal data) {
+    NkVal out = nk_cabi_take_str(nk_cabi_base64_decode(data.u.s->data));
+    nk_release(data);
+    return out;
+}
+
+static NkVal nk_std_fs_sandbox(NkVal root) {
+    int64_t h = nk_cabi_fs_sandbox(root.u.s->data);
+    nk_release(root);
+    if (h < 0) nk_trap_rt("fs_sandbox failed");
+    return nk_int(h);
+}
+
+static NkVal nk_std_fs_write_text(NkVal cap, NkVal rel_path, NkVal content) {
+    bool ok = nk_cabi_fs_write_text(cap.u.i, rel_path.u.s->data, content.u.s->data);
+    nk_release(rel_path); nk_release(content);
+    if (!ok) nk_trap_rt("fs_write_text failed or violated FsCap confinement");
+    return nk_bool(true);
+}
+
+static NkVal nk_std_fs_read_text(NkVal cap, NkVal rel_path) {
+    char* raw = nk_cabi_fs_read_text(cap.u.i, rel_path.u.s->data);
+    nk_release(rel_path);
+    if (raw && strncmp(raw, "ERR:", 4) == 0) {
+        fprintf(stderr, "RUNTIME ERROR: %s\n", raw + 4);
+        nk_cabi_str_free(raw);
+        exit(2);
+    }
+    return nk_cabi_take_str(raw);
+}
+
+static NkVal nk_std_fs_exists(NkVal cap, NkVal rel_path) {
+    bool ok = nk_cabi_fs_exists(cap.u.i, rel_path.u.s->data);
+    nk_release(rel_path);
+    return nk_bool(ok);
+}
+
+static NkVal nk_std_net_sandbox(NkVal list) {
+    size_t total = 1;
+    for (size_t i = 0; i < list.u.list->len; i++) {
+        if (list.u.list->items[i].tag == NK_STR) {
+            total += list.u.list->items[i].u.s->len + 1;
+        }
+    }
+    char* buf = (char*)nk_xmalloc(total);
+    size_t pos = 0;
+    for (size_t i = 0; i < list.u.list->len; i++) {
+        if (list.u.list->items[i].tag == NK_STR) {
+            NkStr* s = list.u.list->items[i].u.s;
+            memcpy(buf + pos, s->data, s->len);
+            pos += s->len;
+            buf[pos++] = '\n';
+        }
+    }
+    buf[pos] = '\0';
+    int64_t h = nk_cabi_net_sandbox(buf);
+    free(buf);
+    nk_release(list);
+    return nk_int(h);
+}
+
+static NkVal nk_std_http_listen(NkVal net_cap, NkVal addr) {
+    int64_t h = nk_cabi_http_listen(net_cap.u.i, addr.u.s->data);
+    nk_release(addr);
+    if (h < 0) nk_trap_rt("http_listen failed or violated NetCap allowlist");
+    return nk_int(h);
+}
+
+static NkVal nk_std_http_listener_addr(NkVal srv) {
+    return nk_cabi_take_str(nk_cabi_http_listener_addr(srv.u.i));
+}
+
+static NkVal nk_std_http_accept_once(NkVal srv) {
+    int64_t rid = 0;
+    char* raw = nk_cabi_http_accept_once(srv.u.i, &rid);
+    if (!raw || strncmp(raw, "ERR:", 4) == 0) {
+        if (raw) nk_cabi_str_free(raw);
+        nk_trap_rt("http_accept_once failed");
+    }
+    const char* p1 = strchr(raw, '\x1f');
+    const char* p2 = p1 ? strchr(p1 + 1, '\x1f') : NULL;
+    const char* p3 = p2 ? strchr(p2 + 1, '\x1f') : NULL;
+    NkVal method = p1 ? nk_str_from_n(raw, (size_t)(p1 - raw)) : nk_str_lit("GET");
+    NkVal path = (p1 && p2) ? nk_str_from_n(p1 + 1, (size_t)(p2 - (p1 + 1))) : nk_str_lit("/");
+    NkVal token = (p2 && p3) ? nk_str_from_n(p2 + 1, (size_t)(p3 - (p2 + 1))) : nk_str_lit("");
+    NkVal body = p3 ? nk_str_lit(p3 + 1) : nk_str_lit("");
+    nk_cabi_str_free(raw);
+    NkVal args[5] = { method, path, token, body, nk_int(rid) };
+    return nk_enum_new("HttpInbound", "HttpReq", 5, args);
+}
+
+static NkVal nk_std_http_respond(NkVal reply, NkVal status, NkVal body) {
+    bool ok = nk_cabi_http_respond(reply.u.i, status.u.i, body.u.s->data);
+    nk_release(body);
+    return nk_bool(ok);
+}
+
+static NkVal nk_std_pg_connect(NkVal net_cap, NkVal ep, NkVal user, NkVal pass, NkVal db) {
+    int64_t h = nk_cabi_pg_connect(net_cap.u.i, ep.u.s->data, user.u.s->data, pass.u.s->data, db.u.s->data);
+    nk_release(ep); nk_release(user); nk_release(pass); nk_release(db);
+    if (h < 0) nk_trap_rt("pg_connect failed or violated NetCap allowlist");
+    return nk_int(h);
+}
+
+static NkVal nk_std_pg_exec(NkVal pg_cap, NkVal sql, NkVal params) {
+    int64_t rows = nk_cabi_pg_exec(pg_cap.u.i, sql.u.s->data);
+    nk_release(sql); nk_release(params);
+    if (rows < 0) nk_trap_rt("pg_exec failed");
+    return nk_int(rows);
+}
+
+static NkVal nk_std_pg_query_json(NkVal pg_cap, NkVal sql, NkVal params) {
+    char* raw = nk_cabi_pg_query_json(pg_cap.u.i, sql.u.s->data);
+    nk_release(sql); nk_release(params);
+    if (raw && strncmp(raw, "ERR:", 4) == 0) {
+        nk_cabi_str_free(raw);
+        nk_trap_rt("pg_query_json failed");
+    }
+    return nk_cabi_take_str(raw);
 }
 "#;

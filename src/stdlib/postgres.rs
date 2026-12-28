@@ -6,22 +6,22 @@ use crate::runtime::vm::Value;
 use std::sync::Arc;
 
 fn borrow_net<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a NetCapData, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::NetCap(c))) => Ok(c.as_ref()),
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::NetCap(c)) => Ok(c.as_ref()),
         _ => Err(format!("{}: se esperaba NetCap", fn_name)),
     }
 }
 
 fn borrow_pg<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a PgCapData, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::PgCap(c))) => Ok(c.as_ref()),
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::PgCap(c)) => Ok(c.as_ref()),
         _ => Err(format!("{}: se esperaba PgCap", fn_name)),
     }
 }
 
 fn take_pg_tx(val: Value, fn_name: &str) -> Result<PgTxHandle, String> {
-    match val {
-        Value::Handle(NativeHandle::PgTx(tx)) => Ok(tx),
+    match val.as_handle() {
+        Some(NativeHandle::PgTx(tx)) => Ok(tx.clone()),
         _ => Err(format!("{}: se esperaba unique PgTx", fn_name)),
     }
 }
@@ -30,9 +30,9 @@ fn extract_string_list(val: Option<&Value>, fn_name: &str) -> Result<Vec<String>
     match val {
         Some(Value::List(items)) => {
             let mut out = Vec::with_capacity(items.len());
-            for item in items {
+            for item in items.iter() {
                 match item {
-                    Value::String(s) => out.push(s.clone()),
+                    Value::String(s) => out.push(s.as_ref().clone()),
                     other => {
                         return Err(format!(
                             "{}: todos los parámetros SQL deben ser String, encontrado {:?}",
@@ -71,12 +71,12 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                         )));
                     }
                     PgCapData::connect_pooled(
-                        endpoint.clone(),
-                        user.clone(),
-                        password.clone(),
-                        database.clone(),
+                        endpoint.as_ref().clone(),
+                        user.as_ref().clone(),
+                        password.as_ref().clone(),
+                        database.as_ref().clone(),
                     )
-                    .map(|cap| Value::Handle(NativeHandle::PgCap(Arc::new(cap))))
+                    .map(|cap| Value::handle(NativeHandle::PgCap(Arc::new(cap))))
                 }
                 _ => Err("pg_connect espera (NetCap, String, String, String, String)".into()),
             }
@@ -87,14 +87,14 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Err(e) => return Some(Err(e)),
             };
             let st = pg.pool_stats();
-            let mut m = std::collections::BTreeMap::new();
+            let mut m = crate::runtime::vm::new_fast_map_with_capacity(3);
             m.insert("idle".to_string(), Value::Int(st.idle as i64));
             m.insert("max_conns".to_string(), Value::Int(st.max_conns as i64));
             m.insert(
                 "total_checkouts".to_string(),
                 Value::Int(st.total_checkouts as i64),
             );
-            Ok(Value::Map(std::sync::Arc::new(m)))
+            Ok(Value::map(m))
         }),
         "pg_exec" => Some({
             let pg = match borrow_pg(args.first(), "pg_exec") {
@@ -125,7 +125,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Err(e) => return Some(Err(e)),
             };
             pg.query_rows_pooled(sql, &params)
-                .map(|rows| Value::String(JsonVal::Arr(rows).to_canonical_string()))
+                .map(|rows| Value::from_string(JsonVal::Arr(rows).to_canonical_string()))
         }),
         "pg_query_doc" => Some({
             let pg = match borrow_pg(args.first(), "pg_query_doc") {
@@ -141,7 +141,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Err(e) => return Some(Err(e)),
             };
             pg.query_rows_pooled(sql, &params)
-                .map(|rows| Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows)))))
+                .map(|rows| Value::handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows)))))
         }),
         "pg_begin" => Some({
             let pg = match borrow_pg(args.first(), "pg_begin") {
@@ -149,7 +149,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Err(e) => return Some(Err(e)),
             };
             pg.begin_tx()
-                .map(|tx| Value::Handle(NativeHandle::PgTx(tx)))
+                .map(|tx| Value::handle(NativeHandle::PgTx(tx)))
         }),
         "pg_tx_exec" => Some({
             if args.len() != 3 {
@@ -196,11 +196,11 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                     return Some(Err(e));
                 }
             }
-            Ok(Value::Handle(NativeHandle::PgTx(tx)))
+            Ok(Value::handle(NativeHandle::PgTx(tx)))
         }),
         "pg_tx_query_json" | "pg_tx_query_doc" => Some({
-            let tx_ref = match args.first() {
-                Some(Value::Handle(NativeHandle::PgTx(t))) => t.clone(),
+            let tx_ref = match args.first().and_then(Value::as_handle) {
+                Some(NativeHandle::PgTx(t)) => t.clone(),
                 _ => {
                     return Some(Err(format!(
                         "{} espera (borrow PgTx, String, List[String])",
@@ -232,9 +232,9 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
             guard.sync_state_from_connection();
             result.map(|(_, rows)| {
                 if func_name == "pg_tx_query_doc" {
-                    Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+                    Value::handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
                 } else {
-                    Value::String(JsonVal::Arr(rows).to_canonical_string())
+                    Value::from_string(JsonVal::Arr(rows).to_canonical_string())
                 }
             })
         }),
@@ -262,19 +262,17 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Ok(_) => {
                     if conn.transaction_status() == Some(wire::ReadyForQueryStatus::Idle) {
                         guard.return_to_pool(conn);
-                        Ok(Value::Enum {
-                            enum_name: "PgCommitResult".into(),
-                            variant: "Ok".into(),
-                            args: vec![Value::Bool(true)],
-                        })
+                        Ok(Value::enum_val(
+                            "PgCommitResult",
+                            "Ok",
+                            vec![Value::Bool(true)],
+                        ))
                     } else {
-                        Ok(Value::Enum {
-                            enum_name: "PgCommitResult".into(),
-                            variant: "Err".into(),
-                            args: vec![Value::String(
-                                "PostgreSQL: COMMIT no confirmó estado Idle".into(),
-                            )],
-                        })
+                        Ok(Value::enum_val(
+                            "PgCommitResult",
+                            "Err",
+                            vec![Value::str("PostgreSQL: COMMIT no confirmó estado Idle")],
+                        ))
                     }
                 }
                 Err(e) => {
@@ -287,11 +285,11 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                     {
                         guard.return_to_pool(conn);
                     }
-                    Ok(Value::Enum {
-                        enum_name: "PgCommitResult".into(),
-                        variant: "Err".into(),
-                        args: vec![Value::String(e.to_string())],
-                    })
+                    Ok(Value::enum_val(
+                        "PgCommitResult",
+                        "Err",
+                        vec![Value::from_string(e.to_string())],
+                    ))
                 }
             }
         }),
@@ -349,12 +347,12 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                         ))
                     } else {
                         PgCapData::connect_pooled(
-                            endpoint.clone(),
-                            user.clone(),
-                            password.clone(),
-                            database.clone(),
+                            endpoint.as_ref().clone(),
+                            user.as_ref().clone(),
+                            password.as_ref().clone(),
+                            database.as_ref().clone(),
                         )
-                        .map(|cap| Value::Handle(NativeHandle::PgCap(Arc::new(cap))))
+                        .map(|cap| Value::handle(NativeHandle::PgCap(Arc::new(cap))))
                         .map_err(|e| {
                             DriverFailure::new(
                                 nokyma_postgres::classify_pg_connect_err(&e),
@@ -415,9 +413,9 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 pg.query_rows_pooled_typed(sql, &params)
                     .map(|rows| {
                         if func_name == "pg_query_doc_try" {
-                            Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+                            Value::handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
                         } else {
-                            Value::String(JsonVal::Arr(rows).to_canonical_string())
+                            Value::from_string(JsonVal::Arr(rows).to_canonical_string())
                         }
                     })
                     .map_err(|e| DriverFailure::from_driver_error(func_name, &e))
@@ -430,7 +428,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 let pg = borrow_pg(args.first(), "pg_begin_try")
                     .map_err(|e| DriverFailure::new(ErrorKind::InvalidInput, "pg_begin_try", e))?;
                 pg.begin_tx_typed()
-                    .map(|tx| Value::Handle(NativeHandle::PgTx(tx)))
+                    .map(|tx| Value::handle(NativeHandle::PgTx(tx)))
                     .map_err(|e| DriverFailure::from_driver_error("pg_begin_try", &e))
             })();
             Ok(into_result_value(res))
@@ -438,8 +436,8 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
         "pg_tx_exec_try" => Some({
             use super::failure::{DriverFailure, ErrorKind, into_result_value};
             let res = (|| {
-                let tx_ref = match args.first() {
-                    Some(Value::Handle(NativeHandle::PgTx(t))) => t.clone(),
+                let tx_ref = match args.first().and_then(Value::as_handle) {
+                    Some(NativeHandle::PgTx(t)) => t.clone(),
                     _ => {
                         return Err(DriverFailure::new(
                             ErrorKind::InvalidInput,
@@ -492,8 +490,8 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
         "pg_tx_query_json_try" | "pg_tx_query_doc_try" => Some({
             use super::failure::{DriverFailure, ErrorKind, into_result_value};
             let res = (|| {
-                let tx_ref = match args.first() {
-                    Some(Value::Handle(NativeHandle::PgTx(t))) => t.clone(),
+                let tx_ref = match args.first().and_then(Value::as_handle) {
+                    Some(NativeHandle::PgTx(t)) => t.clone(),
                     _ => {
                         return Err(DriverFailure::new(
                             ErrorKind::InvalidInput,
@@ -533,9 +531,9 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 q_res
                     .map(|(_, rows)| {
                         if func_name == "pg_tx_query_doc_try" {
-                            Value::Handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+                            Value::handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
                         } else {
-                            Value::String(JsonVal::Arr(rows).to_canonical_string())
+                            Value::from_string(JsonVal::Arr(rows).to_canonical_string())
                         }
                     })
                     .map_err(|e| DriverFailure::from_driver_error(func_name, &e))

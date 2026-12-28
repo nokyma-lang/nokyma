@@ -5,15 +5,15 @@ use crate::runtime::vm::Value;
 use std::sync::Arc;
 
 fn borrow_net<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a NetCapData, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::NetCap(c))) => Ok(c.as_ref()),
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::NetCap(c)) => Ok(c.as_ref()),
         _ => Err(format!("{}: se esperaba NetCap", fn_name)),
     }
 }
 
 fn borrow_mongo<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a MongoCapData, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::MongoCap(c))) => Ok(c.as_ref()),
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::MongoCap(c)) => Ok(c.as_ref()),
         _ => Err(format!("{}: se esperaba MongoCap", fn_name)),
     }
 }
@@ -33,8 +33,11 @@ pub fn try_call_mongodb(func_name: &str, args: &[Value]) -> Option<Result<Value,
                             endpoint
                         )));
                     }
-                    MongoCapData::connect_pooled(endpoint.clone(), database.clone())
-                        .map(|cap| Value::Handle(NativeHandle::MongoCap(Arc::new(cap))))
+                    MongoCapData::connect_pooled(
+                        endpoint.as_ref().clone(),
+                        database.as_ref().clone(),
+                    )
+                    .map(|cap| Value::handle(NativeHandle::MongoCap(Arc::new(cap))))
                 }
                 _ => Err("mongo_connect espera (NetCap, String, String)".into()),
             }
@@ -59,9 +62,9 @@ pub fn try_call_mongodb(func_name: &str, args: &[Value]) -> Option<Result<Value,
                 Err(e) => return Some(Err(e)),
             };
             match (args.get(1), args.get(2)) {
-                (Some(Value::String(collection)), Some(Value::String(id))) => {
-                    mongo.find_one_canonical(collection, id).map(Value::String)
-                }
+                (Some(Value::String(collection)), Some(Value::String(id))) => mongo
+                    .find_one_canonical(collection, id)
+                    .map(Value::from_string),
                 _ => Err("mongo_find_one espera (MongoCap, String, String)".into()),
             }
         }),
@@ -73,7 +76,7 @@ pub fn try_call_mongodb(func_name: &str, args: &[Value]) -> Option<Result<Value,
             match (args.get(1), args.get(2)) {
                 (Some(Value::String(collection)), Some(Value::String(filter_json))) => mongo
                     .find_all_canonical(collection, filter_json)
-                    .map(Value::String),
+                    .map(Value::from_string),
                 _ => Err("mongo_find_all espera (MongoCap, String, String)".into()),
             }
         }),
@@ -104,9 +107,12 @@ pub fn try_call_mongodb(func_name: &str, args: &[Value]) -> Option<Result<Value,
                                 format!("endpoint '{}' not in NetCap allowlist", endpoint),
                             ));
                         }
-                        MongoCapData::connect_pooled_typed(endpoint.clone(), database.clone())
-                            .map(|cap| Value::Handle(NativeHandle::MongoCap(Arc::new(cap))))
-                            .map_err(|e| DriverFailure::from_driver_error("mongo_connect_try", &e))
+                        MongoCapData::connect_pooled_typed(
+                            endpoint.as_ref().clone(),
+                            database.as_ref().clone(),
+                        )
+                        .map(|cap| Value::handle(NativeHandle::MongoCap(Arc::new(cap))))
+                        .map_err(|e| DriverFailure::from_driver_error("mongo_connect_try", &e))
                     }
                     _ => Err(DriverFailure::new(
                         ErrorKind::InvalidInput,
@@ -153,7 +159,7 @@ pub fn try_call_mongodb(func_name: &str, args: &[Value]) -> Option<Result<Value,
                     (Some(Value::String(collection)), Some(Value::String(id))) => mongo
                         .find_one_option_typed(collection, id)
                         .map(|opt| match opt {
-                            Some(s) => option_some(Value::String(s)),
+                            Some(s) => option_some(Value::from_string(s)),
                             None => option_none(),
                         })
                         .map_err(|e| DriverFailure::from_driver_error("mongo_find_one_try", &e)),
@@ -175,7 +181,7 @@ pub fn try_call_mongodb(func_name: &str, args: &[Value]) -> Option<Result<Value,
                 match (args.get(1), args.get(2)) {
                     (Some(Value::String(collection)), Some(Value::String(filter_json))) => mongo
                         .find_all_canonical_typed(collection, filter_json)
-                        .map(Value::String)
+                        .map(Value::from_string)
                         .map_err(|e| DriverFailure::from_driver_error("mongo_find_all_try", &e)),
                     _ => Err(DriverFailure::new(
                         ErrorKind::InvalidInput,

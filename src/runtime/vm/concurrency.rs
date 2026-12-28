@@ -1208,9 +1208,13 @@ mod task_outcome_tests {
 /// marking the spawned task as an HTTP request worker with task-scoped failure isolation.
 pub(crate) fn contains_http_reply(val: &Value) -> bool {
     match val {
-        Value::Handle(crate::stdlib::caps::NativeHandle::HttpReply(_)) => true,
-        Value::Enum { args, .. } => args.iter().any(contains_http_reply),
-        Value::Struct { fields, .. } => fields.values().any(contains_http_reply),
+        Value::Handle(h)
+            if matches!(h.as_ref(), crate::stdlib::caps::NativeHandle::HttpReply(_)) =>
+        {
+            true
+        }
+        Value::Enum(data) => data.args.iter().any(contains_http_reply),
+        Value::Struct(data) => data.fields.values().any(contains_http_reply),
         Value::List(items) => items.iter().any(contains_http_reply),
         _ => false,
     }

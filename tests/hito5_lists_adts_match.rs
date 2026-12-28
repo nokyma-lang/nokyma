@@ -258,7 +258,7 @@ fn test_match_literales_y_return_temprano_con_ensures() {
     "#;
 
     let res = compile_and_run_main(source).expect("match literales + ensures ok");
-    assert!(matches!(res, vm::Value::String(ref s) if s == "cero-menos-otro"));
+    assert!(matches!(res, vm::Value::String(ref s) if s.as_str() == "cero-menos-otro"));
 
     let violated_ensures = r#"
         fn malo(n: Int) -> String

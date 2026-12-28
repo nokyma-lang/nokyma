@@ -61,7 +61,7 @@ fn run_contract(src: &str) -> (String, String) {
 
 fn format_val(v: &Value) -> String {
     match v {
-        Value::String(s) => s.clone(),
+        Value::String(s) => s.as_ref().clone(),
         Value::Int(i) => i.to_string(),
         Value::Bool(b) => b.to_string(),
         other => format!("{other:?}"),

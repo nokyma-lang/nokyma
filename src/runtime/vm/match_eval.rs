@@ -10,7 +10,7 @@ pub(crate) fn pattern_matches(pattern: &IrPattern, value: &Value) -> bool {
             (Literal::Int(a), Value::Int(b)) => a == b,
             (Literal::Float(a), Value::Float(b)) => (a - b).abs() < f64::EPSILON,
             (Literal::Bool(a), Value::Bool(b)) => a == b,
-            (Literal::String(a), Value::String(b)) => a == b,
+            (Literal::String(a), Value::String(b)) => a == b.as_str(),
             _ => false,
         },
         IrPattern::Variant {
@@ -18,16 +18,12 @@ pub(crate) fn pattern_matches(pattern: &IrPattern, value: &Value) -> bool {
             subpatterns,
             ..
         } => match value {
-            Value::Enum {
-                variant: value_variant,
-                args,
-                ..
-            } => {
-                value_variant == variant
-                    && subpatterns.len() == args.len()
+            Value::Enum(data) => {
+                data.variant == *variant
+                    && subpatterns.len() == data.args.len()
                     && subpatterns
                         .iter()
-                        .zip(args)
+                        .zip(&data.args)
                         .all(|(subpattern, arg)| pattern_matches(subpattern, arg))
             }
             _ => false,
@@ -48,8 +44,8 @@ fn bind_inner(pattern: &IrPattern, value: Value, bindings: &mut Vec<(String, Val
         IrPattern::Wildcard | IrPattern::Literal(_) => drop(value),
         IrPattern::Variable(name) => bindings.push((name.clone(), value)),
         IrPattern::Variant { subpatterns, .. } => {
-            if let Value::Enum { args, .. } = value {
-                for (subpattern, arg) in subpatterns.iter().zip(args) {
+            if let Value::Enum(data) = value {
+                for (subpattern, arg) in subpatterns.iter().zip(data.args) {
                     bind_inner(subpattern, arg, bindings);
                 }
             }
@@ -69,11 +65,7 @@ mod tests {
             variant: "Some".into(),
             subpatterns: vec![IrPattern::Variable("payload".into())],
         };
-        let value = Value::Enum {
-            enum_name: "Option".into(),
-            variant: "Some".into(),
-            args: vec![Value::Tensor(7)],
-        };
+        let value = Value::enum_val("Option", "Some", vec![Value::Tensor(7)]);
 
         assert!(pattern_matches(&pattern, &value));
         let bindings = bind_pattern(&pattern, value);
@@ -90,11 +82,7 @@ mod tests {
             variant: "None".into(),
             subpatterns: Vec::new(),
         };
-        let value = Value::Enum {
-            enum_name: "Option".into(),
-            variant: "Some".into(),
-            args: vec![Value::Tensor(7)],
-        };
+        let value = Value::enum_val("Option", "Some", vec![Value::Tensor(7)]);
 
         assert!(!pattern_matches(&pattern, &value));
     }

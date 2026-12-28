@@ -121,69 +121,73 @@ impl fmt::Debug for NativeHandle {
 pub fn try_call_caps(func_name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     match func_name {
         "rand_system" => Some(if args.is_empty() {
-            Ok(Value::Handle(NativeHandle::RandCap(Arc::new(
+            Ok(Value::handle(NativeHandle::RandCap(Arc::new(
                 std::sync::Mutex::new(RandCapSource::System),
             ))))
         } else {
             Err("rand_system expects 0 arguments".into())
         }),
         "rand_seeded" => Some(match args.first() {
-            Some(Value::Int(seed)) => Ok(Value::Handle(NativeHandle::RandCap(Arc::new(
+            Some(Value::Int(seed)) => Ok(Value::handle(NativeHandle::RandCap(Arc::new(
                 std::sync::Mutex::new(RandCapSource::Seeded(*seed as u64)),
             )))),
             _ => Err("rand_seeded expects (Int)".into()),
         }),
-        "random_int" => Some(match (args.first(), args.get(1), args.get(2)) {
-            (
-                Some(Value::Handle(NativeHandle::RandCap(rng))),
-                Some(Value::Int(lo)),
-                Some(Value::Int(hi)),
-            ) => {
-                if *lo >= *hi {
-                    return Some(Err(format!(
-                        "random_int: invalid range [{}..{}) (min must be < max)",
-                        lo, hi
-                    )));
-                }
-                let span = (*hi as i128 - *lo as i128) as u64;
-                let mut guard = rng.lock().unwrap();
-                // Rejection sampling for unbiased uniform range
-                let threshold = u64::MAX - (u64::MAX % span);
-                loop {
-                    match guard.next_u64() {
-                        Ok(r) => {
-                            if span == 1 {
-                                return Some(Ok(Value::Int(*lo)));
+        "random_int" => Some(
+            match (
+                args.first().and_then(Value::as_handle),
+                args.get(1),
+                args.get(2),
+            ) {
+                (Some(NativeHandle::RandCap(rng)), Some(Value::Int(lo)), Some(Value::Int(hi))) => {
+                    if *lo >= *hi {
+                        return Some(Err(format!(
+                            "random_int: invalid range [{}..{}) (min must be < max)",
+                            lo, hi
+                        )));
+                    }
+                    let span = (*hi as i128 - *lo as i128) as u64;
+                    let mut guard = rng.lock().unwrap();
+                    // Rejection sampling for unbiased uniform range
+                    let threshold = u64::MAX - (u64::MAX % span);
+                    loop {
+                        match guard.next_u64() {
+                            Ok(r) => {
+                                if span == 1 {
+                                    return Some(Ok(Value::Int(*lo)));
+                                }
+                                if r < threshold {
+                                    let offset = (r % span) as i128;
+                                    return Some(Ok(Value::Int((*lo as i128 + offset) as i64)));
+                                }
                             }
-                            if r < threshold {
-                                let offset = (r % span) as i128;
-                                return Some(Ok(Value::Int((*lo as i128 + offset) as i64)));
-                            }
+                            Err(e) => return Some(Err(e)),
                         }
-                        Err(e) => return Some(Err(e)),
                     }
                 }
-            }
-            _ => Err("random_int expects (borrow RandCap, Int, Int)".into()),
-        }),
-        "random_hex" => Some(match (args.first(), args.get(1)) {
-            (Some(Value::Handle(NativeHandle::RandCap(rng))), Some(Value::Int(n_bytes))) => {
-                if *n_bytes < 0 || *n_bytes > 4096 {
-                    return Some(Err(format!(
-                        "random_hex: byte count {} out of allowed range 0..=4096",
-                        n_bytes
-                    )));
+                _ => Err("random_int expects (borrow RandCap, Int, Int)".into()),
+            },
+        ),
+        "random_hex" => Some(
+            match (args.first().and_then(Value::as_handle), args.get(1)) {
+                (Some(NativeHandle::RandCap(rng)), Some(Value::Int(n_bytes))) => {
+                    if *n_bytes < 0 || *n_bytes > 4096 {
+                        return Some(Err(format!(
+                            "random_hex: byte count {} out of allowed range 0..=4096",
+                            n_bytes
+                        )));
+                    }
+                    let mut buf = vec![0u8; *n_bytes as usize];
+                    let mut guard = rng.lock().unwrap();
+                    guard
+                        .fill_bytes(&mut buf)
+                        .map(|_| Value::from_string(nokyma_sec::bytes_to_hex(&buf)))
                 }
-                let mut buf = vec![0u8; *n_bytes as usize];
-                let mut guard = rng.lock().unwrap();
-                guard
-                    .fill_bytes(&mut buf)
-                    .map(|_| Value::String(nokyma_sec::bytes_to_hex(&buf)))
-            }
-            _ => Err("random_hex expects (borrow RandCap, Int)".into()),
-        }),
-        "uuid_v4" => Some(match args.first() {
-            Some(Value::Handle(NativeHandle::RandCap(rng))) => {
+                _ => Err("random_hex expects (borrow RandCap, Int)".into()),
+            },
+        ),
+        "uuid_v4" => Some(match args.first().and_then(Value::as_handle) {
+            Some(NativeHandle::RandCap(rng)) => {
                 let mut b = [0u8; 16];
                 let mut guard = rng.lock().unwrap();
                 if let Err(e) = guard.fill_bytes(&mut b) {
@@ -192,7 +196,7 @@ pub fn try_call_caps(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                 b[6] = (b[6] & 0x0F) | 0x40; // version 4
                 b[8] = (b[8] & 0x3F) | 0x80; // RFC 4122 variant
                 let h = nokyma_sec::bytes_to_hex(&b);
-                Ok(Value::String(format!(
+                Ok(Value::from_string(format!(
                     "{}-{}-{}-{}-{}",
                     &h[0..8],
                     &h[8..12],
@@ -204,26 +208,22 @@ pub fn try_call_caps(func_name: &str, args: &[Value]) -> Option<Result<Value, St
             _ => Err("uuid_v4 expects (borrow RandCap)".into()),
         }),
         "stdio_cap" => Some(if args.is_empty() {
-            Ok(Value::Handle(NativeHandle::StdioCap))
+            Ok(Value::handle(NativeHandle::StdioCap))
         } else {
             Err("stdio_cap expects 0 arguments".into())
         }),
-        "stdio_read_line_opt" => Some(match args.first() {
-            Some(Value::Handle(NativeHandle::StdioCap)) => {
+        "stdio_read_line_opt" => Some(match args.first().and_then(Value::as_handle) {
+            Some(NativeHandle::StdioCap) => {
                 let mut line = String::new();
                 match std::io::stdin().read_line(&mut line) {
-                    Ok(0) => Ok(Value::Enum {
-                        enum_name: "Option".into(),
-                        variant: "None".into(),
-                        args: vec![],
-                    }),
+                    Ok(0) => Ok(Value::enum_val("Option", "None", vec![])),
                     Ok(_) => {
                         let trimmed = line.trim_end_matches(['\r', '\n']).to_string();
-                        Ok(Value::Enum {
-                            enum_name: "Option".into(),
-                            variant: "Some".into(),
-                            args: vec![Value::String(trimmed)],
-                        })
+                        Ok(Value::enum_val(
+                            "Option",
+                            "Some",
+                            vec![Value::from_string(trimmed)],
+                        ))
                     }
                     Err(e) => Err(format!("stdio_read_line_opt failed: {}", e)),
                 }
@@ -232,33 +232,35 @@ pub fn try_call_caps(func_name: &str, args: &[Value]) -> Option<Result<Value, St
         }),
         "fs_sandbox" => Some(match args.first() {
             Some(Value::String(root)) => FsCapData::new_sandbox(root)
-                .map(|cap| Value::Handle(NativeHandle::FsCap(Arc::new(cap)))),
+                .map(|cap| Value::handle(NativeHandle::FsCap(Arc::new(cap)))),
             _ => Err("fs_sandbox espera (String)".into()),
         }),
-        "fs_narrow" => Some(match (args.first(), args.get(1)) {
-            (Some(Value::Handle(NativeHandle::FsCap(cap))), Some(Value::String(subdir))) => cap
-                .narrow(subdir)
-                .map(|sub| Value::Handle(NativeHandle::FsCap(Arc::new(sub)))),
-            _ => Err("fs_narrow espera (FsCap, String)".into()),
-        }),
-        "fs_readonly" => Some(match args.first() {
-            Some(Value::Handle(NativeHandle::FsCap(cap))) => {
-                Ok(Value::Handle(NativeHandle::FsCap(Arc::new(FsCapData {
+        "fs_narrow" => Some(
+            match (args.first().and_then(Value::as_handle), args.get(1)) {
+                (Some(NativeHandle::FsCap(cap)), Some(Value::String(subdir))) => cap
+                    .narrow(subdir)
+                    .map(|sub| Value::handle(NativeHandle::FsCap(Arc::new(sub)))),
+                _ => Err("fs_narrow espera (FsCap, String)".into()),
+            },
+        ),
+        "fs_readonly" => Some(match args.first().and_then(Value::as_handle) {
+            Some(NativeHandle::FsCap(cap)) => {
+                Ok(Value::handle(NativeHandle::FsCap(Arc::new(FsCapData {
                     root: cap.root.clone(),
                     read_only: true,
                 }))))
             }
             _ => Err("fs_readonly espera (FsCap)".into()),
         }),
-        "fs_is_readonly" => Some(match args.first() {
-            Some(Value::Handle(NativeHandle::FsCap(cap))) => Ok(Value::Bool(cap.read_only)),
+        "fs_is_readonly" => Some(match args.first().and_then(Value::as_handle) {
+            Some(NativeHandle::FsCap(cap)) => Ok(Value::Bool(cap.read_only)),
             _ => Err("fs_is_readonly espera (FsCap)".into()),
         }),
         "net_sandbox" => {
             Some(match args.first() {
                 Some(Value::List(items)) => {
                     let mut set = HashSet::with_capacity(items.len());
-                    for item in items {
+                    for item in items.iter() {
                         match item {
                             Value::String(ep) if !ep.trim().is_empty() => {
                                 set.insert(ep.trim().to_ascii_lowercase());
@@ -269,39 +271,43 @@ pub fn try_call_caps(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                             )),
                         }
                     }
-                    Ok(Value::Handle(NativeHandle::NetCap(Arc::new(NetCapData {
+                    Ok(Value::handle(NativeHandle::NetCap(Arc::new(NetCapData {
                         allowed_endpoints: set,
                     }))))
                 }
                 _ => Err("net_sandbox espera (List[String])".into()),
             })
         }
-        "net_narrow" => Some(match (args.first(), args.get(1)) {
-            (Some(Value::Handle(NativeHandle::NetCap(parent))), Some(Value::List(subset))) => {
-                let mut eps = Vec::with_capacity(subset.len());
-                for item in subset {
-                    match item {
-                        Value::String(ep) => eps.push(ep.clone()),
-                        _ => return Some(Err("net_narrow espera List[String]".into())),
+        "net_narrow" => Some(
+            match (args.first().and_then(Value::as_handle), args.get(1)) {
+                (Some(NativeHandle::NetCap(parent)), Some(Value::List(subset))) => {
+                    let mut eps = Vec::with_capacity(subset.len());
+                    for item in subset.iter() {
+                        match item {
+                            Value::String(ep) => eps.push(ep.as_ref().clone()),
+                            _ => return Some(Err("net_narrow espera List[String]".into())),
+                        }
                     }
+                    parent
+                        .narrow(&eps)
+                        .map(|n| Value::handle(NativeHandle::NetCap(Arc::new(n))))
                 }
-                parent
-                    .narrow(&eps)
-                    .map(|n| Value::Handle(NativeHandle::NetCap(Arc::new(n))))
-            }
-            _ => Err("net_narrow espera (NetCap, List[String])".into()),
-        }),
-        "net_allows" => Some(match (args.first(), args.get(1)) {
-            (Some(Value::Handle(NativeHandle::NetCap(cap))), Some(Value::String(ep))) => {
-                Ok(Value::Bool(cap.allows(ep)))
-            }
-            _ => Err("net_allows espera (NetCap, String)".into()),
-        }),
+                _ => Err("net_narrow espera (NetCap, List[String])".into()),
+            },
+        ),
+        "net_allows" => Some(
+            match (args.first().and_then(Value::as_handle), args.get(1)) {
+                (Some(NativeHandle::NetCap(cap)), Some(Value::String(ep))) => {
+                    Ok(Value::Bool(cap.allows(ep)))
+                }
+                _ => Err("net_allows espera (NetCap, String)".into()),
+            },
+        ),
         "env_sandbox" => {
             Some(match args.first() {
                 Some(Value::List(items)) => {
                     let mut keys = HashSet::with_capacity(items.len());
-                    for item in items {
+                    for item in items.iter() {
                         match item {
                             Value::String(k) if !k.trim().is_empty() => {
                                 keys.insert(k.trim().to_string());
@@ -312,21 +318,27 @@ pub fn try_call_caps(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                             )),
                         }
                     }
-                    Ok(Value::Handle(NativeHandle::EnvCap(Arc::new(EnvCapData {
+                    Ok(Value::handle(NativeHandle::EnvCap(Arc::new(EnvCapData {
                         allowed_keys: keys,
                     }))))
                 }
                 _ => Err("env_sandbox espera (List[String])".into()),
             })
         }
-        "env_get_or" => Some(match (args.first(), args.get(1), args.get(2)) {
-            (
-                Some(Value::Handle(NativeHandle::EnvCap(cap))),
-                Some(Value::String(key)),
-                Some(Value::String(fallback)),
-            ) => cap.get_or(key, fallback).map(Value::String),
-            _ => Err("env_get_or espera (EnvCap, String, String)".into()),
-        }),
+        "env_get_or" => Some(
+            match (
+                args.first().and_then(Value::as_handle),
+                args.get(1),
+                args.get(2),
+            ) {
+                (
+                    Some(NativeHandle::EnvCap(cap)),
+                    Some(Value::String(key)),
+                    Some(Value::String(fallback)),
+                ) => cap.get_or(key, fallback).map(Value::from_string),
+                _ => Err("env_get_or espera (EnvCap, String, String)".into()),
+            },
+        ),
         _ => None,
     }
 }

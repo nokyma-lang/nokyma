@@ -47,49 +47,52 @@ fn test_check_target_and_build_reject_unsupported_features_with_nk260x() {
     let bin = env!("CARGO_BIN_EXE_nokymac");
     let dir = make_temp_dir("p27_01_compat");
 
-    // 1. Closure rejected by both AOT and RustEmit with NK2601
+    // 1. Closure accepted by AOT (Phase 36 #190) and VM, rejected by RustEmit with NK2601
     let closure_file = dir.join("closure.nk");
     fs::write(
         &closure_file,
         "fn apply(f: Fn(Int) -> Int, x: Int) -> Int { return f(x) }\nfn main() -> Int { let add = (n: Int) => n + 1\n return apply(add, 41) }\n",
     )
     .unwrap();
-    for target in ["aot", "rust"] {
-        let out = Command::new(bin)
-            .args([
-                "check",
-                "--target",
-                target,
-                "--json",
-                closure_file.to_str().unwrap(),
-            ])
+    let out_rust = Command::new(bin)
+        .args([
+            "check",
+            "--target",
+            "rust",
+            "--json",
+            closure_file.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        !out_rust.status.success(),
+        "target=rust should reject closures"
+    );
+    let s = String::from_utf8_lossy(&out_rust.stdout);
+    assert!(
+        s.contains("\"code\":\"NK2601\"") && s.contains("\"phase\":\"backend\""),
+        "expected NK2601 for target=rust, got: {}",
+        s
+    );
+    // Same closure accepted on both Bytecode VM and C11 AOT targets
+    for target in ["vm", "aot"] {
+        let ok = Command::new(bin)
+            .args(["check", "--target", target, closure_file.to_str().unwrap()])
             .output()
             .unwrap();
         assert!(
-            !out.status.success(),
-            "target={} should reject closures",
-            target
-        );
-        let s = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            s.contains("\"code\":\"NK2601\"") && s.contains("\"phase\":\"backend\""),
-            "expected NK2601 for target={}, got: {}",
+            ok.status.success(),
+            "target={} should accept closures, stderr={}",
             target,
-            s
+            String::from_utf8_lossy(&ok.stderr)
         );
     }
-    // Same closure accepted on Bytecode VM target
-    let ok_vm = Command::new(bin)
-        .args(["check", "--target", "vm", closure_file.to_str().unwrap()])
-        .output()
-        .unwrap();
-    assert!(ok_vm.status.success());
 
-    // 2. Enterprise IO primitive (pg_connect) rejected by AOT & RustEmit with NK2602
-    let io_file = dir.join("pg_app.nk");
+    // 2. Unsupported IO primitive (mongo_connect) rejected by AOT & RustEmit with NK2602
+    let io_file = dir.join("mongo_app.nk");
     fs::write(
         &io_file,
-        "fn main() -> Int {\n    let net = net_sandbox([\"127.0.0.1:5432\"])\n    let _ = pg_connect(net, \"127.0.0.1:5432\", \"u\", \"p\", \"d\")\n    return 0\n}\n",
+        "fn main() -> Int {\n    let net = net_sandbox([\"127.0.0.1:27017\"])\n    let _ = mongo_connect(net, \"127.0.0.1:27017\", \"d\")\n    return 0\n}\n",
     )
     .unwrap();
     for target in ["aot", "rust"] {

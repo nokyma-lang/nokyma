@@ -8,6 +8,10 @@ use std::fmt;
 pub struct CompiledModule {
     pub functions: HashMap<String, CompiledFunction>,
     pub function_order: Vec<String>,
+    /// Tabla densa indexada por `fn_id` para despacho `CallDirect` en O(1) sin clonar `CompiledFunction`.
+    pub functions_vec: Vec<CompiledFunction>,
+    /// Mapa nombre -> `fn_id` en `functions_vec`.
+    pub fn_index: HashMap<String, usize>,
 }
 
 /// Función o `task` compilada a una secuencia lineal de instrucciones de pila.
@@ -26,6 +30,7 @@ pub struct CompiledFunction {
 pub enum OpCode {
     PushConst(Literal),
     PushInt(i64),
+    PushStr(std::sync::Arc<String>),
     PushUnit,
     Pop,
 
@@ -39,8 +44,15 @@ pub enum OpCode {
     StoreLocal(usize),
     DropLocal(usize),
     IncLocal(usize, i64),
+    AddLocalLocal(usize, usize),
+    DivLocalInt(usize, i64),
+    MulAddLocalInt(usize, i64, i64),
     JumpIfLocalGeInt(usize, i64, usize),
     JumpIfLocalGeLocal(usize, usize, usize),
+    JumpIfLocalLeInt(usize, i64, usize),
+    JumpIfLocalGtInt(usize, i64, usize),
+    JumpIfLocalGtLocal(usize, usize, usize),
+    JumpIfLocalModIntNeqZero(usize, i64, usize),
 
     Dup(String),
     Drop(String),
@@ -80,6 +92,10 @@ pub enum OpCode {
         name: String,
         arg_count: usize,
     },
+    CallDirect {
+        fn_id: usize,
+        arg_count: usize,
+    },
     Assert(String),
 
     Spawn {
@@ -97,6 +113,7 @@ impl fmt::Display for OpCode {
         match self {
             OpCode::PushConst(lit) => write!(f, "PUSH_CONST {:?}", lit),
             OpCode::PushInt(n) => write!(f, "PUSH_INT {}", n),
+            OpCode::PushStr(s) => write!(f, "PUSH_STR {:?}", s),
             OpCode::PushUnit => write!(f, "PUSH_UNIT"),
             OpCode::Pop => write!(f, "POP"),
             OpCode::LoadVar(n) => write!(f, "LOAD_VAR {}", n),
@@ -108,11 +125,28 @@ impl fmt::Display for OpCode {
             OpCode::StoreLocal(s) => write!(f, "STORE_LOCAL {}", s),
             OpCode::DropLocal(s) => write!(f, "DROP_LOCAL {}", s),
             OpCode::IncLocal(s, d) => write!(f, "INC_LOCAL {} += {}", s, d),
+            OpCode::AddLocalLocal(dst, src) => write!(f, "ADD_LOCAL_LOCAL {} += {}", dst, src),
+            OpCode::DivLocalInt(s, k) => write!(f, "DIV_LOCAL_INT {} /= {}", s, k),
+            OpCode::MulAddLocalInt(s, m, a) => {
+                write!(f, "MUL_ADD_LOCAL_INT {} = {} * {} + {}", s, s, m, a)
+            }
             OpCode::JumpIfLocalGeInt(s, k, tgt) => {
                 write!(f, "JMP_IF_LOCAL_GE_INT {} >= {} -> {}", s, k, tgt)
             }
             OpCode::JumpIfLocalGeLocal(a, b, tgt) => {
                 write!(f, "JMP_IF_LOCAL_GE_LOCAL {} >= {} -> {}", a, b, tgt)
+            }
+            OpCode::JumpIfLocalLeInt(s, k, tgt) => {
+                write!(f, "JMP_IF_LOCAL_LE_INT {} <= {} -> {}", s, k, tgt)
+            }
+            OpCode::JumpIfLocalGtInt(s, k, tgt) => {
+                write!(f, "JMP_IF_LOCAL_GT_INT {} > {} -> {}", s, k, tgt)
+            }
+            OpCode::JumpIfLocalGtLocal(a, b, tgt) => {
+                write!(f, "JMP_IF_LOCAL_GT_LOCAL {} > {} -> {}", a, b, tgt)
+            }
+            OpCode::JumpIfLocalModIntNeqZero(s, k, tgt) => {
+                write!(f, "JMP_IF_LOCAL_MOD_NEQ_0 ({} % {}) != 0 -> {}", s, k, tgt)
             }
             OpCode::Dup(n) => write!(f, "PERCEUS_DUP {}", n),
             OpCode::Drop(n) => write!(f, "PERCEUS_DROP {}", n),
@@ -142,6 +176,9 @@ impl fmt::Display for OpCode {
             }
             OpCode::EndMatchArm => write!(f, "END_MATCH_ARM"),
             OpCode::Call { name, arg_count } => write!(f, "CALL {}({})", name, arg_count),
+            OpCode::CallDirect { fn_id, arg_count } => {
+                write!(f, "CALL_DIRECT #{}({})", fn_id, arg_count)
+            }
             OpCode::Assert(msg) => write!(f, "ASSERT {:?}", msg),
             OpCode::Spawn { chunk, captures } => {
                 let cap_str: Vec<String> = captures

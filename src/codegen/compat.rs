@@ -140,8 +140,15 @@ pub fn check_backend_compatibility(
             continue;
         }
         if let Some(func) = fn_map.get(fname) {
-            let fn_params: HashSet<&str> = func.params.iter().map(|p| p.name.as_str()).collect();
-            check_stmts(target, &func.body, &user_fns, &fn_params, &allowed_prims)?;
+            let mut local_vars: HashSet<&str> =
+                func.params.iter().map(|p| p.name.as_str()).collect();
+            check_stmts(
+                target,
+                &func.body,
+                &user_fns,
+                &mut local_vars,
+                &allowed_prims,
+            )?;
         }
     }
 
@@ -174,7 +181,8 @@ fn collect_direct_callees<'a>(stmts: &'a [IrStmt], out: &mut Vec<&'a str>) {
 
 fn collect_expr_callees<'a>(expr: &'a IrExpr, out: &mut Vec<&'a str>) {
     match expr {
-        IrExpr::Literal(_) | IrExpr::Var(_) | IrExpr::Move(_) | IrExpr::Closure { .. } => {}
+        IrExpr::Literal(_) | IrExpr::Var(_) | IrExpr::Move(_) => {}
+        IrExpr::Closure { fn_name, .. } => out.push(fn_name.as_str()),
         IrExpr::FieldAccess { base, .. } | IrExpr::Unary { operand: base, .. } => {
             collect_expr_callees(base, out);
         }
@@ -227,31 +235,34 @@ fn collect_expr_callees<'a>(expr: &'a IrExpr, out: &mut Vec<&'a str>) {
     }
 }
 
-fn check_stmts(
+fn check_stmts<'a>(
     target: BackendTarget,
-    stmts: &[IrStmt],
+    stmts: &'a [IrStmt],
     user_fns: &HashSet<&str>,
-    fn_params: &HashSet<&str>,
+    local_vars: &mut HashSet<&'a str>,
     allowed_prims: &HashSet<&str>,
 ) -> Result<(), BackendCompatError> {
     for stmt in stmts {
         match stmt {
-            IrStmt::Let { value, .. }
-            | IrStmt::Assign { value, .. }
-            | IrStmt::ListPush { value, .. }
-            | IrStmt::Expr(value) => check_expr(target, value, user_fns, fn_params, allowed_prims)?,
+            IrStmt::Let { name, value } => {
+                check_expr(target, value, user_fns, local_vars, allowed_prims)?;
+                local_vars.insert(name.as_str());
+            }
+            IrStmt::Assign { value, .. } | IrStmt::ListPush { value, .. } | IrStmt::Expr(value) => {
+                check_expr(target, value, user_fns, local_vars, allowed_prims)?
+            }
             IrStmt::Assert { condition, .. } => {
-                check_expr(target, condition, user_fns, fn_params, allowed_prims)?;
+                check_expr(target, condition, user_fns, local_vars, allowed_prims)?;
             }
             IrStmt::While { condition, body } => {
-                check_expr(target, condition, user_fns, fn_params, allowed_prims)?;
-                check_stmts(target, body, user_fns, fn_params, allowed_prims)?;
+                check_expr(target, condition, user_fns, local_vars, allowed_prims)?;
+                check_stmts(target, body, user_fns, local_vars, allowed_prims)?;
             }
             IrStmt::Return(Some(val)) => {
-                check_expr(target, val, user_fns, fn_params, allowed_prims)?;
+                check_expr(target, val, user_fns, local_vars, allowed_prims)?;
             }
             IrStmt::Return(None) | IrStmt::Break | IrStmt::Continue => {}
-            IrStmt::Sync(body) => check_stmts(target, body, user_fns, fn_params, allowed_prims)?,
+            IrStmt::Sync(body) => check_stmts(target, body, user_fns, local_vars, allowed_prims)?,
             IrStmt::Spawn(expr) => {
                 let is_direct = match expr {
                     IrExpr::Call { callee, .. } => {
@@ -265,7 +276,7 @@ fn check_stmts(
                         "indirect spawn target",
                     ));
                 }
-                check_expr(target, expr, user_fns, fn_params, allowed_prims)?;
+                check_expr(target, expr, user_fns, local_vars, allowed_prims)?;
             }
             IrStmt::Dup(_) | IrStmt::Drop(_) => {}
         }
@@ -273,29 +284,35 @@ fn check_stmts(
     Ok(())
 }
 
-fn check_expr(
+fn check_expr<'a>(
     target: BackendTarget,
-    expr: &IrExpr,
+    expr: &'a IrExpr,
     user_fns: &HashSet<&str>,
-    fn_params: &HashSet<&str>,
+    local_vars: &mut HashSet<&'a str>,
     allowed_prims: &HashSet<&str>,
 ) -> Result<(), BackendCompatError> {
     match expr {
         IrExpr::Literal(_) | IrExpr::Var(_) | IrExpr::Move(_) => Ok(()),
         IrExpr::FieldAccess { base, .. } => {
-            check_expr(target, base, user_fns, fn_params, allowed_prims)
+            check_expr(target, base, user_fns, local_vars, allowed_prims)
         }
         IrExpr::Call { callee, args } => {
+            for a in args {
+                check_expr(target, a, user_fns, local_vars, allowed_prims)?;
+            }
             let IrExpr::Var(fname) = &**callee else {
+                if target == BackendTarget::CAot {
+                    return check_expr(target, callee, user_fns, local_vars, allowed_prims);
+                }
                 return Err(BackendCompatError::unsupported_feature(
                     target,
                     "indirect function calls",
                 ));
             };
-            for a in args {
-                check_expr(target, a, user_fns, fn_params, allowed_prims)?;
-            }
-            if fn_params.contains(fname.as_str()) {
+            if local_vars.contains(fname.as_str()) {
+                if target == BackendTarget::CAot {
+                    return Ok(());
+                }
                 return Err(BackendCompatError::unsupported_feature(
                     target,
                     format!("indirect function call via '{}'", fname),
@@ -307,58 +324,64 @@ fn check_expr(
             Ok(())
         }
         IrExpr::Binary { left, right, .. } => {
-            check_expr(target, left, user_fns, fn_params, allowed_prims)?;
-            check_expr(target, right, user_fns, fn_params, allowed_prims)
+            check_expr(target, left, user_fns, local_vars, allowed_prims)?;
+            check_expr(target, right, user_fns, local_vars, allowed_prims)
         }
         IrExpr::Unary { operand, .. } => {
-            check_expr(target, operand, user_fns, fn_params, allowed_prims)
+            check_expr(target, operand, user_fns, local_vars, allowed_prims)
         }
         IrExpr::If {
             condition,
             then_branch,
             else_branch,
         } => {
-            check_expr(target, condition, user_fns, fn_params, allowed_prims)?;
-            check_stmts(target, then_branch, user_fns, fn_params, allowed_prims)?;
+            check_expr(target, condition, user_fns, local_vars, allowed_prims)?;
+            check_stmts(target, then_branch, user_fns, local_vars, allowed_prims)?;
             if let Some(eb) = else_branch {
-                check_stmts(target, eb, user_fns, fn_params, allowed_prims)?;
+                check_stmts(target, eb, user_fns, local_vars, allowed_prims)?;
             }
             Ok(())
         }
         IrExpr::StructInit { fields, .. } => {
             for (_, v) in fields {
-                check_expr(target, v, user_fns, fn_params, allowed_prims)?;
+                check_expr(target, v, user_fns, local_vars, allowed_prims)?;
             }
             Ok(())
         }
         IrExpr::ListLiteral(items) => {
             for item in items {
-                check_expr(target, item, user_fns, fn_params, allowed_prims)?;
+                check_expr(target, item, user_fns, local_vars, allowed_prims)?;
             }
             Ok(())
         }
         IrExpr::Index { base, index } => {
-            check_expr(target, base, user_fns, fn_params, allowed_prims)?;
-            check_expr(target, index, user_fns, fn_params, allowed_prims)
+            check_expr(target, base, user_fns, local_vars, allowed_prims)?;
+            check_expr(target, index, user_fns, local_vars, allowed_prims)
         }
         IrExpr::EnumInit { args, .. } => {
             for a in args {
-                check_expr(target, a, user_fns, fn_params, allowed_prims)?;
+                check_expr(target, a, user_fns, local_vars, allowed_prims)?;
             }
             Ok(())
         }
-        IrExpr::Block(stmts) => check_stmts(target, stmts, user_fns, fn_params, allowed_prims),
+        IrExpr::Block(stmts) => check_stmts(target, stmts, user_fns, local_vars, allowed_prims),
         IrExpr::Match { target: tgt, arms } => {
-            check_expr(target, tgt, user_fns, fn_params, allowed_prims)?;
+            check_expr(target, tgt, user_fns, local_vars, allowed_prims)?;
             for arm in arms {
-                check_stmts(target, &arm.body, user_fns, fn_params, allowed_prims)?;
+                check_stmts(target, &arm.body, user_fns, local_vars, allowed_prims)?;
             }
             Ok(())
         }
-        IrExpr::Closure { fn_name, .. } => Err(BackendCompatError::unsupported_feature(
-            target,
-            format!("first-class closures ({})", fn_name),
-        )),
+        IrExpr::Closure { fn_name, .. } => {
+            if target == BackendTarget::CAot {
+                Ok(())
+            } else {
+                Err(BackendCompatError::unsupported_feature(
+                    target,
+                    format!("first-class closures ({})", fn_name),
+                ))
+            }
+        }
     }
 }
 
@@ -452,7 +475,7 @@ const FEATURE_MATRIX: &[FeatureRow] = &[
         feature: "first_class_closures_indirect_calls",
         bytecode_vm: true,
         ir_vm: true,
-        c_aot: false,
+        c_aot: true,
         rust_emit: false,
     },
     FeatureRow {

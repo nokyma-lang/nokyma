@@ -10,17 +10,28 @@ use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::sync::{Mutex, OnceLock};
 
-use nokyma_http::{HttpClientOutcome, parse_http_url, send_http_request};
+use nokyma_http::{
+    HttpClientOutcome, HttpListenerHandle, HttpReplyHandle, accept_http_once, bind_http_listener,
+    parse_http_url, send_http_request, write_http_reply,
+};
 use nokyma_i18n::datetime::{format_iso8601, tz_offset_minutes};
 use nokyma_i18n::locale::resolve_locale;
 use nokyma_i18n::money::{MoneyStyle, money_format, money_from_minor};
-use nokyma_json::{JsonVal, parse_json_str};
-use nokyma_sec::caps::NetCapData;
+use nokyma_json::{JsonVal, escape_json_str, parse_json_str};
+use nokyma_postgres::PgCapData;
+use nokyma_sec::caps::{FsCapData, NetCapData};
+use nokyma_sec::crypto::{bytes_to_hex, hmac_sha256_bytes, sha256_bytes};
+use nokyma_sec::media::{base64_decode, base64_encode};
 
 struct HandleRegistry {
     next_id: i64,
     json_docs: HashMap<i64, JsonVal>,
     http_listeners: HashMap<i64, std::net::TcpListener>,
+    http_cap_listeners: HashMap<i64, HttpListenerHandle>,
+    http_replies: HashMap<i64, HttpReplyHandle>,
+    fs_caps: HashMap<i64, FsCapData>,
+    net_caps: HashMap<i64, NetCapData>,
+    pg_caps: HashMap<i64, PgCapData>,
 }
 
 impl HandleRegistry {
@@ -29,6 +40,11 @@ impl HandleRegistry {
             next_id: 1,
             json_docs: HashMap::new(),
             http_listeners: HashMap::new(),
+            http_cap_listeners: HashMap::new(),
+            http_replies: HashMap::new(),
+            fs_caps: HashMap::new(),
+            net_caps: HashMap::new(),
+            pg_caps: HashMap::new(),
         }
     }
 
@@ -298,4 +314,350 @@ pub unsafe extern "C" fn nk_cabi_http_serve_once(
 pub extern "C" fn nk_cabi_http_close(handle: i64) {
     let mut reg = registry().lock().unwrap();
     reg.http_listeners.remove(&handle);
+    reg.http_cap_listeners.remove(&handle);
+}
+
+// -----------------------------------------------------------------------------
+// Phase 36 (#191): JSON helpers, Crypto, FsCap, NetCap/HTTP, PgCap
+// -----------------------------------------------------------------------------
+
+/// Returns `true` if `raw` is valid JSON.
+///
+/// # Safety
+/// `raw` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_json_valid(raw: *const c_char) -> bool {
+    let text = unsafe { cstr_to_str(raw) };
+    parse_json_str(text).is_ok()
+}
+
+/// Escapes `raw` as a JSON string literal (including surrounding quotes).
+///
+/// # Safety
+/// `raw` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_json_escape(raw: *const c_char) -> *mut c_char {
+    let text = unsafe { cstr_to_str(raw) };
+    str_to_c_raw(&escape_json_str(text))
+}
+
+/// Computes lowercase hex SHA-256 of `data`.
+///
+/// # Safety
+/// `data` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_sha256_hex(data: *const c_char) -> *mut c_char {
+    let text = unsafe { cstr_to_str(data) };
+    str_to_c_raw(&bytes_to_hex(&sha256_bytes(text.as_bytes())))
+}
+
+/// Computes lowercase hex HMAC-SHA256 of `data` with `key`.
+///
+/// # Safety
+/// `key` and `data` must be valid NUL-terminated UTF-8 C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_hmac_sha256_hex(
+    key: *const c_char,
+    data: *const c_char,
+) -> *mut c_char {
+    let k = unsafe { cstr_to_str(key) };
+    let d = unsafe { cstr_to_str(data) };
+    str_to_c_raw(&bytes_to_hex(&hmac_sha256_bytes(
+        k.as_bytes(),
+        d.as_bytes(),
+    )))
+}
+
+/// Encodes `data` as standard Base64.
+///
+/// # Safety
+/// `data` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_base64_encode(data: *const c_char) -> *mut c_char {
+    let text = unsafe { cstr_to_str(data) };
+    str_to_c_raw(&base64_encode(text.as_bytes()))
+}
+
+/// Decodes standard Base64 `data` to UTF-8 string (empty on error).
+///
+/// # Safety
+/// `data` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_base64_decode(data: *const c_char) -> *mut c_char {
+    let text = unsafe { cstr_to_str(data) };
+    let out = base64_decode(text)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    str_to_c_raw(&out)
+}
+
+/// Creates a confined `FsCap` sandbox at `root` and returns a handle `>= 1` or `-1` on error.
+///
+/// # Safety
+/// `root` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_fs_sandbox(root: *const c_char) -> i64 {
+    let r = unsafe { cstr_to_str(root) };
+    match FsCapData::new_sandbox(r) {
+        Ok(cap) => {
+            let mut reg = registry().lock().unwrap();
+            let id = reg.alloc_id();
+            reg.fs_caps.insert(id, cap);
+            id
+        }
+        Err(_) => -1,
+    }
+}
+
+/// Writes UTF-8 text atomically to `rel_path` inside `FsCap` handle.
+///
+/// # Safety
+/// `rel_path` and `content` must be valid NUL-terminated UTF-8 C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_fs_write_text(
+    handle: i64,
+    rel_path: *const c_char,
+    content: *const c_char,
+) -> bool {
+    let rel = unsafe { cstr_to_str(rel_path) };
+    let body = unsafe { cstr_to_str(content) };
+    let target = {
+        let reg = registry().lock().unwrap();
+        let Some(cap) = reg.fs_caps.get(&handle) else {
+            return false;
+        };
+        if cap.read_only {
+            return false;
+        }
+        match cap.resolve_confined(rel, true) {
+            Ok(p) => p,
+            Err(_) => return false,
+        }
+    };
+    if let Some(parent) = target.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(&target, body.as_bytes()).is_ok()
+}
+
+/// Reads UTF-8 text from `rel_path` inside `FsCap` handle (or `"ERR:..."` on violation).
+///
+/// # Safety
+/// `rel_path` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_fs_read_text(handle: i64, rel_path: *const c_char) -> *mut c_char {
+    let rel = unsafe { cstr_to_str(rel_path) };
+    let target = {
+        let reg = registry().lock().unwrap();
+        let Some(cap) = reg.fs_caps.get(&handle) else {
+            return str_to_c_raw("ERR:invalid FsCap handle");
+        };
+        match cap.resolve_confined(rel, false) {
+            Ok(p) => p,
+            Err(e) => return str_to_c_raw(&format!("ERR:{}", e)),
+        }
+    };
+    match std::fs::read_to_string(&target) {
+        Ok(s) => str_to_c_raw(&s),
+        Err(e) => str_to_c_raw(&format!("ERR:{}", e)),
+    }
+}
+
+/// Returns `true` if `rel_path` exists inside `FsCap` handle.
+///
+/// # Safety
+/// `rel_path` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_fs_exists(handle: i64, rel_path: *const c_char) -> bool {
+    let rel = unsafe { cstr_to_str(rel_path) };
+    let reg = registry().lock().unwrap();
+    let Some(cap) = reg.fs_caps.get(&handle) else {
+        return false;
+    };
+    cap.resolve_confined(rel, false)
+        .map(|p| p.exists())
+        .unwrap_or(false)
+}
+
+/// Creates a `NetCap` sandbox from a newline-delimited endpoint allowlist string.
+///
+/// # Safety
+/// `endpoints_nl` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_net_sandbox(endpoints_nl: *const c_char) -> i64 {
+    let raw = unsafe { cstr_to_str(endpoints_nl) };
+    let set: HashSet<String> = raw
+        .lines()
+        .map(|l| l.trim().to_ascii_lowercase())
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut reg = registry().lock().unwrap();
+    let id = reg.alloc_id();
+    reg.net_caps.insert(
+        id,
+        NetCapData {
+            allowed_endpoints: set,
+        },
+    );
+    id
+}
+
+/// Binds an `HttpListener` confined by `NetCap` handle and returns a listener handle `>= 1` or `-1`.
+///
+/// # Safety
+/// `addr` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_http_listen(net_handle: i64, addr: *const c_char) -> i64 {
+    let a = unsafe { cstr_to_str(addr) };
+    let cap = {
+        let reg = registry().lock().unwrap();
+        let Some(c) = reg.net_caps.get(&net_handle) else {
+            return -1;
+        };
+        c.clone()
+    };
+    match bind_http_listener(&cap, a) {
+        Ok(srv) => {
+            let mut reg = registry().lock().unwrap();
+            let id = reg.alloc_id();
+            reg.http_cap_listeners.insert(id, srv);
+            id
+        }
+        Err(_) => -1,
+    }
+}
+
+/// Returns the local `ip:port` for an `HttpListener` bound via `nk_cabi_http_listen`.
+#[unsafe(no_mangle)]
+pub extern "C" fn nk_cabi_http_listener_addr(handle: i64) -> *mut c_char {
+    let reg = registry().lock().unwrap();
+    let addr = reg
+        .http_cap_listeners
+        .get(&handle)
+        .and_then(|l| l.0.local_addr().ok())
+        .map(|a| a.to_string())
+        .unwrap_or_default();
+    str_to_c_raw(&addr)
+}
+
+/// Accepts one HTTP/1.1 request on `handle` and writes `reply_id` into `out_reply_id`.
+/// Returns `"METHOD\x1fPATH\x1fTOKEN\x1fBODY"` (ASCII Unit Separator `\x1f`).
+///
+/// # Safety
+/// `out_reply_id` must be a valid non-null writable pointer to `i64`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_http_accept_once(
+    handle: i64,
+    out_reply_id: *mut i64,
+) -> *mut c_char {
+    let srv = {
+        let reg = registry().lock().unwrap();
+        let Some(l) = reg.http_cap_listeners.get(&handle) else {
+            return str_to_c_raw("ERR:invalid HttpListener handle");
+        };
+        l.clone()
+    };
+    match accept_http_once(&srv, None) {
+        Ok(msg) => {
+            let mut reg = registry().lock().unwrap();
+            let rid = reg.alloc_id();
+            reg.http_replies.insert(rid, msg.reply);
+            if !out_reply_id.is_null() {
+                unsafe { *out_reply_id = rid };
+            }
+            str_to_c_raw(&format!(
+                "{}\x1f{}\x1f{}\x1f{}",
+                msg.method, msg.path, msg.token, msg.body
+            ))
+        }
+        Err(e) => str_to_c_raw(&format!("ERR:{}", e)),
+    }
+}
+
+/// Sends an HTTP/1.1 response for a `reply_id` obtained from `nk_cabi_http_accept_once`.
+///
+/// # Safety
+/// `body` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_http_respond(
+    reply_id: i64,
+    status: i64,
+    body: *const c_char,
+) -> bool {
+    let body_str = unsafe { cstr_to_str(body) };
+    let reply = {
+        let mut reg = registry().lock().unwrap();
+        reg.http_replies.remove(&reply_id)
+    };
+    let Some(reply) = reply else {
+        return false;
+    };
+    write_http_reply(reply, status, body_str).is_ok()
+}
+
+/// Connects a pooled PostgreSQL `PgCap` confined by `NetCap` handle. Returns handle `>= 1` or `-1`.
+///
+/// # Safety
+/// All `*const c_char` arguments must be valid NUL-terminated UTF-8 C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_pg_connect(
+    net_handle: i64,
+    endpoint: *const c_char,
+    user: *const c_char,
+    password: *const c_char,
+    database: *const c_char,
+) -> i64 {
+    let ep = unsafe { cstr_to_str(endpoint) };
+    let u = unsafe { cstr_to_str(user) };
+    let p = unsafe { cstr_to_str(password) };
+    let db = unsafe { cstr_to_str(database) };
+    let allowed = {
+        let reg = registry().lock().unwrap();
+        reg.net_caps
+            .get(&net_handle)
+            .is_some_and(|cap| cap.allows(ep))
+    };
+    if !allowed {
+        return -1;
+    }
+    match PgCapData::connect_pooled(ep.to_owned(), u.to_owned(), p.to_owned(), db.to_owned()) {
+        Ok(pg) => {
+            let mut reg = registry().lock().unwrap();
+            let id = reg.alloc_id();
+            reg.pg_caps.insert(id, pg);
+            id
+        }
+        Err(_) => -1,
+    }
+}
+
+/// Executes a SQL statement on `PgCap` handle and returns affected row count or `-1` on error.
+///
+/// # Safety
+/// `sql` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_pg_exec(pg_handle: i64, sql: *const c_char) -> i64 {
+    let query = unsafe { cstr_to_str(sql) };
+    let reg = registry().lock().unwrap();
+    let Some(pg) = reg.pg_caps.get(&pg_handle) else {
+        return -1;
+    };
+    pg.exec_pooled(query, &[]).map(|n| n as i64).unwrap_or(-1)
+}
+
+/// Queries PostgreSQL via `PgCap` handle and returns canonical JSON array string (or `"ERR:..."`).
+///
+/// # Safety
+/// `sql` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_pg_query_json(pg_handle: i64, sql: *const c_char) -> *mut c_char {
+    let query = unsafe { cstr_to_str(sql) };
+    let reg = registry().lock().unwrap();
+    let Some(pg) = reg.pg_caps.get(&pg_handle) else {
+        return str_to_c_raw("ERR:invalid PgCap handle");
+    };
+    match pg.query_rows_pooled(query, &[]) {
+        Ok(rows) => str_to_c_raw(&JsonVal::Arr(rows).to_canonical_string()),
+        Err(e) => str_to_c_raw(&format!("ERR:{}", e)),
+    }
 }

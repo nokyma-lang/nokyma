@@ -4,22 +4,22 @@ use super::caps::NativeHandle;
 use crate::runtime::vm::Value;
 
 fn borrow_queue<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a QueueCapHandle, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::QueueCap(q))) => Ok(q),
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::QueueCap(q)) => Ok(q),
         _ => Err(format!("{}: se esperaba QueueCap", fn_name)),
     }
 }
 
 fn borrow_msg<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a QueueMsgHandle, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::QueueMsg(m))) => Ok(m),
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::QueueMsg(m)) => Ok(m),
         _ => Err(format!("{}: se esperaba QueueMsg", fn_name)),
     }
 }
 
 fn take_msg(val: Value, fn_name: &str) -> Result<QueueMsgHandle, String> {
-    match val {
-        Value::Handle(NativeHandle::QueueMsg(m)) => Ok(m),
+    match val.as_handle() {
+        Some(NativeHandle::QueueMsg(m)) => Ok(m.clone()),
         _ => Err(format!("{}: se esperaba unique QueueMsg", fn_name)),
     }
 }
@@ -27,36 +27,48 @@ fn take_msg(val: Value, fn_name: &str) -> Result<QueueMsgHandle, String> {
 pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value, String>> {
     match func_name {
         "queue_open" => Some(match args.first() {
-            Some(Value::Int(max_att)) if *max_att > 0 => Ok(Value::Handle(NativeHandle::QueueCap(
+            Some(Value::Int(max_att)) if *max_att > 0 => Ok(Value::handle(NativeHandle::QueueCap(
                 QueueCapHandle::open(*max_att as u32),
             ))),
             _ => Err("queue_open espera (Int > 0) como max_attempts".into()),
         }),
-        "queue_open_durable" => Some(match (args.first(), args.get(1), args.get(2)) {
-            (
-                Some(Value::Handle(NativeHandle::FsCap(fs_cap))),
-                Some(Value::String(rel_path)),
-                Some(Value::Int(max_att)),
-            ) if *max_att > 0 => match fs_cap.resolve_confined(rel_path, true) {
-                Ok(full_path) => QueueCapHandle::open_durable(full_path, *max_att as u32)
-                    .map(|q| Value::Handle(NativeHandle::QueueCap(q))),
-                Err(e) => Err(e),
+        "queue_open_durable" => Some(
+            match (
+                args.first().and_then(Value::as_handle),
+                args.get(1),
+                args.get(2),
+            ) {
+                (
+                    Some(NativeHandle::FsCap(fs_cap)),
+                    Some(Value::String(rel_path)),
+                    Some(Value::Int(max_att)),
+                ) if *max_att > 0 => match fs_cap.resolve_confined(rel_path, true) {
+                    Ok(full_path) => QueueCapHandle::open_durable(full_path, *max_att as u32)
+                        .map(|q| Value::handle(NativeHandle::QueueCap(q))),
+                    Err(e) => Err(e),
+                },
+                _ => Err("queue_open_durable espera (FsCap, String, Int > 0)".into()),
             },
-            _ => Err("queue_open_durable espera (FsCap, String, Int > 0)".into()),
-        }),
-        "queue_open_pg" => Some(match (args.first(), args.get(1), args.get(2)) {
-            (
-                Some(Value::Handle(NativeHandle::PgCap(pg))),
-                Some(Value::String(topic)),
-                Some(Value::Int(max_att)),
-            ) if *max_att > 0 => QueueCapHandle::open_pg(pg.clone(), topic, *max_att as u32)
-                .map(|q| Value::Handle(NativeHandle::QueueCap(q))),
-            _ => Err("queue_open_pg espera (PgCap, String, Int > 0)".into()),
-        }),
+        ),
+        "queue_open_pg" => Some(
+            match (
+                args.first().and_then(Value::as_handle),
+                args.get(1),
+                args.get(2),
+            ) {
+                (
+                    Some(NativeHandle::PgCap(pg)),
+                    Some(Value::String(topic)),
+                    Some(Value::Int(max_att)),
+                ) if *max_att > 0 => QueueCapHandle::open_pg(pg.clone(), topic, *max_att as u32)
+                    .map(|q| Value::handle(NativeHandle::QueueCap(q))),
+                _ => Err("queue_open_pg espera (PgCap, String, Int > 0)".into()),
+            },
+        ),
         "queue_push" => Some(
             match (borrow_queue(args.first(), "queue_push"), args.get(1)) {
                 (Ok(q), Some(Value::String(payload))) => {
-                    q.push(payload.clone());
+                    q.push(payload.as_ref().clone());
                     Ok(Value::Bool(true))
                 }
                 (Err(e), _) => Err(e),
@@ -77,9 +89,9 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
                     Some(Value::String(traceparent)),
                 ) => q
                     .push_with_meta(
-                        payload.clone(),
-                        Some(idem_key.clone()),
-                        Some(traceparent.clone()),
+                        payload.as_ref().clone(),
+                        Some(idem_key.as_ref().clone()),
+                        Some(traceparent.as_ref().clone()),
                     )
                     .map(Value::Bool),
                 (Err(e), _, _, _) => Err(e),
@@ -88,16 +100,12 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
         ),
         "queue_lease" => Some(match borrow_queue(args.first(), "queue_lease") {
             Ok(q) => match q.lease() {
-                Some(msg) => Ok(Value::Enum {
-                    enum_name: "QueueLease".into(),
-                    variant: "QueueItem".into(),
-                    args: vec![Value::Handle(NativeHandle::QueueMsg(msg))],
-                }),
-                None => Ok(Value::Enum {
-                    enum_name: "QueueLease".into(),
-                    variant: "QueueEmpty".into(),
-                    args: vec![],
-                }),
+                Some(msg) => Ok(Value::enum_val(
+                    "QueueLease",
+                    "QueueItem",
+                    vec![Value::handle(NativeHandle::QueueMsg(msg))],
+                )),
+                None => Ok(Value::enum_val("QueueLease", "QueueEmpty", vec![])),
             },
             Err(e) => Err(e),
         }),
@@ -108,7 +116,7 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
             guard
                 .item
                 .as_ref()
-                .map(|it| Value::String(it.body.clone()))
+                .map(|it| Value::from_string(it.body.clone()))
                 .ok_or_else(|| "QueueMsg ya consumido".into())
         })),
         "queue_msg_traceparent" => Some(
@@ -119,7 +127,7 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
                 guard
                     .item
                     .as_ref()
-                    .map(|it| Value::String(it.traceparent.clone().unwrap_or_default()))
+                    .map(|it| Value::from_string(it.traceparent.clone().unwrap_or_default()))
                     .ok_or_else(|| "QueueMsg ya consumido".into())
             }),
         ),
@@ -131,7 +139,7 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
                 guard
                     .item
                     .as_ref()
-                    .map(|it| Value::String(it.idempotency_key.clone().unwrap_or_default()))
+                    .map(|it| Value::from_string(it.idempotency_key.clone().unwrap_or_default()))
                     .ok_or_else(|| "QueueMsg ya consumido".into())
             }),
         ),
@@ -202,7 +210,7 @@ pub fn try_call_queue(func_name: &str, mut args: Vec<Value>) -> Option<Result<Va
             };
             let outcome = match borrow_queue(args.first(), "queue_lease_try") {
                 Ok(q) => match q.lease() {
-                    Some(msg) => Ok(option_some(Value::Handle(NativeHandle::QueueMsg(msg)))),
+                    Some(msg) => Ok(option_some(Value::handle(NativeHandle::QueueMsg(msg)))),
                     None => Ok(option_none()),
                 },
                 Err(e) => Err(DriverFailure::new(

@@ -92,9 +92,8 @@ fn main(entrante: String) -> Int {
         max_steps: Some(10_000),
         max_collection_items: Some(24),
     };
-    let payload_grande = Value::String(
-        "{\"payload\":\"01234567890123456789012345678901234567890123456789\"}".into(),
-    );
+    let payload_grande =
+        Value::str("{\"payload\":\"01234567890123456789012345678901234567890123456789\"}");
     let main_fn = ir
         .functions
         .iter()
