@@ -48,7 +48,7 @@ pub fn format_value(val: &Value) -> String {
         Value::Int(v) => v.to_string(),
         Value::Float(v) => v.to_string(),
         Value::Bool(v) => v.to_string(),
-        Value::String(s) => s.clone(),
+        Value::String(s) => s.as_ref().clone(),
         Value::Tensor(v) => format!("Tensor({})", v),
         Value::Unit => "()".into(),
         Value::List(items) => {
@@ -56,36 +56,34 @@ pub fn format_value(val: &Value) -> String {
             format!("[{}]", parts.join(", "))
         }
         Value::Map(map) => {
-            let parts: Vec<String> = map
-                .iter()
+            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+            entries.sort_by_key(|(k, _)| *k);
+            let parts: Vec<String> = entries
+                .into_iter()
                 .map(|(k, v)| format!("{}: {}", k, format_value(v)))
                 .collect();
             format!("{{ {} }}", parts.join(", "))
         }
         Value::Channel(_) => "Channel(<open>)".into(),
         Value::Handle(h) => format!("{:?}", h),
-        Value::Enum {
-            enum_name,
-            variant,
-            args,
-        } => {
-            if args.is_empty() {
-                format!("{}::{}", enum_name, variant)
+        Value::Enum(e) => {
+            if e.args.is_empty() {
+                format!("{}::{}", e.enum_name, e.variant)
             } else {
-                let parts: Vec<String> = args.iter().map(format_value).collect();
-                format!("{}::{}({})", enum_name, variant, parts.join(", "))
+                let parts: Vec<String> = e.args.iter().map(format_value).collect();
+                format!("{}::{}({})", e.enum_name, e.variant, parts.join(", "))
             }
         }
-        Value::Struct { name, fields } => {
-            let mut entries: Vec<(&String, &Value)> = fields.iter().collect();
+        Value::Struct(s) => {
+            let mut entries: Vec<(&String, &Value)> = s.fields.iter().collect();
             entries.sort_by_key(|(k, _)| *k);
             let parts: Vec<String> = entries
                 .into_iter()
                 .map(|(k, v)| format!("{}: {}", k, format_value(v)))
                 .collect();
-            format!("{} {{ {} }}", name, parts.join(", "))
+            format!("{} {{ {} }}", s.name, parts.join(", "))
         }
-        Value::Closure { fn_name, .. } => format!("<fn {}>", fn_name),
+        Value::Closure(c) => format!("<fn {}>", c.fn_name),
     }
 }
 
@@ -98,25 +96,19 @@ pub(crate) fn try_call_cancelable(
     use crate::stdlib::caps::{CancellationTokenHandle, NativeHandle};
 
     fn result(variant: &str, payload: Vec<Value>) -> Value {
-        Value::Enum {
-            enum_name: "Result".into(),
-            variant: variant.into(),
-            args: payload,
-        }
+        Value::enum_val("Result", variant, payload)
     }
 
     fn token(value: Option<Value>) -> Result<CancellationToken, String> {
-        match value {
-            Some(Value::Handle(NativeHandle::CancellationToken(handle))) => {
-                Ok(handle.token.clone())
-            }
+        match value.as_ref().and_then(Value::as_handle) {
+            Some(NativeHandle::CancellationToken(handle)) => Ok(handle.token.clone()),
             _ => Err("expected opaque CancellationToken".into()),
         }
     }
 
     match func_name {
         "current_cancel_token" => Some(if eval_args.is_empty() {
-            Ok(Value::Handle(NativeHandle::CancellationToken(
+            Ok(Value::handle(NativeHandle::CancellationToken(
                 CancellationTokenHandle {
                     token: current.clone(),
                 },
@@ -147,30 +139,22 @@ pub(crate) fn try_call_cancelable(
                         Ok(crate::runtime::vm::concurrency::ChannelSendOutcome::Sent) => {
                             Ok(result(
                                 "Ok",
-                                vec![Value::Enum {
-                                    enum_name: "ChannelSendOutcome".into(),
-                                    variant: "Sent".into(),
-                                    args: vec![],
-                                }],
+                                vec![Value::enum_val("ChannelSendOutcome", "Sent", vec![])],
                             ))
                         }
                         Ok(crate::runtime::vm::concurrency::ChannelSendOutcome::Cancelled) => {
                             Ok(result(
                                 "Ok",
-                                vec![Value::Enum {
-                                    enum_name: "ChannelSendOutcome".into(),
-                                    variant: "Cancelled".into(),
-                                    args: vec![],
-                                }],
+                                vec![Value::enum_val("ChannelSendOutcome", "Cancelled", vec![])],
                             ))
                         }
-                        Err(error) => Ok(result("Err", vec![Value::String(error)])),
+                        Err(error) => Ok(result("Err", vec![Value::from_string(error)])),
                     }
                 }
-                (_, _, Err(error), _) => Ok(result("Err", vec![Value::String(error)])),
+                (_, _, Err(error), _) => Ok(result("Err", vec![Value::from_string(error)])),
                 _ => Ok(result(
                     "Err",
-                    vec![Value::String(
+                    vec![Value::from_string(
                         "send_cancelable expects (Channel[T], T, CancellationToken)".into(),
                     )],
                 )),
@@ -202,7 +186,7 @@ pub(crate) fn try_call_cancelable(
                         "recv_cancelable",
                     ) => match channel.recv_cancelable(&cancellation) {
                         Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
-                        Err(error) => Ok(result("Err", vec![Value::String(error)])),
+                        Err(error) => Ok(result("Err", vec![Value::from_string(error)])),
                     },
                     (
                         Some(Value::Channel(channel)),
@@ -212,7 +196,7 @@ pub(crate) fn try_call_cancelable(
                         "recv_timeout_cancelable",
                     ) => match channel.recv_timeout_cancelable(timeout, &cancellation) {
                         Ok(outcome) => Ok(result("Ok", vec![recv_outcome_value(outcome)])),
-                        Err(error) => Ok(result("Err", vec![Value::String(error)])),
+                        Err(error) => Ok(result("Err", vec![Value::from_string(error)])),
                     },
                     (
                         Some(Value::Channel(_)),
@@ -220,16 +204,18 @@ pub(crate) fn try_call_cancelable(
                         Ok(_),
                         false,
                         "recv_timeout_cancelable",
-                    ) => Ok(result("Err", vec![Value::String(error)])),
-                    (_, _, Err(error), _, _) => Ok(result("Err", vec![Value::String(error)])),
+                    ) => Ok(result("Err", vec![Value::from_string(error)])),
+                    (_, _, Err(error), _, _) => Ok(result("Err", vec![Value::from_string(error)])),
                     _ => Ok(result(
                         "Err",
-                        vec![Value::String(if func_name == "recv_timeout_cancelable" {
-                            "recv_timeout_cancelable expects (Channel[T], Int, CancellationToken)"
+                        vec![Value::from_string(
+                            if func_name == "recv_timeout_cancelable" {
+                                "recv_timeout_cancelable expects (Channel[T], Int, CancellationToken)"
                                 .into()
-                        } else {
-                            "recv_cancelable expects (Channel[T], CancellationToken)".into()
-                        })],
+                            } else {
+                                "recv_cancelable expects (Channel[T], CancellationToken)".into()
+                            },
+                        )],
                     )),
                 },
             )
@@ -241,61 +227,56 @@ pub(crate) fn try_call_cancelable(
 fn recv_outcome_value(outcome: crate::runtime::vm::concurrency::ChannelRecvOutcome) -> Value {
     use crate::runtime::vm::concurrency::ChannelRecvOutcome;
     match outcome {
-        ChannelRecvOutcome::Received(value) => Value::Enum {
-            enum_name: "ChannelRecvOutcome".into(),
-            variant: "Received".into(),
-            args: vec![value],
-        },
-        ChannelRecvOutcome::Cancelled => Value::Enum {
-            enum_name: "ChannelRecvOutcome".into(),
-            variant: "Cancelled".into(),
-            args: vec![],
-        },
-        ChannelRecvOutcome::TimedOut => Value::Enum {
-            enum_name: "ChannelRecvOutcome".into(),
-            variant: "TimedOut".into(),
-            args: vec![],
-        },
+        ChannelRecvOutcome::Received(value) => {
+            Value::enum_val("ChannelRecvOutcome", "Received", vec![value])
+        }
+        ChannelRecvOutcome::Cancelled => Value::enum_val("ChannelRecvOutcome", "Cancelled", vec![]),
+        ChannelRecvOutcome::TimedOut => Value::enum_val("ChannelRecvOutcome", "TimedOut", vec![]),
     }
 }
 
 pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, String>> {
     match func_name {
-        "map_new" => Some(Ok(Value::Map(std::sync::Arc::new(
-            std::collections::BTreeMap::new(),
-        )))),
+        "map_new" => Some(Ok(Value::map(crate::runtime::vm::new_fast_map()))),
         "map_set" => Some(
             match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
                 (Some(Value::Map(m)), Some(Value::String(k)), Some(v)) => {
                     let mut next = (**m).clone();
-                    next.insert(k.clone(), v.clone());
-                    Ok(Value::Map(std::sync::Arc::new(next)))
+                    next.insert(k.as_ref().clone(), v.clone());
+                    Ok(Value::map(next))
                 }
                 _ => Err("map_set(map, key, value) requires (Map, String, T)".into()),
             },
         ),
         "map_get" | "map_get_or" => Some(
             match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
-                (Some(Value::Map(m)), Some(Value::String(k)), Some(default)) => {
-                    Ok(m.get(k).cloned().unwrap_or_else(|| default.clone()))
-                }
+                (Some(Value::Map(m)), Some(Value::String(k)), Some(default)) => Ok(m
+                    .get(k.as_str())
+                    .cloned()
+                    .unwrap_or_else(|| default.clone())),
                 _ => Err("map_get(map, key, default) requires (Map, String, T)".into()),
             },
         ),
         "map_has" => Some(match (eval_args.first(), eval_args.get(1)) {
-            (Some(Value::Map(m)), Some(Value::String(k))) => Ok(Value::Bool(m.contains_key(k))),
+            (Some(Value::Map(m)), Some(Value::String(k))) => {
+                Ok(Value::Bool(m.contains_key(k.as_str())))
+            }
             _ => Err("map_has(map, key) requires (Map, String)".into()),
         }),
         "map_remove" => Some(match (eval_args.first(), eval_args.get(1)) {
             (Some(Value::Map(m)), Some(Value::String(k))) => {
                 let mut next = (**m).clone();
-                next.remove(k);
-                Ok(Value::Map(std::sync::Arc::new(next)))
+                next.remove(k.as_str());
+                Ok(Value::map(next))
             }
             _ => Err("map_remove(map, key) requires (Map, String)".into()),
         }),
         "map_keys" => Some(match eval_args.first() {
-            Some(Value::Map(m)) => Ok(Value::List(m.keys().cloned().map(Value::String).collect())),
+            Some(Value::Map(m)) => {
+                let mut keys: Vec<&String> = m.keys().collect();
+                keys.sort();
+                Ok(Value::list(keys.into_iter().map(Value::str).collect()))
+            }
             _ => Err("map_keys(map) requires (Map)".into()),
         }),
         "map_len" => Some(match eval_args.first() {
@@ -303,32 +284,25 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             _ => Err("map_len(map) requires (Map)".into()),
         }),
         "err_context" => Some(match (eval_args.first(), eval_args.get(1)) {
-            (
-                Some(Value::Enum {
-                    enum_name,
-                    variant,
-                    args,
-                }),
-                Some(Value::String(ctx)),
-            ) => {
-                if variant == "Err" || variant == "JsonErr" || variant == "JsonInvalid" {
-                    let prev = args.first().map(format_value).unwrap_or_default();
+            (Some(Value::Enum(e)), Some(Value::String(ctx))) => {
+                if e.variant == "Err" || e.variant == "JsonErr" || e.variant == "JsonInvalid" {
+                    let prev = e.args.first().map(format_value).unwrap_or_default();
                     let wrapped = if prev.is_empty() {
-                        ctx.clone()
+                        ctx.as_ref().clone()
                     } else {
                         format!("{}: {}", ctx, prev)
                     };
-                    Ok(Value::Enum {
-                        enum_name: enum_name.clone(),
-                        variant: variant.clone(),
-                        args: vec![Value::String(wrapped)],
-                    })
+                    Ok(Value::enum_val(
+                        e.enum_name.clone(),
+                        e.variant.clone(),
+                        vec![Value::from_string(wrapped)],
+                    ))
                 } else {
-                    Ok(Value::Enum {
-                        enum_name: enum_name.clone(),
-                        variant: variant.clone(),
-                        args: args.clone(),
-                    })
+                    Ok(Value::enum_val(
+                        e.enum_name.clone(),
+                        e.variant.clone(),
+                        e.args.clone(),
+                    ))
                 }
             }
             _ => Err("err_context(result, msg) requires (Result/JsonParseResult, String)".into()),
@@ -363,7 +337,7 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             Err("print espera 1 argumento".into())
         }),
         "to_string" => Some(if let Some(val) = eval_args.first() {
-            Ok(Value::String(format_value(val)))
+            Ok(Value::from_string(format_value(val)))
         } else {
             Err("to_string espera 1 argumento".into())
         }),
@@ -466,7 +440,7 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
                     let st_clamped = st.min(chars.len());
                     let en_clamped = en.min(chars.len()).max(st_clamped);
                     let sub: String = chars[st_clamped..en_clamped].iter().collect();
-                    Ok(Value::String(sub))
+                    Ok(Value::from_string(sub))
                 }
                 _ => Err("str_slice espera (String, Int, Int)".into()),
             },
@@ -488,13 +462,13 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             _ => Err("str_index_of expects (String, String)".into()),
         }),
         "str_trim" => Some(match eval_args.first() {
-            Some(Value::String(s)) => Ok(Value::String(s.trim().to_string())),
+            Some(Value::String(s)) => Ok(Value::from_string(s.trim().to_string())),
             _ => Err("str_trim expects (String)".into()),
         }),
         "str_split" => Some(match (eval_args.first(), eval_args.get(1)) {
-            (Some(Value::String(s)), Some(Value::String(sep))) => Ok(Value::List(
+            (Some(Value::String(s)), Some(Value::String(sep))) => Ok(Value::list(
                 s.split(sep.as_str())
-                    .map(|p| Value::String(p.to_string()))
+                    .map(|p| Value::from_string(p.to_string()))
                     .collect(),
             )),
             _ => Err("str_split expects (String, String)".into()),
@@ -526,40 +500,30 @@ fn value_eq_structural(a: &Value, b: &Value) -> bool {
         (Value::Float(x), Value::Float(y)) => x == y,
         (Value::String(x), Value::String(y)) => x == y,
         (Value::List(xs), Value::List(ys)) => {
-            xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| value_eq_structural(x, y))
-        }
-        (
-            Value::Enum {
-                enum_name: ea,
-                variant: va,
-                args: aa,
-            },
-            Value::Enum {
-                enum_name: eb,
-                variant: vb,
-                args: ab,
-            },
-        ) => {
-            ea == eb
-                && va == vb
-                && aa.len() == ab.len()
-                && aa.iter().zip(ab).all(|(x, y)| value_eq_structural(x, y))
-        }
-        (
-            Value::Struct {
-                name: na,
-                fields: fa,
-            },
-            Value::Struct {
-                name: nb,
-                fields: fb,
-            },
-        ) => {
-            na == nb
-                && fa.len() == fb.len()
-                && fa
+            xs.len() == ys.len()
+                && xs
                     .iter()
-                    .all(|(k, va)| fb.get(k).is_some_and(|vb| value_eq_structural(va, vb)))
+                    .zip(ys.iter())
+                    .all(|(x, y)| value_eq_structural(x, y))
+        }
+        (Value::Enum(ea), Value::Enum(eb)) => {
+            ea.enum_name == eb.enum_name
+                && ea.variant == eb.variant
+                && ea.args.len() == eb.args.len()
+                && ea
+                    .args
+                    .iter()
+                    .zip(&eb.args)
+                    .all(|(x, y)| value_eq_structural(x, y))
+        }
+        (Value::Struct(sa), Value::Struct(sb)) => {
+            sa.name == sb.name
+                && sa.fields.len() == sb.fields.len()
+                && sa.fields.iter().all(|(k, va)| {
+                    sb.fields
+                        .get(k)
+                        .is_some_and(|vb| value_eq_structural(va, vb))
+                })
         }
         _ => false,
     }
@@ -577,31 +541,15 @@ fn value_cmp_scalar(a: &Value, b: &Value) -> std::cmp::Ordering {
 
 fn mk_option(opt: Option<Value>) -> Value {
     match opt {
-        Some(v) => Value::Enum {
-            enum_name: "Option".into(),
-            variant: "Some".into(),
-            args: vec![v],
-        },
-        None => Value::Enum {
-            enum_name: "Option".into(),
-            variant: "None".into(),
-            args: vec![],
-        },
+        Some(v) => Value::enum_val("Option", "Some", vec![v]),
+        None => Value::enum_val("Option", "None", vec![]),
     }
 }
 
 fn mk_str_result(res: Result<Value, String>) -> Value {
     match res {
-        Ok(v) => Value::Enum {
-            enum_name: "Result".into(),
-            variant: "Ok".into(),
-            args: vec![v],
-        },
-        Err(e) => Value::Enum {
-            enum_name: "Result".into(),
-            variant: "Err".into(),
-            args: vec![Value::String(e)],
-        },
+        Ok(v) => Value::enum_val("Result", "Ok", vec![v]),
+        Err(e) => Value::enum_val("Result", "Err", vec![Value::from_string(e)]),
     }
 }
 
@@ -724,46 +672,46 @@ fn try_call_extended_core(
         "str_replace" => Some(
             match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
                 (Some(Value::String(s)), Some(Value::String(from)), Some(Value::String(to))) => {
-                    Ok(Value::String(s.replace(from.as_str(), to.as_str())))
+                    Ok(Value::from_string(s.replace(from.as_str(), to.as_str())))
                 }
                 _ => Err("str_replace expects (String, String, String)".into()),
             },
         ),
         "str_replace_first" => Some(
             match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
-                (Some(Value::String(s)), Some(Value::String(from)), Some(Value::String(to))) => {
-                    Ok(Value::String(s.replacen(from.as_str(), to.as_str(), 1)))
-                }
+                (Some(Value::String(s)), Some(Value::String(from)), Some(Value::String(to))) => Ok(
+                    Value::from_string(s.replacen(from.as_str(), to.as_str(), 1)),
+                ),
                 _ => Err("str_replace_first expects (String, String, String)".into()),
             },
         ),
         "str_join" => Some(match (eval_args.first(), eval_args.get(1)) {
             (Some(Value::List(items)), Some(Value::String(sep))) => {
                 let mut parts = Vec::with_capacity(items.len());
-                for it in items {
+                for it in items.iter() {
                     match it {
                         Value::String(s) => parts.push(s.as_str()),
                         _ => return Some(Err("str_join expects List[String]".into())),
                     }
                 }
-                Ok(Value::String(parts.join(sep.as_str())))
+                Ok(Value::from_string(parts.join(sep.as_str())))
             }
             _ => Err("str_join expects (List[String], String)".into()),
         }),
         "str_to_upper" => Some(match eval_args.first() {
-            Some(Value::String(s)) => Ok(Value::String(s.to_uppercase())),
+            Some(Value::String(s)) => Ok(Value::from_string(s.to_uppercase())),
             _ => Err("str_to_upper expects (String)".into()),
         }),
         "str_to_lower" => Some(match eval_args.first() {
-            Some(Value::String(s)) => Ok(Value::String(s.to_lowercase())),
+            Some(Value::String(s)) => Ok(Value::from_string(s.to_lowercase())),
             _ => Err("str_to_lower expects (String)".into()),
         }),
         "str_trim_start" => Some(match eval_args.first() {
-            Some(Value::String(s)) => Ok(Value::String(s.trim_start().to_string())),
+            Some(Value::String(s)) => Ok(Value::from_string(s.trim_start().to_string())),
             _ => Err("str_trim_start expects (String)".into()),
         }),
         "str_trim_end" => Some(match eval_args.first() {
-            Some(Value::String(s)) => Ok(Value::String(s.trim_end().to_string())),
+            Some(Value::String(s)) => Ok(Value::from_string(s.trim_end().to_string())),
             _ => Err("str_trim_end expects (String)".into()),
         }),
         "str_ends_with" => Some(match (eval_args.first(), eval_args.get(1)) {
@@ -785,7 +733,7 @@ fn try_call_extended_core(
         "str_repeat" => Some(match (eval_args.first(), eval_args.get(1)) {
             (Some(Value::String(s)), Some(Value::Int(count))) => {
                 if *count <= 0 || s.is_empty() {
-                    return Some(Ok(Value::String(String::new())));
+                    return Some(Ok(Value::from_string(String::new())));
                 }
                 let n = *count as usize;
                 let total_bytes = s.len().saturating_mul(n);
@@ -795,7 +743,7 @@ fn try_call_extended_core(
                 if total_bytes > 16 * 1024 * 1024 {
                     return Some(Err("str_repeat quota exceeded (max 16 MiB)".into()));
                 }
-                Ok(Value::String(s.repeat(n)))
+                Ok(Value::from_string(s.repeat(n)))
             }
             _ => Err("str_repeat expects (String, Int)".into()),
         }),
@@ -805,29 +753,33 @@ fn try_call_extended_core(
                     let target_w = (*width).max(0) as usize;
                     let cur_len = s.chars().count();
                     if cur_len >= target_w {
-                        return Some(Ok(Value::String(s.clone())));
+                        return Some(Ok(Value::String(std::sync::Arc::clone(s))));
                     }
                     let fill_ch = pad.chars().next().unwrap_or(' ');
                     let pad_str: String =
                         std::iter::repeat_n(fill_ch, target_w - cur_len).collect();
                     if func_name == "str_pad_start" {
-                        Ok(Value::String(format!("{}{}", pad_str, s)))
+                        Ok(Value::from_string(format!("{}{}", pad_str, s)))
                     } else {
-                        Ok(Value::String(format!("{}{}", s, pad_str)))
+                        Ok(Value::from_string(format!("{}{}", s, pad_str)))
                     }
                 }
                 _ => Err(format!("{} expects (String, Int, String)", func_name)),
             },
         ),
         "str_lines" => Some(match eval_args.first() {
-            Some(Value::String(s)) => Ok(Value::List(
-                s.lines().map(|l| Value::String(l.to_string())).collect(),
+            Some(Value::String(s)) => Ok(Value::list(
+                s.lines()
+                    .map(|l| Value::from_string(l.to_string()))
+                    .collect(),
             )),
             _ => Err("str_lines expects (String)".into()),
         }),
         "str_chars" => Some(match eval_args.first() {
-            Some(Value::String(s)) => Ok(Value::List(
-                s.chars().map(|c| Value::String(c.to_string())).collect(),
+            Some(Value::String(s)) => Ok(Value::list(
+                s.chars()
+                    .map(|c| Value::from_string(c.to_string()))
+                    .collect(),
             )),
             _ => Err("str_chars expects (String)".into()),
         }),
@@ -838,7 +790,7 @@ fn try_call_extended_core(
                 } else {
                     s.chars()
                         .nth(*idx as usize)
-                        .map(|c| Value::String(c.to_string()))
+                        .map(|c| Value::from_string(c.to_string()))
                 };
                 Ok(mk_option(opt))
             }
@@ -863,7 +815,7 @@ fn try_call_extended_core(
                     .and_then(char::from_u32)
                     .map(|c| c.to_string())
                     .unwrap_or_default();
-                Ok(Value::String(s))
+                Ok(Value::from_string(s))
             }
             _ => Err("char_from_code expects (Int)".into()),
         }),
@@ -877,7 +829,7 @@ fn try_call_extended_core(
                         out.push_str(&format!("%{:02X}", b));
                     }
                 }
-                Ok(Value::String(out))
+                Ok(Value::from_string(out))
             }
             _ => Err("url_encode expects (String)".into()),
         }),
@@ -919,7 +871,7 @@ fn try_call_extended_core(
                 let res = match err_msg {
                     Some(e) => Err(e),
                     None => String::from_utf8(raw)
-                        .map(Value::String)
+                        .map(Value::from_string)
                         .map_err(|_| "decoded URL bytes are not valid UTF-8".to_string()),
                 };
                 Ok(mk_str_result(res))
@@ -937,7 +889,7 @@ fn try_call_extended_core(
         "regex_find" => Some(match (eval_args.first(), eval_args.get(1)) {
             (Some(Value::String(pat)), Some(Value::String(text))) => Ok(mk_str_result(
                 crate::stdlib::regex_nfa::regex_find(pat, text)
-                    .map(|opt| mk_option(opt.map(Value::String))),
+                    .map(|opt| mk_option(opt.map(Value::from_string))),
             )),
             _ => Err("regex_find expects (String, String)".into()),
         }),
@@ -961,7 +913,7 @@ fn try_call_extended_core(
                     let en = (*end).max(0) as usize;
                     let st_c = st.min(xs.len());
                     let en_c = en.min(xs.len()).max(st_c);
-                    Ok(Value::List(xs[st_c..en_c].to_vec()))
+                    Ok(Value::list(xs[st_c..en_c].to_vec()))
                 }
                 _ => Err("list_slice expects (List[T], Int, Int)".into()),
             },
@@ -971,15 +923,15 @@ fn try_call_extended_core(
                 let mut out = Vec::with_capacity(a.len() + b.len());
                 out.extend(a.iter().cloned());
                 out.extend(b.iter().cloned());
-                Ok(Value::List(out))
+                Ok(Value::list(out))
             }
             _ => Err("list_concat expects (List[T], List[T])".into()),
         }),
         "list_reverse" => Some(match eval_args.first() {
             Some(Value::List(xs)) => {
-                let mut out = xs.clone();
+                let mut out: Vec<Value> = (**xs).clone();
                 out.reverse();
-                Ok(Value::List(out))
+                Ok(Value::list(out))
             }
             _ => Err("list_reverse expects (List[T])".into()),
         }),
@@ -1002,28 +954,28 @@ fn try_call_extended_core(
         }),
         "list_sort" => Some(match eval_args.first() {
             Some(Value::List(xs)) => {
-                let mut out = xs.clone();
+                let mut out: Vec<Value> = (**xs).clone();
                 out.sort_by(value_cmp_scalar);
-                Ok(Value::List(out))
+                Ok(Value::list(out))
             }
             _ => Err("list_sort expects (List[T])".into()),
         }),
         "list_dedup" => Some(match eval_args.first() {
             Some(Value::List(xs)) => {
                 let mut out: Vec<Value> = Vec::with_capacity(xs.len());
-                for item in xs {
+                for item in xs.iter() {
                     if !out.iter().any(|seen| value_eq_structural(seen, item)) {
                         out.push(item.clone());
                     }
                 }
-                Ok(Value::List(out))
+                Ok(Value::list(out))
             }
             _ => Err("list_dedup expects (List[T])".into()),
         }),
         "list_range" => Some(match (eval_args.first(), eval_args.get(1)) {
             (Some(Value::Int(start)), Some(Value::Int(end))) => {
                 if *end <= *start {
-                    return Some(Ok(Value::List(Vec::new())));
+                    return Some(Ok(Value::list(Vec::new())));
                 }
                 let count_i128 = *end as i128 - *start as i128;
                 if count_i128 > 1_000_000 {
@@ -1034,16 +986,24 @@ fn try_call_extended_core(
                     return Some(Err(e));
                 }
                 let out: Vec<Value> = (*start..*end).map(Value::Int).collect();
-                Ok(Value::List(out))
+                Ok(Value::list(out))
             }
             _ => Err("list_range expects (Int, Int)".into()),
         }),
         "map_get_opt" => Some(match (eval_args.first(), eval_args.get(1)) {
-            (Some(Value::Map(m)), Some(Value::String(k))) => Ok(mk_option(m.get(k).cloned())),
+            (Some(Value::Map(m)), Some(Value::String(k))) => {
+                Ok(mk_option(m.get(k.as_str()).cloned()))
+            }
             _ => Err("map_get_opt expects (Map[String, V], String)".into()),
         }),
         "map_values" => Some(match eval_args.first() {
-            Some(Value::Map(m)) => Ok(Value::List(m.values().cloned().collect())),
+            Some(Value::Map(m)) => {
+                let mut entries: Vec<(&String, &Value)> = m.iter().collect();
+                entries.sort_by_key(|(k, _)| *k);
+                Ok(Value::list(
+                    entries.into_iter().map(|(_, v)| v.clone()).collect(),
+                ))
+            }
             _ => Err("map_values expects (Map[String, V])".into()),
         }),
         _ => None,
@@ -1057,25 +1017,19 @@ mod cancelable_dispatch_tests {
     use crate::stdlib::caps::{CancellationTokenHandle, NativeHandle};
 
     fn token_value(token: &CancellationToken) -> Value {
-        Value::Handle(NativeHandle::CancellationToken(CancellationTokenHandle {
+        Value::handle(NativeHandle::CancellationToken(CancellationTokenHandle {
             token: token.clone(),
         }))
     }
 
     fn result_variant(value: Value, expected: &str) -> Value {
         match value {
-            Value::Enum {
-                enum_name,
-                variant,
-                mut args,
-            } if enum_name == "Result" && variant == "Ok" => {
-                let outcome = args.remove(0);
+            Value::Enum(mut e) if e.enum_name == "Result" && e.variant == "Ok" => {
+                let outcome = e.args.remove(0);
                 match outcome {
-                    Value::Enum {
-                        enum_name, variant, ..
-                    } => {
-                        assert_eq!(enum_name, expected);
-                        Value::String(variant)
+                    Value::Enum(inner) => {
+                        assert_eq!(inner.enum_name, expected);
+                        Value::from_string(inner.variant)
                     }
                     other => panic!("expected outcome ADT, got {other:?}"),
                 }
@@ -1102,7 +1056,7 @@ mod cancelable_dispatch_tests {
 
         assert!(matches!(
             result_variant(result, "ChannelSendOutcome"),
-            Value::String(variant) if variant == "Sent"
+            Value::String(variant) if variant.as_str() == "Sent"
         ));
         assert!(matches!(channel.recv().unwrap(), Value::Int(41)));
     }
@@ -1122,7 +1076,7 @@ mod cancelable_dispatch_tests {
 
         assert!(matches!(
             result_variant(result, "ChannelRecvOutcome"),
-            Value::String(variant) if variant == "Received"
+            Value::String(variant) if variant.as_str() == "Received"
         ));
     }
 
@@ -1147,7 +1101,7 @@ mod cancelable_dispatch_tests {
 
         assert!(matches!(
             result_variant(result, "ChannelSendOutcome"),
-            Value::String(variant) if variant == "Cancelled"
+            Value::String(variant) if variant.as_str() == "Cancelled"
         ));
         assert!(matches!(channel.recv().unwrap(), Value::Int(1)));
     }
@@ -1168,7 +1122,7 @@ mod cancelable_dispatch_tests {
 
         assert!(matches!(
             result_variant(result, "ChannelRecvOutcome"),
-            Value::String(variant) if variant == "Cancelled"
+            Value::String(variant) if variant.as_str() == "Cancelled"
         ));
     }
 
@@ -1192,7 +1146,7 @@ mod cancelable_dispatch_tests {
 
         assert!(matches!(
             result_variant(result, "ChannelRecvOutcome"),
-            Value::String(variant) if variant == "Cancelled"
+            Value::String(variant) if variant.as_str() == "Cancelled"
         ));
     }
 
@@ -1210,10 +1164,10 @@ mod cancelable_dispatch_tests {
 
         assert!(matches!(
             result,
-            Value::Enum { enum_name, variant, args }
-                if enum_name == "Result"
-                    && variant == "Err"
-                    && matches!(args.as_slice(), [Value::String(message)] if message.contains("non-negative"))
+            Value::Enum(e)
+                if e.enum_name == "Result"
+                    && e.variant == "Err"
+                    && matches!(e.args.as_slice(), [Value::String(message)] if message.contains("non-negative"))
         ));
     }
 
@@ -1231,7 +1185,7 @@ mod cancelable_dispatch_tests {
 
         assert!(matches!(
             result_variant(result, "ChannelRecvOutcome"),
-            Value::String(variant) if variant == "TimedOut"
+            Value::String(variant) if variant.as_str() == "TimedOut"
         ));
     }
 }

@@ -11,13 +11,12 @@ use nokyma_sec::jwt::{
     AuthError, JwtClaims, jwt_sign_eddsa, jwt_sign_hs256, jwt_verify_eddsa, jwt_verify_hs256,
     pbkdf2_sha256_hash, pbkdf2_sha256_verify,
 };
-use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn clock_now_secs(val: Option<&Value>, fn_name: &str) -> Result<i64, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::ClockCap(Some(fixed_ms)))) => Ok(*fixed_ms / 1000),
-        Some(Value::Handle(NativeHandle::ClockCap(None))) => Ok(SystemTime::now()
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::ClockCap(Some(fixed_ms))) => Ok(*fixed_ms / 1000),
+        Some(NativeHandle::ClockCap(None)) => Ok(SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0)),
@@ -26,26 +25,26 @@ fn clock_now_secs(val: Option<&Value>, fn_name: &str) -> Result<i64, String> {
 }
 
 fn verify_outcome_to_map(res: Result<JwtClaims, AuthError>) -> Value {
-    let mut m = BTreeMap::new();
+    let mut m = crate::runtime::vm::new_fast_map_with_capacity(6);
     match res {
         Ok(c) => {
-            m.insert("ok".into(), Value::String("true".into()));
-            m.insert("sub".into(), Value::String(c.sub));
-            m.insert("roles".into(), Value::String(c.roles));
-            m.insert("scopes".into(), Value::String(c.scopes));
-            m.insert("exp".into(), Value::String(c.exp.to_string()));
-            m.insert("error".into(), Value::String(String::new()));
+            m.insert("ok".into(), Value::str("true"));
+            m.insert("sub".into(), Value::from_string(c.sub));
+            m.insert("roles".into(), Value::from_string(c.roles));
+            m.insert("scopes".into(), Value::from_string(c.scopes));
+            m.insert("exp".into(), Value::from_string(c.exp.to_string()));
+            m.insert("error".into(), Value::from_string(String::new()));
         }
         Err(e) => {
-            m.insert("ok".into(), Value::String("false".into()));
-            m.insert("sub".into(), Value::String(String::new()));
-            m.insert("roles".into(), Value::String(String::new()));
-            m.insert("scopes".into(), Value::String(String::new()));
-            m.insert("exp".into(), Value::String("0".into()));
-            m.insert("error".into(), Value::String(e.as_code().to_string()));
+            m.insert("ok".into(), Value::str("false"));
+            m.insert("sub".into(), Value::from_string(String::new()));
+            m.insert("roles".into(), Value::from_string(String::new()));
+            m.insert("scopes".into(), Value::from_string(String::new()));
+            m.insert("exp".into(), Value::str("0"));
+            m.insert("error".into(), Value::from_string(e.as_code().to_string()));
         }
     }
-    Value::Map(std::sync::Arc::new(m))
+    Value::map(m)
 }
 
 fn localized_auth_message(lang: Lang, code: &str) -> &'static str {
@@ -124,13 +123,13 @@ pub fn try_call_auth(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                         Err(e) => return Some(Err(e)),
                     };
                     let claims = JwtClaims {
-                        sub: sub.clone(),
-                        roles: roles.clone(),
-                        scopes: scopes.clone(),
+                        sub: sub.as_ref().clone(),
+                        roles: roles.as_ref().clone(),
+                        scopes: scopes.as_ref().clone(),
                         iat: now,
                         exp: now + *ttl_secs,
                     };
-                    Ok(Value::String(jwt_sign_hs256(secret, &claims)))
+                    Ok(Value::from_string(jwt_sign_hs256(secret, &claims)))
                 }
                 _ => Err(
                     "jwt_sign_hs256 expects (String, String, String, String, Int, ClockCap)".into(),
@@ -169,13 +168,13 @@ pub fn try_call_auth(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                         Err(e) => return Some(Err(e)),
                     };
                     let claims = JwtClaims {
-                        sub: sub.clone(),
-                        roles: roles.clone(),
-                        scopes: scopes.clone(),
+                        sub: sub.as_ref().clone(),
+                        roles: roles.as_ref().clone(),
+                        scopes: scopes.as_ref().clone(),
                         iat: now,
                         exp: now + *ttl_secs,
                     };
-                    jwt_sign_eddsa(seed_hex, &claims).map(Value::String)
+                    jwt_sign_eddsa(seed_hex, &claims).map(Value::from_string)
                 }
                 _ => Err(
                     "jwt_sign_eddsa expects (String, String, String, String, Int, ClockCap)".into(),
@@ -194,7 +193,7 @@ pub fn try_call_auth(func_name: &str, args: &[Value]) -> Option<Result<Value, St
         }),
         "password_hash" => Some(match (args.first(), args.get(1), args.get(2)) {
             (Some(Value::String(plain)), Some(Value::String(salt)), Some(Value::Int(iters))) => Ok(
-                Value::String(pbkdf2_sha256_hash(plain, salt, (*iters).max(1_000) as u32)),
+                Value::from_string(pbkdf2_sha256_hash(plain, salt, (*iters).max(1_000) as u32)),
             ),
             _ => Err("password_hash expects (String, String, Int)".into()),
         }),
@@ -219,7 +218,7 @@ pub fn try_call_auth(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                     escape_json_str(msg),
                     status
                 );
-                Ok(Value::String(json))
+                Ok(Value::from_string(json))
             }
             _ => Err("auth_error_json_i18n expects (Int, String, String)".into()),
         }),

@@ -26,31 +26,33 @@ pub fn verify_envelope_val(secret: &str, raw: &str, min_seq: i64) -> Value {
             sender,
             seq,
             payload,
-        } => Value::Enum {
-            enum_name: "EnvelopeResult".into(),
-            variant: "Verified".into(),
-            args: vec![
-                Value::String(sender),
+        } => Value::enum_val(
+            "EnvelopeResult",
+            "Verified",
+            vec![
+                Value::from_string(sender),
                 Value::Int(seq),
-                Value::String(payload),
+                Value::from_string(payload),
             ],
-        },
-        EnvelopeOutcome::Rejected(reason) => Value::Enum {
-            enum_name: "EnvelopeResult".into(),
-            variant: "Rejected".into(),
-            args: vec![Value::String(reason)],
-        },
+        ),
+        EnvelopeOutcome::Rejected(reason) => Value::enum_val(
+            "EnvelopeResult",
+            "Rejected",
+            vec![Value::from_string(reason)],
+        ),
     }
 }
 
 pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     match func_name {
         "sha256" => Some(match args.first() {
-            Some(Value::String(s)) => Ok(Value::String(bytes_to_hex(&sha256_bytes(s.as_bytes())))),
+            Some(Value::String(s)) => Ok(Value::from_string(bytes_to_hex(&sha256_bytes(
+                s.as_bytes(),
+            )))),
             _ => Err("sha256 espera (String)".into()),
         }),
         "hmac_sha256" => Some(match (args.first(), args.get(1)) {
-            (Some(Value::String(key)), Some(Value::String(msg))) => Ok(Value::String(
+            (Some(Value::String(key)), Some(Value::String(msg))) => Ok(Value::from_string(
                 bytes_to_hex(&hmac_sha256_bytes(key.as_bytes(), msg.as_bytes())),
             )),
             _ => Err("hmac_sha256 espera (String, String)".into()),
@@ -68,7 +70,7 @@ pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value
                     Some(Value::String(sender)),
                     Some(Value::Int(seq)),
                     Some(Value::String(payload)),
-                ) => seal_envelope_str(secret, sender, *seq, payload).map(Value::String),
+                ) => seal_envelope_str(secret, sender, *seq, payload).map(Value::from_string),
                 _ => Err("seal_envelope espera (String, String, Int, String)".into()),
             },
         ),
@@ -80,13 +82,13 @@ pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value
         }),
         "ed25519_public_key" => Some(match args.first() {
             Some(Value::String(seed_hex)) => parse_32_hex(seed_hex, "ed25519_public_key")
-                .map(|seed| Value::String(bytes_to_hex(&ed25519_public_from_seed(&seed)))),
+                .map(|seed| Value::from_string(bytes_to_hex(&ed25519_public_from_seed(&seed)))),
             _ => Err("ed25519_public_key espera (String)".into()),
         }),
         "ed25519_sign" => Some(match (args.first(), args.get(1)) {
             (Some(Value::String(seed_hex)), Some(Value::String(msg))) => {
                 parse_32_hex(seed_hex, "ed25519_sign").map(|seed| {
-                    Value::String(bytes_to_hex(&ed25519_sign_bytes(&seed, msg.as_bytes())))
+                    Value::from_string(bytes_to_hex(&ed25519_sign_bytes(&seed, msg.as_bytes())))
                 })
             }
             _ => Err("ed25519_sign espera (String, String)".into()),
@@ -108,14 +110,14 @@ pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value
             _ => Err("ed25519_verify espera (String, String, String)".into()),
         }),
         "hex_encode" => Some(match args.first() {
-            Some(Value::String(s)) => Ok(Value::String(bytes_to_hex(s.as_bytes()))),
+            Some(Value::String(s)) => Ok(Value::from_string(bytes_to_hex(s.as_bytes()))),
             _ => Err("hex_encode expects (String)".into()),
         }),
         "hex_decode_try" => Some({
             use super::failure::{DriverFailure, ErrorKind, into_result_value};
             let res = match args.first() {
                 Some(Value::String(hex)) => match hex_to_bytes(hex) {
-                    Ok(raw) => String::from_utf8(raw).map(Value::String).map_err(|_| {
+                    Ok(raw) => String::from_utf8(raw).map(Value::from_string).map_err(|_| {
                         DriverFailure::new(
                             ErrorKind::Malformed,
                             "hex_decode_try",
@@ -137,14 +139,16 @@ pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value
             Ok(into_result_value(res))
         }),
         "base64_encode" => Some(match args.first() {
-            Some(Value::String(s)) => Ok(Value::String(nokyma_sec::base64_encode(s.as_bytes()))),
+            Some(Value::String(s)) => {
+                Ok(Value::from_string(nokyma_sec::base64_encode(s.as_bytes())))
+            }
             _ => Err("base64_encode expects (String)".into()),
         }),
         "base64_decode_try" => Some({
             use super::failure::{DriverFailure, ErrorKind, into_result_value};
             let res = match args.first() {
                 Some(Value::String(b64)) => match nokyma_sec::base64_decode(b64) {
-                    Ok(raw) => String::from_utf8(raw).map(Value::String).map_err(|_| {
+                    Ok(raw) => String::from_utf8(raw).map(Value::from_string).map_err(|_| {
                         DriverFailure::new(
                             ErrorKind::Malformed,
                             "base64_decode_try",
@@ -176,7 +180,7 @@ pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value
             use super::failure::{DriverFailure, ErrorKind, into_result_value};
             let res = match args.first() {
                 Some(Value::String(b64)) => match nokyma_sec::base64_decode(b64) {
-                    Ok(raw) => Ok(Value::String(bytes_to_hex(&sha256_bytes(&raw)))),
+                    Ok(raw) => Ok(Value::from_string(bytes_to_hex(&sha256_bytes(&raw)))),
                     Err(e) => Err(DriverFailure::new(
                         ErrorKind::InvalidInput,
                         "base64_sha256",
@@ -197,16 +201,12 @@ pub fn try_call_security(func_name: &str, args: &[Value]) -> Option<Result<Value
                     .ok()
                     .and_then(|raw| nokyma_sec::sniff_safe_image_mime(&raw));
                 Ok(match opt_mime {
-                    Some(mime) => Value::Enum {
-                        enum_name: "Option".into(),
-                        variant: "Some".into(),
-                        args: vec![Value::String(mime.to_string())],
-                    },
-                    None => Value::Enum {
-                        enum_name: "Option".into(),
-                        variant: "None".into(),
-                        args: vec![],
-                    },
+                    Some(mime) => Value::enum_val(
+                        "Option",
+                        "Some",
+                        vec![Value::from_string(mime.to_string())],
+                    ),
+                    None => Value::enum_val("Option", "None", vec![]),
                 })
             }
             _ => Err("base64_image_mime expects (String)".into()),

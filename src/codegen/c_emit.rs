@@ -54,6 +54,22 @@ const AOT_STDLIB_MAP: &[(&str, &str)] = &[
     ("http_aot_addr", "nk_std_http_aot_addr"),
     ("http_aot_serve_once", "nk_std_http_aot_serve_once"),
     ("http_aot_close", "nk_std_http_aot_close"),
+    ("json_valid", "nk_std_json_valid"),
+    ("sha256", "nk_std_sha256_hex"),
+    ("hmac_sha256", "nk_std_hmac_sha256_hex"),
+    ("base64_encode", "nk_std_base64_encode"),
+    ("fs_sandbox", "nk_std_fs_sandbox"),
+    ("fs_write_text", "nk_std_fs_write_text"),
+    ("fs_read_text", "nk_std_fs_read_text"),
+    ("fs_exists", "nk_std_fs_exists"),
+    ("net_sandbox", "nk_std_net_sandbox"),
+    ("http_listen", "nk_std_http_listen"),
+    ("http_listener_addr", "nk_std_http_listener_addr"),
+    ("http_accept_once", "nk_std_http_accept_once"),
+    ("http_respond", "nk_std_http_respond"),
+    ("pg_connect", "nk_std_pg_connect"),
+    ("pg_exec", "nk_std_pg_exec"),
+    ("pg_query_json", "nk_std_pg_query_json"),
     ("matrix_zeros", "nk_std_matrix_zeros"),
     ("matrix_fill", "nk_std_matrix_fill"),
     ("matrix_identity", "nk_std_matrix_identity"),
@@ -1629,9 +1645,6 @@ impl<'a> GeneralEmitter<'a> {
                 Ok(res)
             }
             IrExpr::Call { callee, args } => {
-                let IrExpr::Var(fname) = &**callee else {
-                    return Err("Backend AOT: llamada indirecta no soportada".into());
-                };
                 let mut evaled = Vec::with_capacity(args.len());
                 for a in args {
                     let v = self.emit_expr(a)?;
@@ -1640,28 +1653,62 @@ impl<'a> GeneralEmitter<'a> {
                     let _ = writeln!(self.out, "    {} = {};", t, owned);
                     evaled.push(t);
                 }
-                let target_c = if self.user_fns.contains(fname) {
-                    mangle_ident("nk_fn", fname)
-                } else if let Some(&std_c) = self.stdlib_map.get(fname.as_str()) {
-                    std_c.to_string()
-                } else {
-                    return Err(format!(
-                        "Backend AOT nativo: la primitiva de E/S '{}' requiere ejecutar con 'nokymac run'",
-                        fname
-                    ));
+                let direct_target = match &**callee {
+                    IrExpr::Var(fname) if self.user_fns.contains(fname) => {
+                        Some(mangle_ident("nk_fn", fname))
+                    }
+                    IrExpr::Var(fname) => self
+                        .stdlib_map
+                        .get(fname.as_str())
+                        .map(|std_c| (*std_c).to_string()),
+                    _ => None,
                 };
+                if let Some(target_c) = direct_target {
+                    let res = self.fresh_tmp();
+                    let _ = writeln!(
+                        self.out,
+                        "    {} = {}({});",
+                        res,
+                        target_c,
+                        evaled
+                            .iter()
+                            .map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t)))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                    return Ok(res);
+                }
+                // Indirect call on a first-class closure expression/variable/parameter
+                let callee_v = self.emit_expr(callee)?;
+                let callee_t = self.fresh_tmp();
+                let owned_callee = self.take_expr(&callee_v);
+                let _ = writeln!(self.out, "    {} = {};", callee_t, owned_callee);
                 let res = self.fresh_tmp();
-                let _ = writeln!(
-                    self.out,
-                    "    {} = {}({});",
-                    res,
-                    target_c,
-                    evaled
+                if evaled.is_empty() {
+                    let _ = writeln!(
+                        self.out,
+                        "    {} = nk_closure_call(nk_cleanup_take(&{}), 0, NULL);",
+                        res,
+                        Self::cleanup_slot_name(&callee_t)
+                    );
+                } else {
+                    let arr = format!("nk_clargs_{}", self.tmp_seq);
+                    self.tmp_seq += 1;
+                    let init_list = evaled
                         .iter()
                         .map(|t| format!("nk_cleanup_take(&{})", Self::cleanup_slot_name(t)))
                         .collect::<Vec<_>>()
-                        .join(", ")
-                );
+                        .join(", ");
+                    let _ = writeln!(self.out, "    NkVal {}[] = {{ {} }};", arr, init_list);
+                    let _ = writeln!(
+                        self.out,
+                        "    {} = nk_closure_call(nk_cleanup_take(&{}), {}, {});",
+                        res,
+                        Self::cleanup_slot_name(&callee_t),
+                        evaled.len(),
+                        arr
+                    );
+                }
                 Ok(res)
             }
             IrExpr::Block(stmts) => {
@@ -1716,10 +1763,35 @@ impl<'a> GeneralEmitter<'a> {
                 let _ = writeln!(self.out, "    {};", release);
                 Ok(res)
             }
-            IrExpr::Closure { fn_name, .. } => Err(format!(
-                "First-class closure '{}' is currently supported in the Nokyma VM/Bytecode runtime; AOT closure lowering is planned for a future release.",
-                fn_name
-            )),
+            IrExpr::Closure { fn_name, captures } => {
+                let tramp = mangle_ident("nk_cltramp", fn_name);
+                let res = self.fresh_tmp();
+                if captures.is_empty() {
+                    let _ = writeln!(
+                        self.out,
+                        "    {} = nk_closure_new({}, 0, NULL);",
+                        res, tramp
+                    );
+                } else {
+                    let arr = format!("nk_caps_{}", self.tmp_seq);
+                    self.tmp_seq += 1;
+                    let init_list = captures
+                        .iter()
+                        .map(|c| format!("nk_retain({})", mangle_ident("lv", c)))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let _ = writeln!(self.out, "    NkVal {}[] = {{ {} }};", arr, init_list);
+                    let _ = writeln!(
+                        self.out,
+                        "    {} = nk_closure_new({}, {}, {});",
+                        res,
+                        tramp,
+                        captures.len(),
+                        arr
+                    );
+                }
+                Ok(res)
+            }
         }
     }
 }
@@ -1736,6 +1808,22 @@ fn module_uses_cabi(module: &IrModule) -> bool {
         "\"http_aot_addr\"",
         "\"http_aot_serve_once\"",
         "\"http_aot_close\"",
+        "\"json_valid\"",
+        "\"sha256\"",
+        "\"hmac_sha256\"",
+        "\"base64_encode\"",
+        "\"fs_sandbox\"",
+        "\"fs_write_text\"",
+        "\"fs_read_text\"",
+        "\"fs_exists\"",
+        "\"net_sandbox\"",
+        "\"http_listen\"",
+        "\"http_listener_addr\"",
+        "\"http_accept_once\"",
+        "\"http_respond\"",
+        "\"pg_connect\"",
+        "\"pg_exec\"",
+        "\"pg_query_json\"",
     ]
     .iter()
     .any(|needle| dbg.contains(needle))
@@ -1810,6 +1898,40 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
             mangle_ident("nk_fn", &f.name),
             gen_sig
         );
+    }
+    code.push('\n');
+
+    // 1b. Trampolines de closures de primera clase (`nk_cltramp_*`) para llamadas indirectas (#190)
+    for f in &module.functions {
+        if f.name == "main" {
+            continue;
+        }
+        let tramp = mangle_ident("nk_cltramp", &f.name);
+        let target = mangle_ident("nk_fn", &f.name);
+        let n_params = f.params.len();
+        let _ = writeln!(
+            code,
+            "static NkVal {}(const NkVal* caps, size_t n_caps, const NkVal* args, size_t n_args) {{",
+            tramp
+        );
+        let _ = writeln!(
+            code,
+            "    (void)caps; (void)n_caps; (void)args; (void)n_args;"
+        );
+        if n_params == 0 {
+            let _ = writeln!(code, "    return {}();", target);
+        } else {
+            let call_args: Vec<String> = (0..n_params)
+                .map(|idx| {
+                    format!(
+                        "nk_retain((size_t){} < n_caps ? caps[{}] : args[(size_t){} - n_caps])",
+                        idx, idx, idx
+                    )
+                })
+                .collect();
+            let _ = writeln!(code, "    return {}({});", target, call_args.join(", "));
+        }
+        let _ = writeln!(code, "}}");
     }
     code.push('\n');
 

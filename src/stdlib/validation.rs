@@ -150,7 +150,7 @@ pub fn try_call_validation(func_name: &str, args: &[Value]) -> Option<Result<Val
             Some(Value::String(s)) => Ok(Value::Bool(is_alnum(s))),
             _ => Err("str_is_alnum expects (String)".into()),
         }),
-        "val_new" => Some(Ok(Value::List(Vec::new()))),
+        "val_new" => Some(Ok(Value::list(Vec::new()))),
         "val_check" => Some(
             match (args.first(), args.get(1), args.get(2), args.get(3)) {
                 (
@@ -159,11 +159,11 @@ pub fn try_call_validation(func_name: &str, args: &[Value]) -> Option<Result<Val
                     Some(Value::Bool(ok)),
                     Some(Value::String(code)),
                 ) => {
-                    let mut next = acc.clone();
+                    let mut next: Vec<Value> = (**acc).clone();
                     if !*ok {
-                        next.push(Value::String(format!("{}|{}", field, code)));
+                        next.push(Value::from_string(format!("{}|{}", field, code)));
                     }
-                    Ok(Value::List(next))
+                    Ok(Value::list(next))
                 }
                 _ => Err("val_check expects (List[String], String, Bool, String)".into()),
             },
@@ -176,7 +176,7 @@ pub fn try_call_validation(func_name: &str, args: &[Value]) -> Option<Result<Val
             (Some(Value::List(acc)), Some(Value::String(lang_tag))) => {
                 let lang = Lang::from_tag(lang_tag).unwrap_or(Lang::En);
                 let mut items = Vec::with_capacity(acc.len());
-                for entry in acc {
+                for entry in acc.iter() {
                     if let Value::String(raw) = entry {
                         let (field, code) =
                             raw.split_once('|').unwrap_or((raw.as_str(), "INVALID"));
@@ -196,7 +196,7 @@ pub fn try_call_validation(func_name: &str, args: &[Value]) -> Option<Result<Val
                     escape_json_str(lang.tag()),
                     valid
                 );
-                Ok(Value::String(json))
+                Ok(Value::from_string(json))
             }
             _ => Err("val_errors_json_i18n expects (List[String], String)".into()),
         }),

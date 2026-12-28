@@ -6,26 +6,34 @@ use nokyma_json::JsonVal;
 use std::sync::Arc;
 
 fn borrow_cfg<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a ConfigCapData, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::ConfigCap(c))) => Ok(c.as_ref()),
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::ConfigCap(c)) => Ok(c.as_ref()),
         _ => Err(format!("{}: se esperaba ConfigCap", fn_name)),
     }
 }
 
 pub fn try_call_config(func_name: &str, args: &[Value]) -> Option<Result<Value, String>> {
     match func_name {
-        "config_load" => Some(match (args.first(), args.get(1), args.get(2)) {
-            (
-                Some(Value::Handle(NativeHandle::FsCap(fcap))),
-                Some(Value::Handle(NativeHandle::EnvCap(ecap))),
-                Some(Value::String(stage)),
-            ) => load_and_validate_stage_config(fcap.as_ref(), Some(ecap.as_ref()), stage, false)
-                .map(|c| Value::Handle(NativeHandle::ConfigCap(Arc::new(c)))),
-            _ => Err("config_load espera (FsCap, EnvCap, String)".into()),
-        }),
-        "config_stage" => {
-            Some(borrow_cfg(args.first(), "config_stage").map(|c| Value::String(c.stage.clone())))
-        }
+        "config_load" => Some(
+            match (
+                args.first().and_then(Value::as_handle),
+                args.get(1).and_then(Value::as_handle),
+                args.get(2),
+            ) {
+                (
+                    Some(NativeHandle::FsCap(fcap)),
+                    Some(NativeHandle::EnvCap(ecap)),
+                    Some(Value::String(stage)),
+                ) => {
+                    load_and_validate_stage_config(fcap.as_ref(), Some(ecap.as_ref()), stage, false)
+                        .map(|c| Value::handle(NativeHandle::ConfigCap(Arc::new(c))))
+                }
+                _ => Err("config_load espera (FsCap, EnvCap, String)".into()),
+            },
+        ),
+        "config_stage" => Some(
+            borrow_cfg(args.first(), "config_stage").map(|c| Value::from_string(c.stage.clone())),
+        ),
         "config_has" => Some(
             match (borrow_cfg(args.first(), "config_has"), args.get(1)) {
                 (Ok(cfg), Some(Value::String(path))) => {
@@ -38,7 +46,7 @@ pub fn try_call_config(func_name: &str, args: &[Value]) -> Option<Result<Value, 
         "config_str" => Some(
             match (borrow_cfg(args.first(), "config_str"), args.get(1)) {
                 (Ok(cfg), Some(Value::String(path))) => match lookup_dotted(&cfg.root, path) {
-                    Some(JsonVal::Str(s)) => Ok(Value::String(s.clone())),
+                    Some(JsonVal::Str(s)) => Ok(Value::from_string(s.clone())),
                     Some(other) => Err(format!(
                         "Error ConfigCap [stage={}]: '{}' es {}, se esperaba String",
                         cfg.stage,

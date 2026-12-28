@@ -56,7 +56,9 @@ fn main() -> String {
     }
 }
 "#;
-    assert!(matches!(run_both_vms(src), Value::String(value) if value == "upstream_unavailable"));
+    assert!(
+        matches!(run_both_vms(src), Value::String(value) if value.as_str() == "upstream_unavailable")
+    );
 }
 
 #[test]
@@ -203,7 +205,7 @@ fn main() -> String {
 "#;
     assert!(matches!(
         run_both_vms(src),
-        Value::String(value) if value == "upstream_unavailable"
+        Value::String(value) if value.as_str() == "upstream_unavailable"
     ));
 }
 
@@ -268,7 +270,7 @@ fn main() -> String {
 
     let (success_value, success_tree_stdout, success_bytecode_stdout) =
         run_both_vms_with_stdout(success_src);
-    assert!(matches!(success_value, Value::String(ref value) if value == "7"));
+    assert!(matches!(success_value, Value::String(ref value) if value.as_str() == "7"));
     assert_eq!(success_tree_stdout, vec!["probe-called"]);
     assert_eq!(success_bytecode_stdout, vec!["probe-called"]);
 
@@ -296,7 +298,9 @@ fn main() -> String {
 
     let (error_value, error_tree_stdout, error_bytecode_stdout) =
         run_both_vms_with_stdout(error_src);
-    assert!(matches!(error_value, Value::String(ref value) if value == "upstream_unavailable"));
+    assert!(
+        matches!(error_value, Value::String(ref value) if value.as_str() == "upstream_unavailable")
+    );
     assert_eq!(error_tree_stdout, vec!["probe-called"]);
     assert_eq!(error_bytecode_stdout, vec!["probe-called"]);
 }
@@ -357,7 +361,7 @@ fn main() -> String {
     assert!(matches!(
         run_both_vms(src),
         Value::String(value)
-            if value == "Err:forced_failure|false|rb=1|Ok:true|true|cm=1"
+            if value.as_str() == "Err:forced_failure|false|rb=1|Ok:true|true|cm=1"
     ));
 }
 
@@ -444,7 +448,7 @@ fn main() -> String {{
     assert!(matches!(
         run_both_vms(&src),
         Value::String(value)
-            if value == "Err:forced_failure|failed_rows=0|Ok:true|success_rows=1"
+            if value.as_str() == "Err:forced_failure|failed_rows=0|Ok:true|success_rows=1"
     ));
 }
 
@@ -507,7 +511,7 @@ fn main() -> String {
     assert!(matches!(
         run_both_vms(src),
         Value::String(value)
-            if value == "Err:forced_failure|req=1|ready=1|Ok:try:queue-message|ack=1|ready=0"
+            if value.as_str() == "Err:forced_failure|req=1|ready=1|Ok:try:queue-message|ack=1|ready=0"
     ));
 }
 
@@ -569,7 +573,7 @@ fn main() -> String {
     assert!(matches!(
         run_both_vms(src),
         Value::String(value)
-            if value == "Err:forced_failure|false|rb=1|Ok:true|true|cm=1"
+            if value.as_str() == "Err:forced_failure|false|rb=1|Ok:true|true|cm=1"
     ));
 }
 

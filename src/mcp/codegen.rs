@@ -503,23 +503,15 @@ fn json_to_vm_value(val: Option<&JsonVal>, ty: &TypeExpr) -> Result<Value, Strin
                 _ => Err("expected boolean".into()),
             },
             "String" => match val {
-                Some(JsonVal::Str(s)) => Ok(Value::String(s.clone())),
+                Some(JsonVal::Str(s)) => Ok(Value::str(s)),
                 _ => Err("expected string".into()),
             },
             "Option" => match val {
-                None | Some(JsonVal::Null) => Ok(Value::Enum {
-                    enum_name: "Option".into(),
-                    variant: "None".into(),
-                    args: Vec::new(),
-                }),
+                None | Some(JsonVal::Null) => Ok(Value::enum_val("Option", "None", Vec::new())),
                 Some(inner) => {
                     let inner_ty = generics.first().ok_or("Option missing inner type")?;
                     let v = json_to_vm_value(Some(inner), inner_ty)?;
-                    Ok(Value::Enum {
-                        enum_name: "Option".into(),
-                        variant: "Some".into(),
-                        args: vec![v],
-                    })
+                    Ok(Value::enum_val("Option", "Some", vec![v]))
                 }
             },
             "List" => match val {
@@ -529,7 +521,7 @@ fn json_to_vm_value(val: Option<&JsonVal>, ty: &TypeExpr) -> Result<Value, Strin
                     for item in arr {
                         items.push(json_to_vm_value(Some(item), inner_ty)?);
                     }
-                    Ok(Value::List(items))
+                    Ok(Value::list(items))
                 }
                 _ => Err("expected array".into()),
             },
@@ -545,7 +537,7 @@ fn vm_value_to_json(val: &Value) -> JsonVal {
         Value::Int(n) => JsonVal::Num(*n as f64),
         Value::Float(f) => JsonVal::Num(*f),
         Value::Bool(b) => JsonVal::Bool(*b),
-        Value::String(s) => JsonVal::Str(s.clone()),
+        Value::String(s) => JsonVal::Str(s.as_ref().clone()),
         Value::List(items) => JsonVal::Arr(items.iter().map(vm_value_to_json).collect()),
         Value::Map(m) => {
             let mut obj = BTreeMap::new();
@@ -554,22 +546,22 @@ fn vm_value_to_json(val: &Value) -> JsonVal {
             }
             JsonVal::Obj(obj)
         }
-        Value::Struct { fields, .. } => {
+        Value::Struct(s) => {
             let mut obj = BTreeMap::new();
-            for (k, v) in fields {
+            for (k, v) in &s.fields {
                 obj.insert(k.clone(), vm_value_to_json(v));
             }
             JsonVal::Obj(obj)
         }
-        Value::Enum { variant, args, .. } => {
-            if args.is_empty() {
-                JsonVal::Str(variant.clone())
+        Value::Enum(e) => {
+            if e.args.is_empty() {
+                JsonVal::Str(e.variant.clone())
             } else {
                 let mut obj = BTreeMap::new();
-                obj.insert("variant".into(), JsonVal::Str(variant.clone()));
+                obj.insert("variant".into(), JsonVal::Str(e.variant.clone()));
                 obj.insert(
                     "args".into(),
-                    JsonVal::Arr(args.iter().map(vm_value_to_json).collect()),
+                    JsonVal::Arr(e.args.iter().map(vm_value_to_json).collect()),
                 );
                 JsonVal::Obj(obj)
             }

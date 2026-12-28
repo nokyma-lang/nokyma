@@ -57,7 +57,7 @@ pub(crate) fn eval_binary(op: &BinaryOp, l_val: Value, r_val: Value) -> Result<V
 
         // Operaciones sobre String
         (BinaryOp::Add, Value::String(l), Value::String(r)) => {
-            Ok(Value::String(format!("{}{}", l, r)))
+            Ok(Value::from_string(format!("{}{}", l, r)))
         }
         (BinaryOp::Eq, Value::String(l), Value::String(r)) => Ok(Value::Bool(l == r)),
         (BinaryOp::Neq, Value::String(l), Value::String(r)) => Ok(Value::Bool(l != r)),

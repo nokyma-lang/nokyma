@@ -295,6 +295,7 @@ dependencies = [
  "nokyma-http",
  "nokyma-i18n",
  "nokyma-json",
+ "nokyma-postgres",
  "nokyma-sec",
 ]
 

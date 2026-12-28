@@ -47,7 +47,7 @@ fn run_both_vms(src: &str) -> Value {
 
 fn expect_string(v: Value, expected: &str) {
     match v {
-        Value::String(s) => assert_eq!(s, expected),
+        Value::String(s) => assert_eq!(s.as_str(), expected),
         other => panic!("expected String({expected:?}), got {other:?}"),
     }
 }

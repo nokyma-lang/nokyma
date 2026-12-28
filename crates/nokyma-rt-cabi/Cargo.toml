@@ -16,3 +16,4 @@ nokyma-json = { path = "../nokyma-json" }
 nokyma-i18n = { path = "../nokyma-i18n" }
 nokyma-http = { path = "../nokyma-http" }
 nokyma-sec = { path = "../nokyma-sec" }
+nokyma-postgres = { path = "../nokyma-postgres" }

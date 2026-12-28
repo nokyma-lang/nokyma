@@ -197,7 +197,7 @@ fn test_else_if_encadenado_como_expresion() {
     "#;
 
     let res = compile_and_run_main(source).expect("else if encadenado ok");
-    assert!(matches!(res, vm::Value::String(ref s) if s == "ABCF"));
+    assert!(matches!(res, vm::Value::String(ref s) if s.as_str() == "ABCF"));
 }
 
 #[test]

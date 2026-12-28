@@ -72,13 +72,13 @@ pub fn assert_parity_int(source: &str, expected: i64) -> MemoryStats {
 pub fn assert_parity_str(source: &str, expected: &str) -> MemoryStats {
     let (ir_res, bc_res, stats) = run_both_vms(source, vec![]);
     assert!(
-        matches!(ir_res, Ok(Value::String(ref s)) if s == expected),
+        matches!(ir_res, Ok(Value::String(ref s)) if s.as_str() == expected),
         "IR VM esperaba {:?}, obtuvo {:?}",
         expected,
         ir_res
     );
     assert!(
-        matches!(bc_res, Ok(Value::String(ref s)) if s == expected),
+        matches!(bc_res, Ok(Value::String(ref s)) if s.as_str() == expected),
         "Bytecode VM esperaba {:?}, obtuvo {:?}",
         expected,
         bc_res

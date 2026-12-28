@@ -8,15 +8,15 @@ use super::caps::{FsCapData, NativeHandle, NetCapData};
 use crate::runtime::vm::{Value, VmLimits};
 
 fn borrow_net<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a NetCapData, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::NetCap(c))) => Ok(c.as_ref()),
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::NetCap(c)) => Ok(c.as_ref()),
         _ => Err(format!("{}: se esperaba NetCap", fn_name)),
     }
 }
 
 fn borrow_fs<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a FsCapData, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::FsCap(c))) => Ok(c.as_ref()),
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::FsCap(c)) => Ok(c.as_ref()),
         _ => Err(format!("{}: expected FsCap", fn_name)),
     }
 }
@@ -38,16 +38,14 @@ fn dispatch_http_or_https(
 
 fn outcome_to_val(outcome: HttpClientOutcome) -> Value {
     match outcome {
-        HttpClientOutcome::Ok { status, body } => Value::Enum {
-            enum_name: "HttpResult".into(),
-            variant: "HttpOk".into(),
-            args: vec![Value::Int(status), Value::String(body)],
-        },
-        HttpClientOutcome::Err(reason) => Value::Enum {
-            enum_name: "HttpResult".into(),
-            variant: "HttpErr".into(),
-            args: vec![Value::String(reason)],
-        },
+        HttpClientOutcome::Ok { status, body } => Value::enum_val(
+            "HttpResult",
+            "HttpOk",
+            vec![Value::Int(status), Value::from_string(body)],
+        ),
+        HttpClientOutcome::Err(reason) => {
+            Value::enum_val("HttpResult", "HttpErr", vec![Value::from_string(reason)])
+        }
     }
 }
 
@@ -65,51 +63,55 @@ pub fn try_call_http(
             };
             match args.get(1) {
                 Some(Value::String(addr)) => bind_http_listener(cap, addr)
-                    .map(|l| Value::Handle(NativeHandle::HttpListener(l))),
+                    .map(|l| Value::handle(NativeHandle::HttpListener(l))),
                 _ => Err("http_listen espera (NetCap, String)".into()),
             }
         }),
-        "http_listener_addr" => Some(match args.first() {
-            Some(Value::Handle(NativeHandle::HttpListener(srv))) => srv
+        "http_listener_addr" => Some(match args.first().and_then(Value::as_handle) {
+            Some(NativeHandle::HttpListener(srv)) => srv
                 .0
                 .local_addr()
-                .map(|a| Value::String(a.to_string()))
+                .map(|a| Value::from_string(a.to_string()))
                 .map_err(|e| format!("Error obteniendo dirección de listener: {}", e)),
             _ => Err("http_listener_addr espera (HttpListener)".into()),
         }),
         "http_accept_once" => Some({
-            let srv = match args.first() {
-                Some(Value::Handle(NativeHandle::HttpListener(s))) => s,
+            let srv = match args.first().and_then(Value::as_handle) {
+                Some(NativeHandle::HttpListener(s)) => s,
                 _ => return Some(Err("http_accept_once espera (HttpListener)".into())),
             };
-            accept_http_once(srv, max_bytes).map(|msg| Value::Enum {
-                enum_name: "HttpInbound".into(),
-                variant: "HttpReq".into(),
-                args: vec![
-                    Value::String(msg.method),
-                    Value::String(msg.path),
-                    Value::String(msg.token),
-                    Value::String(msg.body),
-                    Value::Handle(NativeHandle::HttpReply(msg.reply)),
-                ],
+            accept_http_once(srv, max_bytes).map(|msg| {
+                Value::enum_val(
+                    "HttpInbound",
+                    "HttpReq",
+                    vec![
+                        Value::from_string(msg.method),
+                        Value::from_string(msg.path),
+                        Value::from_string(msg.token),
+                        Value::from_string(msg.body),
+                        Value::handle(NativeHandle::HttpReply(msg.reply)),
+                    ],
+                )
             })
         }),
         "http_accept_req" => Some({
-            let srv = match args.first() {
-                Some(Value::Handle(NativeHandle::HttpListener(s))) => s,
+            let srv = match args.first().and_then(Value::as_handle) {
+                Some(NativeHandle::HttpListener(s)) => s,
                 _ => return Some(Err("http_accept_req expects (HttpListener)".into())),
             };
-            accept_http_once(srv, max_bytes).map(|msg| Value::Enum {
-                enum_name: "HttpInboundReq".into(),
-                variant: "HttpReqFull".into(),
-                args: vec![
-                    Value::String(msg.method),
-                    Value::String(msg.path),
-                    Value::String(msg.token),
-                    Value::String(msg.accept_language),
-                    Value::String(msg.body),
-                    Value::Handle(NativeHandle::HttpReply(msg.reply)),
-                ],
+            accept_http_once(srv, max_bytes).map(|msg| {
+                Value::enum_val(
+                    "HttpInboundReq",
+                    "HttpReqFull",
+                    vec![
+                        Value::from_string(msg.method),
+                        Value::from_string(msg.path),
+                        Value::from_string(msg.token),
+                        Value::from_string(msg.accept_language),
+                        Value::from_string(msg.body),
+                        Value::handle(NativeHandle::HttpReply(msg.reply)),
+                    ],
+                )
             })
         }),
         "http_respond" => Some({
@@ -126,8 +128,8 @@ pub fn try_call_http(
                 Some(Value::Int(code)) => code,
                 _ => return Some(Err("http_respond: status debe ser Int".into())),
             };
-            let reply = match args.pop() {
-                Some(Value::Handle(NativeHandle::HttpReply(r))) => r,
+            let reply = match args.pop().as_ref().and_then(Value::as_handle) {
+                Some(NativeHandle::HttpReply(r)) => r.clone(),
                 _ => return Some(Err("http_respond: se esperaba unique HttpReply".into())),
             };
             write_http_reply(reply, status, &body).map(|_| Value::Bool(true))
@@ -150,8 +152,8 @@ pub fn try_call_http(
                 Some(Value::Int(code)) => code,
                 _ => return Some(Err("http_respond_typed: status must be Int".into())),
             };
-            let reply = match args.pop() {
-                Some(Value::Handle(NativeHandle::HttpReply(r))) => r,
+            let reply = match args.pop().as_ref().and_then(Value::as_handle) {
+                Some(NativeHandle::HttpReply(r)) => r.clone(),
                 _ => return Some(Err("http_respond_typed: expected unique HttpReply".into())),
             };
             write_http_reply_bytes(reply, status, &content_type, &[], body.as_bytes())
@@ -201,8 +203,8 @@ pub fn try_call_http(
                         ));
                     }
                 };
-                let reply = match args.pop() {
-                    Some(Value::Handle(NativeHandle::HttpReply(r))) => r,
+                let reply = match args.pop().as_ref().and_then(Value::as_handle) {
+                    Some(NativeHandle::HttpReply(r)) => r.clone(),
                     _ => {
                         return Err(DriverFailure::new(
                             ErrorKind::InvalidInput,
@@ -248,8 +250,8 @@ pub fn try_call_http(
                 Some(Value::Int(code)) => code,
                 _ => return Some(Err("http_json: status debe ser Int".into())),
             };
-            let reply = match args.pop() {
-                Some(Value::Handle(NativeHandle::HttpReply(r))) => r,
+            let reply = match args.pop().as_ref().and_then(Value::as_handle) {
+                Some(NativeHandle::HttpReply(r)) => r.clone(),
                 _ => return Some(Err("http_json: se esperaba unique HttpReply".into())),
             };
             let body = super::json::value_to_canonical_json(&payload);
@@ -345,7 +347,7 @@ pub fn try_call_http(
                 match args.get(1) {
                     Some(Value::String(url)) => {
                         match dispatch_http_or_https(cap, "GET", url, None, None, max_bytes) {
-                            HttpClientOutcome::Ok { body, .. } => Ok(Value::String(body)),
+                            HttpClientOutcome::Ok { body, .. } => Ok(Value::from_string(body)),
                             HttpClientOutcome::Err(reason) => {
                                 Err(DriverFailure::from_message("http_get_try", &reason))
                             }
@@ -384,7 +386,7 @@ pub fn try_call_http(
                             token,
                             max_bytes,
                         ) {
-                            HttpClientOutcome::Ok { body, .. } => Ok(Value::String(body)),
+                            HttpClientOutcome::Ok { body, .. } => Ok(Value::from_string(body)),
                             HttpClientOutcome::Err(reason) => {
                                 Err(DriverFailure::from_message(func_name, &reason))
                             }
@@ -413,7 +415,7 @@ pub fn try_call_http(
                             Some(token.as_str())
                         };
                         match dispatch_http_or_https(cap, "DELETE", url, None, tok, max_bytes) {
-                            HttpClientOutcome::Ok { body, .. } => Ok(Value::String(body)),
+                            HttpClientOutcome::Ok { body, .. } => Ok(Value::from_string(body)),
                             HttpClientOutcome::Err(reason) => {
                                 Err(DriverFailure::from_message("http_delete_try", &reason))
                             }
@@ -452,7 +454,7 @@ pub fn try_call_http(
                             Some(token.as_str())
                         };
                         match dispatch_http_or_https(cap, method, url, body_opt, tok, max_bytes) {
-                            HttpClientOutcome::Ok { body, .. } => Ok(Value::String(body)),
+                            HttpClientOutcome::Ok { body, .. } => Ok(Value::from_string(body)),
                             HttpClientOutcome::Err(reason) => {
                                 Err(DriverFailure::from_message("http_request_try", &reason))
                             }

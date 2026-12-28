@@ -51,7 +51,7 @@ fn main() -> String {
 
     assert!(matches!(
         run_both_vms(src),
-        Value::String(value) if value == "some:42|none"
+        Value::String(value) if value.as_str() == "some:42|none"
     ));
 }
 
@@ -82,7 +82,7 @@ fn main() -> String {
 
     assert!(matches!(
         run_both_vms(src),
-        Value::String(value) if value == "present:42|absent:none"
+        Value::String(value) if value.as_str() == "present:42|absent:none"
     ));
 }
 

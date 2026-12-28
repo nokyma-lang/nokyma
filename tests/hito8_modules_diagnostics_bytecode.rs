@@ -266,8 +266,8 @@ fn test_stdlib_print_y_conversiones_tipos() {
     "#;
 
     let (ir_res, bc_res) = run_ir_and_bytecode(source, vec![]);
-    assert!(matches!(ir_res, Ok(Value::String(ref s)) if s == "Valor=42, Float=42.5"));
-    assert!(matches!(bc_res, Ok(Value::String(ref s)) if s == "Valor=42, Float=42.5"));
+    assert!(matches!(ir_res, Ok(Value::String(ref s)) if s.as_str() == "Valor=42, Float=42.5"));
+    assert!(matches!(bc_res, Ok(Value::String(ref s)) if s.as_str() == "Valor=42, Float=42.5"));
 
     // Error de conversión en tiempo de ejecución
     let bad_parse = r#"

@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 fn borrow_fs_cap<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a FsCapData, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::FsCap(cap))) => Ok(cap.as_ref()),
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::FsCap(cap)) => Ok(cap.as_ref()),
         _ => Err(format!("{}: se esperaba capacidad FsCap", fn_name)),
     }
 }
@@ -118,7 +118,7 @@ pub fn try_call_fs(
                             if let Err(e) = limits.check_alloc(s.len(), "FileRead") {
                                 return Some(Err(e));
                             }
-                            Ok(Value::String(s))
+                            Ok(Value::from_string(s))
                         }
                         Err(e) => Err(format!("Error leyendo '{}': {}", rel_path, e)),
                     },
@@ -170,7 +170,7 @@ pub fn try_call_fs(
             };
             match args.get(1) {
                 Some(Value::String(rel_dir)) => {
-                    let target = if rel_dir == "." || rel_dir.is_empty() {
+                    let target = if rel_dir.as_str() == "." || rel_dir.is_empty() {
                         cap.root.clone()
                     } else {
                         match cap.resolve_confined(rel_dir, false) {
@@ -199,7 +199,9 @@ pub fn try_call_fs(
                     if let Err(e) = limits.check_alloc(names.len(), "List") {
                         return Some(Err(e));
                     }
-                    Ok(Value::List(names.into_iter().map(Value::String).collect()))
+                    Ok(Value::list(
+                        names.into_iter().map(Value::from_string).collect(),
+                    ))
                 }
                 _ => Err("fs_list_dir espera (FsCap, String)".into()),
             }
@@ -288,7 +290,7 @@ pub fn try_call_fs(
                     .map_err(|e| {
                         DriverFailure::new(ErrorKind::ResourceExhausted, "fs_read_base64_try", e)
                     })?;
-                Ok(Value::String(nokyma_sec::base64_encode(&raw)))
+                Ok(Value::from_string(nokyma_sec::base64_encode(&raw)))
             })();
             Ok(into_result_value(outcome))
         }),

@@ -150,7 +150,7 @@ fn extract_label_map(val: &Value, fn_name: &str) -> Result<LabelSet, String> {
             ));
         }
         let s = match v {
-            Value::String(s) => s.clone(),
+            Value::String(s) => s.as_ref().clone(),
             Value::Int(i) => i.to_string(),
             Value::Bool(b) => b.to_string(),
             Value::Float(f) => f.to_string(),
@@ -253,7 +253,7 @@ pub fn try_call_observability(
             let trace_id = fields
                 .get("trace_id")
                 .and_then(|v| match v {
-                    Value::String(s) => Some(s.clone()),
+                    Value::String(s) => Some(s.as_ref().clone()),
                     _ => None,
                 })
                 .unwrap_or_else(next_trace_id);
@@ -270,7 +270,7 @@ pub fn try_call_observability(
                 escape_json_str(&msg),
                 fields_json
             );
-            Some(Ok(Value::String(line)))
+            Some(Ok(Value::from_string(line)))
         }
         "metric_inc" => {
             if eval_args.len() != 2 {
@@ -537,7 +537,7 @@ pub fn try_call_observability(
                     ));
                 }
             }
-            Some(Ok(Value::String(out)))
+            Some(Ok(Value::from_string(out)))
         }
         _ => None,
     }

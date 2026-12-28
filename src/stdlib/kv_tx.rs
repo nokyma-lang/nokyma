@@ -4,29 +4,29 @@ use super::caps::{FsCapData, NativeHandle};
 use crate::runtime::vm::Value;
 
 fn borrow_store<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a KvStoreHandle, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::KvStore(s))) => Ok(s),
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::KvStore(s)) => Ok(s),
         _ => Err(format!("{}: se esperaba KvStore", fn_name)),
     }
 }
 
 fn take_tx(val: Value, fn_name: &str) -> Result<KvTxHandle, String> {
-    match val {
-        Value::Handle(NativeHandle::KvTx(tx)) => Ok(tx),
+    match val.as_handle() {
+        Some(NativeHandle::KvTx(tx)) => Ok(tx.clone()),
         _ => Err(format!("{}: se esperaba unique KvTx", fn_name)),
     }
 }
 
 fn borrow_fs<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a FsCapData, String> {
-    match val {
-        Some(Value::Handle(NativeHandle::FsCap(c))) => Ok(c.as_ref()),
+    match val.and_then(Value::as_handle) {
+        Some(NativeHandle::FsCap(c)) => Ok(c.as_ref()),
         _ => Err(format!("{}: se esperaba FsCap", fn_name)),
     }
 }
 
 pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value, String>> {
     match func_name {
-        "kv_open" => Some(Ok(Value::Handle(NativeHandle::KvStore(
+        "kv_open" => Some(Ok(Value::handle(NativeHandle::KvStore(
             KvStoreHandle::open(),
         )))),
         "kv_get" => Some(match (borrow_store(args.first(), "kv_get"), args.get(1)) {
@@ -35,7 +35,9 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
                     .0
                     .lock()
                     .map_err(|_| "Mutex KvStore envenenado".to_string());
-                guard.map(|g| Value::String(g.data.get(key).cloned().unwrap_or_default()))
+                guard.map(|g| {
+                    Value::from_string(g.data.get(key.as_str()).cloned().unwrap_or_default())
+                })
             }
             (Err(e), _) => Err(e),
             _ => Err("kv_get espera (KvStore, String)".into()),
@@ -45,7 +47,7 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
                 .0
                 .lock()
                 .map_err(|_| "Mutex KvStore envenenado".to_string())
-                .map(|guard| Value::Bool(guard.data.contains_key(key))),
+                .map(|guard| Value::Bool(guard.data.contains_key(key.as_str()))),
             (Err(e), _) => Err(e),
             _ => Err("kv_has espera (KvStore, String)".into()),
         }),
@@ -69,18 +71,18 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
         "kv_begin" => Some(
             borrow_store(args.first(), "kv_begin")
                 .and_then(|s| s.begin())
-                .map(|tx| Value::Handle(NativeHandle::KvTx(tx))),
+                .map(|tx| Value::handle(NativeHandle::KvTx(tx))),
         ),
         "kv_tx_put" => Some({
             if args.len() != 3 {
                 return Some(Err("kv_tx_put espera (unique KvTx, String, String)".into()));
             }
             let val = match args.pop() {
-                Some(Value::String(v)) => v,
+                Some(Value::String(v)) => v.as_ref().clone(),
                 _ => return Some(Err("kv_tx_put: valor debe ser String".into())),
             };
             let key = match args.pop() {
-                Some(Value::String(k)) => k,
+                Some(Value::String(k)) => k.as_ref().clone(),
                 _ => return Some(Err("kv_tx_put: clave debe ser String".into())),
             };
             let tx = match take_tx(args.pop().unwrap(), "kv_tx_put") {
@@ -98,14 +100,14 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
                 inner.staged_deletes.remove(&key);
                 inner.staged_puts.insert(key, val);
             }
-            Ok(Value::Handle(NativeHandle::KvTx(tx)))
+            Ok(Value::handle(NativeHandle::KvTx(tx)))
         }),
         "kv_tx_delete" => Some({
             if args.len() != 2 {
                 return Some(Err("kv_tx_delete espera (unique KvTx, String)".into()));
             }
             let key = match args.pop() {
-                Some(Value::String(k)) => k,
+                Some(Value::String(k)) => k.as_ref().clone(),
                 _ => return Some(Err("kv_tx_delete: clave debe ser String".into())),
             };
             let tx = match take_tx(args.pop().unwrap(), "kv_tx_delete") {
@@ -123,7 +125,7 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
                 inner.staged_puts.remove(&key);
                 inner.staged_deletes.insert(key);
             }
-            Ok(Value::Handle(NativeHandle::KvTx(tx)))
+            Ok(Value::handle(NativeHandle::KvTx(tx)))
         }),
         "kv_commit" => Some({
             if args.len() != 1 {
@@ -201,7 +203,7 @@ pub fn try_call_kv(func_name: &str, mut args: Vec<Value>) -> Option<Result<Value
             };
             match args.get(1) {
                 Some(Value::String(rel_path)) => KvStoreHandle::load_snapshot(cap, rel_path)
-                    .map(|s| Value::Handle(NativeHandle::KvStore(s))),
+                    .map(|s| Value::handle(NativeHandle::KvStore(s))),
                 _ => Err("kv_load_snapshot espera (FsCap, String)".into()),
             }
         }),

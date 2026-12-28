@@ -8,19 +8,56 @@ pub struct BytecodeCompiler;
 impl BytecodeCompiler {
     /// Compila un `IrModule` (ya optimizado con Perceus) a un `CompiledModule` de bytecode plano.
     pub fn compile_module(module: &IrModule) -> Result<CompiledModule, String> {
-        let mut functions = HashMap::with_capacity(module.functions.len());
         let mut function_order = Vec::with_capacity(module.functions.len());
+        let mut functions_vec = Vec::with_capacity(module.functions.len());
+        let mut fn_index = HashMap::with_capacity(module.functions.len());
 
         for func in &module.functions {
             let compiled = Self::compile_function(func)?;
+            let id = functions_vec.len();
             function_order.push(compiled.name.clone());
-            functions.insert(compiled.name.clone(), compiled);
+            fn_index.insert(compiled.name.clone(), id);
+            functions_vec.push(compiled);
+        }
+
+        // Resolve direct calls to known user functions into O(1) CallDirect opcodes
+        // when the caller uses flat local slots (guaranteeing no local closure variable shadows the callee).
+        for func in &mut functions_vec {
+            if func.local_count > 0 {
+                Self::resolve_direct_calls(&mut func.code, &fn_index);
+            }
+        }
+
+        let mut functions = HashMap::with_capacity(functions_vec.len());
+        for func in &functions_vec {
+            functions.insert(func.name.clone(), func.clone());
         }
 
         Ok(CompiledModule {
             functions,
             function_order,
+            functions_vec,
+            fn_index,
         })
+    }
+
+    fn resolve_direct_calls(code: &mut [OpCode], fn_index: &HashMap<String, usize>) {
+        for op in code.iter_mut() {
+            match op {
+                OpCode::Call { name, arg_count } => {
+                    if let Some(&fn_id) = fn_index.get(name.as_str()) {
+                        *op = OpCode::CallDirect {
+                            fn_id,
+                            arg_count: *arg_count,
+                        };
+                    }
+                }
+                OpCode::Spawn { chunk, .. } => {
+                    Self::resolve_direct_calls(chunk, fn_index);
+                }
+                _ => {}
+            }
+        }
     }
 
     fn compile_function(func: &IrFunction) -> Result<CompiledFunction, String> {
@@ -45,8 +82,8 @@ impl BytecodeCompiler {
         })
     }
 
-    /// Peephole fusion pass over local-slot bytecode: fuses hot loop patterns
-    /// (`i = i + k`, `i = i - k`, `while i < k`, `while i < n`) while preserving all jump targets.
+    /// Peephole fusion pass over local-slot bytecode: fuses hot loop arithmetic and branch patterns
+    /// while preserving all jump targets and exact overflow/div-by-zero semantics.
     fn optimize_peephole(code: &mut Vec<OpCode>) {
         use crate::frontend::ast::BinaryOp;
         if code.len() < 4 {
@@ -60,6 +97,10 @@ impl BytecodeCompiler {
                 | OpCode::JumpIfFalse(t)
                 | OpCode::JumpIfLocalGeInt(_, _, t)
                 | OpCode::JumpIfLocalGeLocal(_, _, t)
+                | OpCode::JumpIfLocalLeInt(_, _, t)
+                | OpCode::JumpIfLocalGtInt(_, _, t)
+                | OpCode::JumpIfLocalGtLocal(_, _, t)
+                | OpCode::JumpIfLocalModIntNeqZero(_, _, t)
                 | OpCode::TryMatch { fail_jump: t, .. } => {
                     jump_targets.insert(t);
                 }
@@ -74,6 +115,60 @@ impl BytecodeCompiler {
 
         while i < n {
             ip_map[i] = out.len();
+
+            // 6-op superinstructions:
+            // 1) `s = s * m + a` -> MulAddLocalInt(s, m, a)
+            // 2) `if (s % k) == 0` -> JumpIfLocalModIntNeqZero(s, k, tgt)
+            if i + 5 < n
+                && !jump_targets.contains(&(i + 1))
+                && !jump_targets.contains(&(i + 2))
+                && !jump_targets.contains(&(i + 3))
+                && !jump_targets.contains(&(i + 4))
+                && !jump_targets.contains(&(i + 5))
+            {
+                match (
+                    &code[i],
+                    &code[i + 1],
+                    &code[i + 2],
+                    &code[i + 3],
+                    &code[i + 4],
+                    &code[i + 5],
+                ) {
+                    (
+                        OpCode::LoadLocal(s1) | OpCode::MoveLocal(s1),
+                        OpCode::PushInt(m),
+                        OpCode::Binary(BinaryOp::Mul),
+                        OpCode::PushInt(a),
+                        OpCode::Binary(BinaryOp::Add),
+                        OpCode::StoreLocal(s2),
+                    ) if s1 == s2 => {
+                        out.push(OpCode::MulAddLocalInt(*s1, *m, *a));
+                        for k in 1..=5 {
+                            ip_map[i + k] = out.len();
+                        }
+                        i += 6;
+                        continue;
+                    }
+                    (
+                        OpCode::LoadLocal(s),
+                        OpCode::PushInt(k),
+                        OpCode::Binary(BinaryOp::Mod),
+                        OpCode::PushInt(0),
+                        OpCode::Binary(BinaryOp::Eq),
+                        OpCode::JumpIfFalse(tgt),
+                    ) => {
+                        out.push(OpCode::JumpIfLocalModIntNeqZero(*s, *k, *tgt));
+                        for k_off in 1..=5 {
+                            ip_map[i + k_off] = out.len();
+                        }
+                        i += 6;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+
+            // 4-op superinstructions
             if i + 3 < n
                 && !jump_targets.contains(&(i + 1))
                 && !jump_targets.contains(&(i + 2))
@@ -109,6 +204,32 @@ impl BytecodeCompiler {
                         }
                     }
                     (
+                        OpCode::LoadLocal(s1) | OpCode::MoveLocal(s1),
+                        OpCode::PushInt(k),
+                        OpCode::Binary(BinaryOp::Div),
+                        OpCode::StoreLocal(s2),
+                    ) if s1 == s2 => {
+                        out.push(OpCode::DivLocalInt(*s1, *k));
+                        ip_map[i + 1] = out.len();
+                        ip_map[i + 2] = out.len();
+                        ip_map[i + 3] = out.len();
+                        i += 4;
+                        continue;
+                    }
+                    (
+                        OpCode::LoadLocal(s1) | OpCode::MoveLocal(s1),
+                        OpCode::LoadLocal(s2) | OpCode::MoveLocal(s2),
+                        OpCode::Binary(BinaryOp::Add),
+                        OpCode::StoreLocal(dst),
+                    ) if s1 == dst => {
+                        out.push(OpCode::AddLocalLocal(*dst, *s2));
+                        ip_map[i + 1] = out.len();
+                        ip_map[i + 2] = out.len();
+                        ip_map[i + 3] = out.len();
+                        i += 4;
+                        continue;
+                    }
+                    (
                         OpCode::LoadLocal(s),
                         OpCode::PushInt(k),
                         OpCode::Binary(BinaryOp::Lt),
@@ -134,6 +255,45 @@ impl BytecodeCompiler {
                         i += 4;
                         continue;
                     }
+                    (
+                        OpCode::LoadLocal(s),
+                        OpCode::PushInt(k),
+                        OpCode::Binary(BinaryOp::Gt),
+                        OpCode::JumpIfFalse(tgt),
+                    ) => {
+                        out.push(OpCode::JumpIfLocalLeInt(*s, *k, *tgt));
+                        ip_map[i + 1] = out.len();
+                        ip_map[i + 2] = out.len();
+                        ip_map[i + 3] = out.len();
+                        i += 4;
+                        continue;
+                    }
+                    (
+                        OpCode::LoadLocal(s),
+                        OpCode::PushInt(k),
+                        OpCode::Binary(BinaryOp::Lte),
+                        OpCode::JumpIfFalse(tgt),
+                    ) => {
+                        out.push(OpCode::JumpIfLocalGtInt(*s, *k, *tgt));
+                        ip_map[i + 1] = out.len();
+                        ip_map[i + 2] = out.len();
+                        ip_map[i + 3] = out.len();
+                        i += 4;
+                        continue;
+                    }
+                    (
+                        OpCode::LoadLocal(a),
+                        OpCode::LoadLocal(b),
+                        OpCode::Binary(BinaryOp::Lte),
+                        OpCode::JumpIfFalse(tgt),
+                    ) => {
+                        out.push(OpCode::JumpIfLocalGtLocal(*a, *b, *tgt));
+                        ip_map[i + 1] = out.len();
+                        ip_map[i + 2] = out.len();
+                        ip_map[i + 3] = out.len();
+                        i += 4;
+                        continue;
+                    }
                     _ => {}
                 }
             }
@@ -149,6 +309,10 @@ impl BytecodeCompiler {
                 | OpCode::JumpIfFalse(t)
                 | OpCode::JumpIfLocalGeInt(_, _, t)
                 | OpCode::JumpIfLocalGeLocal(_, _, t)
+                | OpCode::JumpIfLocalLeInt(_, _, t)
+                | OpCode::JumpIfLocalGtInt(_, _, t)
+                | OpCode::JumpIfLocalGtLocal(_, _, t)
+                | OpCode::JumpIfLocalModIntNeqZero(_, _, t)
                 | OpCode::TryMatch { fail_jump: t, .. }
                     if *t <= n =>
                 {
@@ -161,10 +325,16 @@ impl BytecodeCompiler {
     }
 
     fn lower_to_local_slots(params: &[String], code: &mut [OpCode]) -> usize {
-        // Always specialize integer literals to PushInt(i64)
+        // Always specialize integer and string literals to PushInt(i64) / compile-time interned PushStr(Arc<String>)
         for op in code.iter_mut() {
-            if let OpCode::PushConst(crate::frontend::ast::Literal::Int(n)) = op {
-                *op = OpCode::PushInt(*n);
+            match op {
+                OpCode::PushConst(crate::frontend::ast::Literal::Int(n)) => {
+                    *op = OpCode::PushInt(*n);
+                }
+                OpCode::PushConst(crate::frontend::ast::Literal::String(s)) => {
+                    *op = OpCode::PushStr(crate::runtime::vm::intern_str(s));
+                }
+                _ => {}
             }
         }
 
