@@ -16,9 +16,10 @@ fn test_backends_matrix_cli_json_and_markdown() {
     let j = String::from_utf8_lossy(&out_json.stdout);
     for needle in [
         "\"bytecode_vm\"",
-        "\"ir_vm\"",
         "\"c_aot\"",
         "\"rust_emit\"",
+        "\"wasm\"",
+        "\"retired_backends\":[\"ir_vm\"]",
         "\"NK2601\"",
         "\"NK2602\"",
         "\"matrix_matmul\"",
@@ -31,6 +32,11 @@ fn test_backends_matrix_cli_json_and_markdown() {
             j
         );
     }
+    assert!(
+        !j.contains("\"id\":\"ir_vm\""),
+        "retired ir_vm should not be listed as an active backend: {}",
+        j
+    );
 
     let out_md = Command::new(bin)
         .args(["backends", "--markdown"])
@@ -39,7 +45,7 @@ fn test_backends_matrix_cli_json_and_markdown() {
     assert!(out_md.status.success());
     let md = String::from_utf8_lossy(&out_md.stdout);
     assert!(md.contains("# Nokyma Backend Compatibility Matrix"));
-    assert!(md.contains("`bytecode_vm`") && md.contains("`rust_emit`"));
+    assert!(md.contains("`bytecode_vm`") && md.contains("`rust_emit`") && md.contains("`wasm`"));
 }
 
 #[test]

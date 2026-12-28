@@ -155,3 +155,64 @@ console.log(JSON.stringify({
         r#"{"greeting":"Hello, Agent!","listSum":210,"structVal":46,"oobTrapped":true,"heapGrew":true,"stepsPositive":true}"#
     );
 }
+
+#[test]
+fn p46_218_backend_consolidation_and_wasm_cli() {
+    let bin = env!("CARGO_BIN_EXE_nokymac");
+
+    // 1. Verify `nokymac backends --json` consolidates on bytecode_vm, c_aot, rust_emit, wasm (ir_vm retired)
+    let out = Command::new(bin)
+        .args(["backends", "--json"])
+        .output()
+        .expect("nokymac backends --json failed");
+    assert!(out.status.success());
+    let json = String::from_utf8_lossy(&out.stdout);
+    assert!(json.contains("\"id\":\"bytecode_vm\""));
+    assert!(json.contains("\"id\":\"c_aot\""));
+    assert!(json.contains("\"id\":\"rust_emit\""));
+    assert!(json.contains("\"id\":\"wasm\""));
+    assert!(json.contains("\"retired_backends\":[\"ir_vm\"]"));
+    assert!(!json.contains("\"id\":\"ir_vm\""));
+
+    // 2. Verify `nokymac build --target wasm` CLI compiles a String+Struct program end-to-end
+    let dir = std::env::temp_dir().join(format!("nokyma_p46_cli_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src_path = dir.join("app.nk");
+    let wasm_path = dir.join("app.wasm");
+    std::fs::write(
+        &src_path,
+        r#"
+struct Item {
+    label: String,
+    qty: Int,
+}
+
+fn main() -> Int {
+    let it = Item { label: "nokyma", qty: 7 }
+    return it.label.length * it.qty
+}
+"#,
+    )
+    .unwrap();
+
+    let build = Command::new(bin)
+        .args([
+            "build",
+            "--target",
+            "wasm",
+            "-o",
+            wasm_path.to_str().unwrap(),
+            src_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("nokymac build --target wasm failed");
+    assert!(
+        build.status.success(),
+        "build --target wasm failed: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let wasm_bytes = std::fs::read(&wasm_path).expect("wasm artifact missing");
+    let res = run_node_wasm_script(&wasm_bytes, "console.log(Number(exp.main()));");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(res, "42");
+}
