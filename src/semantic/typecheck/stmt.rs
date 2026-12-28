@@ -11,8 +11,9 @@ impl TypeChecker {
         loop_depth: usize,
     ) -> Result<TypeExpr, TypeError> {
         let mut last_type = Self::simple_type("Unit");
+        let stmt_count = block.statements.len();
 
-        for stmt in &block.statements {
+        for (stmt_idx, stmt) in block.statements.iter().enumerate() {
             match &stmt.node {
                 Statement::Let {
                     name,
@@ -157,6 +158,41 @@ impl TypeChecker {
                     );
                 }
                 Statement::Expr(expr) => {
+                    let is_discarded = stmt_idx + 1 < stmt_count
+                        || matches!(fn_return_type, TypeExpr::Simple { name, .. } if name == "Unit");
+                    if is_discarded
+                        && let Expr::Call { callee, .. } = expr
+                        && let Expr::Variable(fname) = callee.as_ref()
+                        && matches!(
+                            fname.as_str(),
+                            "map_set"
+                                | "map_remove"
+                                | "map_merge"
+                                | "list_push"
+                                | "list_concat"
+                                | "list_slice"
+                                | "list_reverse"
+                                | "str_trim"
+                                | "str_replace"
+                                | "str_to_lower"
+                                | "str_to_upper"
+                                | "str_split"
+                                | "json_encode"
+                                | "sha256"
+                                | "hmac_sha256"
+                                | "base64_encode"
+                                | "a2a_attenuate"
+                                | "a2a_attenuate_caveat"
+                        )
+                    {
+                        return Err(TypeError {
+                            message: format!(
+                                "Unused return value of pure function '{}': Nokyma values are immutable; assign the result (e.g. 'x = {}(...)')",
+                                fname, fname
+                            ),
+                            span: stmt.span.clone(),
+                        });
+                    }
                     last_type =
                         self.infer_expr(expr, env, fn_return_type, loop_depth, &stmt.span)?;
                 }

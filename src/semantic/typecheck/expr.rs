@@ -1239,8 +1239,9 @@ impl TypeChecker {
                         .find_map(|m| self.functions.get(m).cloned())
                         .ok_or_else(|| TypeError {
                             message: format!(
-                                "El tipo {:?} no implementa el método '{}'",
-                                raw_base_ty, field
+                                "Type '{}' does not implement method '{}'",
+                                crate::mcp::introspect::format_type_expr(&raw_base_ty),
+                                field
                             ),
                             span: span.clone(),
                         })?;
@@ -1248,7 +1249,7 @@ impl TypeChecker {
                     if args.len() + 1 != signature.params.len() {
                         return Err(TypeError {
                             message: format!(
-                                "El método '.{}()' espera {} argumentos adicionales, se pasaron {}",
+                                "Method '.{}()' expects {} additional argument(s), got {}",
                                 field,
                                 signature.params.len().saturating_sub(1),
                                 args.len()

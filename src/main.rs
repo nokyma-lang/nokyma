@@ -1091,6 +1091,23 @@ fn main() {
         }
     }
 
+    if command == "grammar" {
+        let mode = args.get(2).map(|s| s.as_str()).unwrap_or("--gbnf");
+        match mode {
+            "--gbnf" => {
+                print!("{}", include_str!("../docs/ai_ready/nokyma.gbnf"));
+            }
+            "--ebnf" => {
+                print!("{}", include_str!("../docs/ai_ready/grammar.ebnf"));
+            }
+            other => {
+                eprintln!("Usage: nokymac grammar [--gbnf | --ebnf] (unknown option '{}')", other);
+                process::exit(1);
+            }
+        }
+        return;
+    }
+
     if command == "impact" {
         let mut file_arg: Option<String> = None;
         let mut symbol_arg: Option<String> = None;

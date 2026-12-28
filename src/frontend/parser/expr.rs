@@ -236,8 +236,10 @@ impl Parser {
             return Ok(Expr::Literal(Literal::Float(val)));
         }
         if let Some(Token::StringLit(val)) = self.peek_token() {
+            let sp = self.current_span();
             self.advance();
-            return self.parse_postfix(Expr::Literal(Literal::String(val)));
+            let expr = desugar_string_literal(&val, sp)?;
+            return self.parse_postfix(expr);
         }
         if self.match_token(Token::BoolTrue) {
             return Ok(Expr::Literal(Literal::Bool(true)));
@@ -334,7 +336,12 @@ impl Parser {
         }
 
         Err(ParseError {
-            message: format!("Token inesperado: {:?}", self.peek_token()),
+            message: format!(
+                "Unexpected token: {}",
+                self.peek_token()
+                    .map(|t| super::display_token(&t))
+                    .unwrap_or_else(|| "end of file".into())
+            ),
             span: self.current_span(),
         })
     }
@@ -531,4 +538,111 @@ impl Parser {
         }
         false
     }
+}
+
+/// Rejects unescaped `${...}` templates and desugars typed Nokyma string interpolation
+/// (`"hello {name}, age {user.age}"`) into `to_string(...)` concatenation while leaving
+/// JSON strings (`"{\"k\":\"v\"}"`, `"{}"`) untouched.
+fn desugar_string_literal(raw: &str, span: Span) -> Result<Expr, ParseError> {
+    let bytes = raw.as_bytes();
+    let mut i = 0usize;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'$' && bytes[i + 1] == b'{' && (i == 0 || bytes[i - 1] != b'\\') {
+            return Err(ParseError {
+                message: "Unexpected '${...}' template syntax in string literal: use Nokyma typed interpolation '\"{expr}\"' or escape as '\\${'".into(),
+                span,
+            });
+        }
+        i += 1;
+    }
+
+    // Fast path: no '{' at all
+    if !raw.contains('{') {
+        return Ok(Expr::Literal(Literal::String(raw.to_string())));
+    }
+
+    let mut parts: Vec<Expr> = Vec::new();
+    let mut lit_buf = String::new();
+    let mut idx = 0usize;
+    let mut found_interp = false;
+
+    while idx < bytes.len() {
+        if bytes[idx] == b'{' {
+            // Escaped `{{` -> literal `{`
+            if idx + 1 < bytes.len() && bytes[idx + 1] == b'{' {
+                lit_buf.push('{');
+                idx += 2;
+                continue;
+            }
+            // Check if `{ident(.field)*}`
+            let mut j = idx + 1;
+            if j < bytes.len() && (bytes[j].is_ascii_alphabetic() || bytes[j] == b'_') {
+                while j < bytes.len()
+                    && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_' || bytes[j] == b'.')
+                {
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j] == b'}' {
+                    let path = &raw[idx + 1..j];
+                    let valid_segments = !path.is_empty()
+                        && path.split('.').all(|seg| {
+                            !seg.is_empty()
+                                && seg
+                                    .bytes()
+                                    .next()
+                                    .map(|b| b.is_ascii_alphabetic() || b == b'_')
+                                    .unwrap_or(false)
+                        });
+                    if valid_segments {
+                        found_interp = true;
+                        if !lit_buf.is_empty() {
+                            parts.push(Expr::Literal(Literal::String(std::mem::take(&mut lit_buf))));
+                        }
+                        let mut segs = path.split('.');
+                        let first = segs.next().unwrap();
+                        let mut target = Expr::Variable(first.to_string());
+                        for field in segs {
+                            target = Expr::FieldAccess {
+                                base: Box::new(target),
+                                field: field.to_string(),
+                            };
+                        }
+                        parts.push(Expr::Call {
+                            callee: Box::new(Expr::Variable("to_string".to_string())),
+                            type_args: Vec::new(),
+                            args: vec![target],
+                        });
+                        idx = j + 1;
+                        continue;
+                    }
+                }
+            }
+        } else if bytes[idx] == b'}' && idx + 1 < bytes.len() && bytes[idx + 1] == b'}' {
+            lit_buf.push('}');
+            idx += 2;
+            continue;
+        }
+        let ch = raw[idx..].chars().next().unwrap();
+        lit_buf.push(ch);
+        idx += ch.len_utf8();
+    }
+
+    if !found_interp {
+        return Ok(Expr::Literal(Literal::String(lit_buf)));
+    }
+    if !lit_buf.is_empty() {
+        parts.push(Expr::Literal(Literal::String(lit_buf)));
+    }
+    let mut iter = parts.into_iter();
+    let mut acc = iter
+        .next()
+        .unwrap_or_else(|| Expr::Literal(Literal::String(String::new())));
+    for part in iter {
+        acc = Expr::Binary {
+            op: BinaryOp::Add,
+            left: Box::new(acc),
+            right: Box::new(part),
+        };
+    }
+    Ok(acc)
 }
