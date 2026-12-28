@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+# ==============================================================================
+# Ultra-Light Multi-Arch Nokyma Container Image (< 25 MB target)
+# Published to ghcr.io/nokyma-lang/nokymac:<ver> (Phase 41 #201)
+# ==============================================================================
+FROM rust:1-slim-bookworm AS builder
+
+WORKDIR /usr/src/nokymac
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY src ./src
+COPY std ./std
+COPY assets ./assets
+COPY docs/ai_ready ./docs/ai_ready
+
+RUN cargo build --release --locked -p nokymac && \
+    strip /usr/src/nokymac/target/release/nokymac
+
+FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
+
+COPY --from=builder /usr/src/nokymac/target/release/nokymac /usr/local/bin/nokymac
+COPY --from=builder /usr/src/nokymac/std /usr/local/share/nokyma/std
+
+ENV NOKYMA_STD_DIR=/usr/local/share/nokyma/std
+ENTRYPOINT ["/usr/local/bin/nokymac"]
+CMD ["version"]

@@ -86,6 +86,7 @@ pub mod migrate;
 pub mod pkg;
 pub mod repro;
 pub mod sandbox;
+pub mod scaffold;
 pub mod stdlib;
 pub mod test_runner;
 

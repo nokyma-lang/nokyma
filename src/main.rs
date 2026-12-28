@@ -805,6 +805,43 @@ fn main() {
         return;
     }
 
+    if command == "new" {
+        if args.len() < 3 {
+            eprintln!("Usage: nokymac new <mcp-tool|a2a-agent|api-service> [target-dir]");
+            process::exit(1);
+        }
+        let template = match nokymac::scaffold::ScaffoldTemplate::parse(&args[2]) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("❌ {}", e);
+                process::exit(1);
+            }
+        };
+        let target_dir = if args.len() >= 4 {
+            std::path::PathBuf::from(&args[3])
+        } else {
+            std::path::PathBuf::from(template.as_str())
+        };
+        match nokymac::scaffold::scaffold_project(template, &target_dir) {
+            Ok(report) => {
+                println!(
+                    "✅ Created Nokyma '{}' project in '{}' ({} files):",
+                    report.template.as_str(),
+                    report.project_dir.display(),
+                    report.files_created.len()
+                );
+                for f in &report.files_created {
+                    println!("   - {}", f.display());
+                }
+            }
+            Err(e) => {
+                eprintln!("❌ Failed to scaffold project: {}", e);
+                process::exit(1);
+            }
+        }
+        return;
+    }
+
     if command == "migrate-syntax" {
         let mut check_only = false;
         let mut targets: Vec<String> = Vec::new();
