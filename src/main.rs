@@ -805,6 +805,43 @@ fn main() {
         return;
     }
 
+    if command == "new" {
+        if args.len() < 3 {
+            eprintln!("Usage: nokymac new <mcp-tool|a2a-agent|api-service> [target-dir]");
+            process::exit(1);
+        }
+        let template = match nokymac::scaffold::ScaffoldTemplate::parse(&args[2]) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("❌ {}", e);
+                process::exit(1);
+            }
+        };
+        let target_dir = if args.len() >= 4 {
+            std::path::PathBuf::from(&args[3])
+        } else {
+            std::path::PathBuf::from(template.as_str())
+        };
+        match nokymac::scaffold::scaffold_project(template, &target_dir) {
+            Ok(report) => {
+                println!(
+                    "✅ Created Nokyma '{}' project in '{}' ({} files):",
+                    report.template.as_str(),
+                    report.project_dir.display(),
+                    report.files_created.len()
+                );
+                for f in &report.files_created {
+                    println!("   - {}", f.display());
+                }
+            }
+            Err(e) => {
+                eprintln!("❌ Failed to scaffold project: {}", e);
+                process::exit(1);
+            }
+        }
+        return;
+    }
+
     if command == "migrate-syntax" {
         let mut check_only = false;
         let mut targets: Vec<String> = Vec::new();
@@ -2256,6 +2293,8 @@ fn handle_mcp_serve_subcommand(args: &[String]) {
     let mut file: Option<String> = None;
     let mut name: Option<String> = None;
     let mut version = "1.0.0".to_string();
+    let mut http_bind: Option<String> = None;
+    let mut sign_seed_hex: Option<String> = None;
     let mut limits = nokymac::runtime::vm::VmLimits::default();
     let mut i = 0;
     while i < args.len() {
@@ -2266,6 +2305,14 @@ fn handle_mcp_serve_subcommand(args: &[String]) {
             }
             "--version" if i + 1 < args.len() => {
                 version = args[i + 1].clone();
+                i += 2;
+            }
+            "--http" if i + 1 < args.len() => {
+                http_bind = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--sign-seed" if i + 1 < args.len() => {
+                sign_seed_hex = Some(args[i + 1].clone());
                 i += 2;
             }
             "--max-steps" if i + 1 < args.len() => {
@@ -2281,19 +2328,47 @@ fn handle_mcp_serve_subcommand(args: &[String]) {
                 i += 1;
             }
             other => {
-                eprintln!("Opción desconocida para mcp-serve: {}", other);
+                eprintln!("Unknown option for mcp-serve: {}", other);
                 process::exit(1);
             }
         }
     }
     let Some(f) = file else {
         eprintln!(
-            "Uso: nokymac mcp-serve <f.nk> [--name N] [--version V] [--max-steps N] [--max-alloc N]"
+            "Usage: nokymac mcp-serve <f.nk> [--http :PORT] [--name N] [--version V] [--sign-seed HEX] [--max-steps N] [--max-alloc N]"
         );
         process::exit(1);
     };
+    if let Some(bind_addr) = http_bind {
+        let sign_seed = match sign_seed_hex {
+            Some(hex) => match nokyma_sec::hex_to_bytes(&hex) {
+                Ok(b) if b.len() == 32 => {
+                    let mut arr = [0u8; 32];
+                    arr.copy_from_slice(&b);
+                    Some(arr)
+                }
+                _ => {
+                    eprintln!("❌ --sign-seed must be a valid 64-char hex Ed25519 seed");
+                    process::exit(1);
+                }
+            },
+            None => None,
+        };
+        let cfg = mcp::HttpMcpConfig {
+            bind_addr,
+            server_name: name,
+            server_version: version,
+            limits,
+            sign_seed,
+        };
+        if let Err(e) = mcp::run_module_mcp_http(Path::new(&f), cfg) {
+            eprintln!("❌ mcp-serve --http error: {}", e);
+            process::exit(1);
+        }
+        return;
+    }
     if let Err(e) = mcp::run_module_mcp_stdio(Path::new(&f), name.as_deref(), &version, limits) {
-        eprintln!("❌ Error en mcp-serve: {}", e);
+        eprintln!("❌ mcp-serve error: {}", e);
         process::exit(1);
     }
 }

@@ -351,6 +351,73 @@ fn a2a_replay_check_pg(pg: borrow PgCap, clock: borrow ClockCap, msg_id: String,
     }
 }
 
+/// Verified remote A2A agent identity returned by `a2a_discover`.
+struct DiscoveredAgent {
+    name: String,
+    version: String,
+    url: String,
+    contract_sha256: String,
+    pubkey_hex: String,
+    raw_card_json: String
+}
+
+/// Verifies a signed A2A Agent Card JSON (`/.well-known/agent.json`) against an expected
+/// Ed25519 public key (if non-empty) and validates the Ed25519 signature over
+/// `nokyma-agent-card-v1|<name>|<version>|<url>|<nokyma_contract_sha256>`.
+fn a2a_verify_agent_card(card_json: String, expected_pubkey_hex: String) -> Result[DiscoveredAgent, String] {
+    if not json_valid(card_json) {
+        return Result::Err("invalid_agent_card_json")
+    }
+    let name = json_get_str(card_json, "name")
+    let version = json_get_str(card_json, "version")
+    let url = json_get_str(card_json, "url")
+    let contract_sha = json_get_str(card_json, "nokyma_contract_sha256")
+    let pubkey_hex = json_get_str(card_json, "nokyma_pubkey")
+    let sig_hex = json_get_str(card_json, "nokyma_signature")
+    if name.length == 0 or url.length == 0 {
+        return Result::Err("invalid_agent_card: missing name or url")
+    }
+    if pubkey_hex.length == 0 or sig_hex.length == 0 or contract_sha.length == 0 {
+        return Result::Err("unsigned_agent_card: missing Ed25519 signature metadata")
+    }
+    if expected_pubkey_hex.length > 0 and pubkey_hex != expected_pubkey_hex {
+        return Result::Err("agent_pubkey_mismatch")
+    }
+    let signing_input = "nokyma-agent-card-v1|" + name + "|" + version + "|" + url + "|" + contract_sha
+    if not ed25519_verify(pubkey_hex, signing_input, sig_hex) {
+        return Result::Err("invalid_agent_card_signature")
+    }
+    return Result::Ok(DiscoveredAgent { name: name, version: version, url: url, contract_sha256: contract_sha, pubkey_hex: pubkey_hex, raw_card_json: card_json })
+}
+
+/// Discovers a remote A2A agent by fetching `<base_url>/.well-known/agent.json` over `NetCap`
+/// and cryptographically verifying its Ed25519 Agent Card signature.
+fn a2a_discover(net: borrow NetCap, base_url: String, expected_pubkey_hex: String) -> Result[DiscoveredAgent, String] {
+    let card_url = if str_ends_with(base_url, "/") {
+        base_url + ".well-known/agent.json"
+    } else {
+        base_url + "/.well-known/agent.json"
+    }
+    let resp = http_get_try(net, card_url)
+    let raw = match resp {
+        Result::Ok(body) => body,
+        Result::Err(err) => {
+            return Result::Err("a2a_discover_http_error: " + to_string(err))
+        }
+    }
+    return a2a_verify_agent_card(raw, expected_pubkey_hex)
+}
+
+/// Negotiates a fail-closed attenuated `MacaroonToken` scoped to a discovered A2A agent's
+/// location, HTTP method, path prefix, and expiration timestamp.
+fn a2a_negotiate_macaroon(root_key: String, token_id: String, agent: DiscoveredAgent, method: String, path_prefix: String, exp_ms: Int) -> MacaroonToken {
+    let root = a2a_mint_macaroon(root_key, token_id, agent.url)
+    let c1 = a2a_attenuate_caveat(root, Caveat::Method(method))
+    let c2 = a2a_attenuate_caveat(c1, Caveat::PathPrefix(path_prefix))
+    let c3 = a2a_attenuate_caveat(c2, Caveat::ExpiresAt(exp_ms))
+    return c3
+}
+
 test "std/a2a macaroon fail-closed caveats, length-prefixed HMAC and kv anti-replay" {
     let root_key = "super-secret-root-key-32-bytes-ok"
     let root_tok = a2a_mint_macaroon(root_key, "tok-001", "https://api.petshop.internal")
