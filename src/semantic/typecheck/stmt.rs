@@ -144,13 +144,8 @@ impl TypeChecker {
                             }
                         }
                         ForIter::Expr(expr) => {
-                            let raw_iter_ty = self.infer_expr(
-                                expr,
-                                env,
-                                fn_return_type,
-                                loop_depth,
-                                &stmt.span,
-                            )?;
+                            let raw_iter_ty =
+                                self.infer_expr(expr, env, fn_return_type, loop_depth, &stmt.span)?;
                             let iter_ty = self.resolve_base_type(&raw_iter_ty);
                             match (pattern, &iter_ty) {
                                 (

@@ -173,7 +173,8 @@ impl MethodResolver {
             && let Some(tn) = extract_type_name(elem_ty)
         {
             self.var_types.insert(name.to_string(), tn);
-            self.var_type_exprs.insert(name.to_string(), elem_ty.clone());
+            self.var_type_exprs
+                .insert(name.to_string(), elem_ty.clone());
         }
     }
 
@@ -535,7 +536,8 @@ impl MethodResolver {
                     if field == "len" && matches!(recv.as_str(), "String" | "List" | "Map") {
                         return Some("Int".into());
                     }
-                    if let Some(ufcs) = crate::semantic::typecheck::ufcs_stdlib_candidate(&recv, field)
+                    if let Some(ufcs) =
+                        crate::semantic::typecheck::ufcs_stdlib_candidate(&recv, field)
                     {
                         return self.infer_expr_type_name(&Expr::Call {
                             callee: Box::new(Expr::Variable(ufcs)),

@@ -1386,22 +1386,19 @@ impl TypeChecker {
                         let resolved_owned: Option<Vec<Expr>> =
                             if has_named || args.len() < signature.params.len() {
                                 if let Some(meta) = self.fn_param_meta.get(func_name).cloned() {
-                                    Some(
-                                        super::resolve_call_args(func_name, &meta, args).map_err(
-                                            |message| TypeError {
-                                                message,
-                                                span: span.clone(),
-                                            },
-                                        )?,
-                                    )
+                                    Some(super::resolve_call_args(func_name, &meta, args).map_err(
+                                        |message| TypeError {
+                                            message,
+                                            span: span.clone(),
+                                        },
+                                    )?)
                                 } else {
                                     None
                                 }
                             } else {
                                 None
                             };
-                        let effective_args: &[Expr] =
-                            resolved_owned.as_deref().unwrap_or(args);
+                        let effective_args: &[Expr] = resolved_owned.as_deref().unwrap_or(args);
                         if effective_args.len() != signature.params.len() {
                             return Err(TypeError {
                                 message: format!(

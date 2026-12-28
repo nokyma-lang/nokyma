@@ -117,14 +117,18 @@ fn p38_zero_silent_traps_and_foreign_habit_diagnostics() {
         let stdout = String::from_utf8_lossy(&out.stdout);
         // Zero Rust Debug leaks
         assert!(
-            !stdout.contains("Simple {") && !stdout.contains("Some(") && !stdout.contains("Token::"),
+            !stdout.contains("Simple {")
+                && !stdout.contains("Some(")
+                && !stdout.contains("Token::"),
             "case '{}' leaked Rust Debug in diagnostic:\n{}",
             name,
             stdout
         );
         // Zero Spanish leaks under --lang en
         assert!(
-            !stdout.contains("El tipo ") && !stdout.contains("Se esperaba ") && !stdout.contains("Token inesperado"),
+            !stdout.contains("El tipo ")
+                && !stdout.contains("Se esperaba ")
+                && !stdout.contains("Token inesperado"),
             "case '{}' leaked Spanish under --lang en:\n{}",
             name,
             stdout
@@ -152,7 +156,13 @@ fn p38_grammar_gbnf_export_matches_docs_file() {
     assert!(out.status.success(), "grammar --gbnf failed");
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("root        ::="), "missing GBNF root rule");
-    assert!(stdout.contains("for-stmt    ::="), "missing GBNF for-stmt rule");
+    assert!(
+        stdout.contains("for-stmt    ::="),
+        "missing GBNF for-stmt rule"
+    );
     let disk = fs::read_to_string("docs/ai_ready/nokyma.gbnf").expect("read nokyma.gbnf");
-    assert_eq!(stdout, disk, "CLI grammar --gbnf must match docs/ai_ready/nokyma.gbnf");
+    assert_eq!(
+        stdout, disk,
+        "CLI grammar --gbnf must match docs/ai_ready/nokyma.gbnf"
+    );
 }

@@ -2,9 +2,7 @@
 //! - `#192`: `nokymac impact <file.nk> --symbol <name> --json` & MCP `nokyma_impact`
 //! - `#193`: Atomic `nokyma_apply_edit` & CLI `nokymac patch` (`patch + check + test + contract diff` + rollback)
 
-use crate::frontend::ast::{
-    Block, Expr, Program, Statement, TopLevelDecl, TypeExpr,
-};
+use crate::frontend::ast::{Block, Expr, Program, Statement, TopLevelDecl, TypeExpr};
 use crate::frontend::loader::load_program_raw_no_policy;
 use crate::mcp::introspect::inspect_program;
 use crate::pkg::{diff_contracts, emit_contract_from_program};
@@ -331,10 +329,7 @@ pub fn analyze_symbol_impact(prog: &Program, module_name: &str, symbol: &str) ->
         }
     }
 
-    let direct_set: BTreeSet<String> = rev_callers
-        .get(symbol)
-        .cloned()
-        .unwrap_or_default();
+    let direct_set: BTreeSet<String> = rev_callers.get(symbol).cloned().unwrap_or_default();
 
     // BFS for transitive callers
     let mut transitive_set: BTreeSet<String> = BTreeSet::new();

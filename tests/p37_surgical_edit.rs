@@ -43,7 +43,13 @@ test "pricing invoice" {
 
     // 1. CLI `nokymac impact --symbol base_tax --json`
     let out = Command::new(nokymac_bin())
-        .args(["impact", file.to_str().unwrap(), "--symbol", "base_tax", "--json"])
+        .args([
+            "impact",
+            file.to_str().unwrap(),
+            "--symbol",
+            "base_tax",
+            "--json",
+        ])
         .output()
         .expect("run nokymac impact");
     assert!(
@@ -54,7 +60,11 @@ test "pricing invoice" {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains(r#""symbol":"base_tax""#), "{}", stdout);
     assert!(stdout.contains(r#""kind":"fn""#), "{}", stdout);
-    assert!(stdout.contains(r#""direct_callers":["calc_total"]"#), "{}", stdout);
+    assert!(
+        stdout.contains(r#""direct_callers":["calc_total"]"#),
+        "{}",
+        stdout
+    );
     assert!(
         stdout.contains(r#""transitive_callers":["invoice_summary"]"#),
         "{}",
@@ -113,9 +123,15 @@ test "double works" {
     );
     let break_resp = handle_mcp_request_line(&break_req).expect("break edit resp");
     assert!(break_resp.contains(r#""isError":true"#), "{}", break_resp);
-    assert!(break_resp.contains(r#"\"rolled_back\":true"#), "{}", break_resp);
     assert!(
-        fs::read_to_string(&file).unwrap().contains("fn double(x: Int) -> Int"),
+        break_resp.contains(r#"\"rolled_back\":true"#),
+        "{}",
+        break_resp
+    );
+    assert!(
+        fs::read_to_string(&file)
+            .unwrap()
+            .contains("fn double(x: Int) -> Int"),
         "file must be rolled back after breaking edit"
     );
 

@@ -67,10 +67,7 @@ pub(crate) fn resolve_call_args(
                 .iter()
                 .position(|(pname, _)| pname == name)
                 .ok_or_else(|| {
-                    format!(
-                        "Unknown named argument '{}' in call to '{}'",
-                        name, fn_name
-                    )
+                    format!("Unknown named argument '{}' in call to '{}'", name, fn_name)
                 })?;
             if slots[idx].is_some() {
                 return Err(format!(

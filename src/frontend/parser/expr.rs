@@ -578,12 +578,14 @@ fn desugar_string_literal(raw: &str, span: Span) -> Result<Expr, ParseError> {
     let mut lit_buf = String::new();
     let mut idx = 0usize;
     let mut found_interp = false;
+    let mut open_double_braces = 0usize;
 
     while idx < bytes.len() {
         if bytes[idx] == b'{' {
             // Escaped `{{` -> literal `{`
             if idx + 1 < bytes.len() && bytes[idx + 1] == b'{' {
                 lit_buf.push('{');
+                open_double_braces += 1;
                 idx += 2;
                 continue;
             }
@@ -609,7 +611,8 @@ fn desugar_string_literal(raw: &str, span: Span) -> Result<Expr, ParseError> {
                     if valid_segments {
                         found_interp = true;
                         if !lit_buf.is_empty() {
-                            parts.push(Expr::Literal(Literal::String(std::mem::take(&mut lit_buf))));
+                            parts
+                                .push(Expr::Literal(Literal::String(std::mem::take(&mut lit_buf))));
                         }
                         let mut segs = path.split('.');
                         let first = segs.next().unwrap();
@@ -630,8 +633,13 @@ fn desugar_string_literal(raw: &str, span: Span) -> Result<Expr, ParseError> {
                     }
                 }
             }
-        } else if bytes[idx] == b'}' && idx + 1 < bytes.len() && bytes[idx + 1] == b'}' {
+        } else if bytes[idx] == b'}'
+            && open_double_braces > 0
+            && idx + 1 < bytes.len()
+            && bytes[idx + 1] == b'}'
+        {
             lit_buf.push('}');
+            open_double_braces -= 1;
             idx += 2;
             continue;
         }

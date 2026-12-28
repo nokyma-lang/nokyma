@@ -1146,7 +1146,10 @@ fn main() {
                 print!("{}", include_str!("../docs/ai_ready/grammar.ebnf"));
             }
             other => {
-                eprintln!("Usage: nokymac grammar [--gbnf | --ebnf] (unknown option '{}')", other);
+                eprintln!(
+                    "Usage: nokymac grammar [--gbnf | --ebnf] (unknown option '{}')",
+                    other
+                );
                 process::exit(1);
             }
         }
@@ -1261,7 +1264,9 @@ fn main() {
             }
         }
         let (Some(f), Some(rep)) = (file_arg, new_text) else {
-            eprintln!("Usage: nokymac patch <file.nk> (--old <text> | --start-line <n> --end-line <m>) --new <text> [--allow-breaking] [--no-rollback] [--json]");
+            eprintln!(
+                "Usage: nokymac patch <file.nk> (--old <text> | --start-line <n> --end-line <m>) --new <text> [--allow-breaking] [--no-rollback] [--json]"
+            );
             process::exit(1);
         };
         let spec = nokymac::mcp::AtomicEditSpec {
