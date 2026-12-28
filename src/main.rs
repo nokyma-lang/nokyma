@@ -15,16 +15,22 @@ use std::time::Instant;
 fn print_usage() {
     eprintln!("Uso: nokymac [--lang <en|es|fr|de|pt|it|ja|zh>] <comando> [opciones] [archivo.nk]");
     eprintln!(
-        "  check [--json] [--fix] [--target <vm|ir|aot|rust>] [--repro-dir <dir>] <f.nk> : Valida tipos, linealidad, contratos y compatibilidad de backend."
+        "  check [--json] [--fix] [--target <vm|aot|rust|wasm>] [--repro-dir <dir>] <f.nk> : Valida tipos, linealidad, contratos y compatibilidad de backend."
     );
     eprintln!(
-        "  backends [--json|--markdown]                       : Muestra la matriz de compatibilidad VM / IR / C11 AOT / --emit-rust."
+        "  backends [--json|--markdown]                       : Muestra la matriz de compatibilidad Bytecode VM / C11 AOT / --emit-rust / WASM."
     );
     eprintln!(
         "  inspect [--json] [--with-docs] [--index|--contracts|--symbol <name>] <f.nk> : Extrae Manifiesto AI-First completo o incremental."
     );
     eprintln!(
-        "  run [--json] [--ir] [--max-steps N] [--max-alloc N] <f.nk> : Ejecuta en Bytecode VM (o --ir) con cuotas opcionales."
+        "  ast [--json] <archivo.nk>                          : Emite el AST canónico en JSON (nokyma.ast.v1 + ast_hash)."
+    );
+    eprintln!(
+        "  patch <archivo.nk> (--ops <f.json> | --ops-json <json>) [--json] : Aplica parches estructurales AST atómicos con rollback."
+    );
+    eprintln!(
+        "  run [--json] [--max-steps N] [--max-alloc N] <f.nk> : Ejecuta en Bytecode VM unificada con cuotas opcionales."
     );
     eprintln!(
         "  test [--json] [--junit <f>] [--filter <pat>] [--max-steps N] [--max-alloc N] [--repro-dir <dir>] [rutas...] : Ejecuta tests nativos."
@@ -33,7 +39,7 @@ fn print_usage() {
         "  fmt [--check] [--stdout] <archivo_o_dir...>        : Formatea código .nk de forma canónica."
     );
     eprintln!(
-        "  build [--native] [--emit-c] [--emit-rust] [-o <bin|dir>] <archivo.nk>: Compila Nokyma a binario nativo AOT (-O3) o proyecto Rust legible (--emit-rust)."
+        "  build [--native] [--emit-c] [--emit-rust] [--target wasm] [-o <bin|dir>] <archivo.nk>: Compila a binario nativo AOT (-O3), Rust legible o WASM."
     );
     eprintln!(
         "  disasm <archivo.nk>                                : Compila a bytecode y muestra el desensamblado."
@@ -1250,10 +1256,40 @@ fn main() {
         return;
     }
 
+    if command == "ast" {
+        let mut file_arg: Option<String> = None;
+        for arg in &args[2..] {
+            match arg.as_str() {
+                "--json" => {}
+                other if !other.starts_with('-') && file_arg.is_none() => {
+                    file_arg = Some(other.to_string());
+                }
+                other => {
+                    eprintln!("❌ Unknown option for 'ast': {}", other);
+                    process::exit(1);
+                }
+            }
+        }
+        let Some(f) = file_arg else {
+            eprintln!("Usage: nokymac ast [--json] <file.nk>");
+            process::exit(1);
+        };
+        match nokymac::mcp::emit_canonical_ast_json_file(Path::new(&f)) {
+            Ok(json) => println!("{}", json),
+            Err(e) => {
+                eprintln!("❌ ast failed: {}", e);
+                process::exit(1);
+            }
+        }
+        return;
+    }
+
     if command == "patch" {
         let mut file_arg: Option<String> = None;
         let mut old_text: Option<String> = None;
         let mut new_text: Option<String> = None;
+        let mut ops_file: Option<String> = None;
+        let mut ops_inline: Option<String> = None;
         let mut start_line: Option<usize> = None;
         let mut end_line: Option<usize> = None;
         let mut allow_breaking = false;
@@ -1262,6 +1298,14 @@ fn main() {
         let mut idx = 2;
         while idx < args.len() {
             match args[idx].as_str() {
+                "--ops" if idx + 1 < args.len() => {
+                    ops_file = Some(args[idx + 1].clone());
+                    idx += 2;
+                }
+                "--ops-json" if idx + 1 < args.len() => {
+                    ops_inline = Some(args[idx + 1].clone());
+                    idx += 2;
+                }
                 "--old" if idx + 1 < args.len() => {
                     old_text = Some(args[idx + 1].clone());
                     idx += 2;
@@ -1300,9 +1344,54 @@ fn main() {
                 }
             }
         }
+        if ops_file.is_some() || ops_inline.is_some() {
+            let Some(f) = file_arg else {
+                eprintln!(
+                    "Usage: nokymac patch <file.nk> (--ops <ops.json> | --ops-json <json>) [--json]"
+                );
+                process::exit(1);
+            };
+            let raw_ops = if let Some(inline) = ops_inline {
+                inline
+            } else {
+                let p = ops_file.unwrap();
+                match std::fs::read_to_string(&p) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("❌ Could not read ops file '{}': {}", p, e);
+                        process::exit(1);
+                    }
+                }
+            };
+            match nokymac::mcp::apply_structural_ops_file(Path::new(&f), &raw_ops) {
+                Ok(report) => {
+                    if json_out {
+                        println!("{}", report.to_json());
+                    } else if report.ok {
+                        println!(
+                            "✅ Applied {} structural AST op(s) to '{}' ({} -> {}).",
+                            report.ops_applied, f, report.ast_hash_before, report.ast_hash_after
+                        );
+                    } else {
+                        eprintln!(
+                            "❌ Structural patch rolled back: {}",
+                            report.error.as_deref().unwrap_or("unknown error")
+                        );
+                    }
+                    if !report.ok {
+                        process::exit(1);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("❌ Structural patch error: {}", e);
+                    process::exit(1);
+                }
+            }
+            return;
+        }
         let (Some(f), Some(rep)) = (file_arg, new_text) else {
             eprintln!(
-                "Usage: nokymac patch <file.nk> (--old <text> | --start-line <n> --end-line <m>) --new <text> [--allow-breaking] [--no-rollback] [--json]"
+                "Usage: nokymac patch <file.nk> (--ops <ops.json> | --old <text> --new <text> | --start-line <n> --end-line <m> --new <text>) [--json]"
             );
             process::exit(1);
         };

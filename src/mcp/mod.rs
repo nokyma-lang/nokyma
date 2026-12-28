@@ -14,11 +14,17 @@
 //! assert!(resp.contains("nokyma_inspect"));
 //! ```
 
+pub mod ast_patch;
 pub mod codegen;
 pub mod http_server;
 pub mod impact;
 pub mod introspect;
 pub mod server;
+
+pub use ast_patch::{
+    StructuralPatchReport, apply_structural_ops_file, apply_structural_ops_source,
+    emit_canonical_ast_json_file, emit_canonical_ast_json_from_source, program_to_canonical_json,
+};
 
 pub use codegen::{
     ExportedToolSpec, discover_exported_tools, dispatch_module_mcp_jsonrpc,

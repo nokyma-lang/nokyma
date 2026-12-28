@@ -1,8 +1,9 @@
-//! Single-source-of-truth backend compatibility matrix & compile-time rejection (`#94`).
+//! Single-source-of-truth backend compatibility matrix & compile-time rejection (`#94`, `#218`).
 //!
 //! Eliminates silent backend surprises by verifying IR features and stdlib primitives
-//! across all 4 backends (`bytecode_vm`, `ir_vm`, `c_aot`, `rust_emit`) before codegen,
+//! across all 4 active backends (`bytecode_vm`, `c_aot`, `rust_emit`, `wasm`) before codegen,
 //! emitting stable `NK2601` (unsupported feature) / `NK2602` (unsupported primitive) errors.
+//! The legacy tree-walking `ir_vm` backend was retired in Phase 46 (`#218`) and unified into `bytecode_vm`.
 
 use super::c_emit::supported_aot_primitives;
 use super::rust_emit::RUST_EMIT_STDLIB_NAMES;
@@ -10,22 +11,26 @@ use crate::ir::{IrExpr, IrModule, IrStmt};
 use nokyma_json::escape_json_str;
 use std::collections::{BTreeSet, HashSet};
 
+const WASM_STDLIB_NAMES: &[&str] = &["assert", "len"];
+
 /// Target execution or codegen backend supported by `nokymac`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendTarget {
     BytecodeVm,
-    IrVm,
     CAot,
     RustEmit,
+    Wasm,
 }
 
 impl BackendTarget {
     pub fn parse(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "vm" | "bytecode" | "bytecode_vm" | "bytecode-vm" => Some(Self::BytecodeVm),
-            "ir" | "ir_vm" | "ir-vm" => Some(Self::IrVm),
+            "vm" | "bytecode" | "bytecode_vm" | "bytecode-vm" | "ir" | "ir_vm" | "ir-vm" => {
+                Some(Self::BytecodeVm)
+            }
             "aot" | "native" | "c" | "c11" | "c_aot" | "c-aot" => Some(Self::CAot),
             "rust" | "emit-rust" | "rust_emit" | "rust-emit" => Some(Self::RustEmit),
+            "wasm" | "wasm32" | "webassembly" => Some(Self::Wasm),
             _ => None,
         }
     }
@@ -33,18 +38,18 @@ impl BackendTarget {
     pub fn id(self) -> &'static str {
         match self {
             Self::BytecodeVm => "bytecode_vm",
-            Self::IrVm => "ir_vm",
             Self::CAot => "c_aot",
             Self::RustEmit => "rust_emit",
+            Self::Wasm => "wasm",
         }
     }
 
     pub fn display_name(self) -> &'static str {
         match self {
             Self::BytecodeVm => "Bytecode VM (unified default `nokymac run`)",
-            Self::IrVm => "Deprecated alias of Bytecode VM (`--ir` unified into `bytecode_vm`)",
             Self::CAot => "Native ISO C11 AOT (`nokymac build --native`)",
             Self::RustEmit => "Shared-IR Rust Emitter (`nokymac build --emit-rust`)",
+            Self::Wasm => "Deterministic WebAssembly 1.0 MVP (`nokymac build --target wasm`)",
         }
     }
 }
@@ -94,7 +99,7 @@ pub fn check_backend_compatibility(
     target: BackendTarget,
     module: &IrModule,
 ) -> Result<(), BackendCompatError> {
-    if matches!(target, BackendTarget::BytecodeVm | BackendTarget::IrVm) {
+    if matches!(target, BackendTarget::BytecodeVm) {
         return Ok(());
     }
 
@@ -107,7 +112,8 @@ pub fn check_backend_compatibility(
     let allowed_prims: HashSet<&str> = match target {
         BackendTarget::CAot => supported_aot_primitives().into_iter().collect(),
         BackendTarget::RustEmit => RUST_EMIT_STDLIB_NAMES.iter().copied().collect(),
-        BackendTarget::BytecodeVm | BackendTarget::IrVm => return Ok(()),
+        BackendTarget::Wasm => WASM_STDLIB_NAMES.iter().copied().collect(),
+        BackendTarget::BytecodeVm => return Ok(()),
     };
 
     // Walk only functions reachable from `main` (when present) so importing `std/*.nk`
@@ -388,102 +394,102 @@ fn check_expr<'a>(
 struct FeatureRow {
     feature: &'static str,
     bytecode_vm: bool,
-    ir_vm: bool,
     c_aot: bool,
     rust_emit: bool,
+    wasm: bool,
 }
 
 const FEATURE_MATRIX: &[FeatureRow] = &[
     FeatureRow {
         feature: "scalars_control_flow_recursion",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: true,
         rust_emit: true,
+        wasm: true,
     },
     FeatureRow {
         feature: "structs_interfaces_generic_adts",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: true,
         rust_emit: true,
+        wasm: true,
     },
     FeatureRow {
         feature: "option_result_try_operator",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: true,
         rust_emit: true,
+        wasm: false,
     },
     FeatureRow {
         feature: "ownership_borrow_borrow_mut_perceus",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: true,
         rust_emit: true,
+        wasm: true,
     },
     FeatureRow {
         feature: "contracts_requires_ensures_where",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: true,
         rust_emit: true,
+        wasm: true,
     },
     FeatureRow {
         feature: "maps_lists_strings",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: true,
         rust_emit: true,
+        wasm: true,
     },
     FeatureRow {
         feature: "money_exact_arithmetic",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: true,
         rust_emit: true,
+        wasm: false,
     },
     FeatureRow {
         feature: "structured_concurrency_sync_spawn",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: true,
         rust_emit: true,
+        wasm: false,
     },
     FeatureRow {
         feature: "cancelable_channels",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: true,
         rust_emit: false,
+        wasm: false,
     },
     FeatureRow {
         feature: "zero_copy_json_doc",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: true,
         rust_emit: false,
+        wasm: false,
     },
     FeatureRow {
         feature: "simd_matrix_kernels",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: true,
         rust_emit: false,
+        wasm: false,
     },
     FeatureRow {
         feature: "first_class_closures_indirect_calls",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: true,
         rust_emit: false,
+        wasm: false,
     },
     FeatureRow {
         feature: "enterprise_io_drivers_pg_mongo_http_fs",
         bytecode_vm: true,
-        ir_vm: true,
         c_aot: false,
         rust_emit: false,
+        wasm: false,
     },
 ];
 
@@ -497,33 +503,36 @@ pub fn render_compatibility_matrix_json() -> String {
     let total_prims = crate::stdlib::all_builtin_names().len();
     let aot_prims = sorted_unique(supported_aot_primitives());
     let rust_prims = sorted_unique(RUST_EMIT_STDLIB_NAMES.iter().copied());
+    let wasm_prims = sorted_unique(WASM_STDLIB_NAMES.iter().copied());
 
     let aot_json: Vec<String> = aot_prims.iter().map(|s| escape_json_str(s)).collect();
     let rust_json: Vec<String> = rust_prims.iter().map(|s| escape_json_str(s)).collect();
+    let wasm_json: Vec<String> = wasm_prims.iter().map(|s| escape_json_str(s)).collect();
     let feats_json: Vec<String> = FEATURE_MATRIX
         .iter()
         .map(|r| {
             format!(
-                "{{\"feature\":{},\"bytecode_vm\":{},\"ir_vm\":{},\"c_aot\":{},\"rust_emit\":{}}}",
+                "{{\"feature\":{},\"bytecode_vm\":{},\"c_aot\":{},\"rust_emit\":{},\"wasm\":{}}}",
                 escape_json_str(r.feature),
                 r.bytecode_vm,
-                r.ir_vm,
                 r.c_aot,
-                r.rust_emit
+                r.rust_emit,
+                r.wasm
             )
         })
         .collect();
 
     format!(
-        "{{\"version\":\"{}\",\"total_stdlib_primitives\":{},\"rejection_codes\":[\"NK2601\",\"NK2602\"],\"backends\":[{{\"id\":\"bytecode_vm\",\"primitives_supported\":{},\"full_stdlib\":true}},{{\"id\":\"ir_vm\",\"primitives_supported\":{},\"full_stdlib\":true}},{{\"id\":\"c_aot\",\"primitives_supported\":{},\"full_stdlib\":false,\"primitives\":[{}]}},{{\"id\":\"rust_emit\",\"primitives_supported\":{},\"full_stdlib\":false,\"primitives\":[{}]}}],\"features\":[{}]}}",
+        "{{\"version\":\"{}\",\"total_stdlib_primitives\":{},\"rejection_codes\":[\"NK2601\",\"NK2602\"],\"retired_backends\":[\"ir_vm\"],\"backends\":[{{\"id\":\"bytecode_vm\",\"primitives_supported\":{},\"full_stdlib\":true}},{{\"id\":\"c_aot\",\"primitives_supported\":{},\"full_stdlib\":false,\"primitives\":[{}]}},{{\"id\":\"rust_emit\",\"primitives_supported\":{},\"full_stdlib\":false,\"primitives\":[{}]}},{{\"id\":\"wasm\",\"primitives_supported\":{},\"full_stdlib\":false,\"primitives\":[{}]}}],\"features\":[{}]}}",
         env!("CARGO_PKG_VERSION"),
-        total_prims,
         total_prims,
         total_prims,
         aot_prims.len(),
         aot_json.join(","),
         rust_prims.len(),
         rust_json.join(","),
+        wasm_prims.len(),
+        wasm_json.join(","),
         feats_json.join(","),
     )
 }
@@ -533,6 +542,7 @@ pub fn render_compatibility_matrix_markdown() -> String {
     let total_prims = crate::stdlib::all_builtin_names().len();
     let aot_prims = sorted_unique(supported_aot_primitives());
     let rust_prims = sorted_unique(RUST_EMIT_STDLIB_NAMES.iter().copied());
+    let wasm_prims = sorted_unique(WASM_STDLIB_NAMES.iter().copied());
 
     let mut out = String::new();
     out.push_str(&format!(
@@ -543,7 +553,10 @@ pub fn render_compatibility_matrix_markdown() -> String {
         "> Generated deterministically by `nokymac backends --markdown` from `src/codegen/compat.rs`.\n",
     );
     out.push_str(
-        "> Unsupported features or primitives are rejected explicitly at `check --target <backend>` / `build` time with `NK2601` / `NK2602`.\n\n",
+        "> Unsupported features or primitives are rejected explicitly at `check --target <backend>` / `build` time with `NK2601` / `NK2602`.\n",
+    );
+    out.push_str(
+        "> Legacy tree-walking `ir_vm` was retired in Phase 46 (`#218`) and unified into `bytecode_vm`.\n\n",
     );
     out.push_str("## 1. Summary by Backend\n\n");
     out.push_str(
@@ -555,22 +568,23 @@ pub fn render_compatibility_matrix_markdown() -> String {
         total_prims, total_prims
     ));
     out.push_str(&format!(
-        "| `ir_vm` | `nokymac run --ir` | {} / {} (100%) | Full reference surface |\n",
-        total_prims, total_prims
-    ));
-    out.push_str(&format!(
         "| `c_aot` | `nokymac build --native` / `--emit-c` | {} / {} | Rejects with `NK2601` / `NK2602` |\n",
         aot_prims.len(),
         total_prims
     ));
     out.push_str(&format!(
-        "| `rust_emit` | `nokymac build --emit-rust` | {} / {} | Rejects with `NK2601` / `NK2602` |\n\n",
+        "| `rust_emit` | `nokymac build --emit-rust` | {} / {} | Rejects with `NK2601` / `NK2602` |\n",
         rust_prims.len(),
+        total_prims
+    ));
+    out.push_str(&format!(
+        "| `wasm` | `nokymac build --target wasm` | {} / {} (pure deterministic + linear memory) | Rejects with `NK2601` / `NK2602` |\n\n",
+        wasm_prims.len(),
         total_prims
     ));
 
     out.push_str("## 2. Feature Matrix\n\n");
-    out.push_str("| Feature | `bytecode_vm` | `ir_vm` | `c_aot` | `rust_emit` |\n");
+    out.push_str("| Feature | `bytecode_vm` | `c_aot` | `rust_emit` | `wasm` |\n");
     out.push_str("| :--- | :---: | :---: | :---: | :---: |\n");
     let mark = |b: bool| if b { "Yes" } else { "No (`NK2601`/`NK2602`)" };
     for row in FEATURE_MATRIX {
@@ -578,9 +592,9 @@ pub fn render_compatibility_matrix_markdown() -> String {
             "| `{}` | {} | {} | {} | {} |\n",
             row.feature,
             mark(row.bytecode_vm),
-            mark(row.ir_vm),
             mark(row.c_aot),
-            mark(row.rust_emit)
+            mark(row.rust_emit),
+            mark(row.wasm)
         ));
     }
 

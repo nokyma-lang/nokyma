@@ -244,6 +244,8 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
         "nokyma_repro" => handle_nokyma_repro(&args, lang),
         "nokyma_impact" => handle_nokyma_impact(&args),
         "nokyma_apply_edit" => handle_nokyma_apply_edit(&args),
+        "nokyma_ast" => handle_nokyma_ast(&args),
+        "nokyma_patch_ops" => handle_nokyma_patch_ops(&args),
         unknown => {
             return jsonrpc_error(
                 id_json,
@@ -927,6 +929,12 @@ fn tools_list_json() -> &'static str {
         "{\"description\":\"Atomically applies a surgical edit (old_text/new_text or start_line/end_line), runs check + contract diff + tests in 1 turn, and rolls back automatically on failure or breaking contract changes.\",",
         "\"inputSchema\":{\"properties\":{\"allow_breaking\":{\"type\":\"boolean\"},\"end_line\":{\"type\":\"integer\"},\"new_text\":{\"type\":\"string\"},\"old_text\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"rollback_on_error\":{\"type\":\"boolean\"},\"start_line\":{\"type\":\"integer\"}},\"required\":[\"path\",\"new_text\"],\"type\":\"object\"},",
         "\"name\":\"nokyma_apply_edit\"},",
+        "{\"description\":\"Emits a deterministic, span-annotated canonical AST JSON (schema nokyma.ast.v1) with a canonical ast_hash for a .nk file or inline source.\",",
+        "\"inputSchema\":{\"properties\":{\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "\"name\":\"nokyma_ast\"},",
+        "{\"description\":\"Applies typed structural AST patch operations (rename_fn, add_param, add_contract, add_field, replace_fn, add_decl, remove_decl), formats canonically, and typechecks atomically with fail-closed rollback.\",",
+        "\"inputSchema\":{\"properties\":{\"ops\":{\"type\":\"array\"},\"ops_json\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"rollback_on_error\":{\"type\":\"boolean\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "\"name\":\"nokyma_patch_ops\"},",
         "{\"description\":\"Disassembles a Nokyma program showing stack opcodes and deterministic Perceus instructions (PERCEUS_DUP, PERCEUS_DROP, MOVE_VAR).\",",
         "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_disasm\"},",
@@ -1013,4 +1021,49 @@ fn handle_nokyma_apply_edit(args: &BTreeMap<String, JsonVal>) -> (bool, String) 
     };
     let report = crate::mcp::impact::apply_atomic_edit(Path::new(path), &spec);
     (!report.ok, report.to_json())
+}
+
+fn handle_nokyma_ast(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
+    let res = if let Some(path) = get_str(args, "path") {
+        crate::mcp::ast_patch::emit_canonical_ast_json_file(Path::new(path))
+    } else if let Some(src) = get_str(args, "source") {
+        crate::mcp::ast_patch::emit_canonical_ast_json_from_source(src)
+    } else {
+        Err("nokyma_ast requires 'path' or 'source'".to_string())
+    };
+    match res {
+        Ok(json) => (false, json),
+        Err(e) => (
+            true,
+            format!("{{\"ok\":false,\"error\":{}}}", escape_json_str(&e)),
+        ),
+    }
+}
+
+fn handle_nokyma_patch_ops(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
+    let ops_json = if let Some(s) = get_str(args, "ops_json") {
+        s.to_string()
+    } else if let Some(val) = args.get("ops") {
+        val.to_canonical_string()
+    } else {
+        return (
+            true,
+            r#"{"ok":false,"error":"nokyma_patch_ops requires 'ops' (array) or 'ops_json' (string)"}"#
+                .to_string(),
+        );
+    };
+    let res = if let Some(path) = get_str(args, "path") {
+        crate::mcp::ast_patch::apply_structural_ops_file(Path::new(path), &ops_json)
+    } else if let Some(src) = get_str(args, "source") {
+        crate::mcp::ast_patch::apply_structural_ops_source(src, &ops_json)
+    } else {
+        Err("nokyma_patch_ops requires 'path' or 'source'".to_string())
+    };
+    match res {
+        Ok(report) => (!report.ok, report.to_json()),
+        Err(e) => (
+            true,
+            format!("{{\"ok\":false,\"error\":{}}}", escape_json_str(&e)),
+        ),
+    }
 }
