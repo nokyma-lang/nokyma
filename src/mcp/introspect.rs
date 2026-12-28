@@ -10,6 +10,7 @@ const CAPABILITY_TYPES: &[&str] = &[
     "ClockCap",
     "RandCap",
     "StdioCap",
+    "SignCap",
     "QueueCap",
     "QueueMsg",
     "SftpCap",

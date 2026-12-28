@@ -1778,12 +1778,17 @@ fn handle_contract_subcommand(args: &[String]) {
             let mut file: Option<String> = None;
             let mut pubkey: Option<String> = None;
             let mut json_mode = false;
+            let mut allow_self_signed = false;
             let mut i = 1;
             while i < args.len() {
                 match args[i].as_str() {
                     "--pubkey" if i + 1 < args.len() => {
                         pubkey = Some(args[i + 1].clone());
                         i += 2;
+                    }
+                    "--allow-self-signed" => {
+                        allow_self_signed = true;
+                        i += 1;
                     }
                     "--json" => {
                         json_mode = true;
@@ -1800,9 +1805,20 @@ fn handle_contract_subcommand(args: &[String]) {
                 }
             }
             let Some(f) = file else {
-                eprintln!("Uso: nokymac contract verify <contract.json> [--pubkey <hex>]");
+                eprintln!(
+                    "Uso: nokymac contract verify <contract.json> --pubkey <hex> [--json] (o --allow-self-signed solo para integridad)"
+                );
                 process::exit(1);
             };
+            if pubkey.is_none() && !allow_self_signed {
+                let err = "Authenticity check requires --pubkey <hex> (verifying without --pubkey only checks self-signed integrity; pass --allow-self-signed to opt in)";
+                if json_mode {
+                    println!(r#"{{"ok":false,"error":"{}"}}"#, err);
+                } else {
+                    eprintln!("❌ Verificación rechazada (fail-closed): {}", err);
+                }
+                process::exit(1);
+            }
             let raw = std::fs::read_to_string(&f).unwrap_or_else(|e| {
                 eprintln!("Error leyendo '{}': {}", f, e);
                 process::exit(1);
@@ -1813,15 +1829,20 @@ fn handle_contract_subcommand(args: &[String]) {
             });
             match nokymac::pkg::verify_contract_signature(&doc, pubkey.as_deref()) {
                 Ok(()) => {
+                    let trust_mode = if pubkey.is_some() {
+                        "verified-pubkey"
+                    } else {
+                        "self-signed-integrity-only"
+                    };
                     if json_mode {
                         println!(
-                            r#"{{"ok":true,"module":"{}","ast_sha256":"{}"}}"#,
-                            doc.module, doc.ast_sha256
+                            r#"{{"ok":true,"trust":"{}","module":"{}","ast_sha256":"{}"}}"#,
+                            trust_mode, doc.module, doc.ast_sha256
                         );
                     } else {
                         println!(
-                            "✅ Contrato '{}' verificado (Ed25519 + SHA-256 ok, ast_sha256={})",
-                            doc.module, doc.ast_sha256
+                            "✅ Contrato '{}' verificado (trust={}, Ed25519 + SHA-256 ok, ast_sha256={})",
+                            doc.module, trust_mode, doc.ast_sha256
                         );
                     }
                 }

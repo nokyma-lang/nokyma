@@ -435,9 +435,9 @@
       </div>
     </div>
     <div class="nav-group">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Core, Collections &amp; Concurrency (114)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Core, Collections &amp; Concurrency (117)</span><span>▾</span></div>
       <div class="nav-items">
-        <button class="nav-item" data-view="cat-0" onclick="showView('cat-0')"><span class="label" title="Core Primitives, Strings &amp; Concurrency">Core Primitives, Strings &amp; Concurrency</span><span class="count-pill">96</span></button>
+        <button class="nav-item" data-view="cat-0" onclick="showView('cat-0')"><span class="label" title="Core Primitives, Strings &amp; Concurrency">Core Primitives, Strings &amp; Concurrency</span><span class="count-pill">99</span></button>
         <button class="nav-item" data-view="cat-1" onclick="showView('cat-1')"><span class="label" title="2D Contiguous Matrix &amp; Perceus Zero-Copy (unique Matrix)">2D Contiguous Matrix &amp; Perceus Zero-Copy (unique Matrix)</span><span class="count-pill">18</span></button>
       </div>
     </div>
@@ -522,12 +522,12 @@
         <img src="logo.jpeg" alt="Nokyma Logo" />
         <div>
           <h1>Nokyma (<code>nokymac</code> v1.3.0 Technical Preview) — API &amp; Contract Reference</h1>
-          <p><strong>Pre-Audit Technical Preview</strong> — Auto-generated from the AST, Perceus linear type-checker, and stdlib catalog. Contracts (<code>requires</code>/<code>ensures</code>/<code>where</code>) are checked at runtime; linear ownership (<code>unique</code>) and capability types are checked at compile time. Press <code>Ctrl+K</code> to search 342 primitives, 14 modules, and 0 OpenAPI 3.1 endpoints.</p>
+          <p><strong>Pre-Audit Technical Preview</strong> — Auto-generated from the AST, Perceus linear type-checker, and stdlib catalog. Contracts (<code>requires</code>/<code>ensures</code>/<code>where</code>) are checked at runtime; linear ownership (<code>unique</code>) and capability types are checked at compile time. Press <code>Ctrl+K</code> to search 345 primitives, 14 modules, and 0 OpenAPI 3.1 endpoints.</p>
         </div>
       </div>
 
       <div class="stats">
-        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">342</div><div class="stat-label">Stdlib Primitives (18 categories)</div></div>
+        <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">345</div><div class="stat-label">Stdlib Primitives (18 categories)</div></div>
         <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">14</div><div class="stat-label">Audited .nk Modules</div></div>
         <div class="stat-card" onclick="showView('rest-api')"><div class="stat-num">0</div><div class="stat-label">REST OpenAPI 3.1 Endpoints</div></div>
         <div class="stat-card" onclick="window.location.href='rustdoc/nokymac/index.html'"><div class="stat-num">12</div><div class="stat-label">Core Workspace Crates (Rustdoc)</div></div>
@@ -838,7 +838,7 @@ let val = recv_timeout_or(ch, 50, -1)  // waits up to 50ms, returns -1 on timeou
     </section>
     <section id="view-cat-0" class="view-pane">
       <div class="section-hdr">
-        <h2>Core Primitives, Strings &amp; Concurrency <span class="count-pill">96</span></h2>
+        <h2>Core Primitives, Strings &amp; Concurrency <span class="count-pill">99</span></h2>
         <p>Polymorphic core primitives, string routing helpers, and Share-Nothing channels.</p>
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn err_context(result: R, context: String) -&gt; R">
@@ -1230,6 +1230,31 @@ test &quot;json_decode&quot; {
         <div class="fn-note">Pure / immutable value</div>
         <details><summary>Verified .nk example</summary><pre>fn demo_slice() -&gt; String {
     return str_slice(&quot;/pets/pet-01&quot;, 6, 12)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn sign_cap_from_seed(seed_hex: String) -&gt; SignCap">
+        <div class="fn-sig-row"><span class="fn-sig">fn sign_cap_from_seed(seed_hex: String) -&gt; SignCap</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn sign_cap_from_seed(seed_hex: String) -&gt; SignCap">Copy</button></div>
+        <div class="fn-desc">Mints an opaque `SignCap` Ed25519 signing capability from a 32-byte hex seed without exposing private key bytes to user code.</div>
+        <div class="fn-note">Pure / immutable value</div>
+        <details><summary>Verified .nk example</summary><pre>fn demo_sign_cap(seed_hex: String) -&gt; String {
+    let cap = sign_cap_from_seed(seed_hex)
+    return sign_cap_public_key(cap)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn sign_cap_public_key(signer: borrow SignCap) -&gt; String">
+        <div class="fn-sig-row"><span class="fn-sig">fn sign_cap_public_key(signer: borrow SignCap) -&gt; String</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn sign_cap_public_key(signer: borrow SignCap) -&gt; String">Copy</button></div>
+        <div class="fn-desc">Returns the 64-char hex Ed25519 public key associated with a borrowed opaque `SignCap`.</div>
+        <div class="fn-note">Borrowed (`borrow` — no ownership transfer)</div>
+        <details><summary>Verified .nk example</summary><pre>fn demo_sign_pub(borrow signer: SignCap) -&gt; String {
+    return sign_cap_public_key(signer)
+}</pre></details>
+      </div>
+      <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn sign_cap_sign(signer: borrow SignCap, message: String) -&gt; String">
+        <div class="fn-sig-row"><span class="fn-sig">fn sign_cap_sign(signer: borrow SignCap, message: String) -&gt; String</span><button class="copy-btn" onclick="copyText(this)" data-copy="fn sign_cap_sign(signer: borrow SignCap, message: String) -&gt; String">Copy</button></div>
+        <div class="fn-desc">Signs `message` with Ed25519 (RFC 8032) using a borrowed opaque `SignCap` without passing raw private key strings.</div>
+        <div class="fn-note">Borrowed (`borrow` — no ownership transfer)</div>
+        <details><summary>Verified .nk example</summary><pre>fn demo_sign_msg(borrow signer: SignCap, msg: String) -&gt; String {
+    return sign_cap_sign(signer, msg)
 }</pre></details>
       </div>
       <div class="fn-card searchable-item" data-kind="Stdlib · Core Primitives, Strings &amp; Concurrency" data-title="fn str_contains(text: String, sub: String) -&gt; Bool">
@@ -3816,43 +3841,63 @@ fn demo_accept(srv: HttpListener) {
     <section id="view-mod-0" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/a2a.nk</code></h2>
-        <p><span class="badge badge-cap">CAPABILITY_GATED: req=[ClockCap, KvStore, PgCap, RandCap] mint=[KvStore]</span></p>
+        <p><span class="badge badge-cap">CAPABILITY_GATED: req=[ClockCap, KvStore, PgCap, RandCap, SignCap] mint=[KvStore]</span></p>
       </div>
       <div class="card searchable-item" data-kind="Module" data-title="std/a2a.nk">
         <pre># Nokyma AI Contract Header: std/a2a.nk
-security_profile: CAPABILITY_GATED (required=[ClockCap, KvStore, PgCap, RandCap], minted=[KvStore])
-/// Self-hosted Agent-to-Agent (A2A) authenticated messaging envelope using asymmetric
-/// per-agent Ed25519 signatures, audience binding (`aud`), deterministic `ClockCap`
-/// expiration (`exp_ms`), trace propagation (`trace_id`), and stateful replay protection.
+security_profile: CAPABILITY_GATED (required=[ClockCap, KvStore, PgCap, RandCap, SignCap], minted=[KvStore])
+/// Self-hosted Agent-to-Agent (A2A) authenticated messaging envelope using opaque
+/// `SignCap` Ed25519 signing capabilities, audience binding (`aud`), deterministic
+/// `ClockCap` expiration (`exp_ms`), trace &amp; conversation correlation (`trace_id`,
+/// `in_reply_to`, `seq`, `schema_sha256`), and TTL-pruned replay protection.
+/// 
 /// Signed agent-to-agent message envelope.
-struct AgentEnvelope = { id: String, iss: String, aud: String, iat_ms: Int, exp_ms: Int, trace_id: String, kind: String, payload_json: String, sig_hex: String }
+struct AgentEnvelope = { id: String, iss: String, aud: String, iat_ms: Int, exp_ms: Int, trace_id: String, in_reply_to: String, seq: Int, kind: String, schema_sha256: String, payload_json: String, sig_hex: String }
 /// Result of verifying an `AgentEnvelope`: returns both the verified envelope and the
-/// updated replay-guard map (recording `envelope.id`) so callers can reject replays.
+/// TTL-pruned replay-guard map (recording `envelope.id`) so callers can reject replays
+/// without unbounded memory growth.
 struct A2aVerified = { envelope: AgentEnvelope, replay_seen: Map[String, Int] }
-/// First-party caveat restricting a delegated macaroon token.
+/// Closed ADT of first-party caveats for type-safe Macaroon attenuation.
+/// Using `Caveat` prevents caveat-kind typos at compile time.
+adt Caveat = Host(String) | Method(String) | PathPrefix(String) | Capability(String) | ExpiresAt(Int)
+/// Wire representation of a first-party caveat restricting a delegated macaroon token.
 /// Supported kinds: `&quot;host&quot;`, `&quot;method&quot;`, `&quot;path_prefix&quot;`, `&quot;exp_ms&quot;`, `&quot;capability&quot;`.
+/// Any other kind is rejected fail-closed by `a2a_verify_macaroon`.
 struct CapabilityCaveat = { kind: String, value: String }
-/// Cross-process attenuated capability token (Macaroon-style HMAC-SHA256 chain).
-/// Any holder can call `a2a_attenuate` to append narrower caveats without knowing `root_key`;
-/// stripping or modifying any caveat breaks the cryptographic chain.
+/// Cross-process attenuated capability token (Macaroon-style length-prefixed HMAC-SHA256 chain).
+/// Any holder can call `a2a_attenuate_caveat` (or `a2a_attenuate`) to append narrower caveats
+/// without knowing `root_key`; stripping, reordering, or re-labeling any caveat breaks the chain.
 struct MacaroonToken = { id: String, location: String, caveats: List[CapabilityCaveat], signature: String }
-fn a2a_canonical_signing_input(id: String, iss: String, aud: String, iat_ms: Int, exp_ms: Int, trace_id: String, kind: String, payload_json: String) -&gt; String
-/// Seals and signs an `AgentEnvelope` with the sender's Ed25519 private key (32-byte hex).
-fn a2a_seal(clock: borrow ClockCap, rand: borrow RandCap, iss: String, aud: String, ttl_ms: Int, trace_id: String, kind: String, payload_json: String, sender_privkey_hex: String) -&gt; AgentEnvelope
+/// Length-prefixed canonical framing (`&lt;len&gt;:&lt;text&gt;`) that prevents delimiter injection
+/// across concatenated fields in cryptographic signing inputs and HMAC chains.
+fn a2a_lp(s: String) -&gt; String
+fn a2a_canonical_signing_input(id: String, iss: String, aud: String, iat_ms: Int, exp_ms: Int, trace_id: String, in_reply_to: String, seq: Int, kind: String, schema_sha256: String, payload_json: String) -&gt; String
+/// Prunes expired message IDs (`exp_ms &lt; now_ms`) from an in-memory replay map so
+/// long-running A2A agents keep replay memory bounded.
+fn a2a_prune_replay(replay_seen: Map[String, Int], now_ms: Int) -&gt; Map[String, Int]
+/// Seals and signs an `AgentEnvelope` using an opaque `SignCap` (private key material is
+/// never passed as a raw hex string).
+fn a2a_seal(clock: borrow ClockCap, rand: borrow RandCap, signer: borrow SignCap, iss: String, aud: String, ttl_ms: Int, trace_id: String, in_reply_to: String, seq: Int, kind: String, schema_sha256: String, payload_json: String) -&gt; AgentEnvelope
+/// Convenience wrapper for `a2a_seal` when `in_reply_to`, `seq`, and explicit
+/// `schema_sha256` are not needed (defaults to `&quot;&quot;`, `0`, and `sha256(canonical_payload)`).
+fn a2a_seal_simple(clock: borrow ClockCap, rand: borrow RandCap, signer: borrow SignCap, iss: String, aud: String, ttl_ms: Int, trace_id: String, kind: String, payload_json: String) -&gt; AgentEnvelope
 /// Verifies a raw JSON `AgentEnvelope` against:
 /// 1. Schema decoding (`json_decode[AgentEnvelope]`)
 /// 2. Audience binding (`env.aud == expected_aud`)
 /// 3. Clock expiration (`now_ms &lt;= env.exp_ms` and `env.iat_ms &lt;= now_ms + 30000`)
-/// 4. Stateful replay guard (`env.id` not already in `replay_seen`)
+/// 4. Stateful replay guard with automatic TTL pruning (`env.id` not active in `replay_seen`)
 /// 5. Asymmetric Ed25519 signature against `trusted_pubkeys[env.iss]`
 fn a2a_verify(clock: borrow ClockCap, raw_json: String, expected_aud: String, trusted_pubkeys: Map[String, String], replay_seen: Map[String, Int]) -&gt; Result[A2aVerified, String]
-/// Mints a root capability token bound to `location` and `id`.
+/// Mints a root capability token bound to `location` and `id` using length-prefixed HMAC framing.
 fn a2a_mint_macaroon(root_key: String, id: String, location: String) -&gt; MacaroonToken
-/// Attenuates an existing `MacaroonToken` by appending a narrower caveat (`host`, `method`,
-/// `path_prefix`, `exp_ms`, or `capability`) and chaining the HMAC-SHA256 tag.
+/// Attenuates an existing `MacaroonToken` by appending a caveat `(kind, value)` and chaining
+/// the HMAC-SHA256 tag with unambiguous length-prefixed framing (`&lt;len&gt;:&lt;kind&gt;|&lt;len&gt;:&lt;value&gt;`).
 fn a2a_attenuate(token: MacaroonToken, kind: String, value: String) -&gt; MacaroonToken
-/// Verifies a `MacaroonToken` HMAC chain against `root_key` and enforces every caveat
-/// against the incoming request context (`req_host`, `req_method`, `req_path`, `req_cap`, `now_ms`).
+/// Type-safe Macaroon attenuation using the closed `Caveat` ADT.
+fn a2a_attenuate_caveat(token: MacaroonToken, caveat: Caveat) -&gt; MacaroonToken
+/// Verifies a `MacaroonToken` HMAC chain against `root_key` **first** (constant-time),
+/// and then enforces every caveat fail-closed against the incoming request context
+/// (`req_host`, `req_method`, `req_path`, `req_cap`, `now_ms`). Unknown caveat kinds are rejected.
 fn a2a_verify_macaroon(root_key: String, token: MacaroonToken, req_host: String, req_method: String, req_path: String, req_cap: String, now_ms: Int) -&gt; Result[Bool, String]
 /// Durable sliding-window replay guard backed by transactional `KvStore`.
 /// Rejects replayed `msg_id` within its active TTL window; records fresh IDs atomically.

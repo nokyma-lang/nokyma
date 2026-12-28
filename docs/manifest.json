@@ -2,8 +2,8 @@
   "version": "1.3.0",
   "version_tag": "v1.3.0",
   "workspace_crates": 13,
-  "stdlib_primitives_total": 346,
-  "stdlib_primitives_fixed": 305,
+  "stdlib_primitives_total": 349,
+  "stdlib_primitives_fixed": 308,
   "stdlib_primitives_polymorphic": 41,
   "std_modules_count": 14,
   "std_modules": [

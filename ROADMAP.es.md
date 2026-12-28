@@ -16,15 +16,14 @@ Cada fase a partir de la **Fase 21** se rige por **Gates de Continuidad explíci
 
 ```mermaid
 flowchart LR
-    V13["Fases 1–36 (v1.3–v1.4 Eje A) ✅ COMPLETADAS<br/>Compilador, BytecodeVm (5,73×), C11 AOT + Closures,<br/>--emit-rust, WASM, Contratos, Auto-MCP/A2A, Macaroons,<br/>QueueCap durable, Traits genéricos, OS Sandbox"]
-    B0["Bloque 0 · Fases 36b–36d (v1.4.0) 🚧<br/>Seguridad Macaroons/A2A/Queue, Integridad MCP y<br/>Contratos, AOT Fast-Path y Gate E Estricto"]
+    V14["Fases 1–36d (v1.4.0 Eje A + Bloque 0) ✅ COMPLETADAS<br/>BytecodeVm (5,73×), C11 AOT + Closures + Fast-Path (88ms),<br/>Macaroons Fail-Closed, SignCap, Queue flock, CI MCP/Contratos"]
     B1["Bloque 1 · Fases 37–39 (v1.5.0) 🚧<br/>Impact/Patch MCP, Cero Trampas Silenciosas,<br/>Sintaxis Edition 2027 (for/newtype/UFCS) y Sweep Multi-LLM"]
     B2["Bloque 2 · Fases 40–44 (v1.6.0) 🚧<br/>A2A/MCP HTTP, nokymac new, GHCR <25MB,<br/>PetShop Cloud Run, Playground nokyma-doc y Ejemplos"]
     B3["Bloque 3 · Fases 45–46 (v2.0) 🚧<br/>AST Canónico JSON/Patch, WASM Memoria Lineal y Retirar ir_vm"]
     P29["Fase 29 · DIFERIDA<br/>Drivers Nativos en .nk (#115)"]
 
-    V13 --> B0 --> B1 --> B2 --> B3
-    V13 -.-> P29
+    V14 --> B1 --> B2 --> B3
+    V14 -.-> P29
 ```
 
 ### Regla Transversal de Definition of Done (Obligatoria desde Fase 36b)
@@ -36,13 +35,10 @@ Ninguna fase con impacto visible para usuarios o agentes se considera cerrada si
 
 ---
 
-## Hoja de Ruta Activa (Fases Cortas y Atómicas 36b–46 🚧)
+## Hoja de Ruta Activa (Fases Cortas y Atómicas 37–46 🚧)
 
 | Orden / Fase | Repositorio | Milestone e Issues | Criterio de salida |
 | :--- | :--- | :--- | :--- |
-| **Fase 36b (`v1.4-h1`)** — Endurecimiento de Seguridad: Macaroons, Sobre A2A y Queue Multiproceso | `nokyma` | [Milestone #39](https://github.com/nokyma-lang/nokyma/milestone/39): [#207](https://github.com/nokyma-lang/nokyma/issues/207), [#208](https://github.com/nokyma-lang/nokyma/issues/208), [#209](https://github.com/nokyma-lang/nokyma/issues/209) | Macaroons fail-closed con ADT y HMAC con prefijo de longitud (`S1`); `SignCap` opaco + TTL replay + `in_reply_to`/`seq`/`schema_sha256` (`S6`); `flock` POSIX en cola durable superando test 6 procesos × 5 mensajes = 30 (`S4`). |
-| **Fase 36c (`v1.4-h2`)** — Integridad MCP, Contratos Firmados y Conformidad Externa | `nokyma` | [Milestone #40](https://github.com/nokyma-lang/nokyma/milestone/40): [#210](https://github.com/nokyma-lang/nokyma/issues/210), [#211](https://github.com/nokyma-lang/nokyma/issues/211) | Cero doble entrecomillado en `mcp-serve`/`mcp-codegen` + `json_decode[T]` en argumentos struct (`S2`, `S3`); JSON Schema real en refinamientos, título OpenAPI dinámico, `contract diff` sensible a `requires`/`ensures` y `verify --pubkey` estricto (`S5`), validado en CI con parser Python externo. |
-| **Fase 36d (`v1.4-h3`)** — Fast-Path de Cancelación AOT, Gate E Estricto y Supply-Chain CI | `nokyma` | [Milestone #41](https://github.com/nokyma-lang/nokyma/milestone/41): [#212](https://github.com/nokyma-lang/nokyma/issues/212), [#213](https://github.com/nokyma-lang/nokyma/issues/213) | `nk_cancel_checkpoint()` selectivo solo en bucles/llamadas alcanzables desde `task`/`spawn` (`compute_collatz` AOT `< 60 ms`, `P1`); `benchmarks/slos.json` a `<= 2,5×` línea base; `docs/benchmarks.md` actualizado; `cargo-audit`/`cargo-deny` en CI. |
 | **Fase 37 (`v1.5-a`)** — Edición Quirúrgica de Código para Agentes | `nokyma` | [Milestone #33](https://github.com/nokyma-lang/nokyma/milestone/33): [#192](https://github.com/nokyma-lang/nokyma/issues/192), [#193](https://github.com/nokyma-lang/nokyma/issues/193) | `nokymac impact --symbol <name> --json` + herramienta MCP atómica `nokyma_apply_edit` (`patch + check + test + contract diff` en 1 turno). |
 | **Fase 38 (`v1.5-b`)** — Cero Trampas Silenciosas, Top-20 Fix-Its y Gramática GBNF | `nokyma` | [Milestone #34](https://github.com/nokyma-lang/nokyma/milestone/34): [#194](https://github.com/nokyma-lang/nokyma/issues/194), [#195](https://github.com/nokyma-lang/nokyma/issues/195) | `must_use` en llamadas puras (`map_set`), prohibir `${...}` silencioso + interpolación tipada `"{expr}"`, 0 fugas `Debug`/ES bajo `--lang en`, `>= 15` fix-its LLM, gramática GBNF y suite CI de 25 hábitos externos. |
 | **Fase 38b (`v1.5-c`)** — Sintaxis AI-First sin Fricción (Edition 2027 y `migrate-syntax`) | `nokyma` | [Milestone #42](https://github.com/nokyma-lang/nokyma/milestone/42): [#214](https://github.com/nokyma-lang/nokyma/issues/214), [#215](https://github.com/nokyma-lang/nokyma/issues/215) | Bucles `for` canónicos (`for x in xs`, `0..n`, `(k, v) in m`), `newtype` nominal, UFCS por prefijo de tipo (`s.trim()`), argumentos nombrados/por defecto, modificador único (`t: borrow T`) y `nokymac migrate-syntax`. |
@@ -58,10 +54,11 @@ Ninguna fase con impacto visible para usuarios o agentes se considera cerrada si
 
 ---
 
-## Hitos Completados (Fases 1–36 ✅)
+## Hitos Completados (Fases 1–36d ✅)
 
 | Fase / Hito | Entregables Verificados |
 | :--- | :--- |
+| **Fases 36b–36d (`v1.4.0` Bloque 0 Endurecimiento, `#207`–`#213`)** | Macaroons fail-closed con ADT `Caveat`, cadena HMAC con prefijo de longitud y parseo no-abortivo de `exp_ms` (`#207`); capacidad opaca `SignCap` (Debug redactado), poda TTL de anti-replay y `AgentEnvelope` enriquecido (`in_reply_to`/`seq`/`schema_sha256`, `#208`); `File::lock()` POSIX multiproceso en `nokyma-queue` verificado con test 6 procesos × 5 mensajes = 30 (`#209`); arreglo de doble entrecomillado en `mcp-serve`/`mcp-codegen` + argumentos struct validados en CI con `json.loads` de Python 3 (`#210`); JSON Schema real en refinamientos (`minimum`/`maximum`/`minLength`/`maxLength`, cero `Debug` de Rust), título OpenAPI dinámico, `contract diff` sensible a `requires`/`ensures` y `contract verify --pubkey` fail-closed (`#211`); fast-path selectivo de `nk_cancel_checkpoint()` bajando `compute_collatz` AOT de `~400 ms` a **`87,9 ms`** (`4,5×` más rápido, `#212`); SLOs Gate E ajustados (`benchmarks/slos.json`), `benchmarks.md` actualizado, `cargo-audit` en CI (`#213`), snippets How-To `16`–`17` en Playground y `agent_mcp_a2a` actualizado. |
 | **Fases 34–36 (`v1.4` Eje A, `#186`–`#191`, `#204`, `#205`)** | Representación compacta `Value` de 16 bytes (`#186`); tabla acotada de interning + `NkFastMap` FNV-1a con JSON/claves canónicas ordenadas (`#187`); `CallDirect` O(1), pilas de operandos pooled y marcos de llamada indexados (`#188`, `#204`); `PushStr(Arc<String>)` en compilación + `map_get_or` inline (`#205`); 7 superinstrucciones ALU/branch slot-a-slot + SLOs Gate E ajustados (`#189`) — reduciendo `compute_collatz` VM de `8.00s` a **`1.39s`** (`5.73×` más rápido) y RSS de `map_100k` VM de `25.8 MB` a **`18.0 MB`** (`-30%`); closures de primera clase y llamadas indirectas en AOT C11 (`#190`); puente `nokyma-rt-cabi` ampliado para `FsCap`, `NetCap`/HTTP server, `PgCap`, SHA-256/HMAC/Base64 y JSON (`#191`). |
 | **Fases 31–33 (`v1.3.0`, `#175`–`#183`)** | Contratos firmados Ed25519 `nokyma.contract.json` y `contract diff` en CI (`#175`); `agent-card`, `mcp-codegen` y `mcp-serve` zero-boilerplate (`#176`); delegación atenuada Macaroon, anti-replay `KvStore`/`PgCap` y rotación/revocación de claves en `nokyma.policy.json` (`#177`); `QueueCap` durable en disco y PostgreSQL con idempotencia, DLQ persistente y W3C `traceparent` (`#178`); superinstrucciones unificadas en `BytecodeVm` (`#179`); Gate E SLOs full-stack HTTP + `json_decode[T]` + TX (`#180`); restricciones genéricas `Eq`/`Ord`/`Hash` y `hash()` (`#181`); OS sandbox Linux (`run --sandbox`) y target WebAssembly 1.0 determinista (`#182`); fuzzing diferencial continuo, workflow Gate C y dossier de auditoría v1.5 (`#183`). |
 | **Fase 30 (`v1.2.0`, `#169`–`#174`, `examples#18`)** | `json_decode[T]` tipado con refinamientos `where` no abortivos, stdlib LLM Zero-Training + sinónimos `NK1003`, `std/mcp.nk`, `std/a2a.nk`, `std/observability.nk`, diagnósticos uniformes en 8 idiomas (`NK1211`/`NK1401`), Prometheus v3 + `FsCap`/`HttpReply` binarios, `compatibility_policy.md` y showcase PetShop con fotos + Grafana. |

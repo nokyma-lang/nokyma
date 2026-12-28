@@ -1195,6 +1195,21 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             params: vec![t_simple("String"), t_simple("String"), t_simple("String")],
             return_type: t_simple("Bool"),
         },
+        StdlibSignature {
+            name: "sign_cap_from_seed",
+            params: vec![t_simple("String")],
+            return_type: t_simple("SignCap"),
+        },
+        StdlibSignature {
+            name: "sign_cap_public_key",
+            params: vec![t_borrow("SignCap")],
+            return_type: t_simple("String"),
+        },
+        StdlibSignature {
+            name: "sign_cap_sign",
+            params: vec![t_borrow("SignCap"), t_simple("String")],
+            return_type: t_simple("String"),
+        },
         // Internacionalización, Reloj Determinista (ClockCap) y Dinero Exacto ISO 4217 (Hito 6.2)
         StdlibSignature {
             name: "clock_system",

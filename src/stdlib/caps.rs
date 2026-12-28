@@ -37,6 +37,7 @@ pub enum NativeHandle {
     CancellationToken(CancellationTokenHandle),
     RandCap(Arc<std::sync::Mutex<RandCapSource>>),
     StdioCap,
+    SignCap(Arc<[u8; 32]>),
 }
 
 pub enum RandCapSource {
@@ -114,6 +115,7 @@ impl fmt::Debug for NativeHandle {
             NativeHandle::CancellationToken(_) => write!(f, "CancellationToken(<opaque>)"),
             NativeHandle::RandCap(_) => write!(f, "RandCap(<entropy>)"),
             NativeHandle::StdioCap => write!(f, "StdioCap(<stdio>)"),
+            NativeHandle::SignCap(_) => write!(f, "SignCap(<redacted>)"),
         }
     }
 }

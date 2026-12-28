@@ -1,53 +1,53 @@
 {
   "version": "1.4.0",
-  "gate": "Gate E (Phase 27 #97 + Phase 35 #189)",
-  "notes": "CI-safe release-build envelopes calibrated at ~4-6x observed x86_64 p95_ms and ~2.5-3.5x peak_rss_mb (min floors 200ms / 64MB) to absorb shared GitHub Actions amd64/arm64 runner jitter while catching real regressions.",
-  "baseline_git_sha": "c2102cc",
+  "gate": "Gate E (Phase 27 #97 + Phase 35 #189 + Phase 36d #212/#213)",
+  "notes": "Tightened CI-safe release-build envelopes calibrated at ~2.5-3.0x observed x86_64 p95_ms to absorb GitHub Actions amd64/arm64 runner jitter while immediately catching regressions like P1.",
+  "baseline_git_sha": "2637e74",
   "workloads": {
     "compute_collatz": {
       "Nokyma AOT (-O3)": {
-        "max_p95_ms": 2500.0,
+        "max_p95_ms": 250.0,
         "max_peak_rss_mb": 64.0
       },
       "Nokyma VM": {
-        "max_p95_ms": 9000.0,
-        "max_peak_rss_mb": 80.0
+        "max_p95_ms": 4000.0,
+        "max_peak_rss_mb": 64.0
       }
     },
     "map_100k": {
       "Nokyma AOT (NkMap)": {
-        "max_p95_ms": 750.0,
-        "max_peak_rss_mb": 96.0
+        "max_p95_ms": 300.0,
+        "max_peak_rss_mb": 64.0
       },
       "Nokyma VM": {
-        "max_p95_ms": 1000.0,
-        "max_peak_rss_mb": 96.0
+        "max_p95_ms": 450.0,
+        "max_peak_rss_mb": 64.0
       }
     },
     "json_parse": {
       "Nokyma AOT (zero-copy JSON)": {
-        "max_p95_ms": 200.0,
+        "max_p95_ms": 60.0,
         "max_peak_rss_mb": 64.0
       },
       "Nokyma VM (nokyma-json)": {
-        "max_p95_ms": 300.0,
+        "max_p95_ms": 180.0,
         "max_peak_rss_mb": 64.0
       }
     },
     "workers_pool": {
       "Nokyma AOT (pthreads)": {
-        "max_p95_ms": 1500.0,
+        "max_p95_ms": 500.0,
         "max_peak_rss_mb": 64.0
       },
       "Nokyma VM (sync/spawn)": {
-        "max_p95_ms": 3000.0,
-        "max_peak_rss_mb": 96.0
+        "max_p95_ms": 1200.0,
+        "max_peak_rss_mb": 64.0
       }
     },
     "fullstack_http_pg": {
       "Nokyma VM (HTTP + json_decode + TX)": {
-        "max_p95_ms": 250.0,
-        "max_peak_rss_mb": 128.0
+        "max_p95_ms": 50.0,
+        "max_peak_rss_mb": 96.0
       }
     }
   }

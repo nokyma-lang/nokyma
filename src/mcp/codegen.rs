@@ -251,10 +251,7 @@ pub fn generate_mcp_wrapper_nk(
     out.push_str(&format!("import \"{}\"\n\n", module_import_path));
 
     out.push_str("fn generated_agent_card_json() -> String {\n");
-    out.push_str(&format!(
-        "    return \"{}\"\n",
-        escape_json_str(&agent_card)
-    ));
+    out.push_str(&format!("    return {}\n", escape_json_str(&agent_card)));
     out.push_str("}\n\n");
 
     out.push_str("fn generated_mcp_tools() -> List[McpTool] {\n");
@@ -262,7 +259,7 @@ pub fn generate_mcp_wrapper_nk(
     for (idx, t) in tools.iter().enumerate() {
         let comma = if idx + 1 < tools.len() { "," } else { "" };
         out.push_str(&format!(
-            "        McpTool {{ name: \"{}\", description: \"{}\", input_schema_json: \"{}\" }}{}\n",
+            "        McpTool {{ name: {}, description: {}, input_schema_json: {} }}{}\n",
             escape_json_str(&t.name),
             escape_json_str(&t.description),
             escape_json_str(&t.input_schema.to_canonical_string()),
@@ -280,7 +277,7 @@ pub fn generate_mcp_wrapper_nk(
             continue;
         }
         out.push_str(&format!(
-            "        if tool_name == \"{}\" {{\n",
+            "        if tool_name == {} {{\n",
             escape_json_str(&t.name)
         ));
         let mut call_args = Vec::new();
@@ -289,21 +286,46 @@ pub fn generate_mcp_wrapper_nk(
             match pty {
                 TypeExpr::Simple { name, .. } if name == "Int" => {
                     out.push_str(&format!(
-                        "            let {} = to_int(json_get_str(args_json, \"{}\"))\n",
+                        "            let {} = to_int(json_get_str(args_json, {}))\n",
+                        var,
+                        escape_json_str(pname)
+                    ));
+                }
+                TypeExpr::Simple { name, .. } if name == "Float" => {
+                    out.push_str(&format!(
+                        "            let {} = to_float(json_get_str(args_json, {}))\n",
                         var,
                         escape_json_str(pname)
                     ));
                 }
                 TypeExpr::Simple { name, .. } if name == "Bool" => {
                     out.push_str(&format!(
-                        "            let {} = json_get_str(args_json, \"{}\") == \"true\"\n",
+                        "            let {} = json_get_str(args_json, {}) == \"true\"\n",
                         var,
                         escape_json_str(pname)
                     ));
                 }
+                TypeExpr::Simple { name, .. } if name == "String" => {
+                    out.push_str(&format!(
+                        "            let {} = json_get_str(args_json, {})\n",
+                        var,
+                        escape_json_str(pname)
+                    ));
+                }
+                TypeExpr::Simple { name, .. } => {
+                    out.push_str(&format!(
+                        "            let {}_raw = json_get_str(args_json, {})\n",
+                        var,
+                        escape_json_str(pname)
+                    ));
+                    out.push_str(&format!(
+                        "            let {} = match json_decode[{}]({}_raw) {{\n                Result::Ok(v) => v,\n                Result::Err(err) => {{ return Result::Err(err.message) }}\n            }}\n",
+                        var, name, var
+                    ));
+                }
                 _ => {
                     out.push_str(&format!(
-                        "            let {} = json_get_str(args_json, \"{}\")\n",
+                        "            let {} = json_get_str(args_json, {})\n",
                         var,
                         escape_json_str(pname)
                     ));
@@ -324,7 +346,7 @@ pub fn generate_mcp_wrapper_nk(
     );
     out.push_str("    }\n");
     out.push_str(&format!(
-        "    return mcp_dispatch_jsonrpc(\"{}\", \"{}\", tools, raw_request, handler)\n",
+        "    return mcp_dispatch_jsonrpc({}, {}, tools, raw_request, handler)\n",
         escape_json_str(server_name),
         escape_json_str(server_version)
     ));
@@ -373,7 +395,7 @@ pub fn dispatch_module_mcp_jsonrpc(
             id_json
         )),
         "initialize" => Some(format!(
-            r#"{{"jsonrpc":"2.0","id":{},"result":{{"protocolVersion":"2025-03-26","capabilities":{{"tools":{{"listChanged":false}}}},"serverInfo":{{"name":"{}","version":"{}"}}}}}}"#,
+            r#"{{"jsonrpc":"2.0","id":{},"result":{{"protocolVersion":"2025-03-26","capabilities":{{"tools":{{"listChanged":false}}}},"serverInfo":{{"name":{},"version":{}}}}}}}"#,
             id_json,
             escape_json_str(server_name),
             escape_json_str(server_version)
@@ -417,18 +439,23 @@ pub fn dispatch_module_mcp_jsonrpc(
                 }
             };
             let Some(spec) = tools.iter().find(|t| t.name == tool_name) else {
+                let msg = format!("Unknown tool: {}", tool_name);
                 return Some(format!(
-                    r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":"Unknown tool: {}"}}],"isError":true}}}}"#,
+                    r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
                     id_json,
-                    escape_json_str(tool_name)
+                    escape_json_str(&msg)
                 ));
             };
             if !spec.required_capabilities.is_empty() {
+                let msg = format!(
+                    "Tool '{}' requires explicit capabilities: {}",
+                    tool_name,
+                    spec.required_capabilities.join(", ")
+                );
                 return Some(format!(
-                    r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":"Tool '{}' requires explicit capabilities: {}"}}],"isError":true}}}}"#,
+                    r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
                     id_json,
-                    escape_json_str(tool_name),
-                    escape_json_str(&spec.required_capabilities.join(", "))
+                    escape_json_str(&msg)
                 ));
             }
             let args_map = match params.get("arguments") {
@@ -437,14 +464,14 @@ pub fn dispatch_module_mcp_jsonrpc(
             };
             let mut vm_args = Vec::with_capacity(spec.params.len());
             for (pname, pty) in &spec.params {
-                match json_to_vm_value(args_map.get(pname), pty) {
+                match json_to_vm_value(prog, args_map.get(pname), pty) {
                     Ok(v) => vm_args.push(v),
                     Err(e) => {
+                        let msg = format!("Invalid argument '{}': {}", pname, e);
                         return Some(format!(
-                            r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":"Invalid argument '{}': {}"}}],"isError":true}}}}"#,
+                            r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
                             id_json,
-                            escape_json_str(pname),
-                            escape_json_str(&e)
+                            escape_json_str(&msg)
                         ));
                     }
                 }
@@ -455,10 +482,11 @@ pub fn dispatch_module_mcp_jsonrpc(
             let compiled = match BytecodeCompiler::compile_module(&ir) {
                 Ok(c) => c,
                 Err(e) => {
+                    let msg = format!("Compile error: {}", e);
                     return Some(format!(
-                        r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":"Compile error: {}"}}],"isError":true}}}}"#,
+                        r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
                         id_json,
-                        escape_json_str(&e)
+                        escape_json_str(&msg)
                     ));
                 }
             };
@@ -467,27 +495,33 @@ pub fn dispatch_module_mcp_jsonrpc(
                 Ok(val) => {
                     let text = vm_value_to_json(&val).to_canonical_string();
                     Some(format!(
-                        r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":"{}"}}],"isError":false}}}}"#,
+                        r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":false}}}}"#,
                         id_json,
                         escape_json_str(&text)
                     ))
                 }
-                Err(e) => Some(format!(
-                    r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":"Runtime error: {}"}}],"isError":true}}}}"#,
-                    id_json,
-                    escape_json_str(&e)
-                )),
+                Err(e) => {
+                    let msg = format!("Runtime error: {}", e);
+                    Some(format!(
+                        r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
+                        id_json,
+                        escape_json_str(&msg)
+                    ))
+                }
             }
         }
-        _ => Some(format!(
-            r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32601,"message":"Method not found: {}"}}}}"#,
-            id_json,
-            escape_json_str(method)
-        )),
+        _ => {
+            let msg = format!("Method not found: {}", method);
+            Some(format!(
+                r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32601,"message":{}}}}}"#,
+                id_json,
+                escape_json_str(&msg)
+            ))
+        }
     }
 }
 
-fn json_to_vm_value(val: Option<&JsonVal>, ty: &TypeExpr) -> Result<Value, String> {
+fn json_to_vm_value(prog: &Program, val: Option<&JsonVal>, ty: &TypeExpr) -> Result<Value, String> {
     match ty {
         TypeExpr::Simple { name, generics, .. } => match name.as_str() {
             "Int" => match val {
@@ -510,7 +544,7 @@ fn json_to_vm_value(val: Option<&JsonVal>, ty: &TypeExpr) -> Result<Value, Strin
                 None | Some(JsonVal::Null) => Ok(Value::enum_val("Option", "None", Vec::new())),
                 Some(inner) => {
                     let inner_ty = generics.first().ok_or("Option missing inner type")?;
-                    let v = json_to_vm_value(Some(inner), inner_ty)?;
+                    let v = json_to_vm_value(prog, Some(inner), inner_ty)?;
                     Ok(Value::enum_val("Option", "Some", vec![v]))
                 }
             },
@@ -519,13 +553,47 @@ fn json_to_vm_value(val: Option<&JsonVal>, ty: &TypeExpr) -> Result<Value, Strin
                     let inner_ty = generics.first().ok_or("List missing inner type")?;
                     let mut items = Vec::with_capacity(arr.len());
                     for item in arr {
-                        items.push(json_to_vm_value(Some(item), inner_ty)?);
+                        items.push(json_to_vm_value(prog, Some(item), inner_ty)?);
                     }
                     Ok(Value::list(items))
                 }
                 _ => Err("expected array".into()),
             },
-            other => Err(format!("unsupported direct MCP argument type '{}'", other)),
+            "Map" => match val {
+                Some(JsonVal::Obj(obj)) => {
+                    let val_ty = generics.get(1).ok_or("Map missing value type")?;
+                    let mut out = crate::runtime::vm::NkFastMap::default();
+                    for (k, v) in obj {
+                        out.insert(k.clone(), json_to_vm_value(prog, Some(v), val_ty)?);
+                    }
+                    Ok(Value::map(out))
+                }
+                _ => Err("expected object".into()),
+            },
+            other => {
+                for decl in &prog.declarations {
+                    if let TopLevelDecl::Struct(s) = &decl.node
+                        && s.name == other
+                    {
+                        let Some(JsonVal::Obj(obj)) = val else {
+                            return Err(format!("expected JSON object for struct '{}'", other));
+                        };
+                        let mut fields = crate::runtime::vm::NkFastMap::default();
+                        for f in &s.fields {
+                            let fv = json_to_vm_value(prog, obj.get(&f.name), &f.type_expr)
+                                .map_err(|e| format!("field '{}.{}': {}", other, f.name, e))?;
+                            fields.insert(f.name.clone(), fv);
+                        }
+                        return Ok(Value::struct_val(s.name.clone(), fields));
+                    }
+                    if let TopLevelDecl::Type(td) = &decl.node
+                        && td.name == other
+                    {
+                        return json_to_vm_value(prog, val, &td.type_expr);
+                    }
+                }
+                Err(format!("unsupported direct MCP argument type '{}'", other))
+            }
         },
         _ => Err("unsupported complex argument type".into()),
     }

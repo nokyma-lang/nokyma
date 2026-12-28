@@ -35,8 +35,8 @@ jobs:
       - name: Build release compiler
         run: cargo build --release --locked -p nokymac
 
-      - name: Enforce Phase 27 & 32 (Gate E) Benchmark SLOs
-        run: python3 benchmarks/run_benchmarks.py --nokyma-only --workloads json_parse,workers_pool,fullstack_http_pg --runs 5 --warmup 1 --nokymac target/release/nokymac --out /tmp/ci_bench_results.json --check-slo benchmarks/slos.json
+      - name: Enforce Phase 27, 32 & 36d (Gate E) Benchmark SLOs
+        run: python3 benchmarks/run_benchmarks.py --nokyma-only --workloads compute_collatz,map_100k,json_parse,workers_pool,fullstack_http_pg --runs 5 --warmup 1 --nokymac target/release/nokymac --out /tmp/ci_bench_results.json --check-slo benchmarks/slos.json
 
       - name: Validate Docker Compose configuration
         env:
@@ -105,3 +105,17 @@ jobs:
             echo "ERROR: binary requires ${MAX_GLIBC}, newer than Debian Bookworm GLIBC_2.36"
             exit 1
           fi
+
+  security-audit:
+    name: Supply-Chain Security Audit (cargo-audit)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@cargo-audit
+
+      - name: Run RustSec cargo-audit
+        run: cargo audit
+
