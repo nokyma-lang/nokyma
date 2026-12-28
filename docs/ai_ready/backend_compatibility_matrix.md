@@ -2,33 +2,34 @@
 
 > Generated deterministically by `nokymac backends --markdown` from `src/codegen/compat.rs`.
 > Unsupported features or primitives are rejected explicitly at `check --target <backend>` / `build` time with `NK2601` / `NK2602`.
+> Legacy tree-walking `ir_vm` was retired in Phase 46 (`#218`) and unified into `bytecode_vm`.
 
 ## 1. Summary by Backend
 
 | Backend ID | CLI Invocation | Stdlib Primitives Supported | Unsupported Behavior |
 | :--- | :--- | :---: | :--- |
 | `bytecode_vm` | `nokymac run` (default) | 349 / 349 (100%) | Full reference surface |
-| `ir_vm` | `nokymac run --ir` | 349 / 349 (100%) | Full reference surface |
 | `c_aot` | `nokymac build --native` / `--emit-c` | 74 / 349 | Rejects with `NK2601` / `NK2602` |
 | `rust_emit` | `nokymac build --emit-rust` | 48 / 349 | Rejects with `NK2601` / `NK2602` |
+| `wasm` | `nokymac build --target wasm` | 2 / 349 (pure deterministic + linear memory) | Rejects with `NK2601` / `NK2602` |
 
 ## 2. Feature Matrix
 
-| Feature | `bytecode_vm` | `ir_vm` | `c_aot` | `rust_emit` |
+| Feature | `bytecode_vm` | `c_aot` | `rust_emit` | `wasm` |
 | :--- | :---: | :---: | :---: | :---: |
 | `scalars_control_flow_recursion` | Yes | Yes | Yes | Yes |
 | `structs_interfaces_generic_adts` | Yes | Yes | Yes | Yes |
-| `option_result_try_operator` | Yes | Yes | Yes | Yes |
+| `option_result_try_operator` | Yes | Yes | Yes | No (`NK2601`/`NK2602`) |
 | `ownership_borrow_borrow_mut_perceus` | Yes | Yes | Yes | Yes |
 | `contracts_requires_ensures_where` | Yes | Yes | Yes | Yes |
 | `maps_lists_strings` | Yes | Yes | Yes | Yes |
-| `money_exact_arithmetic` | Yes | Yes | Yes | Yes |
-| `structured_concurrency_sync_spawn` | Yes | Yes | Yes | Yes |
-| `cancelable_channels` | Yes | Yes | Yes | No (`NK2601`/`NK2602`) |
-| `zero_copy_json_doc` | Yes | Yes | Yes | No (`NK2601`/`NK2602`) |
-| `simd_matrix_kernels` | Yes | Yes | Yes | No (`NK2601`/`NK2602`) |
-| `first_class_closures_indirect_calls` | Yes | Yes | Yes | No (`NK2601`/`NK2602`) |
-| `enterprise_io_drivers_pg_mongo_http_fs` | Yes | Yes | No (`NK2601`/`NK2602`) | No (`NK2601`/`NK2602`) |
+| `money_exact_arithmetic` | Yes | Yes | Yes | No (`NK2601`/`NK2602`) |
+| `structured_concurrency_sync_spawn` | Yes | Yes | Yes | No (`NK2601`/`NK2602`) |
+| `cancelable_channels` | Yes | Yes | No (`NK2601`/`NK2602`) | No (`NK2601`/`NK2602`) |
+| `zero_copy_json_doc` | Yes | Yes | No (`NK2601`/`NK2602`) | No (`NK2601`/`NK2602`) |
+| `simd_matrix_kernels` | Yes | Yes | No (`NK2601`/`NK2602`) | No (`NK2601`/`NK2602`) |
+| `first_class_closures_indirect_calls` | Yes | Yes | No (`NK2601`/`NK2602`) | No (`NK2601`/`NK2602`) |
+| `enterprise_io_drivers_pg_mongo_http_fs` | Yes | No (`NK2601`/`NK2602`) | No (`NK2601`/`NK2602`) | No (`NK2601`/`NK2602`) |
 
 ## 3. `c_aot` Supported Primitives (74)
 

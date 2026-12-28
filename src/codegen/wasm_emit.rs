@@ -294,7 +294,7 @@ fn intern_string(s: &str, string_ptrs: &mut HashMap<String, u32>, data_bytes: &m
     let bytes = s.as_bytes();
     data_bytes.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
     data_bytes.extend_from_slice(bytes);
-    while data_bytes.len() % 8 != 0 {
+    while !data_bytes.len().is_multiple_of(8) {
         data_bytes.push(0);
     }
     string_ptrs.insert(s.to_string(), ptr);
@@ -658,10 +658,10 @@ fn infer_expr_kind(expr: &IrExpr, state: &FnEmitState<'_>) -> WasmValKind {
             if field == "length" {
                 return WasmValKind::Int;
             }
-            if let WasmValKind::Struct(sname) = infer_expr_kind(base, state) {
-                if let Some(k) = state.ctx.struct_field_kinds.get(&(sname, field.clone())) {
-                    return k.clone();
-                }
+            if let WasmValKind::Struct(sname) = infer_expr_kind(base, state)
+                && let Some(k) = state.ctx.struct_field_kinds.get(&(sname, field.clone()))
+            {
+                return k.clone();
             }
             WasmValKind::Unknown
         }
@@ -983,15 +983,14 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
             out.push(0xa7); // i32.wrap_i64
 
             // Check struct field first if base is a known struct with that field
-            if let WasmValKind::Struct(ref sname) = base_kind {
-                if let Some(layout) = state.ctx.struct_layouts.get(sname) {
-                    if let Some(fidx) = layout.iter().position(|f| f == field) {
-                        out.push(0x29); // i64.load align=3 offset=(fidx*8)
-                        write_uleb128(out, 3);
-                        write_uleb128(out, (fidx * 8) as u64);
-                        return Ok(());
-                    }
-                }
+            if let WasmValKind::Struct(ref sname) = base_kind
+                && let Some(layout) = state.ctx.struct_layouts.get(sname)
+                && let Some(fidx) = layout.iter().position(|f| f == field)
+            {
+                out.push(0x29); // i64.load align=3 offset=(fidx*8)
+                write_uleb128(out, 3);
+                write_uleb128(out, (fidx * 8) as u64);
+                return Ok(());
             }
 
             // String.length or List.length: both store len: u32 at offset +0
