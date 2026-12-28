@@ -38,6 +38,80 @@ pub struct TypeError {
     pub span: Span,
 }
 
+/// Maps built-in value types (`String`, `List`, `Map`) to their canonical stdlib UFCS function prefix.
+pub(crate) fn ufcs_stdlib_candidate(type_name: &str, method: &str) -> Option<String> {
+    let prefix = match type_name {
+        "String" => "str_",
+        "List" => "list_",
+        "Map" => "map_",
+        _ => return None,
+    };
+    Some(format!("{}{}", prefix, method))
+}
+
+/// Resolves positional, named (`name: expr`), and default parameter arguments into a flat positional
+/// argument vector matching `param_meta` order.
+pub(crate) fn resolve_call_args(
+    fn_name: &str,
+    param_meta: &[(String, Option<Expr>)],
+    args: &[Expr],
+) -> Result<Vec<Expr>, String> {
+    let mut slots: Vec<Option<Expr>> = vec![None; param_meta.len()];
+    let mut pos = 0usize;
+    let mut seen_named = false;
+
+    for arg in args {
+        if let Expr::NamedArg { name, value } = arg {
+            seen_named = true;
+            let idx = param_meta
+                .iter()
+                .position(|(pname, _)| pname == name)
+                .ok_or_else(|| {
+                    format!("Unknown named argument '{}' in call to '{}'", name, fn_name)
+                })?;
+            if slots[idx].is_some() {
+                return Err(format!(
+                    "Duplicate argument for parameter '{}' in call to '{}'",
+                    name, fn_name
+                ));
+            }
+            slots[idx] = Some((**value).clone());
+        } else {
+            if seen_named {
+                return Err(format!(
+                    "Positional argument cannot follow a named argument in call to '{}'",
+                    fn_name
+                ));
+            }
+            if pos >= param_meta.len() {
+                return Err(format!(
+                    "Function '{}' expects at most {} argument(s), got {}",
+                    fn_name,
+                    param_meta.len(),
+                    args.len()
+                ));
+            }
+            slots[pos] = Some(arg.clone());
+            pos += 1;
+        }
+    }
+
+    let mut out = Vec::with_capacity(param_meta.len());
+    for (idx, slot) in slots.into_iter().enumerate() {
+        if let Some(expr) = slot {
+            out.push(expr);
+        } else if let Some(default_expr) = &param_meta[idx].1 {
+            out.push(default_expr.clone());
+        } else {
+            return Err(format!(
+                "Missing required argument '{}' in call to '{}'",
+                param_meta[idx].0, fn_name
+            ));
+        }
+    }
+    Ok(out)
+}
+
 /// Analizador semántico principal del lenguaje Nokyma.
 pub struct TypeChecker {
     pub(super) functions: HashMap<String, FnSignature>,
@@ -49,6 +123,8 @@ pub struct TypeChecker {
     pub(super) interfaces: HashMap<String, InterfaceDecl>,
     pub(super) implemented_interfaces: HashSet<(String, String)>,
     pub(super) active_generic_bounds: std::cell::RefCell<HashMap<String, Vec<String>>>,
+    pub(super) newtypes: HashMap<String, TypeExpr>,
+    pub(super) fn_param_meta: HashMap<String, Vec<(String, Option<Expr>)>>,
     return_provenance: HashMap<String, ReturnProvenance>,
     next_binding_id: AtomicU64,
 }
@@ -341,6 +417,8 @@ impl TypeChecker {
             interfaces: HashMap::new(),
             implemented_interfaces: HashSet::new(),
             active_generic_bounds: std::cell::RefCell::new(HashMap::new()),
+            newtypes: HashMap::new(),
+            fn_param_meta: HashMap::new(),
             return_provenance: HashMap::new(),
             next_binding_id: AtomicU64::new(1),
         }
@@ -562,6 +640,13 @@ impl TypeChecker {
                             return_type,
                         },
                     );
+                    self.fn_param_meta.insert(
+                        f.name.clone(),
+                        f.params
+                            .iter()
+                            .map(|p| (p.name.clone(), p.default_value.clone()))
+                            .collect(),
+                    );
                     self.return_provenance
                         .insert(f.name.clone(), Self::summarize_fn_return_provenance(f));
                 }
@@ -621,6 +706,12 @@ impl TypeChecker {
                         });
                     }
                     self.structs.insert(s.name.clone(), s.fields.clone());
+                    if s.is_newtype
+                        && let Some(inner) = s.fields.first()
+                    {
+                        self.newtypes
+                            .insert(s.name.clone(), inner.type_expr.clone());
+                    }
                     if !s.generics.is_empty() {
                         self.struct_generics
                             .insert(s.name.clone(), s.generics.clone());

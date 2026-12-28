@@ -77,12 +77,16 @@ impl Parser {
                 node: TopLevelDecl::Struct(self.parse_struct_decl(docs)?),
                 span: start..self.previous_span().end,
             }),
+            Some(Token::Ident(ref kw)) if kw == "newtype" => Ok(Spanned {
+                node: TopLevelDecl::Struct(self.parse_newtype_decl(docs)?),
+                span: start..self.previous_span().end,
+            }),
             Some(Token::KwTest) => Ok(Spanned {
                 node: TopLevelDecl::Test(self.parse_test_decl(docs)?),
                 span: start..self.previous_span().end,
             }),
             _ => Err(ParseError {
-                message: "Expected 'import', 'interface', 'impl', 'type', 'fn', 'task', 'struct', or 'test'".into(),
+                message: "Expected 'import', 'interface', 'impl', 'type', 'newtype', 'fn', 'task', 'struct', or 'test'".into(),
                 span: self.current_span(),
             }),
         }
@@ -90,6 +94,12 @@ impl Parser {
 
     pub(super) fn peek_token(&self) -> Option<Token> {
         self.tokens.get(self.cursor).map(|t| t.token.clone())
+    }
+
+    pub(super) fn peek_token_at(&self, offset: usize) -> Option<Token> {
+        self.tokens
+            .get(self.cursor + offset)
+            .map(|t| t.token.clone())
     }
 
     pub(super) fn current_span(&self) -> Span {
@@ -136,7 +146,13 @@ impl Parser {
             Ok(())
         } else {
             Err(ParseError {
-                message: format!("Se esperaba {:?}", token),
+                message: format!(
+                    "Expected {}, found {}",
+                    display_token(&token),
+                    self.peek_token()
+                        .map(|t| display_token(&t))
+                        .unwrap_or_else(|| "end of file".into())
+                ),
                 span: self.current_span(),
             })
         }
@@ -148,10 +164,88 @@ impl Parser {
             Ok(id)
         } else {
             Err(ParseError {
-                message: "Se esperaba un identificador".into(),
+                message: format!(
+                    "Expected identifier, found {}",
+                    self.peek_token()
+                        .map(|t| display_token(&t))
+                        .unwrap_or_else(|| "end of file".into())
+                ),
                 span: self.current_span(),
             })
         }
+    }
+}
+
+pub(super) fn display_token(tok: &Token) -> String {
+    match tok {
+        Token::DocComment(_) => "doc comment".into(),
+        Token::KwPub => "'pub'".into(),
+        Token::KwImport => "'import'".into(),
+        Token::KwInterface => "'interface'".into(),
+        Token::KwImpl => "'impl'".into(),
+        Token::KwFor => "'for'".into(),
+        Token::KwType => "'type'".into(),
+        Token::KwWhere => "'where'".into(),
+        Token::KwStruct => "'struct'".into(),
+        Token::KwChannel => "'Channel'".into(),
+        Token::KwFn => "'fn'".into(),
+        Token::KwTask => "'task'".into(),
+        Token::KwTest => "'test'".into(),
+        Token::KwLet => "'let'".into(),
+        Token::KwMut => "'mut'".into(),
+        Token::KwIf => "'if'".into(),
+        Token::KwElse => "'else'".into(),
+        Token::KwWhile => "'while'".into(),
+        Token::KwBreak => "'break'".into(),
+        Token::KwContinue => "'continue'".into(),
+        Token::KwSync => "'sync'".into(),
+        Token::KwSpawn => "'spawn'".into(),
+        Token::KwReturn => "'return'".into(),
+        Token::KwMatch => "'match'".into(),
+        Token::KwArena => "'arena'".into(),
+        Token::KwRequires => "'requires'".into(),
+        Token::KwEnsures => "'ensures'".into(),
+        Token::KwUnique => "'unique'".into(),
+        Token::KwBorrow => "'borrow'".into(),
+        Token::Pipe => "'|>'".into(),
+        Token::Bar => "'|'".into(),
+        Token::Arrow => "'->'".into(),
+        Token::FatArrow => "'=>'".into(),
+        Token::DoubleColon => "'::'".into(),
+        Token::Assign => "'='".into(),
+        Token::Colon => "':'".into(),
+        Token::Comma => "','".into(),
+        Token::DotDotEq => "'..='".into(),
+        Token::DotDot => "'..'".into(),
+        Token::Dot => "'.'".into(),
+        Token::Question => "'?'".into(),
+        Token::Underscore => "'_'".into(),
+        Token::LParen => "'('".into(),
+        Token::RParen => "')'".into(),
+        Token::LBrace => "'{'".into(),
+        Token::RBrace => "'}'".into(),
+        Token::LBracket => "'['".into(),
+        Token::RBracket => "']'".into(),
+        Token::Plus => "'+'".into(),
+        Token::Minus => "'-'".into(),
+        Token::Star => "'*'".into(),
+        Token::Slash => "'/'".into(),
+        Token::Percent => "'%'".into(),
+        Token::Eq => "'=='".into(),
+        Token::Neq => "'!='".into(),
+        Token::Lte => "'<='".into(),
+        Token::Gte => "'>='".into(),
+        Token::Lt => "'<'".into(),
+        Token::Gt => "'>'".into(),
+        Token::KwAnd => "'and'".into(),
+        Token::KwOr => "'or'".into(),
+        Token::KwNot => "'not'".into(),
+        Token::Ident(s) => format!("identifier '{}'", s),
+        Token::FloatLit(f) => format!("float '{}'", f),
+        Token::IntLit(n) => format!("integer '{}'", n),
+        Token::StringLit(s) => format!("string \"{}\"", s),
+        Token::BoolTrue => "'true'".into(),
+        Token::BoolFalse => "'false'".into(),
     }
 }
 

@@ -41,6 +41,7 @@ const AOT_STDLIB_MAP: &[(&str, &str)] = &[
     ("map_has", "nk_std_map_has"),
     ("map_remove", "nk_std_map_remove"),
     ("map_keys", "nk_std_map_keys"),
+    ("map_values", "nk_std_map_values"),
     ("map_len", "nk_std_map_len"),
     ("json_parse", "nk_std_json_parse"),
     ("jdoc_str", "nk_std_jdoc_str"),

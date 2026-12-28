@@ -325,6 +325,9 @@ impl TypeChecker {
                 }
                 self.expr_uses_borrowed_binding_inner(body, env, &mut lambda_bound)
             }
+            Expr::NamedArg { value, .. } => {
+                self.expr_uses_borrowed_binding_inner(value, env, bound)
+            }
             Expr::Literal(_) | Expr::Path { args: None, .. } => false,
         }
     }
@@ -355,6 +358,32 @@ impl TypeChecker {
                 Statement::While { condition, body } => {
                     self.expr_uses_borrowed_binding_inner(condition, env, &mut local_bound)
                         || self.block_uses_borrowed_binding(body, env, &mut local_bound.clone())
+                }
+                Statement::For {
+                    pattern,
+                    iter,
+                    body,
+                } => {
+                    let iter_uses = match iter {
+                        ForIter::Expr(e) => {
+                            self.expr_uses_borrowed_binding_inner(e, env, &mut local_bound)
+                        }
+                        ForIter::Range { start, end, .. } => {
+                            self.expr_uses_borrowed_binding_inner(start, env, &mut local_bound)
+                                || self.expr_uses_borrowed_binding_inner(end, env, &mut local_bound)
+                        }
+                    };
+                    let mut for_bound = local_bound.clone();
+                    match pattern {
+                        ForPattern::Ident(n) => {
+                            for_bound.insert(n.clone());
+                        }
+                        ForPattern::Tuple(k, v) => {
+                            for_bound.insert(k.clone());
+                            for_bound.insert(v.clone());
+                        }
+                    }
+                    iter_uses || self.block_uses_borrowed_binding(body, env, &mut for_bound)
                 }
                 Statement::Return(None) | Statement::Break | Statement::Continue => false,
             };
@@ -550,6 +579,45 @@ impl TypeChecker {
                         &stmt.span,
                     )?;
                     self.forbid_unique_captures_in_block(body, outer_env, &local_bound)?;
+                }
+                Statement::For {
+                    pattern,
+                    iter,
+                    body,
+                } => {
+                    match iter {
+                        ForIter::Expr(e) => {
+                            self.forbid_unique_captures_in_lambda(
+                                e,
+                                outer_env,
+                                &local_bound,
+                                &stmt.span,
+                            )?;
+                        }
+                        ForIter::Range { start, end, .. } => {
+                            self.forbid_unique_captures_in_lambda(
+                                start,
+                                outer_env,
+                                &local_bound,
+                                &stmt.span,
+                            )?;
+                            self.forbid_unique_captures_in_lambda(
+                                end,
+                                outer_env,
+                                &local_bound,
+                                &stmt.span,
+                            )?;
+                        }
+                    }
+                    let mut for_bound = local_bound.clone();
+                    match pattern {
+                        ForPattern::Ident(n) => for_bound.push(n.as_str()),
+                        ForPattern::Tuple(k, v) => {
+                            for_bound.push(k.as_str());
+                            for_bound.push(v.as_str());
+                        }
+                    }
+                    self.forbid_unique_captures_in_block(body, outer_env, &for_bound)?;
                 }
                 Statement::Return(None) | Statement::Break | Statement::Continue => {}
             }

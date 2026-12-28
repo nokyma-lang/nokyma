@@ -280,6 +280,16 @@ fn scan_block_drop_effects(block: &Block, drops: &mut BTreeSet<String>) {
                 scan_expr_drop_effects(condition, drops);
                 scan_block_drop_effects(body, drops);
             }
+            Statement::For { iter, body, .. } => {
+                match iter {
+                    ForIter::Expr(e) => scan_expr_drop_effects(e, drops),
+                    ForIter::Range { start, end, .. } => {
+                        scan_expr_drop_effects(start, drops);
+                        scan_expr_drop_effects(end, drops);
+                    }
+                }
+                scan_block_drop_effects(body, drops);
+            }
             Statement::Sync(inner) => scan_block_drop_effects(inner, drops),
             Statement::Return(None) | Statement::Break | Statement::Continue => {}
         }
@@ -432,6 +442,16 @@ fn scan_block_minted_caps(block: &Block, minted: &mut BTreeSet<String>) {
             Statement::Return(Some(e)) => scan_expr_minted_caps(e, minted),
             Statement::While { condition, body } => {
                 scan_expr_minted_caps(condition, minted);
+                scan_block_minted_caps(body, minted);
+            }
+            Statement::For { iter, body, .. } => {
+                match iter {
+                    ForIter::Expr(e) => scan_expr_minted_caps(e, minted),
+                    ForIter::Range { start, end, .. } => {
+                        scan_expr_minted_caps(start, minted);
+                        scan_expr_minted_caps(end, minted);
+                    }
+                }
                 scan_block_minted_caps(body, minted);
             }
             Statement::Sync(inner) => scan_block_minted_caps(inner, minted),

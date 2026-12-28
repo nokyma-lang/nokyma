@@ -200,6 +200,111 @@ fn infer_suggested_fix(
     let src = source?;
     let sp = span?;
 
+    // 0. Top-20 LLM syntax & silent-trap fix-its (Phase 38 #194)
+    // 0a. Unused pure call (`map_set(m, ...)`) -> `m = map_set(m, ...)`
+    if fallback_message.contains("Unused return value of pure function")
+        && let Some(line_slice) = src.get(sp.start..sp.end)
+    {
+        let trimmed = line_slice.trim();
+        if let Some(open) = trimmed.find('(')
+            && let Some(rest) = trimmed.get(open + 1..)
+        {
+            let first_arg = rest
+                .split([',', ')'])
+                .next()
+                .map(|s| s.trim())
+                .unwrap_or("");
+            if !first_arg.is_empty()
+                && first_arg
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                let lead_ws = line_slice.len() - line_slice.trim_start().len();
+                let ins = sp.start + lead_ws;
+                return Some(SuggestedFix {
+                    title: format!("Assign immutable result back to '{}'", first_arg),
+                    applicability: "machine_applicable",
+                    span: ins..ins,
+                    replacement: format!("{} = ", first_arg),
+                });
+            }
+        }
+    }
+
+    // 0b. JS/Shell `${expr}` in string literal -> Nokyma typed interpolation `{expr}`
+    if fallback_message.contains("'${...}'")
+        && let Some(slice) = src.get(sp.start..sp.end)
+        && let Some(rel) = slice.find("${")
+    {
+        let pos = sp.start + rel;
+        return Some(SuggestedFix {
+            title: "Use Nokyma typed string interpolation `\"{expr}\"` instead of `${expr}`".into(),
+            applicability: "machine_applicable",
+            span: pos..pos + 1,
+            replacement: String::new(),
+        });
+    }
+
+    // 0c. Lexer/Parser foreign-language habit fix-its around the error span
+    let window_start = sp.start.saturating_sub(2);
+    let window_end = (sp.end + 4).min(src.len());
+    if let Some(win) = src.get(window_start..window_end) {
+        if let Some(rel) = win.find("&&") {
+            let p = window_start + rel;
+            return Some(SuggestedFix {
+                title: "Use Nokyma logical operator `and` instead of `&&`".into(),
+                applicability: "machine_applicable",
+                span: p..p + 2,
+                replacement: "and".into(),
+            });
+        }
+        if let Some(rel) = win.find("||") {
+            let p = window_start + rel;
+            return Some(SuggestedFix {
+                title: "Use Nokyma logical operator `or` instead of `||`".into(),
+                applicability: "machine_applicable",
+                span: p..p + 2,
+                replacement: "or".into(),
+            });
+        }
+        if let Some(rel) = win.find(';') {
+            let p = window_start + rel;
+            return Some(SuggestedFix {
+                title: "Remove unnecessary semicolon `;` (Nokyma is newline-delimited)".into(),
+                applicability: "machine_applicable",
+                span: p..p + 1,
+                replacement: String::new(),
+            });
+        }
+        if let Some(rel) = win.find("++") {
+            let p = window_start + rel;
+            return Some(SuggestedFix {
+                title: "Replace `++` with explicit assignment (`x = x + 1`)".into(),
+                applicability: "maybe_incorrect",
+                span: p..p + 2,
+                replacement: " = /* var */ + 1".into(),
+            });
+        }
+        if let Some(rel) = win.find("+=") {
+            let p = window_start + rel;
+            return Some(SuggestedFix {
+                title: "Replace `+=` with explicit assignment (`x = x + y`)".into(),
+                applicability: "maybe_incorrect",
+                span: p..p + 2,
+                replacement: " = /* var */ +".into(),
+            });
+        }
+        if let Some(rel) = win.find('#') {
+            let p = window_start + rel;
+            return Some(SuggestedFix {
+                title: "Use `//` for comments instead of `#`".into(),
+                applicability: "machine_applicable",
+                span: p..p + 1,
+                replacement: "//".into(),
+            });
+        }
+    }
+
     // 1. Immutable variable reassignment / mutation (NK1205) -> insert `mut ` after `let `
     if (code == Some("NK1205")
         || fallback_message.contains("inmutable")

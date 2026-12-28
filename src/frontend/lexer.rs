@@ -89,6 +89,10 @@ pub enum Token {
     Colon,
     #[token(",")]
     Comma,
+    #[token("..=")]
+    DotDotEq,
+    #[token("..")]
+    DotDot,
     #[token(".")]
     Dot,
     #[token("?")]

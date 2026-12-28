@@ -21,6 +21,9 @@ pub struct LoweringContext {
     json_type_decls: HashMap<String, TypeDecl>,
     json_refine_cache: HashMap<String, String>,
     json_counter: usize,
+    newtypes: HashSet<String>,
+    fn_param_meta: HashMap<String, Vec<(String, Option<Expr>)>>,
+    for_counter: usize,
 }
 
 impl LoweringContext {
@@ -53,6 +56,9 @@ impl LoweringContext {
             json_type_decls: HashMap::new(),
             json_refine_cache: HashMap::new(),
             json_counter: 0,
+            newtypes: HashSet::new(),
+            fn_param_meta: HashMap::new(),
+            for_counter: 0,
         }
     }
 
@@ -64,6 +70,10 @@ impl LoweringContext {
             match &decl.node {
                 TopLevelDecl::Struct(sd) => {
                     self.json_struct_decls.insert(sd.name.clone(), sd.clone());
+                    if sd.is_newtype {
+                        self.newtypes.insert(sd.name.clone());
+                        self.top_level_names.insert(sd.name.clone());
+                    }
                 }
                 TopLevelDecl::Type(td) => {
                     self.json_type_decls.insert(td.name.clone(), td.clone());
@@ -75,6 +85,13 @@ impl LoweringContext {
             match &decl.node {
                 TopLevelDecl::Fn(f) => {
                     self.top_level_names.insert(f.name.clone());
+                    self.fn_param_meta.insert(
+                        f.name.clone(),
+                        f.params
+                            .iter()
+                            .map(|p| (p.name.clone(), p.default_value.clone()))
+                            .collect(),
+                    );
                 }
                 TopLevelDecl::Task(t) => {
                     self.top_level_names.insert(t.name.clone());
@@ -393,6 +410,180 @@ impl LoweringContext {
                 condition: self.lower_expr(condition),
                 body: self.lower_block(body),
             }),
+            Statement::For {
+                pattern,
+                iter,
+                body,
+            } => {
+                self.for_counter += 1;
+                let id = self.for_counter;
+                let idx_var = format!("__nk_for_idx_{}", id);
+                match iter {
+                    ForIter::Range {
+                        start,
+                        end,
+                        inclusive,
+                    } => {
+                        let start_var = format!("__nk_for_start_{}", id);
+                        let end_var = format!("__nk_for_end_{}", id);
+                        out.push(IrStmt::Let {
+                            name: start_var.clone(),
+                            value: self.lower_expr(start),
+                        });
+                        out.push(IrStmt::Let {
+                            name: end_var.clone(),
+                            value: self.lower_expr(end),
+                        });
+                        out.push(IrStmt::Let {
+                            name: idx_var.clone(),
+                            value: IrExpr::Literal(Literal::Int(0)),
+                        });
+                        let cur_expr = IrExpr::Binary {
+                            op: BinaryOp::Add,
+                            left: Box::new(IrExpr::Var(start_var)),
+                            right: Box::new(IrExpr::Var(idx_var.clone())),
+                        };
+                        let cmp_op = if *inclusive {
+                            BinaryOp::Lte
+                        } else {
+                            BinaryOp::Lt
+                        };
+                        let cond = IrExpr::Binary {
+                            op: cmp_op,
+                            left: Box::new(cur_expr.clone()),
+                            right: Box::new(IrExpr::Var(end_var)),
+                        };
+                        let mut while_body = Vec::new();
+                        if let ForPattern::Ident(var_name) = pattern {
+                            self.resolver.record_var_type(var_name, "Int");
+                            while_body.push(IrStmt::Let {
+                                name: var_name.clone(),
+                                value: cur_expr,
+                            });
+                        }
+                        while_body.push(IrStmt::Assign {
+                            target: idx_var.clone(),
+                            value: IrExpr::Binary {
+                                op: BinaryOp::Add,
+                                left: Box::new(IrExpr::Var(idx_var)),
+                                right: Box::new(IrExpr::Literal(Literal::Int(1))),
+                            },
+                        });
+                        while_body.extend(self.lower_block(body));
+                        out.push(IrStmt::While {
+                            condition: cond,
+                            body: while_body,
+                        });
+                    }
+                    ForIter::Expr(iter_expr) => match pattern {
+                        ForPattern::Ident(var_name) => {
+                            self.resolver.record_for_list_var(var_name, iter_expr);
+                            let list_var = format!("__nk_for_list_{}", id);
+                            out.push(IrStmt::Let {
+                                name: list_var.clone(),
+                                value: self.lower_expr(iter_expr),
+                            });
+                            out.push(IrStmt::Let {
+                                name: idx_var.clone(),
+                                value: IrExpr::Literal(Literal::Int(0)),
+                            });
+                            let cond = IrExpr::Binary {
+                                op: BinaryOp::Lt,
+                                left: Box::new(IrExpr::Var(idx_var.clone())),
+                                right: Box::new(IrExpr::FieldAccess {
+                                    base: Box::new(IrExpr::Var(list_var.clone())),
+                                    field: "length".into(),
+                                }),
+                            };
+                            let mut while_body = Vec::new();
+                            while_body.push(IrStmt::Let {
+                                name: var_name.clone(),
+                                value: IrExpr::Index {
+                                    base: Box::new(IrExpr::Var(list_var)),
+                                    index: Box::new(IrExpr::Var(idx_var.clone())),
+                                },
+                            });
+                            while_body.push(IrStmt::Assign {
+                                target: idx_var.clone(),
+                                value: IrExpr::Binary {
+                                    op: BinaryOp::Add,
+                                    left: Box::new(IrExpr::Var(idx_var)),
+                                    right: Box::new(IrExpr::Literal(Literal::Int(1))),
+                                },
+                            });
+                            while_body.extend(self.lower_block(body));
+                            out.push(IrStmt::While {
+                                condition: cond,
+                                body: while_body,
+                            });
+                        }
+                        ForPattern::Tuple(k_name, v_name) => {
+                            self.resolver.record_var_type(k_name, "String");
+                            let map_var = format!("__nk_for_map_{}", id);
+                            let keys_var = format!("__nk_for_keys_{}", id);
+                            let vals_var = format!("__nk_for_vals_{}", id);
+                            out.push(IrStmt::Let {
+                                name: map_var.clone(),
+                                value: self.lower_expr(iter_expr),
+                            });
+                            out.push(IrStmt::Let {
+                                name: keys_var.clone(),
+                                value: IrExpr::Call {
+                                    callee: Box::new(IrExpr::Var("map_keys".into())),
+                                    args: vec![IrExpr::Var(map_var.clone())],
+                                },
+                            });
+                            out.push(IrStmt::Let {
+                                name: vals_var.clone(),
+                                value: IrExpr::Call {
+                                    callee: Box::new(IrExpr::Var("map_values".into())),
+                                    args: vec![IrExpr::Var(map_var)],
+                                },
+                            });
+                            out.push(IrStmt::Let {
+                                name: idx_var.clone(),
+                                value: IrExpr::Literal(Literal::Int(0)),
+                            });
+                            let cond = IrExpr::Binary {
+                                op: BinaryOp::Lt,
+                                left: Box::new(IrExpr::Var(idx_var.clone())),
+                                right: Box::new(IrExpr::FieldAccess {
+                                    base: Box::new(IrExpr::Var(keys_var.clone())),
+                                    field: "length".into(),
+                                }),
+                            };
+                            let mut while_body = Vec::new();
+                            while_body.push(IrStmt::Let {
+                                name: k_name.clone(),
+                                value: IrExpr::Index {
+                                    base: Box::new(IrExpr::Var(keys_var)),
+                                    index: Box::new(IrExpr::Var(idx_var.clone())),
+                                },
+                            });
+                            while_body.push(IrStmt::Let {
+                                name: v_name.clone(),
+                                value: IrExpr::Index {
+                                    base: Box::new(IrExpr::Var(vals_var)),
+                                    index: Box::new(IrExpr::Var(idx_var.clone())),
+                                },
+                            });
+                            while_body.push(IrStmt::Assign {
+                                target: idx_var.clone(),
+                                value: IrExpr::Binary {
+                                    op: BinaryOp::Add,
+                                    left: Box::new(IrExpr::Var(idx_var)),
+                                    right: Box::new(IrExpr::Literal(Literal::Int(1))),
+                                },
+                            });
+                            while_body.extend(self.lower_block(body));
+                            out.push(IrStmt::While {
+                                condition: cond,
+                                body: while_body,
+                            });
+                        }
+                    },
+                }
+            }
             Statement::Break => out.push(IrStmt::Break),
             Statement::Continue => out.push(IrStmt::Continue),
             Statement::Expr(Expr::Call {
@@ -458,6 +649,7 @@ impl LoweringContext {
         match expr {
             Expr::Literal(lit) => IrExpr::Literal(lit.clone()),
             Expr::Variable(var) => IrExpr::Var(var.clone()),
+            Expr::NamedArg { value, .. } => self.lower_expr(value),
             Expr::FieldAccess { base, field } => IrExpr::FieldAccess {
                 base: Box::new(self.lower_expr(base)),
                 field: field.clone(),
@@ -467,24 +659,59 @@ impl LoweringContext {
                 type_args,
                 args,
             } => {
-                if let Expr::Variable(fname) = &**callee
-                    && fname == "json_decode"
-                    && type_args.len() == 1
-                    && args.len() == 1
-                {
-                    let raw = self.lower_expr(&args[0]);
-                    return self.lower_json_decode(&type_args[0], raw);
+                if let Expr::Variable(fname) = &**callee {
+                    if fname == "json_decode" && type_args.len() == 1 && args.len() == 1 {
+                        let raw = self.lower_expr(&args[0]);
+                        return self.lower_json_decode(&type_args[0], raw);
+                    }
+                    if self.newtypes.contains(fname) && args.len() == 1 {
+                        let val = match &args[0] {
+                            Expr::NamedArg { value, .. } => self.lower_expr(value),
+                            other => self.lower_expr(other),
+                        };
+                        return IrExpr::StructInit {
+                            name: fname.clone(),
+                            fields: vec![("value".to_string(), val)],
+                        };
+                    }
+                    if let Some(meta) = self.fn_param_meta.get(fname).cloned()
+                        && (args.iter().any(|a| matches!(a, Expr::NamedArg { .. }))
+                            || args.len() < meta.len())
+                        && let Ok(resolved) =
+                            crate::semantic::typecheck::resolve_call_args(fname, &meta, args)
+                    {
+                        return IrExpr::Call {
+                            callee: Box::new(IrExpr::Var(fname.clone())),
+                            args: resolved.iter().map(|a| self.lower_expr(a)).collect(),
+                        };
+                    }
                 }
                 if let Expr::FieldAccess { base, field } = &**callee {
                     let recv_type = self.resolver.resolve_receiver_type(base, field);
-                    let mangled = mangle_method_name(&recv_type, field);
+                    let has_custom = self.resolver.has_custom_method(base, field);
+                    if !has_custom
+                        && field == "len"
+                        && args.is_empty()
+                        && matches!(recv_type.as_str(), "String" | "List")
+                    {
+                        return IrExpr::FieldAccess {
+                            base: Box::new(self.lower_expr(base)),
+                            field: "length".into(),
+                        };
+                    }
+                    let target_fn = if !has_custom {
+                        crate::semantic::typecheck::ufcs_stdlib_candidate(&recv_type, field)
+                            .unwrap_or_else(|| mangle_method_name(&recv_type, field))
+                    } else {
+                        mangle_method_name(&recv_type, field)
+                    };
                     let mut full_args = Vec::with_capacity(args.len() + 1);
                     full_args.push(self.lower_expr(base));
                     for a in args {
                         full_args.push(self.lower_expr(a));
                     }
                     return IrExpr::Call {
-                        callee: Box::new(IrExpr::Var(mangled)),
+                        callee: Box::new(IrExpr::Var(target_fn)),
                         args: full_args,
                     };
                 }
@@ -767,6 +994,7 @@ impl LoweringContext {
                     self.collect_free_vars_expr(&arm.body, &mut arm_bound, free);
                 }
             }
+            Expr::NamedArg { value, .. } => self.collect_free_vars_expr(value, bound, free),
             Expr::Lambda { params, body } => {
                 let mut inner_bound = bound.clone();
                 for p in params {
@@ -799,6 +1027,30 @@ impl LoweringContext {
                 Statement::While { condition, body } => {
                     self.collect_free_vars_expr(condition, &mut local_bound, free);
                     self.collect_free_vars_block(body, &mut local_bound, free);
+                }
+                Statement::For {
+                    pattern,
+                    iter,
+                    body,
+                } => {
+                    match iter {
+                        ForIter::Expr(e) => self.collect_free_vars_expr(e, &mut local_bound, free),
+                        ForIter::Range { start, end, .. } => {
+                            self.collect_free_vars_expr(start, &mut local_bound, free);
+                            self.collect_free_vars_expr(end, &mut local_bound, free);
+                        }
+                    }
+                    let mut for_bound = local_bound.clone();
+                    match pattern {
+                        ForPattern::Ident(n) => {
+                            for_bound.insert(n.clone());
+                        }
+                        ForPattern::Tuple(k, v) => {
+                            for_bound.insert(k.clone());
+                            for_bound.insert(v.clone());
+                        }
+                    }
+                    self.collect_free_vars_block(body, &mut for_bound, free);
                 }
                 Statement::Expr(e) | Statement::Spawn(e) => {
                     self.collect_free_vars_expr(e, &mut local_bound, free);

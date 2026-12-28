@@ -11,6 +11,7 @@ COPY crates ./crates
 COPY src ./src
 COPY std ./std
 COPY assets ./assets
+COPY docs/ai_ready ./docs/ai_ready
 
 RUN cargo build --release --locked -p nokymac -p nokyma-rt-cabi
 
