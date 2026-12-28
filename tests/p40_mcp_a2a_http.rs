@@ -48,7 +48,8 @@ fn greet(name: String) -> String {
     let seed_bytes = nokyma_sec::hex_to_bytes(seed_hex).unwrap();
     let mut seed_arr = [0u8; 32];
     seed_arr.copy_from_slice(&seed_bytes);
-    let expected_pubkey = nokyma_sec::bytes_to_hex(&nokyma_sec::ed25519_public_from_seed(&seed_arr));
+    let expected_pubkey =
+        nokyma_sec::bytes_to_hex(&nokyma_sec::ed25519_public_from_seed(&seed_arr));
 
     let mut child = Command::new(nokymac_bin())
         .args([

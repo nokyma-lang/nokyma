@@ -70,10 +70,7 @@ pub fn build_signed_agent_card(
     let sig_hex = bytes_to_hex(&ed25519_sign_bytes(seed, signing_input.as_bytes()));
 
     if let Ok(JsonVal::Obj(mut obj)) = parse_json_str(&base_card) {
-        obj.insert(
-            "nokyma_contract_sha256".into(),
-            JsonVal::Str(contract_sha),
-        );
+        obj.insert("nokyma_contract_sha256".into(), JsonVal::Str(contract_sha));
         obj.insert("nokyma_pubkey".into(), JsonVal::Str(pubkey_hex));
         obj.insert("nokyma_signature".into(), JsonVal::Str(sig_hex));
         return JsonVal::Obj(obj).to_canonical_string();
@@ -110,8 +107,9 @@ pub fn run_module_mcp_http(path: &Path, cfg: HttpMcpConfig) -> Result<(), String
     let base_url = format!("http://{}:{}", display_host, local_addr.port());
 
     let seed = cfg.sign_seed.unwrap_or_else(|| {
-        let hash = sha256_bytes(format!("nokyma-ephemeral-card|{}|{}", srv_name, cfg.server_version).as_bytes());
-        hash
+        sha256_bytes(
+            format!("nokyma-ephemeral-card|{}|{}", srv_name, cfg.server_version).as_bytes(),
+        )
     });
     let agent_card_json =
         build_signed_agent_card(&prog, &srv_name, &cfg.server_version, &base_url, &seed);
@@ -151,7 +149,7 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
     if n == 0 {
         return Ok(());
     }
-    let parts: Vec<&str> = request_line.trim().split_whitespace().collect();
+    let parts: Vec<&str> = request_line.split_whitespace().collect();
     if parts.len() < 2 {
         return write_http_response(
             &mut stream,
@@ -203,28 +201,20 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
                 None,
             )
         }
-        ("GET", "/.well-known/agent.json") => write_http_response(
-            &mut stream,
-            200,
-            "OK",
-            &state.agent_card_json,
-            None,
-        ),
+        ("GET", "/.well-known/agent.json") => {
+            write_http_response(&mut stream, 200, "OK", &state.agent_card_json, None)
+        }
         ("POST", "/mcp") => {
             match dispatch_module_mcp_jsonrpc(
                 &state.prog,
                 &state.server_name,
                 &state.server_version,
                 &body,
-                state.limits.clone(),
+                state.limits,
             ) {
-                Some(resp) => write_http_response(
-                    &mut stream,
-                    200,
-                    "OK",
-                    &resp,
-                    Some("nokyma-mcp-http-v1"),
-                ),
+                Some(resp) => {
+                    write_http_response(&mut stream, 200, "OK", &resp, Some("nokyma-mcp-http-v1"))
+                }
                 None => write_http_response(
                     &mut stream,
                     202,
@@ -318,7 +308,7 @@ fn handle_a2a_task_send(body: &str, state: &SharedHttpState) -> (u16, String) {
         &state.server_name,
         &state.server_version,
         &JsonVal::Obj(mcp_req).to_canonical_string(),
-        state.limits.clone(),
+        state.limits,
     )
     .unwrap_or_else(|| r#"{"error":{"message":"no_response"}}"#.into());
 

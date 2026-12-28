@@ -1,0 +1,3 @@
+[mcp_servers.nokyma]
+command = "npx"
+args = ["-y", "@nokyma/mcp"]

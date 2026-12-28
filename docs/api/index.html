@@ -3841,11 +3841,11 @@ fn demo_accept(srv: HttpListener) {
     <section id="view-mod-0" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/a2a.nk</code></h2>
-        <p><span class="badge badge-cap">CAPABILITY_GATED: req=[ClockCap, KvStore, PgCap, RandCap, SignCap] mint=[KvStore]</span></p>
+        <p><span class="badge badge-cap">CAPABILITY_GATED: req=[ClockCap, KvStore, NetCap, PgCap, RandCap, SignCap] mint=[KvStore]</span></p>
       </div>
       <div class="card searchable-item" data-kind="Module" data-title="std/a2a.nk">
         <pre># Nokyma AI Contract Header: std/a2a.nk
-security_profile: CAPABILITY_GATED (required=[ClockCap, KvStore, PgCap, RandCap, SignCap], minted=[KvStore])
+security_profile: CAPABILITY_GATED (required=[ClockCap, KvStore, NetCap, PgCap, RandCap, SignCap], minted=[KvStore])
 /// Self-hosted Agent-to-Agent (A2A) authenticated messaging envelope using opaque
 /// `SignCap` Ed25519 signing capabilities, audience binding (`aud`), deterministic
 /// `ClockCap` expiration (`exp_ms`), trace &amp; conversation correlation (`trace_id`,
@@ -3868,6 +3868,8 @@ struct CapabilityCaveat = { kind: String, value: String }
 /// Any holder can call `a2a_attenuate_caveat` (or `a2a_attenuate`) to append narrower caveats
 /// without knowing `root_key`; stripping, reordering, or re-labeling any caveat breaks the chain.
 struct MacaroonToken = { id: String, location: String, caveats: List[CapabilityCaveat], signature: String }
+/// Verified remote A2A agent identity returned by `a2a_discover`.
+struct DiscoveredAgent = { name: String, version: String, url: String, contract_sha256: String, pubkey_hex: String, raw_card_json: String }
 /// Length-prefixed canonical framing (`&lt;len&gt;:&lt;text&gt;`) that prevents delimiter injection
 /// across concatenated fields in cryptographic signing inputs and HMAC chains.
 fn a2a_lp(s: String) -&gt; String
@@ -3907,6 +3909,16 @@ fn a2a_replay_check_kv(store: borrow KvStore, clock: borrow ClockCap, msg_id: St
 fn a2a_replay_init_pg(pg: borrow PgCap) -&gt; Result[Int, DriverError]
 /// Durable cross-process sliding-window replay guard backed by PostgreSQL.
 fn a2a_replay_check_pg(pg: borrow PgCap, clock: borrow ClockCap, msg_id: String, ttl_ms: Int) -&gt; Result[Bool, String]
+/// Verifies a signed A2A Agent Card JSON (`/.well-known/agent.json`) against an expected
+/// Ed25519 public key (if non-empty) and validates the Ed25519 signature over
+/// `nokyma-agent-card-v1|&lt;name&gt;|&lt;version&gt;|&lt;url&gt;|&lt;nokyma_contract_sha256&gt;`.
+fn a2a_verify_agent_card(card_json: String, expected_pubkey_hex: String) -&gt; Result[DiscoveredAgent, String]
+/// Discovers a remote A2A agent by fetching `&lt;base_url&gt;/.well-known/agent.json` over `NetCap`
+/// and cryptographically verifying its Ed25519 Agent Card signature.
+fn a2a_discover(net: borrow NetCap, base_url: String, expected_pubkey_hex: String) -&gt; Result[DiscoveredAgent, String]
+/// Negotiates a fail-closed attenuated `MacaroonToken` scoped to a discovered A2A agent's
+/// location, HTTP method, path prefix, and expiration timestamp.
+fn a2a_negotiate_macaroon(root_key: String, token_id: String, agent: DiscoveredAgent, method: String, path_prefix: String, exp_ms: Int) -&gt; MacaroonToken
 </pre>
       </div>
     </section>
