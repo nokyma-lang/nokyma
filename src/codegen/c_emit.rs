@@ -451,6 +451,7 @@ struct ScalarEmitter<'a> {
     tmp_seq: usize,
     non_neg_vars: HashSet<String>,
     bounded_inc_vars: HashSet<String>,
+    emit_cancel: bool,
 }
 
 fn expr_preserves_non_neg(expr: &IrExpr, var: &str) -> bool {
@@ -744,7 +745,6 @@ impl<'a> ScalarEmitter<'a> {
     }
 
     fn emit_stmt(&mut self, st: &IrStmt, vars: &BTreeMap<String, RawScalar>, ret_last: bool) {
-        let _ = writeln!(self.out, "    nk_cancel_checkpoint();");
         match st {
             IrStmt::Dup(_) | IrStmt::Drop(_) => {}
             IrStmt::Let { name, value } => {
@@ -782,7 +782,9 @@ impl<'a> ScalarEmitter<'a> {
                     }
                 }
                 let _ = writeln!(self.out, "    while (1) {{");
-                let _ = writeln!(self.out, "        nk_cancel_checkpoint();");
+                if self.emit_cancel {
+                    let _ = writeln!(self.out, "        nk_cancel_checkpoint();");
+                }
                 let c = self.emit_expr(condition, vars);
                 let _ = writeln!(self.out, "        if (!({})) break;", c);
                 for b in body {
@@ -948,6 +950,7 @@ struct GeneralEmitter<'a> {
     tmp_decls: &'a mut String,
     tmp_tracks: &'a mut String,
     tmp_names: HashSet<String>,
+    emit_cancel: bool,
 }
 
 impl<'a> GeneralEmitter<'a> {
@@ -1039,7 +1042,6 @@ impl<'a> GeneralEmitter<'a> {
     }
 
     fn emit_stmt(&mut self, st: &IrStmt, dst: Option<&str>) -> Result<(), String> {
-        let _ = writeln!(self.out, "    nk_cancel_checkpoint();");
         match st {
             IrStmt::Dup(_) => {
                 if let Some(d) = dst {
@@ -1100,7 +1102,9 @@ impl<'a> GeneralEmitter<'a> {
             }
             IrStmt::While { condition, body } => {
                 let _ = writeln!(self.out, "    while (1) {{");
-                let _ = writeln!(self.out, "        nk_cancel_checkpoint();");
+                if self.emit_cancel {
+                    let _ = writeln!(self.out, "        nk_cancel_checkpoint();");
+                }
                 self.loop_sync_depths.push(self.sync_stack.len());
                 let cond_c = self.emit_expr(condition)?;
                 let _ = writeln!(self.out, "        if (!({}).u.b) break;", cond_c);
@@ -1134,7 +1138,9 @@ impl<'a> GeneralEmitter<'a> {
                     let _ = writeln!(self.out, "    {} = {};", ret_tmp, owned);
                 }
                 self.emit_join_active_scopes();
-                let _ = writeln!(self.out, "    nk_cancel_checkpoint();");
+                if self.emit_cancel {
+                    let _ = writeln!(self.out, "    nk_cancel_checkpoint();");
+                }
                 self.emit_cleanup_locals(None);
                 let _ = writeln!(
                     self.out,
@@ -1936,14 +1942,16 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
     code.push('\n');
 
     // 2. Definición de funciones escalares desempacadas + envoltorios NkVal + trampolines pthreads
+    let cancel_reachable = compute_cancel_reachable_fns(module, &user_fns);
     let mut fn_bodies = String::new();
     let mut trampolines = String::new();
     let mut tramp_seq = 0usize;
     let mut str_lits: Vec<(String, String)> = Vec::new();
     let mut str_lit_map: HashMap<String, String> = HashMap::new();
     for f in &module.functions {
+        let emit_cancel = cancel_reachable.contains(&f.name);
         if let Some((p_tys, ret_ty, vars)) = scalar_fns.get(&f.name) {
-            emit_scalar_fn(&mut fn_bodies, f, p_tys, *ret_ty, vars);
+            emit_scalar_fn(&mut fn_bodies, f, p_tys, *ret_ty, vars, emit_cancel);
             emit_scalar_wrapper(&mut fn_bodies, f, p_tys, *ret_ty);
         } else {
             emit_general_fn(
@@ -1955,6 +1963,7 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
                 f,
                 &user_fns,
                 &stdlib_map,
+                emit_cancel,
             )?;
         }
     }
@@ -1998,12 +2007,57 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
     Ok(code)
 }
 
+/// Static reachability analysis from `spawn`/`sync`/`cancel_token` sites so pure
+/// single-threaded functions emit zero cancellation checkpoints.
+fn compute_cancel_reachable_fns(
+    module: &IrModule,
+    user_fns: &HashSet<String>,
+) -> HashSet<String> {
+    let mut roots: HashSet<String> = HashSet::new();
+    let mut call_graph: HashMap<String, Vec<String>> = HashMap::new();
+
+    for f in &module.functions {
+        let dbg = format!("{:?}", f.body);
+        if dbg.contains("Spawn(")
+            || dbg.contains("Sync(")
+            || dbg.contains("cancel_token")
+            || dbg.contains("with_timeout")
+            || dbg.contains("task_")
+        {
+            roots.insert(f.name.clone());
+        }
+        let mut callees = Vec::new();
+        for uname in user_fns {
+            if dbg.contains(&format!("\"{}\"", uname)) {
+                callees.push(uname.clone());
+            }
+        }
+        call_graph.insert(f.name.clone(), callees);
+    }
+
+    let mut reachable = HashSet::new();
+    let mut stack: Vec<String> = roots.into_iter().collect();
+    while let Some(cur) = stack.pop() {
+        if reachable.insert(cur.clone())
+            && let Some(nexts) = call_graph.get(&cur)
+        {
+            for n in nexts {
+                if !reachable.contains(n) {
+                    stack.push(n.clone());
+                }
+            }
+        }
+    }
+    reachable
+}
+
 fn emit_scalar_fn(
     code: &mut String,
     f: &IrFunction,
     p_tys: &[RawScalar],
     ret_ty: RawScalar,
     vars: &BTreeMap<String, RawScalar>,
+    emit_cancel: bool,
 ) {
     let params_c: Vec<String> = f
         .params
@@ -2035,12 +2089,15 @@ fn emit_scalar_fn(
             );
         }
     }
-    let _ = writeln!(code, "    nk_cancel_checkpoint();");
+    if emit_cancel {
+        let _ = writeln!(code, "    nk_cancel_checkpoint();");
+    }
     let mut emitter = ScalarEmitter {
         out: code,
         tmp_seq: 0,
         non_neg_vars: HashSet::new(),
         bounded_inc_vars: HashSet::new(),
+        emit_cancel,
     };
     let last_idx = f.body.len().saturating_sub(1);
     for (i, st) in f.body.iter().enumerate() {
@@ -2087,6 +2144,7 @@ fn emit_general_fn(
     f: &IrFunction,
     user_fns: &HashSet<String>,
     stdlib_map: &HashMap<&'static str, &'static str>,
+    emit_cancel: bool,
 ) -> Result<(), String> {
     let gen_params: Vec<String> = f
         .params
@@ -2162,13 +2220,18 @@ fn emit_general_fn(
         tmp_decls: &mut tmp_decls,
         tmp_tracks: &mut tmp_tracks,
         tmp_names: HashSet::new(),
+        emit_cancel,
     };
     let ret_slot = emitter.fresh_cleanup_tmp();
     emitter.return_slot = Some(ret_slot.clone());
-    let _ = writeln!(emitter.out, "    nk_cancel_checkpoint();");
+    if emit_cancel {
+        let _ = writeln!(emitter.out, "    nk_cancel_checkpoint();");
+    }
     emitter.emit_block(&f.body, Some(&ret_slot))?;
     emitter.emit_join_active_scopes();
-    let _ = writeln!(emitter.out, "    nk_cancel_checkpoint();");
+    if emit_cancel {
+        let _ = writeln!(emitter.out, "    nk_cancel_checkpoint();");
+    }
     emitter.emit_cleanup_locals(None);
     let _ = writeln!(
         emitter.out,
