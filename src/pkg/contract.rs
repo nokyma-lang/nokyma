@@ -9,9 +9,12 @@
 
 use super::ast_hash::canonical_ast_sha256;
 use crate::docgen::openapi::{
-    collect_structs_from_program, extract_endpoints_from_program, render_openapi_json,
+    collect_structs_from_program, extract_endpoints_from_program, render_openapi_json_with_meta,
 };
-use crate::frontend::ast::{FieldDecl, FnDecl, LinearQualifier, Program, TopLevelDecl, TypeExpr};
+use crate::frontend::ast::{
+    BinaryOp, Expr, FieldDecl, FnDecl, LinearQualifier, Literal, Program, TopLevelDecl, TypeExpr,
+    UnaryOp,
+};
 use crate::frontend::loader::load_program_raw_no_policy;
 use crate::mcp::introspect::{format_type_expr, inspect_program};
 use crate::semantic::typecheck::TypeChecker;
@@ -146,10 +149,131 @@ fn change_to_json(c: &ContractChange) -> JsonVal {
     JsonVal::Obj(m)
 }
 
+/// Pretty-prints a refinement `where` expression in clean Nokyma syntax (never Rust `Debug`).
+fn format_refinement_expr(expr: &Expr) -> String {
+    match expr {
+        Expr::Literal(Literal::Int(n)) => n.to_string(),
+        Expr::Literal(Literal::Float(f)) => f.to_string(),
+        Expr::Literal(Literal::Bool(b)) => b.to_string(),
+        Expr::Literal(Literal::String(s)) => format!("\"{}\"", s.replace('"', "\\\"")),
+        Expr::Variable(v) => v.clone(),
+        Expr::FieldAccess { base, field } => {
+            format!("{}.{}", format_refinement_expr(base), field)
+        }
+        Expr::Unary { op, operand } => match op {
+            UnaryOp::Not => format!("not {}", format_refinement_expr(operand)),
+            UnaryOp::Neg => format!("-{}", format_refinement_expr(operand)),
+        },
+        Expr::Binary { op, left, right } => {
+            let op_str = match op {
+                BinaryOp::Add => "+",
+                BinaryOp::Sub => "-",
+                BinaryOp::Mul => "*",
+                BinaryOp::Div => "/",
+                BinaryOp::Mod => "%",
+                BinaryOp::Eq => "==",
+                BinaryOp::Neq => "!=",
+                BinaryOp::Lt => "<",
+                BinaryOp::Lte => "<=",
+                BinaryOp::Gt => ">",
+                BinaryOp::Gte => ">=",
+                BinaryOp::And => "and",
+                BinaryOp::Or => "or",
+            };
+            format!(
+                "{} {} {}",
+                format_refinement_expr(left),
+                op_str,
+                format_refinement_expr(right)
+            )
+        }
+        Expr::Call { callee, args, .. } => {
+            let arg_s: Vec<String> = args.iter().map(format_refinement_expr).collect();
+            format!("{}({})", format_refinement_expr(callee), arg_s.join(", "))
+        }
+        _ => "<expr>".into(),
+    }
+}
+
+fn expr_to_num(expr: &Expr) -> Option<f64> {
+    match expr {
+        Expr::Literal(Literal::Int(n)) => Some(*n as f64),
+        Expr::Literal(Literal::Float(f)) => Some(*f),
+        Expr::Unary {
+            op: UnaryOp::Neg,
+            operand,
+        } => expr_to_num(operand).map(|n| -n),
+        _ => None,
+    }
+}
+
+/// Maps Nokyma `where` refinement predicates onto standard JSON Schema 2020-12 keywords
+/// (`minimum`, `exclusiveMinimum`, `maximum`, `exclusiveMaximum`, `minLength`, `maxLength`).
+fn apply_refinement_to_schema(expr: &Expr, obj: &mut BTreeMap<String, JsonVal>) {
+    if let Expr::Binary { op, left, right } = expr {
+        if *op == BinaryOp::And {
+            apply_refinement_to_schema(left, obj);
+            apply_refinement_to_schema(right, obj);
+            return;
+        }
+        let is_value_var = matches!(left.as_ref(), Expr::Variable(v) if v == "value" || v == "it" || v == "self");
+        let is_value_len = matches!(
+            left.as_ref(),
+            Expr::FieldAccess { base, field }
+            if field == "length" && matches!(base.as_ref(), Expr::Variable(v) if v == "value" || v == "it" || v == "self")
+        );
+        if is_value_var
+            && let Some(n) = expr_to_num(right)
+        {
+            match op {
+                BinaryOp::Gte => {
+                    obj.insert("minimum".into(), JsonVal::Num(n));
+                }
+                BinaryOp::Gt => {
+                    obj.insert("exclusiveMinimum".into(), JsonVal::Num(n));
+                }
+                BinaryOp::Lte => {
+                    obj.insert("maximum".into(), JsonVal::Num(n));
+                }
+                BinaryOp::Lt => {
+                    obj.insert("exclusiveMaximum".into(), JsonVal::Num(n));
+                }
+                _ => {}
+            }
+        } else if is_value_len
+            && let Some(n) = expr_to_num(right)
+        {
+            match op {
+                BinaryOp::Gte => {
+                    obj.insert("minLength".into(), JsonVal::Num(n));
+                }
+                BinaryOp::Gt => {
+                    obj.insert("minLength".into(), JsonVal::Num(n + 1.0));
+                }
+                BinaryOp::Lte => {
+                    obj.insert("maxLength".into(), JsonVal::Num(n));
+                }
+                BinaryOp::Lt => {
+                    obj.insert("maxLength".into(), JsonVal::Num((n - 1.0).max(0.0)));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// Convierte una expresión de tipo Nokyma en un objeto JSON Schema 2020-12 canónico.
 pub fn type_expr_to_json_schema(
     ty: &TypeExpr,
     known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+) -> JsonVal {
+    type_expr_to_json_schema_with_aliases(ty, known_structs, &BTreeMap::new())
+}
+
+pub fn type_expr_to_json_schema_with_aliases(
+    ty: &TypeExpr,
+    known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+    known_aliases: &BTreeMap<String, JsonVal>,
 ) -> JsonVal {
     let mut obj = BTreeMap::new();
     match ty {
@@ -174,7 +298,7 @@ pub fn type_expr_to_json_schema(
                 if let Some(inner) = generics.first() {
                     obj.insert(
                         "items".into(),
-                        type_expr_to_json_schema(inner, known_structs),
+                        type_expr_to_json_schema_with_aliases(inner, known_structs, known_aliases),
                     );
                 }
             }
@@ -183,7 +307,11 @@ pub fn type_expr_to_json_schema(
                 if let Some(val_ty) = generics.get(1) {
                     obj.insert(
                         "additionalProperties".into(),
-                        type_expr_to_json_schema(val_ty, known_structs),
+                        type_expr_to_json_schema_with_aliases(
+                            val_ty,
+                            known_structs,
+                            known_aliases,
+                        ),
                     );
                 }
             }
@@ -194,13 +322,20 @@ pub fn type_expr_to_json_schema(
                     obj.insert(
                         "anyOf".into(),
                         JsonVal::Arr(vec![
-                            type_expr_to_json_schema(inner, known_structs),
+                            type_expr_to_json_schema_with_aliases(
+                                inner,
+                                known_structs,
+                                known_aliases,
+                            ),
                             JsonVal::Obj(null_schema),
                         ]),
                     );
                 } else {
                     obj.insert("type".into(), JsonVal::Str("null".into()));
                 }
+            }
+            other if known_aliases.contains_key(other) => {
+                return known_aliases[other].clone();
             }
             other if known_structs.contains_key(other) => {
                 obj.insert("$ref".into(), JsonVal::Str(format!("#/$defs/{}", other)));
@@ -224,7 +359,11 @@ pub fn type_expr_to_json_schema(
             for f in fields {
                 props.insert(
                     f.name.clone(),
-                    type_expr_to_json_schema(&f.type_expr, known_structs),
+                    type_expr_to_json_schema_with_aliases(
+                        &f.type_expr,
+                        known_structs,
+                        known_aliases,
+                    ),
                 );
                 req.push(JsonVal::Str(f.name.clone()));
             }
@@ -253,6 +392,7 @@ pub fn is_capability_type(ty: &TypeExpr) -> bool {
 fn build_function_input_schema(
     params: &[ContractParam],
     known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+    known_aliases: &BTreeMap<String, JsonVal>,
     ast_params: &[crate::frontend::ast::Param],
 ) -> String {
     let mut root = BTreeMap::new();
@@ -269,7 +409,7 @@ fn build_function_input_schema(
         );
         props.insert(
             cp.name.clone(),
-            type_expr_to_json_schema(&ap.type_expr, known_structs),
+            type_expr_to_json_schema_with_aliases(&ap.type_expr, known_structs, known_aliases),
         );
         if !is_option {
             required.push(JsonVal::Str(cp.name.clone()));
@@ -287,6 +427,7 @@ fn build_contract_function(
     summary_req: &[String],
     summary_ens: &[String],
     known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+    known_aliases: &BTreeMap<String, JsonVal>,
 ) -> ContractFunction {
     let params: Vec<ContractParam> = f
         .params
@@ -295,11 +436,16 @@ fn build_contract_function(
             name: p.name.clone(),
             type_name: format_type_expr(&p.type_expr),
             is_capability: is_capability_type(&p.type_expr),
-            json_schema: type_expr_to_json_schema(&p.type_expr, known_structs)
-                .to_canonical_string(),
+            json_schema: type_expr_to_json_schema_with_aliases(
+                &p.type_expr,
+                known_structs,
+                known_aliases,
+            )
+            .to_canonical_string(),
         })
         .collect();
-    let input_schema_json = build_function_input_schema(&params, known_structs, &f.params);
+    let input_schema_json =
+        build_function_input_schema(&params, known_structs, known_aliases, &f.params);
     let return_type = f
         .return_type
         .as_ref()
@@ -351,7 +497,26 @@ pub fn emit_contract_from_program(
     let mut known_structs: BTreeMap<String, Vec<FieldDecl>> = BTreeMap::new();
     collect_structs_from_program(prog, &mut known_structs);
     let endpoints = extract_endpoints_from_program(module_name, prog);
-    let openapi_3_1_json = render_openapi_json(&endpoints, &known_structs);
+    let openapi_3_1_json = render_openapi_json_with_meta(
+        &endpoints,
+        &known_structs,
+        module_name,
+        env!("CARGO_PKG_VERSION"),
+    );
+
+    // Pre-collect refined type aliases into JSON Schema so all structs/functions share a single coherent schema.
+    let mut known_aliases: BTreeMap<String, JsonVal> = BTreeMap::new();
+    for decl in &prog.declarations {
+        if let TopLevelDecl::Type(td) = &decl.node {
+            let mut schema = type_expr_to_json_schema(&td.type_expr, &known_structs);
+            if let Some(ref ref_expr) = td.refinement
+                && let JsonVal::Obj(ref mut obj) = schema
+            {
+                apply_refinement_to_schema(ref_expr, obj);
+            }
+            known_aliases.insert(td.name.clone(), schema);
+        }
+    }
 
     let summary_by_fn: BTreeMap<&str, &crate::mcp::introspect::FunctionSummary> = manifest
         .functions
@@ -376,7 +541,14 @@ pub fn emit_contract_from_program(
                         )
                     })
                     .unwrap_or((&[], &[], &[]));
-                let cf = build_contract_function(f, caps, req, ens, &known_structs);
+                let cf = build_contract_function(
+                    f,
+                    caps,
+                    req,
+                    ens,
+                    &known_structs,
+                    &known_aliases,
+                );
                 functions.insert(f.name.clone(), cf);
             }
             TopLevelDecl::Struct(sd) => {
@@ -387,7 +559,11 @@ pub fn emit_contract_from_program(
                     fields.insert(f.name.clone(), format_type_expr(&f.type_expr));
                     props.insert(
                         f.name.clone(),
-                        type_expr_to_json_schema(&f.type_expr, &known_structs),
+                        type_expr_to_json_schema_with_aliases(
+                            &f.type_expr,
+                            &known_structs,
+                            &known_aliases,
+                        ),
                     );
                     if !matches!(&f.type_expr, TypeExpr::Simple { name, .. } if name == "Option") {
                         req.push(JsonVal::Str(f.name.clone()));
@@ -429,9 +605,12 @@ pub fn emit_contract_from_program(
                         Some(format_type_expr(other)),
                     ),
                 };
-                let refinement = td.refinement.as_ref().map(|r| format!("{:?}", r));
-                let json_schema =
-                    type_expr_to_json_schema(&td.type_expr, &known_structs).to_canonical_string();
+                let refinement = td.refinement.as_ref().map(format_refinement_expr);
+                let json_schema = known_aliases
+                    .get(&td.name)
+                    .cloned()
+                    .unwrap_or_else(|| type_expr_to_json_schema(&td.type_expr, &known_structs))
+                    .to_canonical_string();
                 types.insert(
                     td.name.clone(),
                     ContractType {
@@ -455,12 +634,20 @@ pub fn emit_contract_from_program(
                             name: p.name.clone(),
                             type_name: format_type_expr(&p.type_expr),
                             is_capability: is_capability_type(&p.type_expr),
-                            json_schema: type_expr_to_json_schema(&p.type_expr, &known_structs)
-                                .to_canonical_string(),
+                            json_schema: type_expr_to_json_schema_with_aliases(
+                                &p.type_expr,
+                                &known_structs,
+                                &known_aliases,
+                            )
+                            .to_canonical_string(),
                         })
                         .collect();
-                    let input_schema_json =
-                        build_function_input_schema(&params, &known_structs, &m.params);
+                    let input_schema_json = build_function_input_schema(
+                        &params,
+                        &known_structs,
+                        &known_aliases,
+                        &m.params,
+                    );
                     let mut caps: Vec<String> = params
                         .iter()
                         .filter(|p| p.is_capability)
@@ -1039,6 +1226,40 @@ fn diff_function(
             kind: "function_capability_removed".into(),
             symbol: sym.to_string(),
             detail: format!("Función '{}' ya no requiere capacidad {}", sym, removed),
+        });
+    }
+    // Preconditions (`requires`) are contravariant: adding or tightening a precondition is breaking.
+    let old_req: BTreeSet<&str> = old_fn.requires.iter().map(|s| s.as_str()).collect();
+    let new_req: BTreeSet<&str> = new_fn.requires.iter().map(|s| s.as_str()).collect();
+    for added in new_req.difference(&old_req) {
+        breaking.push(ContractChange {
+            kind: "function_requires_tightened".into(),
+            symbol: sym.to_string(),
+            detail: format!("Precondición 'requires' añadida o endurecida en '{}': {}", sym, added),
+        });
+    }
+    for removed in old_req.difference(&new_req) {
+        non_breaking.push(ContractChange {
+            kind: "function_requires_relaxed".into(),
+            symbol: sym.to_string(),
+            detail: format!("Precondición 'requires' relajada en '{}': {}", sym, removed),
+        });
+    }
+    // Postconditions (`ensures`) are covariant: removing or weakening a guarantee is breaking.
+    let old_ens: BTreeSet<&str> = old_fn.ensures.iter().map(|s| s.as_str()).collect();
+    let new_ens: BTreeSet<&str> = new_fn.ensures.iter().map(|s| s.as_str()).collect();
+    for removed in old_ens.difference(&new_ens) {
+        breaking.push(ContractChange {
+            kind: "function_ensures_weakened".into(),
+            symbol: sym.to_string(),
+            detail: format!("Postcondición 'ensures' eliminada o debilitada en '{}': {}", sym, removed),
+        });
+    }
+    for added in new_ens.difference(&old_ens) {
+        non_breaking.push(ContractChange {
+            kind: "function_ensures_strengthened".into(),
+            symbol: sym.to_string(),
+            detail: format!("Postcondición 'ensures' reforzada en '{}': {}", sym, added),
         });
     }
 }
