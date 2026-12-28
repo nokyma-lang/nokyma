@@ -95,6 +95,30 @@ impl Parser {
             name,
             generics,
             fields,
+            is_newtype: false,
+        })
+    }
+
+    pub(super) fn parse_newtype_decl(
+        &mut self,
+        docs: Vec<String>,
+    ) -> Result<StructDecl, ParseError> {
+        // Consume contextual 'newtype' identifier
+        self.advance();
+        let name = self.expect_identifier()?;
+        let generics = self.parse_optional_generic_params()?;
+        self.expect(Token::Assign)?;
+        let inner_type = self.parse_type_expr()?;
+        Ok(StructDecl {
+            docs,
+            name,
+            generics,
+            fields: vec![FieldDecl {
+                name: "value".to_string(),
+                type_expr: inner_type,
+                constraint: None,
+            }],
+            is_newtype: true,
         })
     }
 
@@ -419,10 +443,17 @@ impl Parser {
 
         let name = self.expect_identifier()?;
         self.expect(Token::Colon)?;
+        let type_expr = self.parse_type_expr()?;
+        let default_value = if self.match_token(Token::Assign) {
+            Some(self.parse_expr()?)
+        } else {
+            None
+        };
         Ok(Param {
             qualifier,
             name,
-            type_expr: self.parse_type_expr()?,
+            type_expr,
+            default_value,
         })
     }
 }

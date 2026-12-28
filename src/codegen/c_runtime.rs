@@ -1989,6 +1989,21 @@ static NkVal nk_std_map_keys(NkVal mv) {
     return list;
 }
 
+static NkVal nk_std_map_values(NkVal mv) {
+    if (mv.tag != NK_MAP) {
+        nk_release(mv);
+        nk_trap_rt("Error de tipos en map_values");
+    }
+    NkVal list = nk_list_new(0, NULL);
+    for (size_t i = 0; i < mv.u.map->cap; i++) {
+        if (mv.u.map->entries[i].state == 1) {
+            nk_list_push(&list, nk_retain(mv.u.map->entries[i].val));
+        }
+    }
+    nk_release(mv);
+    return list;
+}
+
 static NkVal nk_std_map_len(NkVal mv) {
     if (mv.tag != NK_MAP) {
         nk_release(mv);

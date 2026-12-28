@@ -67,6 +67,8 @@ pub struct StructDecl {
     #[serde(default)]
     pub generics: Vec<String>,
     pub fields: Vec<FieldDecl>,
+    #[serde(default)]
+    pub is_newtype: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -122,6 +124,8 @@ pub struct Param {
     pub qualifier: Option<LinearQualifier>,
     pub name: String,
     pub type_expr: TypeExpr,
+    #[serde(default)]
+    pub default_value: Option<Expr>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -168,6 +172,22 @@ pub struct Block {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ForPattern {
+    Ident(String),
+    Tuple(String, String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ForIter {
+    Expr(Expr),
+    Range {
+        start: Expr,
+        end: Expr,
+        inclusive: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Statement {
     Let {
         name: String,
@@ -181,6 +201,11 @@ pub enum Statement {
     },
     While {
         condition: Expr,
+        body: Block,
+    },
+    For {
+        pattern: ForPattern,
+        iter: ForIter,
         body: Block,
     },
     Break,
@@ -200,6 +225,10 @@ pub enum Expr {
         #[serde(default)]
         type_args: Vec<TypeExpr>,
         args: Vec<Expr>,
+    },
+    NamedArg {
+        name: String,
+        value: Box<Expr>,
     },
     FieldAccess {
         base: Box<Expr>,

@@ -266,6 +266,7 @@ impl Parser {
                     qualifier: None,
                     name: pname,
                     type_expr: pty,
+                    default_value: None,
                 });
                 if !self.match_token(Token::Comma) {
                     break;
@@ -423,7 +424,19 @@ impl Parser {
     fn parse_arg_list(&mut self) -> Result<Vec<Expr>, ParseError> {
         let mut args = Vec::new();
         while !self.check(Token::RParen) && !self.is_at_end() {
-            args.push(self.parse_expr()?);
+            if let Some(Token::Ident(arg_name)) = self.peek_token()
+                && self.peek_token_at(1) == Some(Token::Colon)
+            {
+                self.advance();
+                self.advance();
+                let value = self.parse_expr()?;
+                args.push(Expr::NamedArg {
+                    name: arg_name,
+                    value: Box::new(value),
+                });
+            } else {
+                args.push(self.parse_expr()?);
+            }
             if !self.match_token(Token::Comma) {
                 break;
             }

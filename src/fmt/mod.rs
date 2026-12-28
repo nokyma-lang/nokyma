@@ -196,6 +196,21 @@ impl Formatter {
             }
             TopLevelDecl::Struct(s) => {
                 self.write_docs(&s.docs);
+                if s.is_newtype
+                    && let Some(inner) = s.fields.first()
+                {
+                    self.out.push_str("newtype ");
+                    self.out.push_str(&s.name);
+                    if !s.generics.is_empty() {
+                        self.out.push('[');
+                        self.out.push_str(&s.generics.join(", "));
+                        self.out.push(']');
+                    }
+                    self.out.push_str(" = ");
+                    self.fmt_type(&inner.type_expr);
+                    self.out.push('\n');
+                    return;
+                }
                 self.out.push_str("struct ");
                 self.out.push_str(&s.name);
                 if !s.generics.is_empty() {
@@ -317,13 +332,17 @@ impl Formatter {
             if i > 0 {
                 self.out.push_str(", ");
             }
+            self.out.push_str(&p.name);
+            self.out.push_str(": ");
             if let Some(q) = &p.qualifier {
                 self.fmt_qualifier(q);
                 self.out.push(' ');
             }
-            self.out.push_str(&p.name);
-            self.out.push_str(": ");
             self.fmt_type(&p.type_expr);
+            if let Some(def) = &p.default_value {
+                self.out.push_str(" = ");
+                self.fmt_expr(def, 0);
+            }
         }
         self.out.push(')');
     }
@@ -469,6 +488,38 @@ impl Formatter {
                 self.out.push(' ');
                 self.fmt_block(body);
             }
+            Statement::For {
+                pattern,
+                iter,
+                body,
+            } => {
+                self.out.push_str("for ");
+                match pattern {
+                    ForPattern::Ident(n) => self.out.push_str(n),
+                    ForPattern::Tuple(k, v) => {
+                        self.out.push('(');
+                        self.out.push_str(k);
+                        self.out.push_str(", ");
+                        self.out.push_str(v);
+                        self.out.push(')');
+                    }
+                }
+                self.out.push_str(" in ");
+                match iter {
+                    ForIter::Expr(e) => self.fmt_expr(e, 0),
+                    ForIter::Range {
+                        start,
+                        end,
+                        inclusive,
+                    } => {
+                        self.fmt_expr(start, 0);
+                        self.out.push_str(if *inclusive { "..=" } else { ".." });
+                        self.fmt_expr(end, 0);
+                    }
+                }
+                self.out.push(' ');
+                self.fmt_block(body);
+            }
             Statement::Break => self.out.push_str("break"),
             Statement::Continue => self.out.push_str("continue"),
             Statement::Expr(e) => self.fmt_expr(e, 0),
@@ -503,6 +554,11 @@ impl Formatter {
         match expr {
             Expr::Literal(lit) => self.fmt_literal(lit),
             Expr::Variable(v) => self.out.push_str(v),
+            Expr::NamedArg { name, value } => {
+                self.out.push_str(name);
+                self.out.push_str(": ");
+                self.fmt_expr(value, 0);
+            }
             Expr::Call {
                 callee,
                 type_args,

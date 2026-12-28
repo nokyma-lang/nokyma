@@ -162,6 +162,21 @@ impl MethodResolver {
         }
     }
 
+    pub(super) fn record_var_type(&mut self, name: &str, type_name: &str) {
+        self.var_types
+            .insert(name.to_string(), type_name.to_string());
+    }
+
+    pub(super) fn record_for_list_var(&mut self, name: &str, list_expr: &Expr) {
+        if let Some(TypeExpr::Simple { generics, .. }) = self.infer_expr_type_expr(list_expr)
+            && let Some(elem_ty) = generics.first()
+            && let Some(tn) = extract_type_name(elem_ty)
+        {
+            self.var_types.insert(name.to_string(), tn);
+            self.var_type_exprs.insert(name.to_string(), elem_ty.clone());
+        }
+    }
+
     pub(super) fn try_protocol(
         &self,
         type_name: &str,
@@ -456,22 +471,79 @@ impl MethodResolver {
                             | "list_sort"
                             | "list_dedup"
                             | "map_values"
+                            | "map_keys"
+                            | "str_split"
+                            | "str_chars"
                     ) =>
                 {
                     Some("List".into())
                 }
-                Expr::Variable(fn_name) if fn_name == "json_encode" => Some("String".into()),
-                Expr::Variable(fn_name) if fn_name == "list_contains" => Some("Bool".into()),
-                Expr::Variable(fn_name) if fn_name == "list_index_of" => Some("Int".into()),
+                Expr::Variable(fn_name)
+                    if matches!(
+                        fn_name.as_str(),
+                        "map_new" | "map_set" | "map_remove" | "map_merge"
+                    ) =>
+                {
+                    Some("Map".into())
+                }
+                Expr::Variable(fn_name)
+                    if matches!(
+                        fn_name.as_str(),
+                        "json_encode"
+                            | "str_trim"
+                            | "str_to_upper"
+                            | "str_to_lower"
+                            | "str_replace"
+                            | "str_slice"
+                            | "to_string"
+                    ) =>
+                {
+                    Some("String".into())
+                }
+                Expr::Variable(fn_name)
+                    if matches!(
+                        fn_name.as_str(),
+                        "list_contains"
+                            | "map_has"
+                            | "str_contains"
+                            | "str_starts_with"
+                            | "str_ends_with"
+                    ) =>
+                {
+                    Some("Bool".into())
+                }
+                Expr::Variable(fn_name)
+                    if matches!(fn_name.as_str(), "list_index_of" | "map_len") =>
+                {
+                    Some("Int".into())
+                }
                 Expr::Variable(fn_name) if fn_name == "json_parse" => {
                     Some("JsonParseResult".into())
                 }
-                Expr::Variable(fn_name) => self.fn_return_types.get(fn_name).cloned(),
+                Expr::Variable(fn_name) => {
+                    if self.struct_fields.contains_key(fn_name) {
+                        Some(fn_name.clone())
+                    } else {
+                        self.fn_return_types.get(fn_name).cloned()
+                    }
+                }
                 Expr::FieldAccess { base, field } => {
                     let recv = self.resolve_receiver_type(base, field);
-                    self.fn_return_types
-                        .get(&mangle_method_name(&recv, field))
-                        .cloned()
+                    if let Some(rt) = self.fn_return_types.get(&mangle_method_name(&recv, field)) {
+                        return Some(rt.clone());
+                    }
+                    if field == "len" && matches!(recv.as_str(), "String" | "List" | "Map") {
+                        return Some("Int".into());
+                    }
+                    if let Some(ufcs) = crate::semantic::typecheck::ufcs_stdlib_candidate(&recv, field)
+                    {
+                        return self.infer_expr_type_name(&Expr::Call {
+                            callee: Box::new(Expr::Variable(ufcs)),
+                            type_args: Vec::new(),
+                            args: Vec::new(),
+                        });
+                    }
+                    None
                 }
                 _ => None,
             },

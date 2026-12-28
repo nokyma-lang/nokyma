@@ -104,6 +104,137 @@ impl TypeChecker {
                     Self::check_loop_moves(env, &loop_env, &stmt.span)?;
                     last_type = Self::simple_type("Unit");
                 }
+                Statement::For {
+                    pattern,
+                    iter,
+                    body,
+                } => {
+                    let mut loop_env = env.clone();
+                    match iter {
+                        ForIter::Range { start, end, .. } => {
+                            let start_ty = self.infer_expr(
+                                start,
+                                env,
+                                fn_return_type,
+                                loop_depth,
+                                &stmt.span,
+                            )?;
+                            self.expect_type(&Self::simple_type("Int"), &start_ty, &stmt.span)?;
+                            let end_ty =
+                                self.infer_expr(end, env, fn_return_type, loop_depth, &stmt.span)?;
+                            self.expect_type(&Self::simple_type("Int"), &end_ty, &stmt.span)?;
+                            match pattern {
+                                ForPattern::Ident(name) => {
+                                    loop_env.insert(
+                                        name.clone(),
+                                        VarBinding {
+                                            id: self.fresh_binding_id(),
+                                            ty: Self::simple_type("Int"),
+                                            mutable: false,
+                                            moved: false,
+                                        },
+                                    );
+                                }
+                                ForPattern::Tuple(_, _) => {
+                                    return Err(TypeError {
+                                        message: "Range 'for' loop expects a single identifier pattern (e.g. 'for i in 0..10')".into(),
+                                        span: stmt.span.clone(),
+                                    });
+                                }
+                            }
+                        }
+                        ForIter::Expr(expr) => {
+                            let raw_iter_ty = self.infer_expr(
+                                expr,
+                                env,
+                                fn_return_type,
+                                loop_depth,
+                                &stmt.span,
+                            )?;
+                            let iter_ty = self.resolve_base_type(&raw_iter_ty);
+                            match (pattern, &iter_ty) {
+                                (
+                                    ForPattern::Ident(name),
+                                    TypeExpr::Simple {
+                                        name: ty_name,
+                                        generics,
+                                        ..
+                                    },
+                                ) if ty_name == "List" => {
+                                    let elem_ty = generics
+                                        .first()
+                                        .cloned()
+                                        .unwrap_or_else(|| Self::simple_type("Unknown"));
+                                    loop_env.insert(
+                                        name.clone(),
+                                        VarBinding {
+                                            id: self.fresh_binding_id(),
+                                            ty: elem_ty,
+                                            mutable: false,
+                                            moved: false,
+                                        },
+                                    );
+                                }
+                                (
+                                    ForPattern::Tuple(k_name, v_name),
+                                    TypeExpr::Simple {
+                                        name: ty_name,
+                                        generics,
+                                        ..
+                                    },
+                                ) if ty_name == "Map" => {
+                                    let k_ty = generics
+                                        .first()
+                                        .cloned()
+                                        .unwrap_or_else(|| Self::simple_type("String"));
+                                    let v_ty = generics
+                                        .get(1)
+                                        .cloned()
+                                        .unwrap_or_else(|| Self::simple_type("Unknown"));
+                                    loop_env.insert(
+                                        k_name.clone(),
+                                        VarBinding {
+                                            id: self.fresh_binding_id(),
+                                            ty: k_ty,
+                                            mutable: false,
+                                            moved: false,
+                                        },
+                                    );
+                                    loop_env.insert(
+                                        v_name.clone(),
+                                        VarBinding {
+                                            id: self.fresh_binding_id(),
+                                            ty: v_ty,
+                                            mutable: false,
+                                            moved: false,
+                                        },
+                                    );
+                                }
+                                (ForPattern::Ident(_), _) => {
+                                    return Err(TypeError {
+                                        message: format!(
+                                            "'for x in ...' requires a List[T] or integer range (a..b), got '{}'",
+                                            crate::mcp::introspect::format_type_expr(&raw_iter_ty)
+                                        ),
+                                        span: stmt.span.clone(),
+                                    });
+                                }
+                                (ForPattern::Tuple(_, _), _) => {
+                                    return Err(TypeError {
+                                        message: format!(
+                                            "'for (k, v) in ...' requires a Map[K, V], got '{}'",
+                                            crate::mcp::introspect::format_type_expr(&raw_iter_ty)
+                                        ),
+                                        span: stmt.span.clone(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    self.check_block(body, &mut loop_env, fn_return_type, loop_depth + 1)?;
+                    Self::check_loop_moves(env, &loop_env, &stmt.span)?;
+                    last_type = Self::simple_type("Unit");
+                }
                 Statement::Break => {
                     if loop_depth == 0 {
                         return Err(TypeError {

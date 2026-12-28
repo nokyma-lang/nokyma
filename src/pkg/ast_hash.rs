@@ -262,6 +262,34 @@ fn write_stmt(out: &mut String, st: &Statement) {
             write_block(out, body);
             out.push(')');
         }
+        Statement::For {
+            pattern,
+            iter,
+            body,
+        } => {
+            out.push_str("FOR(");
+            match pattern {
+                ForPattern::Ident(n) => out.push_str(n),
+                ForPattern::Tuple(k, v) => {
+                    let _ = write!(out, "({},{})", k, v);
+                }
+            }
+            out.push(':');
+            match iter {
+                ForIter::Expr(e) => write_expr(out, e),
+                ForIter::Range {
+                    start,
+                    end,
+                    inclusive,
+                } => {
+                    write_expr(out, start);
+                    out.push_str(if *inclusive { "..=" } else { ".." });
+                    write_expr(out, end);
+                }
+            }
+            write_block(out, body);
+            out.push(')');
+        }
         Statement::Break => out.push_str("BREAK"),
         Statement::Continue => out.push_str("CONTINUE"),
         Statement::Return(opt) => {
@@ -335,6 +363,11 @@ fn write_expr(out: &mut String, expr: &Expr) {
         Expr::Literal(lit) => write_lit(out, lit),
         Expr::Variable(id) => {
             let _ = write!(out, "ID({})", id);
+        }
+        Expr::NamedArg { name, value } => {
+            let _ = write!(out, "NARG({}=", name);
+            write_expr(out, value);
+            out.push(')');
         }
         Expr::Binary { left, op, right } => {
             let _ = write!(out, "BIN({:?},", op);

@@ -77,12 +77,16 @@ impl Parser {
                 node: TopLevelDecl::Struct(self.parse_struct_decl(docs)?),
                 span: start..self.previous_span().end,
             }),
+            Some(Token::Ident(ref kw)) if kw == "newtype" => Ok(Spanned {
+                node: TopLevelDecl::Struct(self.parse_newtype_decl(docs)?),
+                span: start..self.previous_span().end,
+            }),
             Some(Token::KwTest) => Ok(Spanned {
                 node: TopLevelDecl::Test(self.parse_test_decl(docs)?),
                 span: start..self.previous_span().end,
             }),
             _ => Err(ParseError {
-                message: "Expected 'import', 'interface', 'impl', 'type', 'fn', 'task', 'struct', or 'test'".into(),
+                message: "Expected 'import', 'interface', 'impl', 'type', 'newtype', 'fn', 'task', 'struct', or 'test'".into(),
                 span: self.current_span(),
             }),
         }
@@ -90,6 +94,12 @@ impl Parser {
 
     pub(super) fn peek_token(&self) -> Option<Token> {
         self.tokens.get(self.cursor).map(|t| t.token.clone())
+    }
+
+    pub(super) fn peek_token_at(&self, offset: usize) -> Option<Token> {
+        self.tokens
+            .get(self.cursor + offset)
+            .map(|t| t.token.clone())
     }
 
     pub(super) fn current_span(&self) -> Span {
@@ -205,6 +215,8 @@ pub(super) fn display_token(tok: &Token) -> String {
         Token::Assign => "'='".into(),
         Token::Colon => "':'".into(),
         Token::Comma => "','".into(),
+        Token::DotDotEq => "'..='".into(),
+        Token::DotDot => "'..'".into(),
         Token::Dot => "'.'".into(),
         Token::Question => "'?'".into(),
         Token::Underscore => "'_'".into(),

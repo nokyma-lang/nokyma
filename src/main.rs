@@ -805,6 +805,51 @@ fn main() {
         return;
     }
 
+    if command == "migrate-syntax" {
+        let mut check_only = false;
+        let mut targets: Vec<String> = Vec::new();
+        for arg in &args[2..] {
+            match arg.as_str() {
+                "--check" => check_only = true,
+                other if other.starts_with('-') => {
+                    eprintln!("❌ Unknown option for 'migrate-syntax': {}", other);
+                    process::exit(1);
+                }
+                p => targets.push(p.to_string()),
+            }
+        }
+        if targets.is_empty() {
+            eprintln!("Usage: nokymac migrate-syntax [--check] <file-or-dir...>");
+            process::exit(1);
+        }
+        let mut total_checked = 0usize;
+        let mut total_changed = Vec::new();
+        for t in &targets {
+            match nokymac::fmt::format_path(std::path::Path::new(t), check_only) {
+                Ok(report) => {
+                    total_checked += report.files_checked;
+                    total_changed.extend(report.files_changed);
+                }
+                Err(e) => {
+                    eprintln!("❌ migrate-syntax failed on '{}': {}", t, e);
+                    process::exit(1);
+                }
+            }
+        }
+        if check_only && !total_changed.is_empty() {
+            for f in &total_changed {
+                eprintln!("Needs Edition 2027 syntax migration: {}", f.display());
+            }
+            process::exit(1);
+        }
+        println!(
+            "✅ Edition 2027 syntax migration checked {} file(s), updated {} file(s).",
+            total_checked,
+            total_changed.len()
+        );
+        return;
+    }
+
     if command == "fmt" {
         let mut check_only = false;
         let mut to_stdout = false;

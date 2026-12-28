@@ -70,6 +70,10 @@ fn substitute_vars_in_expr(expr: &Expr, map: &HashMap<String, String>) -> Expr {
                 Expr::Variable(name.clone())
             }
         }
+        Expr::NamedArg { name, value } => Expr::NamedArg {
+            name: name.clone(),
+            value: Box::new(substitute_vars_in_expr(value, map)),
+        },
         Expr::FieldAccess { base, field } => Expr::FieldAccess {
             base: Box::new(substitute_vars_in_expr(base, map)),
             field: field.clone(),
@@ -186,6 +190,26 @@ fn substitute_vars_in_block(block: &Block, map: &HashMap<String, String>) -> Blo
                         condition: substitute_vars_in_expr(condition, map),
                         body: substitute_vars_in_block(body, map),
                     },
+                    Statement::For {
+                        pattern,
+                        iter,
+                        body,
+                    } => Statement::For {
+                        pattern: pattern.clone(),
+                        iter: match iter {
+                            ForIter::Expr(e) => ForIter::Expr(substitute_vars_in_expr(e, map)),
+                            ForIter::Range {
+                                start,
+                                end,
+                                inclusive,
+                            } => ForIter::Range {
+                                start: substitute_vars_in_expr(start, map),
+                                end: substitute_vars_in_expr(end, map),
+                                inclusive: *inclusive,
+                            },
+                        },
+                        body: substitute_vars_in_block(body, map),
+                    },
                     Statement::Break => Statement::Break,
                     Statement::Continue => Statement::Continue,
                     Statement::Expr(e) => Statement::Expr(substitute_vars_in_expr(e, map)),
@@ -214,6 +238,7 @@ pub(crate) fn materialize_impl_method(
             qualifier: p.qualifier.clone(),
             name: p.name.clone(),
             type_expr: substitute_self_in_type(&p.type_expr, &imp.target_type),
+            default_value: p.default_value.clone(),
         })
         .collect();
 
@@ -437,6 +462,7 @@ impl TypeChecker {
                 qualifier: p.qualifier.clone(),
                 name: p.name.clone(),
                 type_expr: substitute_self_in_type(&p.type_expr, target_type),
+                default_value: p.default_value.clone(),
             })
             .collect();
 
@@ -447,6 +473,7 @@ impl TypeChecker {
                 qualifier: p.qualifier.clone(),
                 name: p.name.clone(),
                 type_expr: substitute_self_in_type(&p.type_expr, target_type),
+                default_value: p.default_value.clone(),
             })
             .collect();
 

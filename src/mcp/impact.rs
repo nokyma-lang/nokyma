@@ -157,6 +157,7 @@ fn collect_expr_refs(expr: &Expr, out: &mut BTreeSet<String>) {
             }
             collect_expr_refs(body, out);
         }
+        Expr::NamedArg { value, .. } => collect_expr_refs(value, out),
         Expr::Literal(_) => {}
     }
 }
@@ -180,6 +181,16 @@ fn collect_stmt_refs(stmt: &Statement, out: &mut BTreeSet<String>) {
         }
         Statement::While { condition, body } => {
             collect_expr_refs(condition, out);
+            collect_block_refs(body, out);
+        }
+        Statement::For { iter, body, .. } => {
+            match iter {
+                crate::frontend::ast::ForIter::Expr(e) => collect_expr_refs(e, out),
+                crate::frontend::ast::ForIter::Range { start, end, .. } => {
+                    collect_expr_refs(start, out);
+                    collect_expr_refs(end, out);
+                }
+            }
             collect_block_refs(body, out);
         }
         Statement::Spawn(e) => collect_expr_refs(e, out),

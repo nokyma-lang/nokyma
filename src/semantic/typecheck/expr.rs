@@ -407,6 +407,9 @@ impl TypeChecker {
             Expr::Literal(Literal::Float(_)) => Ok(Self::simple_type("Float")),
             Expr::Literal(Literal::Bool(_)) => Ok(Self::simple_type("Bool")),
             Expr::Literal(Literal::String(_)) => Ok(Self::simple_type("String")),
+            Expr::NamedArg { value, .. } => {
+                self.infer_expr(value, env, fn_return_type, loop_depth, span)
+            }
 
             Expr::Variable(name) => {
                 let binding = env.get(name).ok_or_else(|| TypeError {
@@ -1234,17 +1237,58 @@ impl TypeChecker {
                         _ => vec![],
                     };
 
-                    let signature = candidate_names
+                    let resolved_sig = candidate_names
                         .iter()
-                        .find_map(|m| self.functions.get(m).cloned())
-                        .ok_or_else(|| TypeError {
-                            message: format!(
-                                "Type '{}' does not implement method '{}'",
-                                crate::mcp::introspect::format_type_expr(&raw_base_ty),
-                                field
-                            ),
-                            span: span.clone(),
-                        })?;
+                        .find_map(|m| self.functions.get(m).cloned());
+
+                    if resolved_sig.is_none()
+                        && let TypeExpr::Simple { name: res_n, .. } = &resolved_base_ty
+                    {
+                        if field == "len"
+                            && args.is_empty()
+                            && matches!(res_n.as_str(), "String" | "List")
+                        {
+                            return Ok(Self::simple_type("Int"));
+                        }
+                        if let Some(ufcs_name) = super::ufcs_stdlib_candidate(res_n, field) {
+                            let mut ufcs_args = Vec::with_capacity(args.len() + 1);
+                            ufcs_args.push((**base).clone());
+                            ufcs_args.extend(args.iter().cloned());
+                            if let Some(res) = self.try_check_polymorphic_builtin(
+                                &ufcs_name,
+                                &[],
+                                &ufcs_args,
+                                env,
+                                fn_return_type,
+                                loop_depth,
+                                span,
+                            ) {
+                                return res;
+                            }
+                            if self.functions.contains_key(&ufcs_name) {
+                                return self.infer_expr(
+                                    &Expr::Call {
+                                        callee: Box::new(Expr::Variable(ufcs_name)),
+                                        type_args: Vec::new(),
+                                        args: ufcs_args,
+                                    },
+                                    env,
+                                    fn_return_type,
+                                    loop_depth,
+                                    span,
+                                );
+                            }
+                        }
+                    }
+
+                    let signature = resolved_sig.ok_or_else(|| TypeError {
+                        message: format!(
+                            "Type '{}' does not implement method '{}'",
+                            crate::mcp::introspect::format_type_expr(&raw_base_ty),
+                            field
+                        ),
+                        span: span.clone(),
+                    })?;
 
                     if args.len() + 1 != signature.params.len() {
                         return Err(TypeError {
@@ -1281,10 +1325,41 @@ impl TypeChecker {
                     ));
                 }
 
-                // 2. Llamadas directas `funcion(...)` (polimórficas, stdlib, genéricas o closures)
+                // 2. Llamadas directas `funcion(...)` (newtype, polimórficas, stdlib, genéricas o closures)
                 if let Expr::Variable(func_name) = &**callee {
+                    if let Some(inner_ty) = self.newtypes.get(func_name).cloned() {
+                        if args.len() != 1 {
+                            return Err(TypeError {
+                                message: format!(
+                                    "Newtype constructor '{}' expects 1 argument, got {}",
+                                    func_name,
+                                    args.len()
+                                ),
+                                span: span.clone(),
+                            });
+                        }
+                        let val_expr = match &args[0] {
+                            Expr::NamedArg { name, value } if name == "value" => value.as_ref(),
+                            Expr::NamedArg { name, .. } => {
+                                return Err(TypeError {
+                                    message: format!(
+                                        "Newtype constructor '{}' only accepts field 'value', got '{}'",
+                                        func_name, name
+                                    ),
+                                    span: span.clone(),
+                                });
+                            }
+                            other => other,
+                        };
+                        let val_ty =
+                            self.infer_expr(val_expr, env, fn_return_type, loop_depth, span)?;
+                        self.expect_type(&inner_ty, &val_ty, span)?;
+                        return Ok(Self::simple_type(func_name));
+                    }
+
                     if let Some(signature) = self.functions.get(func_name).cloned()
                         && signature.params.len() == args.len()
+                        && !args.iter().any(|a| matches!(a, Expr::NamedArg { .. }))
                     {
                         self.validate_call_aliasing(
                             &args.iter().collect::<Vec<_>>(),
@@ -1307,18 +1382,46 @@ impl TypeChecker {
                     }
 
                     if let Some(signature) = self.functions.get(func_name).cloned() {
-                        if args.len() != signature.params.len() {
+                        let has_named = args.iter().any(|a| matches!(a, Expr::NamedArg { .. }));
+                        let resolved_owned: Option<Vec<Expr>> =
+                            if has_named || args.len() < signature.params.len() {
+                                if let Some(meta) = self.fn_param_meta.get(func_name).cloned() {
+                                    Some(
+                                        super::resolve_call_args(func_name, &meta, args).map_err(
+                                            |message| TypeError {
+                                                message,
+                                                span: span.clone(),
+                                            },
+                                        )?,
+                                    )
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            };
+                        let effective_args: &[Expr] =
+                            resolved_owned.as_deref().unwrap_or(args);
+                        if effective_args.len() != signature.params.len() {
                             return Err(TypeError {
                                 message: format!(
-                                    "La función '{}' espera {} argumentos, pero se pasaron {}",
+                                    "Function '{}' expects {} argument(s), got {}",
                                     func_name,
                                     signature.params.len(),
-                                    args.len()
+                                    effective_args.len()
                                 ),
                                 span: span.clone(),
                             });
                         }
-                        let args_refs = args.iter().collect::<Vec<_>>();
+                        if resolved_owned.is_some() {
+                            self.validate_call_aliasing(
+                                &effective_args.iter().collect::<Vec<_>>(),
+                                &signature.params,
+                                env,
+                                span,
+                            )?;
+                        }
+                        let args_refs = effective_args.iter().collect::<Vec<_>>();
                         let substitutions = self.check_call_arguments(
                             CallContext {
                                 func_name,

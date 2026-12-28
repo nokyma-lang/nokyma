@@ -50,6 +50,59 @@ impl Parser {
             });
         }
 
+        if self.match_token(Token::KwFor) {
+            let pattern = if self.match_token(Token::LParen) {
+                let k = self.expect_identifier()?;
+                self.expect(Token::Comma)?;
+                let v = self.expect_identifier()?;
+                self.expect(Token::RParen)?;
+                ForPattern::Tuple(k, v)
+            } else {
+                ForPattern::Ident(self.expect_identifier()?)
+            };
+            match self.peek_token() {
+                Some(Token::Ident(ref kw)) if kw == "in" => self.advance(),
+                other => {
+                    return Err(ParseError {
+                        message: format!(
+                            "Expected 'in' in for loop, found {}",
+                            other
+                                .map(|t| super::display_token(&t))
+                                .unwrap_or_else(|| "end of file".into())
+                        ),
+                        span: self.current_span(),
+                    });
+                }
+            }
+            let first = self.parse_expr()?;
+            let iter = if self.match_token(Token::DotDotEq) {
+                let end = self.parse_expr()?;
+                ForIter::Range {
+                    start: first,
+                    end,
+                    inclusive: true,
+                }
+            } else if self.match_token(Token::DotDot) {
+                let end = self.parse_expr()?;
+                ForIter::Range {
+                    start: first,
+                    end,
+                    inclusive: false,
+                }
+            } else {
+                ForIter::Expr(first)
+            };
+            let body = self.parse_block()?;
+            return Ok(Spanned {
+                node: Statement::For {
+                    pattern,
+                    iter,
+                    body,
+                },
+                span: start..self.previous_span().end,
+            });
+        }
+
         if self.match_token(Token::KwBreak) {
             return Ok(Spanned {
                 node: Statement::Break,

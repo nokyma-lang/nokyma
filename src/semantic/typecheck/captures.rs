@@ -24,6 +24,16 @@ impl TypeChecker {
                     self.verify_spawn_captures(condition, env, &stmt.span)?;
                     self.verify_block_spawn_captures(body, env)?;
                 }
+                Statement::For { iter, body, .. } => {
+                    match iter {
+                        ForIter::Expr(e) => self.verify_spawn_captures(e, env, &stmt.span)?,
+                        ForIter::Range { start, end, .. } => {
+                            self.verify_spawn_captures(start, env, &stmt.span)?;
+                            self.verify_spawn_captures(end, env, &stmt.span)?;
+                        }
+                    }
+                    self.verify_block_spawn_captures(body, env)?;
+                }
                 Statement::Return(None) | Statement::Break | Statement::Continue => {}
             }
         }
