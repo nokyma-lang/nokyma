@@ -1,6 +1,6 @@
 > [🇬🇧 English](README.md) | 🇪🇸 **Español**
 
-# Centro de Documentación de Nokyma (`v2.0.0`)
+# Centro de Documentación de Nokyma (`v2.4.0`)
 
 Bienvenido a la documentación oficial de **Nokyma (`.nk`)**, un lenguaje *AI-First*, estáticamente tipado, sin recolector de basura, con memoria lineal **Perceus** y seguridad por capacidades de objetos (*Object Capabilities*).
 

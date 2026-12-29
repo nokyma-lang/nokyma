@@ -3,7 +3,7 @@ name: nokyma-agent-skill
 description: Build, edit, verify, and expose deterministic Nokyma (.nk) applications, MCP servers, and Ed25519-signed A2A agents with zero hallucination loops.
 ---
 
-# Nokyma Agent Skill (`nokymac v2.0.0` — Edition 2027)
+# Nokyma Agent Skill (`nokymac v2.4.0` — Edition 2027)
 
 Use this skill whenever creating, modifying, testing, or exposing `.nk` services or tools with `nokymac`.
 

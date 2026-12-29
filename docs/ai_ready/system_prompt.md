@@ -1,10 +1,10 @@
-# Nokyma System Prompt & Stdlib Reference (`v2.0.0` — AI-Ready)
+# Nokyma System Prompt & Stdlib Reference (`v2.4.0` — AI-Ready)
 
 Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs. For minimal-token prompting (<1.5k tokens), see [`system_prompt_compact.md`](system_prompt_compact.md).
 
 ---
 
-## 1. Hard Syntax & Semantic Rules (Edition 2027 / `v2.0.0`)
+## 1. Hard Syntax & Semantic Rules (Edition 2027 / `v2.4.0`)
 
 1. **NO SEMICOLONS (`;`).** Statements are separated by newlines. Boolean operators are `and`, `or`, `not` (never `&&`, `||`, `!`; `nokymac check --fix` rewrites them automatically).
 2. **Edition 2027 Ergonomics:**
