@@ -1559,38 +1559,64 @@ fn main() {
         process::exit(1);
     }
 
-    // 1. Frontend: Carga multi-archivo (import) + Lexer + Parser
-    let (ast, entry_source) = match loader::load_program_from_file(Path::new(&filename)) {
-        Ok(res) => res,
-        Err(err) => {
-            let (code, cargs) = match i18n::classify_static_error(err.phase, &err.message) {
-                Some((c, a)) => (Some(c), a),
-                None => (None, vec![]),
-            };
-            let diag = Diagnostic::error_localized(
-                err.phase,
-                &err.file.display().to_string(),
-                code,
-                &cargs,
-                err.message,
-                None,
-                lang,
-                err.source.as_deref(),
-                err.span.as_ref(),
-            );
-            emit_diagnostic(&diag, json_mode);
-            if let Some(ref rdir) = repro_dir {
-                let src = err.source.as_deref().unwrap_or("");
-                let _ = nokymac::repro::write_repro_bundle(
-                    Path::new(rdir),
-                    "check",
-                    &filename,
-                    src,
-                    &diag.to_json(),
-                    None,
-                );
+    // 1. Frontend: Carga multi-archivo (import) + Lexer + Parser (con autofix iterativo en `check --fix`)
+    let (ast, entry_source) = {
+        let mut applied_lex_parse_fixes = 0usize;
+        loop {
+            match loader::load_program_from_file(Path::new(&filename)) {
+                Ok(res) => {
+                    if applied_lex_parse_fixes > 0 && !json_mode {
+                        println!(
+                            "✅ Applied {} syntax fix(es): {}",
+                            applied_lex_parse_fixes, filename
+                        );
+                    }
+                    break res;
+                }
+                Err(err) => {
+                    let (code, cargs) = match i18n::classify_static_error(err.phase, &err.message) {
+                        Some((c, a)) => (Some(c), a),
+                        None => (None, vec![]),
+                    };
+                    let diag = Diagnostic::error_localized(
+                        err.phase,
+                        &err.file.display().to_string(),
+                        code,
+                        &cargs,
+                        err.message,
+                        None,
+                        lang,
+                        err.source.as_deref(),
+                        err.span.as_ref(),
+                    );
+                    if command == "check"
+                        && fix_mode
+                        && applied_lex_parse_fixes < 16
+                        && let Some(ref fix) = diag.suggested_fix
+                        && fix.applicability == "machine_applicable"
+                        && let Some(src) = err.source.as_deref()
+                        && let Some(patched) = nokymac::diagnostics::apply_suggested_fix(src, fix)
+                        && patched != src
+                        && std::fs::write(&err.file, &patched).is_ok()
+                    {
+                        applied_lex_parse_fixes += 1;
+                        continue;
+                    }
+                    emit_diagnostic(&diag, json_mode);
+                    if let Some(ref rdir) = repro_dir {
+                        let src = err.source.as_deref().unwrap_or("");
+                        let _ = nokymac::repro::write_repro_bundle(
+                            Path::new(rdir),
+                            "check",
+                            &filename,
+                            src,
+                            &diag.to_json(),
+                            None,
+                        );
+                    }
+                    process::exit(1);
+                }
             }
-            process::exit(1);
         }
     };
 

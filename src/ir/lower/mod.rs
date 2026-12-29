@@ -648,7 +648,16 @@ impl LoweringContext {
     pub fn lower_expr(&mut self, expr: &Expr) -> IrExpr {
         match expr {
             Expr::Literal(lit) => IrExpr::Literal(lit.clone()),
-            Expr::Variable(var) => IrExpr::Var(var.clone()),
+            Expr::Variable(var) => {
+                if var == "None" {
+                    return IrExpr::EnumInit {
+                        enum_name: "Option".to_string(),
+                        variant: "None".to_string(),
+                        args: vec![],
+                    };
+                }
+                IrExpr::Var(var.clone())
+            }
             Expr::NamedArg { value, .. } => self.lower_expr(value),
             Expr::FieldAccess { base, field } => IrExpr::FieldAccess {
                 base: Box::new(self.lower_expr(base)),
@@ -660,6 +669,25 @@ impl LoweringContext {
                 args,
             } => {
                 if let Expr::Variable(fname) = &**callee {
+                    if fname == "assert" && args.len() == 1 {
+                        return IrExpr::Call {
+                            callee: Box::new(IrExpr::Var("assert".to_string())),
+                            args: vec![
+                                self.lower_expr(&args[0]),
+                                IrExpr::Literal(Literal::String("assertion failed".to_string())),
+                            ],
+                        };
+                    }
+                    if matches!(fname.as_str(), "Ok" | "Err" | "Some")
+                        && !self.fn_param_meta.contains_key(fname)
+                    {
+                        let enum_name = if fname == "Some" { "Option" } else { "Result" };
+                        return IrExpr::EnumInit {
+                            enum_name: enum_name.to_string(),
+                            variant: fname.clone(),
+                            args: args.iter().map(|a| self.lower_expr(a)).collect(),
+                        };
+                    }
                     if fname == "json_decode" && type_args.len() == 1 && args.len() == 1 {
                         let raw = self.lower_expr(&args[0]);
                         return self.lower_json_decode(&type_args[0], raw);

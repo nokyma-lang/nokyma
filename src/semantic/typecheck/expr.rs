@@ -412,6 +412,13 @@ impl TypeChecker {
             }
 
             Expr::Variable(name) => {
+                if !env.contains_key(name) && name == "None" {
+                    return Ok(TypeExpr::Simple {
+                        qualifier: None,
+                        name: "Option".to_string(),
+                        generics: vec![Self::simple_type("Unknown")],
+                    });
+                }
                 let binding = env.get(name).ok_or_else(|| TypeError {
                     message: format!("Variable no declarada: '{}'", name),
                     span: span.clone(),
@@ -1325,8 +1332,29 @@ impl TypeChecker {
                     ));
                 }
 
-                // 2. Llamadas directas `funcion(...)` (newtype, polimórficas, stdlib, genéricas o closures)
+                // 2. Llamadas directas `funcion(...)` (newtype, variantes predeclaradas, polimórficas, stdlib, genéricas o closures)
                 if let Expr::Variable(func_name) = &**callee {
+                    if !env.contains_key(func_name)
+                        && !self.functions.contains_key(func_name)
+                        && matches!(func_name.as_str(), "Ok" | "Err" | "Some")
+                    {
+                        let enum_name = if func_name == "Some" {
+                            "Option"
+                        } else {
+                            "Result"
+                        };
+                        return self.infer_expr(
+                            &Expr::Path {
+                                type_name: enum_name.to_string(),
+                                member: func_name.clone(),
+                                args: Some(args.clone()),
+                            },
+                            env,
+                            fn_return_type,
+                            loop_depth,
+                            span,
+                        );
+                    }
                     if let Some(inner_ty) = self.newtypes.get(func_name).cloned() {
                         if args.len() != 1 {
                             return Err(TypeError {

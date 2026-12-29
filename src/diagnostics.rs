@@ -267,6 +267,18 @@ fn infer_suggested_fix(
                 replacement: "or".into(),
             });
         }
+        if let Some(rel) = win.find('!') {
+            let p = window_start + rel;
+            let next_is_eq = src.as_bytes().get(p + 1) == Some(&b'=');
+            if !next_is_eq {
+                return Some(SuggestedFix {
+                    title: "Use Nokyma logical operator `not` instead of `!`".into(),
+                    applicability: "machine_applicable",
+                    span: p..p + 1,
+                    replacement: "not ".into(),
+                });
+            }
+        }
         if let Some(rel) = win.find(';') {
             let p = window_start + rel;
             return Some(SuggestedFix {
