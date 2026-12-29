@@ -1258,9 +1258,11 @@ fn main() {
 
     if command == "ast" {
         let mut file_arg: Option<String> = None;
+        let mut full_mode = false;
         for arg in &args[2..] {
             match arg.as_str() {
                 "--json" => {}
+                "--full" => full_mode = true,
                 other if !other.starts_with('-') && file_arg.is_none() => {
                     file_arg = Some(other.to_string());
                 }
@@ -1271,15 +1273,80 @@ fn main() {
             }
         }
         let Some(f) = file_arg else {
-            eprintln!("Usage: nokymac ast [--json] <file.nk>");
+            eprintln!("Usage: nokymac ast [--json] [--full] <file.nk>");
             process::exit(1);
         };
-        match nokymac::mcp::emit_canonical_ast_json_file(Path::new(&f)) {
+        match nokymac::mcp::emit_canonical_ast_json_file_with_options(Path::new(&f), full_mode) {
             Ok(json) => println!("{}", json),
             Err(e) => {
                 eprintln!("❌ ast failed: {}", e);
                 process::exit(1);
             }
+        }
+        return;
+    }
+
+    if command == "verify" {
+        let mut file_arg: Option<String> = None;
+        let mut contract_baseline: Option<String> = None;
+        let mut check_fmt = true;
+        let mut json_out = false;
+        let mut idx = 2;
+        while idx < args.len() {
+            match args[idx].as_str() {
+                "--json" => {
+                    json_out = true;
+                    idx += 1;
+                }
+                "--no-fmt" => {
+                    check_fmt = false;
+                    idx += 1;
+                }
+                "--contract" if idx + 1 < args.len() => {
+                    contract_baseline = Some(args[idx + 1].clone());
+                    idx += 2;
+                }
+                other if !other.starts_with('-') && file_arg.is_none() => {
+                    file_arg = Some(other.to_string());
+                    idx += 1;
+                }
+                other => {
+                    eprintln!("❌ Unknown option for 'verify': {}", other);
+                    process::exit(1);
+                }
+            }
+        }
+        let Some(f) = file_arg else {
+            eprintln!(
+                "Usage: nokymac verify [--json] [--no-fmt] [--contract <baseline.json>] <file.nk>"
+            );
+            process::exit(1);
+        };
+        let report = nokymac::mcp::verify_file(
+            Path::new(&f),
+            contract_baseline.as_deref().map(Path::new),
+            check_fmt,
+        );
+        if json_out {
+            println!("{}", report.to_json());
+        } else if report.ok {
+            println!(
+                "✅ Verified '{}': fmt={} check={} tests={}/{} contract={}",
+                report.path,
+                report.fmt_ok,
+                report.check_ok,
+                report.tests_passed,
+                report.tests_passed + report.tests_failed,
+                report.contract_ok
+            );
+        } else {
+            eprintln!("❌ Verification failed for '{}':", report.path);
+            for err in &report.errors {
+                eprintln!("  - {}", err);
+            }
+        }
+        if !report.ok {
+            process::exit(1);
         }
         return;
     }
@@ -1439,6 +1506,7 @@ fn main() {
     let mut emit_c_only = false;
     let mut emit_rust_only = false;
     let mut emit_wasm_only = false;
+    let mut wasm_host_imports = false;
     let mut output_path: Option<String> = None;
     let mut limits = vm::VmLimits::default();
     let mut filename: Option<String> = None;
@@ -1494,6 +1562,7 @@ fn main() {
             "--emit-c" => emit_c_only = true,
             "--emit-rust" => emit_rust_only = true,
             "--emit-wasm" => emit_wasm_only = true,
+            "--wasm-host" => wasm_host_imports = true,
             "-o" | "--out" => {
                 i += 1;
                 let out = args.get(i).cloned().unwrap_or_else(|| {
@@ -1795,6 +1864,7 @@ fn main() {
         if emit_wasm_only {
             let wasm_opts = nokymac::codegen::WasmEmitOptions {
                 max_steps: limits.max_steps.unwrap_or(1_000_000),
+                enable_host_imports: wasm_host_imports,
             };
             match nokymac::codegen::emit_wasm_binary(&ir_module, &wasm_opts) {
                 Ok(wasm_bytes) => {
@@ -1811,10 +1881,11 @@ fn main() {
                         process::exit(1);
                     }
                     println!(
-                        "✅ Módulo WASM determinista emitido en '{}' ({} bytes, max_steps={}).",
+                        "✅ Módulo WASM determinista emitido en '{}' ({} bytes, max_steps={}, host_imports={}).",
                         target_wasm,
                         wasm_bytes.len(),
-                        wasm_opts.max_steps
+                        wasm_opts.max_steps,
+                        wasm_opts.enable_host_imports
                     );
                     return;
                 }

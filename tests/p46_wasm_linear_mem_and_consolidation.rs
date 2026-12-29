@@ -14,7 +14,14 @@ fn compile_nk_to_wasm(src: &str, max_steps: u64) -> Vec<u8> {
         .parse_program()
         .expect("parse failed");
     let ir = LoweringContext::new().lower_program(&ast);
-    emit_wasm_binary(&ir, &WasmEmitOptions { max_steps }).expect("wasm emit failed")
+    emit_wasm_binary(
+        &ir,
+        &WasmEmitOptions {
+            max_steps,
+            ..Default::default()
+        },
+    )
+    .expect("wasm emit failed")
 }
 
 fn run_node_wasm_script(wasm_bytes: &[u8], js_body: &str) -> String {

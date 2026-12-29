@@ -1,27 +1,28 @@
-//! Deterministic WebAssembly 1.0 MVP binary emitter (`nokymac build --target wasm`, `#182`, `#217`).
+//! Deterministic WebAssembly 1.0 MVP binary emitter (`nokymac build --target wasm`, `#182`, `#217`, `#229`, `#230`).
 //!
 //! Emits standalone `.wasm` binaries directly from Nokyma `IrModule` with ZERO external
-//! dependencies and ZERO ambient capabilities, enforcing deterministic `max_steps` fuel
-//! metering via an exported mutable global (`__nokyma_steps`) that traps (`unreachable`)
+//! dependencies and ZERO ambient capabilities by default, enforcing deterministic `max_steps`
+//! fuel metering via an exported mutable global (`__nokyma_steps`) that traps (`unreachable`)
 //! identically to `BytecodeVm` when the step budget is exceeded.
 //!
-//! ## Linear Memory ABI (`#217`)
+//! ## Linear Memory ABI (`#217`, `#229`, `#230`)
 //!
 //! All values in parameters, locals, and returns are lowered uniformly as `i64`:
 //! - `Int` / `Bool`: signed 64-bit integer / `0 | 1`
+//! - `Float`: IEEE-754 `f64` bit-encoded in `i64` (`f64.reinterpret_i64` / `i64.reinterpret_f64`)
 //! - `String` pointer (`>= 1024`): `[len: u32 LE @ +0][utf8 bytes @ +4..]`
 //! - `List` pointer (`>= 1024`): `[len: u32 LE @ +0][cap: u32 LE @ +4][elem_i: i64 @ +8 + i*8]`
 //! - `struct` pointer (`>= 1024`): `[field_0: i64 @ +0][field_1: i64 @ +8]...`
+//! - `Option` / `Result` / `Enum` pointer (`>= 1024`): `[tag: i32 @ +0][arity: i32 @ +4][payload_i: i64 @ +8 + i*8]`
 //!
-//! Exports:
-//! - All user functions `(i64, ...) -> i64`
-//! - `memory` (linear memory, 4 initial pages, max 256 pages = 16 MiB)
-//! - `__nokyma_steps` (mutable `i64` fuel counter)
-//! - `__nokyma_heap_ptr` (mutable `i32` bump-allocator cursor)
+//! Optional Host Imports (`--wasm-host`, `#230`, default OFF):
+//! - `env.nk_host_log(ptr: i32, len: i32) -> ()`
+//! - `env.nk_host_call(op_ptr: i32, op_len: i32, arg_ptr: i32, arg_len: i32) -> i32`
+//! - Exports `__nk_alloc(size: i32) -> i32` so host environments can allocate UTF-8 strings in linear memory.
 
 use crate::frontend::ast::{BinaryOp, Literal, UnaryOp};
-use crate::ir::{IrExpr, IrFunction, IrModule, IrStmt, IrType};
-use std::collections::HashMap;
+use crate::ir::{IrExpr, IrFunction, IrModule, IrPattern, IrStmt, IrType};
+use std::collections::{BTreeSet, HashMap};
 
 const WASM_MAGIC: [u8; 4] = [0x00, 0x61, 0x73, 0x6d];
 const WASM_VERSION: [u8; 4] = [0x01, 0x00, 0x00, 0x00];
@@ -30,6 +31,7 @@ const VALTYPE_I32: u8 = 0x7f;
 const VALTYPE_I64: u8 = 0x7e;
 
 const SEC_TYPE: u8 = 1;
+const SEC_IMPORT: u8 = 2;
 const SEC_FUNCTION: u8 = 3;
 const SEC_MEMORY: u8 = 5;
 const SEC_GLOBAL: u8 = 6;
@@ -49,12 +51,16 @@ const GLOBAL_HEAP_PTR: u32 = 2;
 #[derive(Debug, Clone)]
 pub struct WasmEmitOptions {
     pub max_steps: u64,
+    /// When `true` (`--wasm-host`), emits `env.nk_host_log` and `env.nk_host_call` imports
+    /// and exports `__nk_alloc` for sandboxed agent plugin hosting. Default is `false` (zero imports).
+    pub enable_host_imports: bool,
 }
 
 impl Default for WasmEmitOptions {
     fn default() -> Self {
         Self {
             max_steps: 1_000_000,
+            enable_host_imports: false,
         }
     }
 }
@@ -62,10 +68,12 @@ impl Default for WasmEmitOptions {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum WasmValKind {
     Int,
+    Float,
     Bool,
     String,
     List,
     Struct(String),
+    Enum(String),
     Unknown,
 }
 
@@ -75,6 +83,10 @@ struct ModuleContext {
     string_ptrs: HashMap<String, u32>,
     struct_layouts: HashMap<String, Vec<String>>,
     struct_field_kinds: HashMap<(String, String), WasmValKind>,
+    variant_tags: HashMap<String, i32>,
+    enable_host_imports: bool,
+    fn_host_log: u32,
+    fn_host_call: u32,
     fn_alloc: u32,
     fn_str_concat: u32,
     fn_str_eq: u32,
@@ -87,31 +99,35 @@ struct FnEmitState<'a> {
     locals: HashMap<String, u32>,
     local_kinds: HashMap<String, WasmValKind>,
     tmp_val_i64: u32,
+    tmp_match_i64: u32,
     tmp_ptr_i32: u32,
+    tmp_ptr2_i32: u32,
     loop_depths: Vec<u32>,
     block_depth: u32,
 }
 
-/// Compiles a deterministic `IrModule` (scalars, `String`, `List`, `struct`, control flow)
+/// Compiles a deterministic `IrModule` (scalars, `Float`, `String`, `List`, `struct`, `Option`/`Result`/ADTs + `match`, control flow)
 /// into a valid standalone `.wasm` binary with linear memory and fuel metering.
 pub fn emit_wasm_binary(module: &IrModule, opts: &WasmEmitOptions) -> Result<Vec<u8>, String> {
     if module.functions.is_empty() {
         return Err("WASM emitter: module contains no functions".into());
     }
 
+    let import_base: u32 = if opts.enable_host_imports { 2 } else { 0 };
     let n_user = module.functions.len() as u32;
     let mut fn_indices: HashMap<String, u32> = HashMap::new();
     let mut fn_ret_kinds: HashMap<String, WasmValKind> = HashMap::new();
     for (idx, f) in module.functions.iter().enumerate() {
-        fn_indices.insert(f.name.clone(), idx as u32);
+        fn_indices.insert(f.name.clone(), import_base + idx as u32);
         fn_ret_kinds.insert(f.name.clone(), ir_type_to_kind(&f.return_type));
     }
 
-    // Collect static string literals and struct layouts across the module.
+    // Collect static string literals, struct layouts, and custom enum variants across the module.
     let mut string_ptrs: HashMap<String, u32> = HashMap::new();
     let mut data_bytes: Vec<u8> = Vec::new();
     let mut struct_layouts: HashMap<String, Vec<String>> = HashMap::new();
     let mut struct_field_kinds: HashMap<(String, String), WasmValKind> = HashMap::new();
+    let mut extra_variants: BTreeSet<String> = BTreeSet::new();
 
     for f in &module.functions {
         collect_module_metadata_stmts(
@@ -120,7 +136,21 @@ pub fn emit_wasm_binary(module: &IrModule, opts: &WasmEmitOptions) -> Result<Vec
             &mut data_bytes,
             &mut struct_layouts,
             &mut struct_field_kinds,
+            &mut extra_variants,
         );
+    }
+
+    let mut variant_tags: HashMap<String, i32> = HashMap::new();
+    variant_tags.insert("None".into(), 0);
+    variant_tags.insert("Some".into(), 1);
+    variant_tags.insert("Ok".into(), 0);
+    variant_tags.insert("Err".into(), 1);
+    let mut next_tag = 100i32;
+    for v in extra_variants {
+        if let std::collections::hash_map::Entry::Vacant(e) = variant_tags.entry(v) {
+            e.insert(next_tag);
+            next_tag += 1;
+        }
     }
 
     let initial_heap_ptr = align8(DATA_BASE_ADDR + data_bytes.len() as u32);
@@ -131,15 +161,20 @@ pub fn emit_wasm_binary(module: &IrModule, opts: &WasmEmitOptions) -> Result<Vec
         string_ptrs,
         struct_layouts,
         struct_field_kinds,
-        fn_alloc: n_user,
-        fn_str_concat: n_user + 1,
-        fn_str_eq: n_user + 2,
-        fn_list_get: n_user + 3,
-        fn_list_push: n_user + 4,
+        variant_tags,
+        enable_host_imports: opts.enable_host_imports,
+        fn_host_log: 0,
+        fn_host_call: 1,
+        fn_alloc: import_base + n_user,
+        fn_str_concat: import_base + n_user + 1,
+        fn_str_eq: import_base + n_user + 2,
+        fn_list_get: import_base + n_user + 3,
+        fn_list_push: import_base + n_user + 4,
     };
 
     let helper_count: u32 = 5;
-    let total_funcs = n_user + helper_count;
+    let defined_funcs = n_user + helper_count;
+    let total_types = defined_funcs + import_base;
 
     let mut out = Vec::new();
     out.extend_from_slice(&WASM_MAGIC);
@@ -148,12 +183,12 @@ pub fn emit_wasm_binary(module: &IrModule, opts: &WasmEmitOptions) -> Result<Vec
     // 1. Type section:
     //    0..n_user-1: user function signatures (i64, ...) -> i64
     //    n_user + 0: $__nk_alloc (i32) -> i32
-    //    n_user + 1: $__nk_str_concat (i64, i64) -> i64
-    //    n_user + 2: $__nk_str_eq (i64, i64) -> i64
-    //    n_user + 3: $__nk_list_get (i64, i64) -> i64
-    //    n_user + 4: $__nk_list_push (i64, i64) -> i64
+    //    n_user + 1..4: $__nk_str_concat, $__nk_str_eq, $__nk_list_get, $__nk_list_push (i64, i64) -> i64
+    //    (if enable_host_imports):
+    //      n_user + 5: env.nk_host_log (i32, i32) -> ()
+    //      n_user + 6: env.nk_host_call (i32, i32, i32, i32) -> i32
     let mut type_sec = Vec::new();
-    write_uleb128(&mut type_sec, total_funcs as u64);
+    write_uleb128(&mut type_sec, total_types as u64);
     for f in &module.functions {
         type_sec.push(0x60);
         write_uleb128(&mut type_sec, f.params.len() as u64);
@@ -167,17 +202,49 @@ pub fn emit_wasm_binary(module: &IrModule, opts: &WasmEmitOptions) -> Result<Vec
     for _ in 0..4 {
         type_sec.extend_from_slice(&[0x60, 2, VALTYPE_I64, VALTYPE_I64, 1, VALTYPE_I64]);
     }
+    if opts.enable_host_imports {
+        // env.nk_host_log: (i32, i32) -> ()
+        type_sec.extend_from_slice(&[0x60, 2, VALTYPE_I32, VALTYPE_I32, 0]);
+        // env.nk_host_call: (i32, i32, i32, i32) -> i32
+        type_sec.extend_from_slice(&[
+            0x60,
+            4,
+            VALTYPE_I32,
+            VALTYPE_I32,
+            VALTYPE_I32,
+            VALTYPE_I32,
+            1,
+            VALTYPE_I32,
+        ]);
+    }
     write_section(&mut out, SEC_TYPE, &type_sec);
 
-    // 2. Function section: func i -> type i
+    // 2. Import section (only when --wasm-host is enabled)
+    if opts.enable_host_imports {
+        let mut imp_sec = Vec::new();
+        write_uleb128(&mut imp_sec, 2);
+        // Import 0: env.nk_host_log
+        write_name(&mut imp_sec, "env");
+        write_name(&mut imp_sec, "nk_host_log");
+        imp_sec.push(0x00); // func import
+        write_uleb128(&mut imp_sec, (n_user + 5) as u64);
+        // Import 1: env.nk_host_call
+        write_name(&mut imp_sec, "env");
+        write_name(&mut imp_sec, "nk_host_call");
+        imp_sec.push(0x00); // func import
+        write_uleb128(&mut imp_sec, (n_user + 6) as u64);
+        write_section(&mut out, SEC_IMPORT, &imp_sec);
+    }
+
+    // 3. Function section: defined func i -> type i
     let mut func_sec = Vec::new();
-    write_uleb128(&mut func_sec, total_funcs as u64);
-    for i in 0..total_funcs {
+    write_uleb128(&mut func_sec, defined_funcs as u64);
+    for i in 0..defined_funcs {
         write_uleb128(&mut func_sec, i as u64);
     }
     write_section(&mut out, SEC_FUNCTION, &func_sec);
 
-    // 3. Memory section: 1 memory (min=INITIAL_MEM_PAGES, max=MAX_MEM_PAGES)
+    // 4. Memory section: 1 memory (min=INITIAL_MEM_PAGES, max=MAX_MEM_PAGES)
     let mut mem_sec = Vec::new();
     write_uleb128(&mut mem_sec, 1);
     mem_sec.push(0x01); // limits with max
@@ -185,54 +252,62 @@ pub fn emit_wasm_binary(module: &IrModule, opts: &WasmEmitOptions) -> Result<Vec
     write_uleb128(&mut mem_sec, MAX_MEM_PAGES as u64);
     write_section(&mut out, SEC_MEMORY, &mem_sec);
 
-    // 4. Global section:
+    // 5. Global section:
     //    global 0: mut i64 = 0 (__nokyma_steps)
     //    global 1: const i64 = max_steps (__nokyma_max_steps)
     //    global 2: mut i32 = initial_heap_ptr (__nokyma_heap_ptr)
     let mut glob_sec = Vec::new();
     write_uleb128(&mut glob_sec, 3);
-    // global 0
     glob_sec.push(VALTYPE_I64);
     glob_sec.push(0x01);
     glob_sec.push(0x42);
     write_sleb128(&mut glob_sec, 0);
     glob_sec.push(0x0b);
-    // global 1
+
     glob_sec.push(VALTYPE_I64);
     glob_sec.push(0x00);
     glob_sec.push(0x42);
     write_sleb128(&mut glob_sec, opts.max_steps as i64);
     glob_sec.push(0x0b);
-    // global 2
+
     glob_sec.push(VALTYPE_I32);
     glob_sec.push(0x01);
-    glob_sec.push(0x41); // i32.const
+    glob_sec.push(0x41);
     write_sleb128(&mut glob_sec, initial_heap_ptr as i64);
     glob_sec.push(0x0b);
     write_section(&mut out, SEC_GLOBAL, &glob_sec);
 
-    // 5. Export section: all user functions + memory + __nokyma_steps + __nokyma_heap_ptr
+    // 6. Export section: all user functions + memory + __nokyma_steps + __nokyma_heap_ptr (+ __nk_alloc in host mode)
+    let extra_exports = if opts.enable_host_imports { 4 } else { 3 };
     let mut exp_sec = Vec::new();
-    write_uleb128(&mut exp_sec, (module.functions.len() + 3) as u64);
+    write_uleb128(
+        &mut exp_sec,
+        (module.functions.len() + extra_exports) as u64,
+    );
     for (idx, f) in module.functions.iter().enumerate() {
         write_name(&mut exp_sec, &f.name);
         exp_sec.push(0x00); // func
-        write_uleb128(&mut exp_sec, idx as u64);
+        write_uleb128(&mut exp_sec, (import_base as usize + idx) as u64);
     }
     write_name(&mut exp_sec, "memory");
-    exp_sec.push(0x02); // memory
+    exp_sec.push(0x02);
     write_uleb128(&mut exp_sec, 0);
     write_name(&mut exp_sec, "__nokyma_steps");
-    exp_sec.push(0x03); // global
+    exp_sec.push(0x03);
     write_uleb128(&mut exp_sec, GLOBAL_STEPS as u64);
     write_name(&mut exp_sec, "__nokyma_heap_ptr");
-    exp_sec.push(0x03); // global
+    exp_sec.push(0x03);
     write_uleb128(&mut exp_sec, GLOBAL_HEAP_PTR as u64);
+    if opts.enable_host_imports {
+        write_name(&mut exp_sec, "__nk_alloc");
+        exp_sec.push(0x00);
+        write_uleb128(&mut exp_sec, ctx.fn_alloc as u64);
+    }
     write_section(&mut out, SEC_EXPORT, &exp_sec);
 
-    // 6. Code section: user functions + 5 runtime helpers
+    // 7. Code section: user functions + 5 runtime helpers
     let mut code_sec = Vec::new();
-    write_uleb128(&mut code_sec, total_funcs as u64);
+    write_uleb128(&mut code_sec, defined_funcs as u64);
     for f in &module.functions {
         let body = emit_function_body(f, &ctx)?;
         write_uleb128(&mut code_sec, body.len() as u64);
@@ -250,14 +325,14 @@ pub fn emit_wasm_binary(module: &IrModule, opts: &WasmEmitOptions) -> Result<Vec
     }
     write_section(&mut out, SEC_CODE, &code_sec);
 
-    // 7. Data section: active segment at DATA_BASE_ADDR for static string literals
+    // 8. Data section: active segment at DATA_BASE_ADDR for static string literals
     if !data_bytes.is_empty() {
         let mut data_sec = Vec::new();
-        write_uleb128(&mut data_sec, 1); // 1 segment
-        write_uleb128(&mut data_sec, 0); // memory 0 (active)
-        data_sec.push(0x41); // i32.const DATA_BASE_ADDR
+        write_uleb128(&mut data_sec, 1);
+        write_uleb128(&mut data_sec, 0);
+        data_sec.push(0x41);
         write_sleb128(&mut data_sec, DATA_BASE_ADDR as i64);
-        data_sec.push(0x0b); // end offset expr
+        data_sec.push(0x0b);
         write_uleb128(&mut data_sec, data_bytes.len() as u64);
         data_sec.extend_from_slice(&data_bytes);
         write_section(&mut out, SEC_DATA, &data_sec);
@@ -274,9 +349,17 @@ fn ir_type_to_kind(ty: &IrType) -> WasmValKind {
     match ty {
         IrType::Named(name) => match name.as_str() {
             "Int" => WasmValKind::Int,
+            "Float" => WasmValKind::Float,
             "Bool" => WasmValKind::Bool,
             "String" => WasmValKind::String,
             n if n == "List" || n.starts_with("List<") || n.starts_with('[') => WasmValKind::List,
+            n if n == "Option"
+                || n.starts_with("Option<")
+                || n == "Result"
+                || n.starts_with("Result<") =>
+            {
+                WasmValKind::Enum(n.to_string())
+            }
             other => WasmValKind::Struct(other.to_string()),
         },
         IrType::Unique(inner) | IrType::Borrow(inner) | IrType::BorrowMut(inner) => {
@@ -300,12 +383,35 @@ fn intern_string(s: &str, string_ptrs: &mut HashMap<String, u32>, data_bytes: &m
     string_ptrs.insert(s.to_string(), ptr);
 }
 
+fn collect_pattern_metadata(
+    pat: &IrPattern,
+    string_ptrs: &mut HashMap<String, u32>,
+    data_bytes: &mut Vec<u8>,
+    extra_variants: &mut BTreeSet<String>,
+) {
+    match pat {
+        IrPattern::Literal(Literal::String(s)) => intern_string(s, string_ptrs, data_bytes),
+        IrPattern::Variant {
+            variant,
+            subpatterns,
+            ..
+        } => {
+            extra_variants.insert(variant.clone());
+            for sp in subpatterns {
+                collect_pattern_metadata(sp, string_ptrs, data_bytes, extra_variants);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn collect_module_metadata_stmts(
     stmts: &[IrStmt],
     string_ptrs: &mut HashMap<String, u32>,
     data_bytes: &mut Vec<u8>,
     struct_layouts: &mut HashMap<String, Vec<String>>,
     struct_field_kinds: &mut HashMap<(String, String), WasmValKind>,
+    extra_variants: &mut BTreeSet<String>,
 ) {
     for stmt in stmts {
         match stmt {
@@ -323,6 +429,7 @@ fn collect_module_metadata_stmts(
                     data_bytes,
                     struct_layouts,
                     struct_field_kinds,
+                    extra_variants,
                 );
             }
             IrStmt::Return(Some(e)) => {
@@ -332,6 +439,7 @@ fn collect_module_metadata_stmts(
                     data_bytes,
                     struct_layouts,
                     struct_field_kinds,
+                    extra_variants,
                 );
             }
             IrStmt::While { condition, body } => {
@@ -341,6 +449,7 @@ fn collect_module_metadata_stmts(
                     data_bytes,
                     struct_layouts,
                     struct_field_kinds,
+                    extra_variants,
                 );
                 collect_module_metadata_stmts(
                     body,
@@ -348,6 +457,7 @@ fn collect_module_metadata_stmts(
                     data_bytes,
                     struct_layouts,
                     struct_field_kinds,
+                    extra_variants,
                 );
             }
             IrStmt::Sync(body) => {
@@ -357,6 +467,7 @@ fn collect_module_metadata_stmts(
                     data_bytes,
                     struct_layouts,
                     struct_field_kinds,
+                    extra_variants,
                 );
             }
             _ => {}
@@ -370,6 +481,7 @@ fn collect_module_metadata_expr(
     data_bytes: &mut Vec<u8>,
     struct_layouts: &mut HashMap<String, Vec<String>>,
     struct_field_kinds: &mut HashMap<(String, String), WasmValKind>,
+    extra_variants: &mut BTreeSet<String>,
 ) {
     match expr {
         IrExpr::Literal(Literal::String(s)) => intern_string(s, string_ptrs, data_bytes),
@@ -393,6 +505,41 @@ fn collect_module_metadata_expr(
                     data_bytes,
                     struct_layouts,
                     struct_field_kinds,
+                    extra_variants,
+                );
+            }
+        }
+        IrExpr::EnumInit { variant, args, .. } => {
+            extra_variants.insert(variant.clone());
+            for a in args {
+                collect_module_metadata_expr(
+                    a,
+                    string_ptrs,
+                    data_bytes,
+                    struct_layouts,
+                    struct_field_kinds,
+                    extra_variants,
+                );
+            }
+        }
+        IrExpr::Match { target, arms } => {
+            collect_module_metadata_expr(
+                target,
+                string_ptrs,
+                data_bytes,
+                struct_layouts,
+                struct_field_kinds,
+                extra_variants,
+            );
+            for arm in arms {
+                collect_pattern_metadata(&arm.pattern, string_ptrs, data_bytes, extra_variants);
+                collect_module_metadata_stmts(
+                    &arm.body,
+                    string_ptrs,
+                    data_bytes,
+                    struct_layouts,
+                    struct_field_kinds,
+                    extra_variants,
                 );
             }
         }
@@ -404,6 +551,7 @@ fn collect_module_metadata_expr(
                     data_bytes,
                     struct_layouts,
                     struct_field_kinds,
+                    extra_variants,
                 );
             }
         }
@@ -414,6 +562,7 @@ fn collect_module_metadata_expr(
                 data_bytes,
                 struct_layouts,
                 struct_field_kinds,
+                extra_variants,
             );
             collect_module_metadata_expr(
                 index,
@@ -421,6 +570,7 @@ fn collect_module_metadata_expr(
                 data_bytes,
                 struct_layouts,
                 struct_field_kinds,
+                extra_variants,
             );
         }
         IrExpr::FieldAccess { base, .. } => {
@@ -430,6 +580,7 @@ fn collect_module_metadata_expr(
                 data_bytes,
                 struct_layouts,
                 struct_field_kinds,
+                extra_variants,
             );
         }
         IrExpr::Binary { left, right, .. } => {
@@ -439,6 +590,7 @@ fn collect_module_metadata_expr(
                 data_bytes,
                 struct_layouts,
                 struct_field_kinds,
+                extra_variants,
             );
             collect_module_metadata_expr(
                 right,
@@ -446,6 +598,7 @@ fn collect_module_metadata_expr(
                 data_bytes,
                 struct_layouts,
                 struct_field_kinds,
+                extra_variants,
             );
         }
         IrExpr::Unary { operand, .. } => {
@@ -455,6 +608,7 @@ fn collect_module_metadata_expr(
                 data_bytes,
                 struct_layouts,
                 struct_field_kinds,
+                extra_variants,
             );
         }
         IrExpr::Call { callee, args } => {
@@ -464,6 +618,7 @@ fn collect_module_metadata_expr(
                 data_bytes,
                 struct_layouts,
                 struct_field_kinds,
+                extra_variants,
             );
             for a in args {
                 collect_module_metadata_expr(
@@ -472,6 +627,7 @@ fn collect_module_metadata_expr(
                     data_bytes,
                     struct_layouts,
                     struct_field_kinds,
+                    extra_variants,
                 );
             }
         }
@@ -486,6 +642,7 @@ fn collect_module_metadata_expr(
                 data_bytes,
                 struct_layouts,
                 struct_field_kinds,
+                extra_variants,
             );
             collect_module_metadata_stmts(
                 then_branch,
@@ -493,6 +650,7 @@ fn collect_module_metadata_expr(
                 data_bytes,
                 struct_layouts,
                 struct_field_kinds,
+                extra_variants,
             );
             if let Some(eb) = else_branch {
                 collect_module_metadata_stmts(
@@ -501,6 +659,7 @@ fn collect_module_metadata_expr(
                     data_bytes,
                     struct_layouts,
                     struct_field_kinds,
+                    extra_variants,
                 );
             }
         }
@@ -511,6 +670,7 @@ fn collect_module_metadata_expr(
                 data_bytes,
                 struct_layouts,
                 struct_field_kinds,
+                extra_variants,
             );
         }
         _ => {}
@@ -520,10 +680,12 @@ fn collect_module_metadata_expr(
 fn quick_expr_kind(expr: &IrExpr) -> WasmValKind {
     match expr {
         IrExpr::Literal(Literal::Int(_)) => WasmValKind::Int,
+        IrExpr::Literal(Literal::Float(_)) => WasmValKind::Float,
         IrExpr::Literal(Literal::Bool(_)) => WasmValKind::Bool,
         IrExpr::Literal(Literal::String(_)) => WasmValKind::String,
         IrExpr::ListLiteral(_) => WasmValKind::List,
         IrExpr::StructInit { name, .. } => WasmValKind::Struct(name.clone()),
+        IrExpr::EnumInit { enum_name, .. } => WasmValKind::Enum(enum_name.clone()),
         _ => WasmValKind::Unknown,
     }
 }
@@ -537,16 +699,20 @@ fn emit_function_body(f: &IrFunction, ctx: &ModuleContext) -> Result<Vec<u8>, St
     }
     collect_block_locals(&f.body, &mut locals);
     let user_i64_extras = locals.len().saturating_sub(f.params.len());
-    // Reserve 1 extra i64 scratch local (tmp_val_i64) and 1 i32 scratch local (tmp_ptr_i32)
+    // Reserve 2 scratch i64 locals (tmp_val_i64, tmp_match_i64) and 2 scratch i32 locals (tmp_ptr_i32, tmp_ptr2_i32)
     let tmp_val_i64 = locals.len() as u32;
-    let tmp_ptr_i32 = tmp_val_i64 + 1;
+    let tmp_match_i64 = tmp_val_i64 + 1;
+    let tmp_ptr_i32 = tmp_match_i64 + 1;
+    let tmp_ptr2_i32 = tmp_ptr_i32 + 1;
 
     let mut state = FnEmitState {
         ctx,
         locals,
         local_kinds,
         tmp_val_i64,
+        tmp_match_i64,
         tmp_ptr_i32,
+        tmp_ptr2_i32,
         loop_depths: Vec::new(),
         block_depth: 0,
     };
@@ -559,14 +725,30 @@ fn emit_function_body(f: &IrFunction, ctx: &ModuleContext) -> Result<Vec<u8>, St
     instrs.push(0x0b); // end function
 
     let mut body = Vec::new();
-    // 2 local declaration groups: (user_i64_extras + 1) of i64, and 1 of i32
     write_uleb128(&mut body, 2);
-    write_uleb128(&mut body, (user_i64_extras + 1) as u64);
+    write_uleb128(&mut body, (user_i64_extras + 2) as u64);
     body.push(VALTYPE_I64);
-    write_uleb128(&mut body, 1);
+    write_uleb128(&mut body, 2);
     body.push(VALTYPE_I32);
     body.extend_from_slice(&instrs);
     Ok(body)
+}
+
+fn collect_pattern_locals(pat: &IrPattern, locals: &mut HashMap<String, u32>) {
+    match pat {
+        IrPattern::Variable(name) => {
+            if !locals.contains_key(name) {
+                let id = locals.len() as u32;
+                locals.insert(name.clone(), id);
+            }
+        }
+        IrPattern::Variant { subpatterns, .. } => {
+            for sp in subpatterns {
+                collect_pattern_locals(sp, locals);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn collect_block_locals(stmts: &[IrStmt], locals: &mut HashMap<String, u32>) {
@@ -618,9 +800,16 @@ fn collect_expr_locals(expr: &IrExpr, locals: &mut HashMap<String, u32>) {
             collect_expr_locals(right, locals);
         }
         IrExpr::Unary { operand, .. } => collect_expr_locals(operand, locals),
-        IrExpr::Call { args, .. } => {
+        IrExpr::Call { args, .. } | IrExpr::EnumInit { args, .. } => {
             for a in args {
                 collect_expr_locals(a, locals);
+            }
+        }
+        IrExpr::Match { target, arms } => {
+            collect_expr_locals(target, locals);
+            for arm in arms {
+                collect_pattern_locals(&arm.pattern, locals);
+                collect_block_locals(&arm.body, locals);
             }
         }
         IrExpr::ListLiteral(elems) => {
@@ -645,6 +834,7 @@ fn collect_expr_locals(expr: &IrExpr, locals: &mut HashMap<String, u32>) {
 fn infer_expr_kind(expr: &IrExpr, state: &FnEmitState<'_>) -> WasmValKind {
     match expr {
         IrExpr::Literal(Literal::Int(_)) => WasmValKind::Int,
+        IrExpr::Literal(Literal::Float(_)) => WasmValKind::Float,
         IrExpr::Literal(Literal::Bool(_)) => WasmValKind::Bool,
         IrExpr::Literal(Literal::String(_)) => WasmValKind::String,
         IrExpr::Var(n) | IrExpr::Move(n) => state
@@ -654,6 +844,7 @@ fn infer_expr_kind(expr: &IrExpr, state: &FnEmitState<'_>) -> WasmValKind {
             .unwrap_or(WasmValKind::Unknown),
         IrExpr::ListLiteral(_) => WasmValKind::List,
         IrExpr::StructInit { name, .. } => WasmValKind::Struct(name.clone()),
+        IrExpr::EnumInit { enum_name, .. } => WasmValKind::Enum(enum_name.clone()),
         IrExpr::FieldAccess { base, field } => {
             if field == "length" {
                 return WasmValKind::Int;
@@ -665,30 +856,54 @@ fn infer_expr_kind(expr: &IrExpr, state: &FnEmitState<'_>) -> WasmValKind {
             }
             WasmValKind::Unknown
         }
-        IrExpr::Binary { op, left, right } => match op {
-            BinaryOp::Add => {
-                if infer_expr_kind(left, state) == WasmValKind::String
-                    || infer_expr_kind(right, state) == WasmValKind::String
-                {
-                    WasmValKind::String
+        IrExpr::Unary { op, operand } => match op {
+            UnaryOp::Neg => {
+                if infer_expr_kind(operand, state) == WasmValKind::Float {
+                    WasmValKind::Float
                 } else {
                     WasmValKind::Int
                 }
             }
-            BinaryOp::Eq
-            | BinaryOp::Neq
-            | BinaryOp::Lt
-            | BinaryOp::Gt
-            | BinaryOp::Lte
-            | BinaryOp::Gte
-            | BinaryOp::And
-            | BinaryOp::Or => WasmValKind::Bool,
-            _ => WasmValKind::Int,
+            UnaryOp::Not => WasmValKind::Bool,
         },
+        IrExpr::Binary { op, left, right } => {
+            let lk = infer_expr_kind(left, state);
+            let rk = infer_expr_kind(right, state);
+            match op {
+                BinaryOp::Add => {
+                    if lk == WasmValKind::String || rk == WasmValKind::String {
+                        WasmValKind::String
+                    } else if lk == WasmValKind::Float || rk == WasmValKind::Float {
+                        WasmValKind::Float
+                    } else {
+                        WasmValKind::Int
+                    }
+                }
+                BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => {
+                    if lk == WasmValKind::Float || rk == WasmValKind::Float {
+                        WasmValKind::Float
+                    } else {
+                        WasmValKind::Int
+                    }
+                }
+                BinaryOp::Eq
+                | BinaryOp::Neq
+                | BinaryOp::Lt
+                | BinaryOp::Gt
+                | BinaryOp::Lte
+                | BinaryOp::Gte
+                | BinaryOp::And
+                | BinaryOp::Or => WasmValKind::Bool,
+                _ => WasmValKind::Int,
+            }
+        }
         IrExpr::Call { callee, .. } => {
             if let IrExpr::Var(n) | IrExpr::Move(n) = callee.as_ref() {
-                if n == "len" {
-                    return WasmValKind::Int;
+                match n.as_str() {
+                    "len" | "str_len" | "list_len" | "to_int" => return WasmValKind::Int,
+                    "to_float" => return WasmValKind::Float,
+                    "host_call" => return WasmValKind::String,
+                    _ => {}
                 }
                 if let Some(k) = state.ctx.fn_ret_kinds.get(n) {
                     return k.clone();
@@ -702,6 +917,14 @@ fn infer_expr_kind(expr: &IrExpr, state: &FnEmitState<'_>) -> WasmValKind {
             } else {
                 WasmValKind::Unknown
             }
+        }
+        IrExpr::Match { arms, .. } => {
+            if let Some(arm) = arms.first()
+                && let Some(IrStmt::Expr(last)) = arm.body.last()
+            {
+                return infer_expr_kind(last, state);
+            }
+            WasmValKind::Unknown
         }
         IrExpr::Block(stmts) => {
             if let Some(IrStmt::Expr(last)) = stmts.last() {
@@ -717,23 +940,23 @@ fn infer_expr_kind(expr: &IrExpr, state: &FnEmitState<'_>) -> WasmValKind {
 /// Emits deterministic fuel accounting:
 /// `__nokyma_steps += 1; if __nokyma_steps > __nokyma_max_steps { unreachable }`
 fn emit_fuel_tick(out: &mut Vec<u8>) {
-    out.push(0x23); // global.get 0
+    out.push(0x23);
     write_uleb128(out, GLOBAL_STEPS as u64);
-    out.push(0x42); // i64.const 1
+    out.push(0x42);
     write_sleb128(out, 1);
-    out.push(0x7c); // i64.add
-    out.push(0x24); // global.set 0
+    out.push(0x7c);
+    out.push(0x24);
     write_uleb128(out, GLOBAL_STEPS as u64);
 
-    out.push(0x23); // global.get 0
+    out.push(0x23);
     write_uleb128(out, GLOBAL_STEPS as u64);
-    out.push(0x23); // global.get 1 (max_steps)
+    out.push(0x23);
     write_uleb128(out, GLOBAL_MAX_STEPS as u64);
-    out.push(0x56); // i64.gt_u
-    out.push(0x04); // if (void)
+    out.push(0x56);
+    out.push(0x04);
     out.push(0x40);
-    out.push(0x00); // unreachable (deterministic fuel trap)
-    out.push(0x0b); // end if
+    out.push(0x00);
+    out.push(0x0b);
 }
 
 fn emit_block(
@@ -753,7 +976,7 @@ fn emit_block(
                     .locals
                     .get(name)
                     .ok_or_else(|| format!("WASM emitter: unknown local '{}'", name))?;
-                out.push(0x21); // local.set
+                out.push(0x21);
                 write_uleb128(out, idx as u64);
             }
             IrStmt::Assign { target, value } => {
@@ -766,7 +989,7 @@ fn emit_block(
                     .locals
                     .get(target)
                     .ok_or_else(|| format!("WASM emitter: unknown local '{}'", target))?;
-                out.push(0x21); // local.set
+                out.push(0x21);
                 write_uleb128(out, idx as u64);
             }
             IrStmt::ListPush { target, value } => {
@@ -774,17 +997,17 @@ fn emit_block(
                     .locals
                     .get(target)
                     .ok_or_else(|| format!("WASM emitter: unknown list local '{}'", target))?;
-                out.push(0x20); // local.get target
+                out.push(0x20);
                 write_uleb128(out, idx as u64);
                 emit_expr(value, state, out)?;
-                out.push(0x10); // call $__nk_list_push
+                out.push(0x10);
                 write_uleb128(out, state.ctx.fn_list_push as u64);
-                out.push(0x21); // local.set target (may have reallocated)
+                out.push(0x21);
                 write_uleb128(out, idx as u64);
             }
             IrStmt::Return(Some(e)) => {
                 emit_expr(e, state, out)?;
-                out.push(0x0f); // return
+                out.push(0x0f);
             }
             IrStmt::Return(None) => {
                 out.push(0x42);
@@ -792,35 +1015,34 @@ fn emit_block(
                 out.push(0x0f);
             }
             IrStmt::While { condition, body } => {
-                // block $break { loop $cont { if (!cond) br $break; fuel_tick; body; br $cont } }
-                out.push(0x02); // block (void)
+                out.push(0x02);
                 out.push(0x40);
-                out.push(0x03); // loop (void)
+                out.push(0x03);
                 out.push(0x40);
                 state.block_depth += 2;
                 let loop_depth = state.block_depth;
                 state.loop_depths.push(loop_depth);
 
                 emit_expr(condition, state, out)?;
-                out.push(0x50); // i64.eqz -> i32
-                out.push(0x0d); // br_if 1 ($break)
+                out.push(0x50);
+                out.push(0x0d);
                 write_uleb128(out, 1);
                 emit_fuel_tick(out);
                 emit_block(body, state, out)?;
-                out.push(0x0c); // br 0 ($cont)
+                out.push(0x0c);
                 write_uleb128(out, 0);
 
                 state.loop_depths.pop();
                 state.block_depth -= 2;
-                out.push(0x0b); // end loop
-                out.push(0x0b); // end block
+                out.push(0x0b);
+                out.push(0x0b);
             }
             IrStmt::Break => {
                 let Some(&ld) = state.loop_depths.last() else {
                     return Err("WASM emitter: break outside loop".into());
                 };
                 let rel = (state.block_depth - ld) + 1;
-                out.push(0x0c); // br $break
+                out.push(0x0c);
                 write_uleb128(out, rel as u64);
             }
             IrStmt::Continue => {
@@ -828,20 +1050,20 @@ fn emit_block(
                     return Err("WASM emitter: continue outside loop".into());
                 };
                 let rel = state.block_depth - ld;
-                out.push(0x0c); // br $cont
+                out.push(0x0c);
                 write_uleb128(out, rel as u64);
             }
             IrStmt::Assert { condition, .. } => {
                 emit_expr(condition, state, out)?;
-                out.push(0x50); // i64.eqz
-                out.push(0x04); // if (void)
+                out.push(0x50);
+                out.push(0x04);
                 out.push(0x40);
-                out.push(0x00); // unreachable
-                out.push(0x0b); // end if
+                out.push(0x00);
+                out.push(0x0b);
             }
             IrStmt::Expr(e) => {
                 emit_expr(e, state, out)?;
-                out.push(0x1a); // drop
+                out.push(0x1a);
             }
             IrStmt::Dup(_) | IrStmt::Drop(_) => {}
             other => {
@@ -855,11 +1077,123 @@ fn emit_block(
     Ok(())
 }
 
+fn emit_pattern_check(
+    pat: &IrPattern,
+    val_local: u32,
+    state: &FnEmitState<'_>,
+    out: &mut Vec<u8>,
+) -> Result<(), String> {
+    match pat {
+        IrPattern::Wildcard | IrPattern::Variable(_) => {
+            out.push(0x41); // i32.const 1
+            write_sleb128(out, 1);
+        }
+        IrPattern::Literal(Literal::Int(n)) => {
+            out.push(0x20);
+            write_uleb128(out, val_local as u64);
+            out.push(0x42);
+            write_sleb128(out, *n);
+            out.push(0x51); // i64.eq -> i32
+        }
+        IrPattern::Literal(Literal::Float(f)) => {
+            out.push(0x20);
+            write_uleb128(out, val_local as u64);
+            out.push(0xbf); // f64.reinterpret_i64
+            out.push(0x42);
+            write_sleb128(out, f.to_bits() as i64);
+            out.push(0xbf);
+            out.push(0x61); // f64.eq -> i32
+        }
+        IrPattern::Literal(Literal::Bool(b)) => {
+            out.push(0x20);
+            write_uleb128(out, val_local as u64);
+            out.push(0x42);
+            write_sleb128(out, if *b { 1 } else { 0 });
+            out.push(0x51);
+        }
+        IrPattern::Literal(Literal::String(s)) => {
+            let ptr = *state
+                .ctx
+                .string_ptrs
+                .get(s)
+                .ok_or_else(|| format!("WASM emitter: uninterned pattern string {:?}", s))?;
+            out.push(0x20);
+            write_uleb128(out, val_local as u64);
+            out.push(0x42);
+            write_sleb128(out, ptr as i64);
+            out.push(0x10);
+            write_uleb128(out, state.ctx.fn_str_eq as u64);
+            out.push(0xa7); // i32.wrap_i64
+        }
+        IrPattern::Variant { variant, .. } => {
+            let tag = *state
+                .ctx
+                .variant_tags
+                .get(variant)
+                .ok_or_else(|| format!("WASM emitter: unknown variant '{}'", variant))?;
+            out.push(0x20);
+            write_uleb128(out, val_local as u64);
+            out.push(0xa7); // i32.wrap_i64
+            out.push(0x28); // i32.load align=2 offset=0
+            write_uleb128(out, 2);
+            write_uleb128(out, 0);
+            out.push(0x41); // i32.const tag
+            write_sleb128(out, tag as i64);
+            out.push(0x46); // i32.eq
+        }
+    }
+    Ok(())
+}
+
+fn emit_pattern_bind(
+    pat: &IrPattern,
+    val_local: u32,
+    state: &FnEmitState<'_>,
+    out: &mut Vec<u8>,
+) -> Result<(), String> {
+    match pat {
+        IrPattern::Variable(name) => {
+            let idx = *state
+                .locals
+                .get(name)
+                .ok_or_else(|| format!("WASM emitter: unknown pattern local '{}'", name))?;
+            out.push(0x20);
+            write_uleb128(out, val_local as u64);
+            out.push(0x21);
+            write_uleb128(out, idx as u64);
+        }
+        IrPattern::Variant { subpatterns, .. } => {
+            for (i, sp) in subpatterns.iter().enumerate() {
+                if let IrPattern::Variable(name) = sp {
+                    let idx = *state
+                        .locals
+                        .get(name)
+                        .ok_or_else(|| format!("WASM emitter: unknown pattern local '{}'", name))?;
+                    out.push(0x20);
+                    write_uleb128(out, val_local as u64);
+                    out.push(0xa7); // i32.wrap_i64
+                    out.push(0x29); // i64.load align=3 offset=(8 + i*8)
+                    write_uleb128(out, 3);
+                    write_uleb128(out, (8 + i * 8) as u64);
+                    out.push(0x21);
+                    write_uleb128(out, idx as u64);
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> Result<(), String> {
     match expr {
         IrExpr::Literal(Literal::Int(n)) => {
-            out.push(0x42); // i64.const
+            out.push(0x42);
             write_sleb128(out, *n);
+        }
+        IrExpr::Literal(Literal::Float(f)) => {
+            out.push(0x42);
+            write_sleb128(out, f.to_bits() as i64);
         }
         IrExpr::Literal(Literal::Bool(b)) => {
             out.push(0x42);
@@ -871,7 +1205,7 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
                 .string_ptrs
                 .get(s)
                 .ok_or_else(|| format!("WASM emitter: uninterned string literal {:?}", s))?;
-            out.push(0x42); // i64.const ptr
+            out.push(0x42);
             write_sleb128(out, ptr as i64);
         }
         IrExpr::Var(name) | IrExpr::Move(name) => {
@@ -879,8 +1213,84 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
                 .locals
                 .get(name)
                 .ok_or_else(|| format!("WASM emitter: unknown variable '{}'", name))?;
-            out.push(0x20); // local.get
+            out.push(0x20);
             write_uleb128(out, idx as u64);
+        }
+        IrExpr::EnumInit { variant, args, .. } => {
+            let tag = *state
+                .ctx
+                .variant_tags
+                .get(variant)
+                .ok_or_else(|| format!("WASM emitter: unknown variant '{}'", variant))?;
+            for a in args {
+                emit_expr(a, state, out)?;
+            }
+            let total_bytes = (8 + args.len() * 8) as u32;
+            out.push(0x41);
+            write_sleb128(out, total_bytes as i64);
+            out.push(0x10);
+            write_uleb128(out, state.ctx.fn_alloc as u64);
+            out.push(0x21);
+            write_uleb128(out, state.tmp_ptr_i32 as u64);
+
+            // Store tag @ +0 and arity @ +4
+            out.push(0x20);
+            write_uleb128(out, state.tmp_ptr_i32 as u64);
+            out.push(0x41);
+            write_sleb128(out, tag as i64);
+            out.push(0x36);
+            write_uleb128(out, 2);
+            write_uleb128(out, 0);
+
+            out.push(0x20);
+            write_uleb128(out, state.tmp_ptr_i32 as u64);
+            out.push(0x41);
+            write_sleb128(out, args.len() as i64);
+            out.push(0x36);
+            write_uleb128(out, 2);
+            write_uleb128(out, 4);
+
+            for i in (0..args.len()).rev() {
+                out.push(0x21);
+                write_uleb128(out, state.tmp_val_i64 as u64);
+                out.push(0x20);
+                write_uleb128(out, state.tmp_ptr_i32 as u64);
+                out.push(0x20);
+                write_uleb128(out, state.tmp_val_i64 as u64);
+                out.push(0x37);
+                write_uleb128(out, 3);
+                write_uleb128(out, (8 + i * 8) as u64);
+            }
+
+            out.push(0x20);
+            write_uleb128(out, state.tmp_ptr_i32 as u64);
+            out.push(0xad);
+        }
+        IrExpr::Match { target, arms } => {
+            emit_expr(target, state, out)?;
+            out.push(0x21);
+            write_uleb128(out, state.tmp_match_i64 as u64);
+
+            out.push(0x02); // block (result i64) $match_done
+            out.push(VALTYPE_I64);
+            state.block_depth += 1;
+
+            for arm in arms {
+                emit_pattern_check(&arm.pattern, state.tmp_match_i64, state, out)?;
+                out.push(0x04); // if (void)
+                out.push(0x40);
+                state.block_depth += 1;
+                emit_pattern_bind(&arm.pattern, state.tmp_match_i64, state, out)?;
+                emit_block_expr(&arm.body, state, out)?;
+                out.push(0x0c); // br 1 ($match_done)
+                write_uleb128(out, 1);
+                state.block_depth -= 1;
+                out.push(0x0b); // end if
+            }
+
+            out.push(0x00); // unreachable (exhaustive match trap)
+            state.block_depth -= 1;
+            out.push(0x0b); // end block
         }
         IrExpr::ListLiteral(elems) => {
             for e in elems {
@@ -889,19 +1299,18 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
             let len = elems.len() as u32;
             let cap = len.max(4);
             let total_bytes = 8 + cap * 8;
-            out.push(0x41); // i32.const total_bytes
+            out.push(0x41);
             write_sleb128(out, total_bytes as i64);
-            out.push(0x10); // call $__nk_alloc
+            out.push(0x10);
             write_uleb128(out, state.ctx.fn_alloc as u64);
-            out.push(0x21); // local.set tmp_ptr_i32
+            out.push(0x21);
             write_uleb128(out, state.tmp_ptr_i32 as u64);
 
-            // Store len at +0 and cap at +4
             out.push(0x20);
             write_uleb128(out, state.tmp_ptr_i32 as u64);
             out.push(0x41);
             write_sleb128(out, len as i64);
-            out.push(0x36); // i32.store align=2 offset=0
+            out.push(0x36);
             write_uleb128(out, 2);
             write_uleb128(out, 0);
 
@@ -909,31 +1318,30 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
             write_uleb128(out, state.tmp_ptr_i32 as u64);
             out.push(0x41);
             write_sleb128(out, cap as i64);
-            out.push(0x36); // i32.store align=2 offset=4
+            out.push(0x36);
             write_uleb128(out, 2);
             write_uleb128(out, 4);
 
-            // Pop elements in reverse order into +8 + i*8
             for i in (0..elems.len()).rev() {
-                out.push(0x21); // local.set tmp_val_i64
+                out.push(0x21);
                 write_uleb128(out, state.tmp_val_i64 as u64);
-                out.push(0x20); // local.get tmp_ptr_i32
+                out.push(0x20);
                 write_uleb128(out, state.tmp_ptr_i32 as u64);
-                out.push(0x20); // local.get tmp_val_i64
+                out.push(0x20);
                 write_uleb128(out, state.tmp_val_i64 as u64);
-                out.push(0x37); // i64.store align=3 offset=(8 + i*8)
+                out.push(0x37);
                 write_uleb128(out, 3);
                 write_uleb128(out, (8 + i * 8) as u64);
             }
 
-            out.push(0x20); // local.get tmp_ptr_i32
+            out.push(0x20);
             write_uleb128(out, state.tmp_ptr_i32 as u64);
-            out.push(0xad); // i64.extend_i32_u
+            out.push(0xad);
         }
         IrExpr::Index { base, index } => {
             emit_expr(base, state, out)?;
             emit_expr(index, state, out)?;
-            out.push(0x10); // call $__nk_list_get
+            out.push(0x10);
             write_uleb128(out, state.ctx.fn_list_get as u64);
         }
         IrExpr::StructInit { name, fields } => {
@@ -944,65 +1352,61 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
                 .ok_or_else(|| format!("WASM emitter: unknown struct layout '{}'", name))?;
             let field_map: HashMap<&str, &IrExpr> =
                 fields.iter().map(|(k, v)| (k.as_str(), v)).collect();
-            // Emit field values in canonical layout order
             for fname in layout {
                 if let Some(fexpr) = field_map.get(fname.as_str()) {
                     emit_expr(fexpr, state, out)?;
                 } else {
-                    out.push(0x42); // i64.const 0 default
+                    out.push(0x42);
                     write_sleb128(out, 0);
                 }
             }
             let total_bytes = (layout.len().max(1) * 8) as u32;
             out.push(0x41);
             write_sleb128(out, total_bytes as i64);
-            out.push(0x10); // call $__nk_alloc
+            out.push(0x10);
             write_uleb128(out, state.ctx.fn_alloc as u64);
-            out.push(0x21); // local.set tmp_ptr_i32
+            out.push(0x21);
             write_uleb128(out, state.tmp_ptr_i32 as u64);
 
             for i in (0..layout.len()).rev() {
-                out.push(0x21); // local.set tmp_val_i64
+                out.push(0x21);
                 write_uleb128(out, state.tmp_val_i64 as u64);
-                out.push(0x20); // local.get tmp_ptr_i32
+                out.push(0x20);
                 write_uleb128(out, state.tmp_ptr_i32 as u64);
-                out.push(0x20); // local.get tmp_val_i64
+                out.push(0x20);
                 write_uleb128(out, state.tmp_val_i64 as u64);
-                out.push(0x37); // i64.store align=3 offset=(i*8)
+                out.push(0x37);
                 write_uleb128(out, 3);
                 write_uleb128(out, (i * 8) as u64);
             }
 
             out.push(0x20);
             write_uleb128(out, state.tmp_ptr_i32 as u64);
-            out.push(0xad); // i64.extend_i32_u
+            out.push(0xad);
         }
         IrExpr::FieldAccess { base, field } => {
             let base_kind = infer_expr_kind(base, state);
             emit_expr(base, state, out)?;
-            out.push(0xa7); // i32.wrap_i64
+            out.push(0xa7);
 
-            // Check struct field first if base is a known struct with that field
             if let WasmValKind::Struct(ref sname) = base_kind
                 && let Some(layout) = state.ctx.struct_layouts.get(sname)
                 && let Some(fidx) = layout.iter().position(|f| f == field)
             {
-                out.push(0x29); // i64.load align=3 offset=(fidx*8)
+                out.push(0x29);
                 write_uleb128(out, 3);
                 write_uleb128(out, (fidx * 8) as u64);
                 return Ok(());
             }
 
-            // String.length or List.length: both store len: u32 at offset +0
             if field == "length" {
-                out.push(0x28); // i32.load align=2 offset=0
+                out.push(0x28);
                 write_uleb128(out, 2);
                 write_uleb128(out, 0);
-                out.push(0xad); // i64.extend_i32_u
+                out.push(0xad);
                 return Ok(());
             }
 
-            // Fallback: if exactly one struct in the module defines this field name, use its offset
             let matching: Vec<usize> = state
                 .ctx
                 .struct_layouts
@@ -1010,7 +1414,7 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
                 .filter_map(|layout| layout.iter().position(|f| f == field))
                 .collect();
             if matching.len() == 1 {
-                out.push(0x29); // i64.load align=3 offset=(fidx*8)
+                out.push(0x29);
                 write_uleb128(out, 3);
                 write_uleb128(out, (matching[0] * 8) as u64);
                 return Ok(());
@@ -1023,69 +1427,134 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
         }
         IrExpr::Unary { op, operand } => match op {
             UnaryOp::Neg => {
-                out.push(0x42);
-                write_sleb128(out, 0);
-                emit_expr(operand, state, out)?;
-                out.push(0x7d); // i64.sub
+                if infer_expr_kind(operand, state) == WasmValKind::Float {
+                    emit_expr(operand, state, out)?;
+                    out.push(0xbf); // f64.reinterpret_i64
+                    out.push(0x9a); // f64.neg
+                    out.push(0xbd); // i64.reinterpret_f64
+                } else {
+                    out.push(0x42);
+                    write_sleb128(out, 0);
+                    emit_expr(operand, state, out)?;
+                    out.push(0x7d);
+                }
             }
             UnaryOp::Not => {
                 emit_expr(operand, state, out)?;
-                out.push(0x50); // i64.eqz -> i32
-                out.push(0xad); // i64.extend_i32_u
+                out.push(0x50);
+                out.push(0xad);
             }
         },
         IrExpr::Binary { op, left, right } => {
             let lkind = infer_expr_kind(left, state);
             let rkind = infer_expr_kind(right, state);
             let is_str = lkind == WasmValKind::String || rkind == WasmValKind::String;
+            let is_float = lkind == WasmValKind::Float || rkind == WasmValKind::Float;
+
+            if is_float {
+                emit_expr(left, state, out)?;
+                out.push(0xbf); // f64.reinterpret_i64
+                emit_expr(right, state, out)?;
+                out.push(0xbf); // f64.reinterpret_i64
+                match op {
+                    BinaryOp::Add => {
+                        out.push(0xa0); // f64.add
+                        out.push(0xbd); // i64.reinterpret_f64
+                    }
+                    BinaryOp::Sub => {
+                        out.push(0xa1); // f64.sub
+                        out.push(0xbd);
+                    }
+                    BinaryOp::Mul => {
+                        out.push(0xa2); // f64.mul
+                        out.push(0xbd);
+                    }
+                    BinaryOp::Div => {
+                        out.push(0xa3); // f64.div
+                        out.push(0xbd);
+                    }
+                    BinaryOp::Eq => {
+                        out.push(0x61); // f64.eq
+                        out.push(0xad);
+                    }
+                    BinaryOp::Neq => {
+                        out.push(0x62); // f64.ne
+                        out.push(0xad);
+                    }
+                    BinaryOp::Lt => {
+                        out.push(0x63); // f64.lt
+                        out.push(0xad);
+                    }
+                    BinaryOp::Gt => {
+                        out.push(0x64); // f64.gt
+                        out.push(0xad);
+                    }
+                    BinaryOp::Lte => {
+                        out.push(0x65); // f64.le
+                        out.push(0xad);
+                    }
+                    BinaryOp::Gte => {
+                        out.push(0x66); // f64.ge
+                        out.push(0xad);
+                    }
+                    _ => {
+                        return Err(format!(
+                            "WASM emitter: unsupported float binary op {:?}",
+                            op
+                        ));
+                    }
+                }
+                return Ok(());
+            }
+
             emit_expr(left, state, out)?;
             emit_expr(right, state, out)?;
             match op {
                 BinaryOp::Add if is_str => {
-                    out.push(0x10); // call $__nk_str_concat
+                    out.push(0x10);
                     write_uleb128(out, state.ctx.fn_str_concat as u64);
                 }
                 BinaryOp::Eq if is_str => {
-                    out.push(0x10); // call $__nk_str_eq
+                    out.push(0x10);
                     write_uleb128(out, state.ctx.fn_str_eq as u64);
                 }
                 BinaryOp::Neq if is_str => {
-                    out.push(0x10); // call $__nk_str_eq
+                    out.push(0x10);
                     write_uleb128(out, state.ctx.fn_str_eq as u64);
-                    out.push(0x50); // i64.eqz -> i32
-                    out.push(0xad); // i64.extend_i32_u
+                    out.push(0x50);
+                    out.push(0xad);
                 }
-                BinaryOp::Add => out.push(0x7c), // i64.add
-                BinaryOp::Sub => out.push(0x7d), // i64.sub
-                BinaryOp::Mul => out.push(0x7e), // i64.mul
-                BinaryOp::Div => out.push(0x7f), // i64.div_s
-                BinaryOp::Mod => out.push(0x81), // i64.rem_s
+                BinaryOp::Add => out.push(0x7c),
+                BinaryOp::Sub => out.push(0x7d),
+                BinaryOp::Mul => out.push(0x7e),
+                BinaryOp::Div => out.push(0x7f),
+                BinaryOp::Mod => out.push(0x81),
                 BinaryOp::Eq => {
-                    out.push(0x51); // i64.eq -> i32
-                    out.push(0xad); // i64.extend_i32_u
+                    out.push(0x51);
+                    out.push(0xad);
                 }
                 BinaryOp::Neq => {
                     out.push(0x52);
                     out.push(0xad);
                 }
                 BinaryOp::Lt => {
-                    out.push(0x53); // i64.lt_s
+                    out.push(0x53);
                     out.push(0xad);
                 }
                 BinaryOp::Gt => {
-                    out.push(0x55); // i64.gt_s
+                    out.push(0x55);
                     out.push(0xad);
                 }
                 BinaryOp::Lte => {
-                    out.push(0x57); // i64.le_s
+                    out.push(0x57);
                     out.push(0xad);
                 }
                 BinaryOp::Gte => {
-                    out.push(0x59); // i64.ge_s
+                    out.push(0x59);
                     out.push(0xad);
                 }
-                BinaryOp::And => out.push(0x83), // i64.and
-                BinaryOp::Or => out.push(0x84),  // i64.or
+                BinaryOp::And => out.push(0x83),
+                BinaryOp::Or => out.push(0x84),
             }
         }
         IrExpr::If {
@@ -1096,12 +1565,12 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
             emit_expr(condition, state, out)?;
             out.push(0x42);
             write_sleb128(out, 0);
-            out.push(0x52); // i64.ne -> i32
-            out.push(0x04); // if (result i64)
+            out.push(0x52);
+            out.push(0x04);
             out.push(VALTYPE_I64);
             state.block_depth += 1;
             emit_block_expr(then_branch, state, out)?;
-            out.push(0x05); // else
+            out.push(0x05);
             if let Some(eb) = else_branch {
                 emit_block_expr(eb, state, out)?;
             } else {
@@ -1109,7 +1578,7 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
                 write_sleb128(out, 0);
             }
             state.block_depth -= 1;
-            out.push(0x0b); // end if
+            out.push(0x0b);
         }
         IrExpr::Block(stmts) => {
             emit_block_expr(stmts, state, out)?;
@@ -1126,21 +1595,117 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
                     .first()
                     .ok_or_else(|| "WASM emitter: assert requires condition".to_string())?;
                 emit_expr(cond, state, out)?;
-                out.push(0x50); // i64.eqz
-                out.push(0x04); // if (void)
+                out.push(0x50);
+                out.push(0x04);
                 out.push(0x40);
-                out.push(0x00); // unreachable
-                out.push(0x0b); // end if
-                out.push(0x42); // push Unit(0)
+                out.push(0x00);
+                out.push(0x0b);
+                out.push(0x42);
                 write_sleb128(out, 0);
                 return Ok(());
             }
-            if fn_name == "len" && args.len() == 1 {
+            if matches!(fn_name, "len" | "str_len" | "list_len") && args.len() == 1 {
                 emit_expr(&args[0], state, out)?;
-                out.push(0xa7); // i32.wrap_i64
-                out.push(0x28); // i32.load align=2 offset=0
+                out.push(0xa7);
+                out.push(0x28);
                 write_uleb128(out, 2);
                 write_uleb128(out, 0);
+                out.push(0xad);
+                return Ok(());
+            }
+            if fn_name == "to_float" && args.len() == 1 {
+                let ak = infer_expr_kind(&args[0], state);
+                emit_expr(&args[0], state, out)?;
+                if ak != WasmValKind::Float {
+                    out.push(0xb9); // f64.convert_i64_s
+                    out.push(0xbd); // i64.reinterpret_f64
+                }
+                return Ok(());
+            }
+            if fn_name == "to_int" && args.len() == 1 {
+                let ak = infer_expr_kind(&args[0], state);
+                emit_expr(&args[0], state, out)?;
+                if ak == WasmValKind::Float {
+                    out.push(0xbf); // f64.reinterpret_i64
+                    out.push(0xb0); // i64.trunc_f64_s
+                }
+                return Ok(());
+            }
+            if (fn_name == "host_log" || fn_name == "print") && args.len() == 1 {
+                if !state.ctx.enable_host_imports {
+                    return Err(format!(
+                        "WASM emitter: '{}' requires --wasm-host (enable_host_imports=true)",
+                        fn_name
+                    ));
+                }
+                emit_expr(&args[0], state, out)?;
+                out.push(0xa7); // i32.wrap_i64
+                out.push(0x21); // local.set tmp_ptr_i32
+                write_uleb128(out, state.tmp_ptr_i32 as u64);
+                // ptr + 4
+                out.push(0x20);
+                write_uleb128(out, state.tmp_ptr_i32 as u64);
+                out.push(0x41);
+                write_sleb128(out, 4);
+                out.push(0x6a);
+                // len = i32.load(ptr)
+                out.push(0x20);
+                write_uleb128(out, state.tmp_ptr_i32 as u64);
+                out.push(0x28);
+                write_uleb128(out, 2);
+                write_uleb128(out, 0);
+                // call env.nk_host_log
+                out.push(0x10);
+                write_uleb128(out, state.ctx.fn_host_log as u64);
+                // Unit(0)
+                out.push(0x42);
+                write_sleb128(out, 0);
+                return Ok(());
+            }
+            if fn_name == "host_call" && args.len() == 2 {
+                if !state.ctx.enable_host_imports {
+                    return Err(
+                        "WASM emitter: 'host_call' requires --wasm-host (enable_host_imports=true)"
+                            .into(),
+                    );
+                }
+                emit_expr(&args[0], state, out)?;
+                out.push(0xa7);
+                out.push(0x21);
+                write_uleb128(out, state.tmp_ptr_i32 as u64);
+
+                emit_expr(&args[1], state, out)?;
+                out.push(0xa7);
+                out.push(0x21);
+                write_uleb128(out, state.tmp_ptr2_i32 as u64);
+
+                // op_ptr + 4, op_len
+                out.push(0x20);
+                write_uleb128(out, state.tmp_ptr_i32 as u64);
+                out.push(0x41);
+                write_sleb128(out, 4);
+                out.push(0x6a);
+                out.push(0x20);
+                write_uleb128(out, state.tmp_ptr_i32 as u64);
+                out.push(0x28);
+                write_uleb128(out, 2);
+                write_uleb128(out, 0);
+
+                // arg_ptr + 4, arg_len
+                out.push(0x20);
+                write_uleb128(out, state.tmp_ptr2_i32 as u64);
+                out.push(0x41);
+                write_sleb128(out, 4);
+                out.push(0x6a);
+                out.push(0x20);
+                write_uleb128(out, state.tmp_ptr2_i32 as u64);
+                out.push(0x28);
+                write_uleb128(out, 2);
+                write_uleb128(out, 0);
+
+                // call env.nk_host_call -> i32 ptr to [len: u32][utf8]
+                out.push(0x10);
+                write_uleb128(out, state.ctx.fn_host_call as u64);
                 out.push(0xad); // i64.extend_i32_u
                 return Ok(());
             }
@@ -1148,7 +1713,7 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
                 emit_expr(a, state, out)?;
             }
             if let Some(&fn_idx) = state.ctx.fn_indices.get(fn_name) {
-                out.push(0x10); // call
+                out.push(0x10);
                 write_uleb128(out, fn_idx as u64);
             } else {
                 return Err(format!(
@@ -1199,111 +1764,89 @@ fn emit_block_expr(
 // Internal Linear-Memory Runtime Helpers (Pure WASM 1.0 MVP)
 // ---------------------------------------------------------------------------
 
-/// `$__nk_alloc(size: i32) -> i32`:
-/// 8-byte aligned bump allocator over `__nokyma_heap_ptr` (global 2).
-/// Grows linear memory if `end > memory.size * 65536`; traps on OOM.
 fn emit_helper_alloc() -> Vec<u8> {
-    // param 0: size (i32)
-    // local 1: ptr (i32)
-    // local 2: end (i32)
-    // local 3: cur_bytes (i32)
-    // local 4: pages_needed (i32)
     let mut b = Vec::new();
-    write_uleb128(&mut b, 1); // 1 local group
-    write_uleb128(&mut b, 4); // 4 i32 locals
+    write_uleb128(&mut b, 1);
+    write_uleb128(&mut b, 4);
     b.push(VALTYPE_I32);
 
-    // ptr = global.get GLOBAL_HEAP_PTR
     b.push(0x23);
     write_uleb128(&mut b, GLOBAL_HEAP_PTR as u64);
     b.push(0x21);
     write_uleb128(&mut b, 1);
 
-    // end = (ptr + size + 7) & !7
     b.push(0x20);
     write_uleb128(&mut b, 1);
     b.push(0x20);
     write_uleb128(&mut b, 0);
-    b.push(0x6a); // i32.add
+    b.push(0x6a);
     b.push(0x41);
     write_sleb128(&mut b, 7);
-    b.push(0x6a); // i32.add
+    b.push(0x6a);
     b.push(0x41);
-    write_sleb128(&mut b, -8); // ~7 = -8
-    b.push(0x71); // i32.and
+    write_sleb128(&mut b, -8);
+    b.push(0x71);
     b.push(0x21);
     write_uleb128(&mut b, 2);
 
-    // cur_bytes = memory.size << 16
     b.push(0x3f);
     b.push(0x00);
     b.push(0x41);
     write_sleb128(&mut b, 16);
-    b.push(0x74); // i32.shl
+    b.push(0x74);
     b.push(0x21);
     write_uleb128(&mut b, 3);
 
-    // if (end > cur_bytes) {
-    //   pages_needed = ((end - cur_bytes) + 65535) >> 16;
-    //   if (memory.grow(pages_needed) == -1) { unreachable }
-    // }
     b.push(0x20);
     write_uleb128(&mut b, 2);
     b.push(0x20);
     write_uleb128(&mut b, 3);
-    b.push(0x4b); // i32.gt_u
+    b.push(0x4b);
     b.push(0x04);
     b.push(0x40);
     b.push(0x20);
     write_uleb128(&mut b, 2);
     b.push(0x20);
     write_uleb128(&mut b, 3);
-    b.push(0x6b); // i32.sub
+    b.push(0x6b);
     b.push(0x41);
     write_sleb128(&mut b, 65535);
-    b.push(0x6a); // i32.add
+    b.push(0x6a);
     b.push(0x41);
     write_sleb128(&mut b, 16);
-    b.push(0x76); // i32.shr_u
+    b.push(0x76);
     b.push(0x21);
     write_uleb128(&mut b, 4);
     b.push(0x20);
     write_uleb128(&mut b, 4);
-    b.push(0x40); // memory.grow 0
+    b.push(0x40);
     b.push(0x00);
     b.push(0x41);
     write_sleb128(&mut b, -1);
-    b.push(0x46); // i32.eq
+    b.push(0x46);
     b.push(0x04);
     b.push(0x40);
-    b.push(0x00); // unreachable (OOM)
-    b.push(0x0b); // end inner if
-    b.push(0x0b); // end outer if
+    b.push(0x00);
+    b.push(0x0b);
+    b.push(0x0b);
 
-    // global.set GLOBAL_HEAP_PTR = end
     b.push(0x20);
     write_uleb128(&mut b, 2);
     b.push(0x24);
     write_uleb128(&mut b, GLOBAL_HEAP_PTR as u64);
 
-    // return ptr
     b.push(0x20);
     write_uleb128(&mut b, 1);
-    b.push(0x0b); // end func
+    b.push(0x0b);
     b
 }
 
-/// `$__nk_str_concat(a: i64, b: i64) -> i64`:
-/// Allocates `4 + len_a + len_b`, writes total len, copies bytes of `a` then `b`.
 fn emit_helper_str_concat(fn_alloc: u32) -> Vec<u8> {
-    // params: 0=a (i64), 1=b (i64)
-    // locals (i32): 2=pa, 3=pb, 4=la, 5=lb, 6=out, 7=i
     let mut b = Vec::new();
     write_uleb128(&mut b, 1);
     write_uleb128(&mut b, 6);
     b.push(VALTYPE_I32);
 
-    // pa = i32.wrap_i64(a); pb = i32.wrap_i64(b)
     b.push(0x20);
     write_uleb128(&mut b, 0);
     b.push(0xa7);
@@ -1316,7 +1859,6 @@ fn emit_helper_str_concat(fn_alloc: u32) -> Vec<u8> {
     b.push(0x21);
     write_uleb128(&mut b, 3);
 
-    // la = i32.load(pa); lb = i32.load(pb)
     b.push(0x20);
     write_uleb128(&mut b, 2);
     b.push(0x28);
@@ -1333,7 +1875,6 @@ fn emit_helper_str_concat(fn_alloc: u32) -> Vec<u8> {
     b.push(0x21);
     write_uleb128(&mut b, 5);
 
-    // out = alloc(4 + la + lb)
     b.push(0x41);
     write_sleb128(&mut b, 4);
     b.push(0x20);
@@ -1347,7 +1888,6 @@ fn emit_helper_str_concat(fn_alloc: u32) -> Vec<u8> {
     b.push(0x21);
     write_uleb128(&mut b, 6);
 
-    // i32.store(out, la + lb)
     b.push(0x20);
     write_uleb128(&mut b, 6);
     b.push(0x20);
@@ -1359,11 +1899,10 @@ fn emit_helper_str_concat(fn_alloc: u32) -> Vec<u8> {
     write_uleb128(&mut b, 2);
     write_uleb128(&mut b, 0);
 
-    // Loop 1: copy la bytes from pa+4+i to out+4+i
     b.push(0x41);
     write_sleb128(&mut b, 0);
     b.push(0x21);
-    write_uleb128(&mut b, 7); // i = 0
+    write_uleb128(&mut b, 7);
     b.push(0x02);
     b.push(0x40);
     b.push(0x03);
@@ -1372,10 +1911,9 @@ fn emit_helper_str_concat(fn_alloc: u32) -> Vec<u8> {
     write_uleb128(&mut b, 7);
     b.push(0x20);
     write_uleb128(&mut b, 4);
-    b.push(0x4f); // i >= la (ge_u)
+    b.push(0x4f);
     b.push(0x0d);
     write_uleb128(&mut b, 1);
-    // out[4 + i] = pa[4 + i]
     b.push(0x20);
     write_uleb128(&mut b, 6);
     b.push(0x20);
@@ -1386,13 +1924,12 @@ fn emit_helper_str_concat(fn_alloc: u32) -> Vec<u8> {
     b.push(0x20);
     write_uleb128(&mut b, 7);
     b.push(0x6a);
-    b.push(0x2d); // i32.load8_u align=0 offset=4
+    b.push(0x2d);
     write_uleb128(&mut b, 0);
     write_uleb128(&mut b, 4);
-    b.push(0x3a); // i32.store8 align=0 offset=4
+    b.push(0x3a);
     write_uleb128(&mut b, 0);
     write_uleb128(&mut b, 4);
-    // i += 1
     b.push(0x20);
     write_uleb128(&mut b, 7);
     b.push(0x41);
@@ -1405,11 +1942,10 @@ fn emit_helper_str_concat(fn_alloc: u32) -> Vec<u8> {
     b.push(0x0b);
     b.push(0x0b);
 
-    // Loop 2: copy lb bytes from pb+4+i to out+4+la+i
     b.push(0x41);
     write_sleb128(&mut b, 0);
     b.push(0x21);
-    write_uleb128(&mut b, 7); // i = 0
+    write_uleb128(&mut b, 7);
     b.push(0x02);
     b.push(0x40);
     b.push(0x03);
@@ -1418,10 +1954,9 @@ fn emit_helper_str_concat(fn_alloc: u32) -> Vec<u8> {
     write_uleb128(&mut b, 7);
     b.push(0x20);
     write_uleb128(&mut b, 5);
-    b.push(0x4f); // i >= lb
+    b.push(0x4f);
     b.push(0x0d);
     write_uleb128(&mut b, 1);
-    // out[4 + la + i] = pb[4 + i]
     b.push(0x20);
     write_uleb128(&mut b, 6);
     b.push(0x20);
@@ -1441,7 +1976,6 @@ fn emit_helper_str_concat(fn_alloc: u32) -> Vec<u8> {
     b.push(0x3a);
     write_uleb128(&mut b, 0);
     write_uleb128(&mut b, 4);
-    // i += 1
     b.push(0x20);
     write_uleb128(&mut b, 7);
     b.push(0x41);
@@ -1454,7 +1988,6 @@ fn emit_helper_str_concat(fn_alloc: u32) -> Vec<u8> {
     b.push(0x0b);
     b.push(0x0b);
 
-    // return i64.extend_i32_u(out)
     b.push(0x20);
     write_uleb128(&mut b, 6);
     b.push(0xad);
@@ -1462,11 +1995,7 @@ fn emit_helper_str_concat(fn_alloc: u32) -> Vec<u8> {
     b
 }
 
-/// `$__nk_str_eq(a: i64, b: i64) -> i64`:
-/// Returns 1 if strings have equal length and identical bytes, else 0.
 fn emit_helper_str_eq() -> Vec<u8> {
-    // params: 0=a (i64), 1=b (i64)
-    // locals (i32): 2=pa, 3=pb, 4=la, 5=lb, 6=i
     let mut b = Vec::new();
     write_uleb128(&mut b, 1);
     write_uleb128(&mut b, 5);
@@ -1500,20 +2029,18 @@ fn emit_helper_str_eq() -> Vec<u8> {
     b.push(0x21);
     write_uleb128(&mut b, 5);
 
-    // if la != lb { return 0 }
     b.push(0x20);
     write_uleb128(&mut b, 4);
     b.push(0x20);
     write_uleb128(&mut b, 5);
-    b.push(0x47); // i32.ne
+    b.push(0x47);
     b.push(0x04);
     b.push(0x40);
     b.push(0x42);
     write_sleb128(&mut b, 0);
-    b.push(0x0f); // return 0
+    b.push(0x0f);
     b.push(0x0b);
 
-    // loop i in 0..la
     b.push(0x41);
     write_sleb128(&mut b, 0);
     b.push(0x21);
@@ -1526,11 +2053,10 @@ fn emit_helper_str_eq() -> Vec<u8> {
     write_uleb128(&mut b, 6);
     b.push(0x20);
     write_uleb128(&mut b, 4);
-    b.push(0x4f); // i >= la
+    b.push(0x4f);
     b.push(0x0d);
     write_uleb128(&mut b, 1);
 
-    // if pa[4+i] != pb[4+i] { return 0 }
     b.push(0x20);
     write_uleb128(&mut b, 2);
     b.push(0x20);
@@ -1547,7 +2073,7 @@ fn emit_helper_str_eq() -> Vec<u8> {
     b.push(0x2d);
     write_uleb128(&mut b, 0);
     write_uleb128(&mut b, 4);
-    b.push(0x47); // i32.ne
+    b.push(0x47);
     b.push(0x04);
     b.push(0x40);
     b.push(0x42);
@@ -1555,7 +2081,6 @@ fn emit_helper_str_eq() -> Vec<u8> {
     b.push(0x0f);
     b.push(0x0b);
 
-    // i += 1
     b.push(0x20);
     write_uleb128(&mut b, 6);
     b.push(0x41);
@@ -1568,31 +2093,24 @@ fn emit_helper_str_eq() -> Vec<u8> {
     b.push(0x0b);
     b.push(0x0b);
 
-    // return 1
     b.push(0x42);
     write_sleb128(&mut b, 1);
     b.push(0x0b);
     b
 }
 
-/// `$__nk_list_get(list: i64, idx: i64) -> i64`:
-/// Bounds-checked load of `list[idx]` (traps if `idx < 0 || idx >= len`).
 fn emit_helper_list_get() -> Vec<u8> {
-    // params: 0=list (i64), 1=idx (i64)
-    // locals (i32): 2=ptr, 3=len, 4=i
     let mut b = Vec::new();
     write_uleb128(&mut b, 1);
     write_uleb128(&mut b, 3);
     b.push(VALTYPE_I32);
 
-    // ptr = i32.wrap_i64(list)
     b.push(0x20);
     write_uleb128(&mut b, 0);
     b.push(0xa7);
     b.push(0x21);
     write_uleb128(&mut b, 2);
 
-    // len = i32.load(ptr)
     b.push(0x20);
     write_uleb128(&mut b, 2);
     b.push(0x28);
@@ -1601,18 +2119,16 @@ fn emit_helper_list_get() -> Vec<u8> {
     b.push(0x21);
     write_uleb128(&mut b, 3);
 
-    // if idx < 0 { unreachable }
     b.push(0x20);
     write_uleb128(&mut b, 1);
     b.push(0x42);
     write_sleb128(&mut b, 0);
-    b.push(0x53); // i64.lt_s
+    b.push(0x53);
     b.push(0x04);
     b.push(0x40);
     b.push(0x00);
     b.push(0x0b);
 
-    // i = i32.wrap_i64(idx); if i >= len (u) { unreachable }
     b.push(0x20);
     write_uleb128(&mut b, 1);
     b.push(0xa7);
@@ -1623,46 +2139,39 @@ fn emit_helper_list_get() -> Vec<u8> {
     write_uleb128(&mut b, 4);
     b.push(0x20);
     write_uleb128(&mut b, 3);
-    b.push(0x4f); // i32.ge_u
+    b.push(0x4f);
     b.push(0x04);
     b.push(0x40);
     b.push(0x00);
     b.push(0x0b);
 
-    // return i64.load(ptr + 8 + i * 8)
     b.push(0x20);
     write_uleb128(&mut b, 2);
     b.push(0x20);
     write_uleb128(&mut b, 4);
     b.push(0x41);
     write_sleb128(&mut b, 3);
-    b.push(0x74); // i32.shl (i * 8)
-    b.push(0x6a); // ptr + i*8
-    b.push(0x29); // i64.load align=3 offset=8
+    b.push(0x74);
+    b.push(0x6a);
+    b.push(0x29);
     write_uleb128(&mut b, 3);
     write_uleb128(&mut b, 8);
     b.push(0x0b);
     b
 }
 
-/// `$__nk_list_push(list: i64, val: i64) -> i64`:
-/// Appends `val` to `list`, growing capacity (2x) if needed, and returns the list pointer.
 fn emit_helper_list_push(fn_alloc: u32) -> Vec<u8> {
-    // params: 0=list (i64), 1=val (i64)
-    // locals (i32): 2=ptr, 3=len, 4=cap, 5=new_ptr, 6=new_cap, 7=i
     let mut b = Vec::new();
     write_uleb128(&mut b, 1);
     write_uleb128(&mut b, 6);
     b.push(VALTYPE_I32);
 
-    // ptr = wrap(list)
     b.push(0x20);
     write_uleb128(&mut b, 0);
     b.push(0xa7);
     b.push(0x21);
     write_uleb128(&mut b, 2);
 
-    // len = i32.load(ptr + 0); cap = i32.load(ptr + 4)
     b.push(0x20);
     write_uleb128(&mut b, 2);
     b.push(0x28);
@@ -1679,27 +2188,25 @@ fn emit_helper_list_push(fn_alloc: u32) -> Vec<u8> {
     b.push(0x21);
     write_uleb128(&mut b, 4);
 
-    // if len >= cap { grow }
     b.push(0x20);
     write_uleb128(&mut b, 3);
     b.push(0x20);
     write_uleb128(&mut b, 4);
-    b.push(0x4f); // ge_u
+    b.push(0x4f);
     b.push(0x04);
     b.push(0x40);
-    // new_cap = if cap < 4 { 4 } else { cap * 2 }
     b.push(0x20);
     write_uleb128(&mut b, 4);
     b.push(0x41);
     write_sleb128(&mut b, 2);
-    b.push(0x6c); // cap * 2
+    b.push(0x6c);
     b.push(0x21);
     write_uleb128(&mut b, 6);
     b.push(0x20);
     write_uleb128(&mut b, 6);
     b.push(0x41);
     write_sleb128(&mut b, 4);
-    b.push(0x49); // lt_u
+    b.push(0x49);
     b.push(0x04);
     b.push(0x40);
     b.push(0x41);
@@ -1708,21 +2215,19 @@ fn emit_helper_list_push(fn_alloc: u32) -> Vec<u8> {
     write_uleb128(&mut b, 6);
     b.push(0x0b);
 
-    // new_ptr = alloc(8 + new_cap * 8)
     b.push(0x41);
     write_sleb128(&mut b, 8);
     b.push(0x20);
     write_uleb128(&mut b, 6);
     b.push(0x41);
     write_sleb128(&mut b, 3);
-    b.push(0x74); // shl 3
+    b.push(0x74);
     b.push(0x6a);
     b.push(0x10);
     write_uleb128(&mut b, fn_alloc as u64);
     b.push(0x21);
     write_uleb128(&mut b, 5);
 
-    // store new_cap at new_ptr + 4
     b.push(0x20);
     write_uleb128(&mut b, 5);
     b.push(0x20);
@@ -1731,7 +2236,6 @@ fn emit_helper_list_push(fn_alloc: u32) -> Vec<u8> {
     write_uleb128(&mut b, 2);
     write_uleb128(&mut b, 4);
 
-    // copy len i64 elements from ptr+8 to new_ptr+8
     b.push(0x41);
     write_sleb128(&mut b, 0);
     b.push(0x21);
@@ -1744,7 +2248,7 @@ fn emit_helper_list_push(fn_alloc: u32) -> Vec<u8> {
     write_uleb128(&mut b, 7);
     b.push(0x20);
     write_uleb128(&mut b, 3);
-    b.push(0x4f); // i >= len
+    b.push(0x4f);
     b.push(0x0d);
     write_uleb128(&mut b, 1);
 
@@ -1764,10 +2268,10 @@ fn emit_helper_list_push(fn_alloc: u32) -> Vec<u8> {
     write_sleb128(&mut b, 3);
     b.push(0x74);
     b.push(0x6a);
-    b.push(0x29); // i64.load offset=8
+    b.push(0x29);
     write_uleb128(&mut b, 3);
     write_uleb128(&mut b, 8);
-    b.push(0x37); // i64.store offset=8
+    b.push(0x37);
     write_uleb128(&mut b, 3);
     write_uleb128(&mut b, 8);
 
@@ -1783,14 +2287,12 @@ fn emit_helper_list_push(fn_alloc: u32) -> Vec<u8> {
     b.push(0x0b);
     b.push(0x0b);
 
-    // ptr = new_ptr
     b.push(0x20);
     write_uleb128(&mut b, 5);
     b.push(0x21);
     write_uleb128(&mut b, 2);
-    b.push(0x0b); // end if len >= cap
+    b.push(0x0b);
 
-    // ptr[8 + len*8] = val
     b.push(0x20);
     write_uleb128(&mut b, 2);
     b.push(0x20);
@@ -1805,7 +2307,6 @@ fn emit_helper_list_push(fn_alloc: u32) -> Vec<u8> {
     write_uleb128(&mut b, 3);
     write_uleb128(&mut b, 8);
 
-    // ptr[0] = len + 1
     b.push(0x20);
     write_uleb128(&mut b, 2);
     b.push(0x20);
@@ -1817,7 +2318,6 @@ fn emit_helper_list_push(fn_alloc: u32) -> Vec<u8> {
     write_uleb128(&mut b, 2);
     write_uleb128(&mut b, 0);
 
-    // return i64.extend_i32_u(ptr)
     b.push(0x20);
     write_uleb128(&mut b, 2);
     b.push(0xad);

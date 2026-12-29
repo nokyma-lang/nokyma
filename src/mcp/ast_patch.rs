@@ -1,16 +1,18 @@
-//! Canonical AST JSON serialization (`nokymac ast --json`) and zero-syntax-error
-//! structural AST patching (`nokymac patch --ops ops.json`, Phase 45 #216).
+//! Canonical AST JSON serialization (`nokymac ast --json [--full]`), zero-syntax-error
+//! structural AST patching (`nokymac patch --ops ops.json`, Phases 45 & 49 `#216`, `#227`),
+//! and single-turn project verification (`nokymac verify --json`, `#228`).
 
 use crate::fmt;
 use crate::frontend::ast::*;
-use crate::frontend::{lexer, parser};
+use crate::frontend::{lexer, loader, parser};
 use crate::mcp::introspect::format_type_expr;
 use crate::pkg::ast_hash::canonical_ast_sha256;
+use crate::pkg::{ContractDocument, diff_contracts, emit_contract_from_program};
 use crate::semantic::typecheck::TypeChecker;
 use nokyma_json::{JsonVal, parse_json_str};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Report returned by [`apply_structural_ops_file`].
 #[derive(Debug, Clone)]
@@ -20,6 +22,7 @@ pub struct StructuralPatchReport {
     pub ast_hash_before: String,
     pub ast_hash_after: String,
     pub formatted_source: String,
+    pub files_modified: Vec<String>,
     pub error: Option<String>,
 }
 
@@ -36,6 +39,18 @@ impl StructuralPatchReport {
             "ast_hash_after".into(),
             JsonVal::Str(self.ast_hash_after.clone()),
         );
+        if !self.files_modified.is_empty() {
+            obj.insert(
+                "files_modified".into(),
+                JsonVal::Arr(
+                    self.files_modified
+                        .iter()
+                        .cloned()
+                        .map(JsonVal::Str)
+                        .collect(),
+                ),
+            );
+        }
         if let Some(ref e) = self.error {
             obj.insert("error".into(), JsonVal::Str(e.clone()));
         }
@@ -43,8 +58,204 @@ impl StructuralPatchReport {
     }
 }
 
-/// Emits a deterministic, span-annotated canonical JSON representation of a `.nk` source file's AST.
+/// Unified single-turn verification report returned by [`verify_file`] (`nokymac verify --json`).
+#[derive(Debug, Clone)]
+pub struct VerifyReport {
+    pub ok: bool,
+    pub path: String,
+    pub fmt_checked: bool,
+    pub fmt_ok: bool,
+    pub check_ok: bool,
+    pub tests_passed: usize,
+    pub tests_failed: usize,
+    pub contract_checked: bool,
+    pub contract_ok: bool,
+    pub breaking_changes: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+impl VerifyReport {
+    pub fn to_json(&self) -> String {
+        let mut obj = BTreeMap::new();
+        obj.insert("ok".into(), JsonVal::Bool(self.ok));
+        obj.insert("path".into(), JsonVal::Str(self.path.clone()));
+        obj.insert("fmt_checked".into(), JsonVal::Bool(self.fmt_checked));
+        obj.insert("fmt_ok".into(), JsonVal::Bool(self.fmt_ok));
+        obj.insert("check_ok".into(), JsonVal::Bool(self.check_ok));
+        obj.insert(
+            "tests_passed".into(),
+            JsonVal::Num(self.tests_passed as f64),
+        );
+        obj.insert(
+            "tests_failed".into(),
+            JsonVal::Num(self.tests_failed as f64),
+        );
+        obj.insert(
+            "contract_checked".into(),
+            JsonVal::Bool(self.contract_checked),
+        );
+        obj.insert("contract_ok".into(), JsonVal::Bool(self.contract_ok));
+        obj.insert(
+            "breaking_changes".into(),
+            JsonVal::Arr(
+                self.breaking_changes
+                    .iter()
+                    .cloned()
+                    .map(JsonVal::Str)
+                    .collect(),
+            ),
+        );
+        obj.insert(
+            "errors".into(),
+            JsonVal::Arr(self.errors.iter().cloned().map(JsonVal::Str).collect()),
+        );
+        JsonVal::Obj(obj).to_canonical_string()
+    }
+}
+
+/// Executes `fmt --check` + `check` + `test` + optional `contract diff` in 1 atomic turn (`#228`).
+pub fn verify_file(path: &Path, contract_baseline: Option<&Path>, check_fmt: bool) -> VerifyReport {
+    let path_str = path.display().to_string();
+    let mut errors: Vec<String> = Vec::new();
+    let mut fmt_ok = true;
+    let mut check_ok = false;
+    let mut tests_passed = 0usize;
+    let mut tests_failed = 0usize;
+    let mut contract_checked = false;
+    let mut contract_ok = true;
+    let mut breaking_changes: Vec<String> = Vec::new();
+
+    // 1. Canonical format check
+    if check_fmt {
+        match fs::read_to_string(path) {
+            Ok(raw) => match fmt::format_source(&raw) {
+                Ok(formatted) => {
+                    if formatted != raw {
+                        fmt_ok = false;
+                        errors.push(format!(
+                            "fmt: '{}' is not canonically formatted (run `nokymac fmt`)",
+                            path_str
+                        ));
+                    }
+                }
+                Err(e) => {
+                    fmt_ok = false;
+                    errors.push(format!("fmt: {}", e));
+                }
+            },
+            Err(e) => {
+                fmt_ok = false;
+                errors.push(format!("io: could not read '{}': {}", path_str, e));
+            }
+        }
+    }
+
+    // 2. Load + Lex + Parse + Typecheck + Linearity + Contracts
+    let loaded_prog = match loader::load_program_from_file(path) {
+        Ok((prog, _)) => match TypeChecker::new().check_program(&prog) {
+            Ok(()) => {
+                check_ok = true;
+                Some(prog)
+            }
+            Err(e) => {
+                errors.push(format!("typecheck: {}", e.message));
+                None
+            }
+        },
+        Err(e) => {
+            errors.push(format!("{}: {}", e.phase, e.message));
+            None
+        }
+    };
+
+    // 3. Optional contract diff against baseline
+    if let (Some(prog), Some(base_path)) = (loaded_prog.as_ref(), contract_baseline) {
+        contract_checked = true;
+        match fs::read_to_string(base_path)
+            .map_err(|e| format!("Could not read contract baseline: {}", e))
+            .and_then(|raw| {
+                ContractDocument::from_json_str(&raw)
+                    .map_err(|e| format!("Invalid contract baseline JSON: {}", e))
+            }) {
+            Ok(old_c) => {
+                let mod_name = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("module.nk");
+                match emit_contract_from_program(mod_name, prog, None) {
+                    Ok(new_c) => {
+                        let diff = diff_contracts(&old_c, &new_c);
+                        if !diff.breaking.is_empty() {
+                            contract_ok = false;
+                            for c in &diff.breaking {
+                                breaking_changes
+                                    .push(format!("{}: {} ({})", c.kind, c.symbol, c.detail));
+                            }
+                            errors.push(format!(
+                                "contract_diff: {} breaking change(s) detected",
+                                diff.breaking.len()
+                            ));
+                        }
+                    }
+                    Err(e) => {
+                        contract_ok = false;
+                        errors.push(format!("contract_emit: {}", e));
+                    }
+                }
+            }
+            Err(e) => {
+                contract_ok = false;
+                errors.push(format!("contract_baseline: {}", e));
+            }
+        }
+    }
+
+    // 4. Native tests (only if static check passed)
+    if check_ok {
+        match crate::test_runner::run_tests(&[path.to_path_buf()], None) {
+            Ok(rep) => {
+                tests_passed = rep.passed;
+                tests_failed = rep.failed;
+                if rep.failed > 0 {
+                    for c in rep.cases.iter().filter(|c| !c.passed) {
+                        errors.push(format!(
+                            "test '{}': {}",
+                            c.name,
+                            c.error.as_deref().unwrap_or("failed")
+                        ));
+                    }
+                }
+            }
+            Err(e) => {
+                tests_failed = 1;
+                errors.push(format!("test_runner: {}", e));
+            }
+        }
+    }
+
+    let ok = fmt_ok && check_ok && tests_failed == 0 && contract_ok;
+    VerifyReport {
+        ok,
+        path: path_str,
+        fmt_checked: check_fmt,
+        fmt_ok,
+        check_ok,
+        tests_passed,
+        tests_failed,
+        contract_checked,
+        contract_ok,
+        breaking_changes,
+        errors,
+    }
+}
+
+/// Emits a deterministic, span-annotated canonical JSON representation of a `.nk` source file's AST (`nokyma.ast.v1`).
 pub fn emit_canonical_ast_json_from_source(source: &str) -> Result<String, String> {
+    emit_canonical_ast_json_with_options(source, false)
+}
+
+/// Emits canonical AST JSON (`nokyma.ast.v1` when `full=false`, `nokyma.ast.v2` with bodies/calls/contracts when `full=true`).
+pub fn emit_canonical_ast_json_with_options(source: &str, full: bool) -> Result<String, String> {
     let tokens = lexer::tokenize(source)
         .map_err(|(m, span)| format!("Lex error at {}..{}: {}", span.start, span.end, m))?;
     let prog = parser::Parser::new(tokens).parse_program().map_err(|e| {
@@ -53,22 +264,57 @@ pub fn emit_canonical_ast_json_from_source(source: &str) -> Result<String, Strin
             e.span.start, e.span.end, e.message
         )
     })?;
-    Ok(program_to_canonical_json(&prog))
+    Ok(program_to_canonical_json_with_options(&prog, full))
 }
 
-/// Emits canonical AST JSON for a `.nk` file on disk.
+/// Emits canonical AST JSON for a `.nk` file on disk (`nokyma.ast.v1`).
 pub fn emit_canonical_ast_json_file(path: &Path) -> Result<String, String> {
+    emit_canonical_ast_json_file_with_options(path, false)
+}
+
+/// Emits canonical AST JSON for a `.nk` file on disk with optional `--full` (`nokyma.ast.v2`).
+pub fn emit_canonical_ast_json_file_with_options(
+    path: &Path,
+    full: bool,
+) -> Result<String, String> {
     let src = fs::read_to_string(path)
         .map_err(|e| format!("Could not read '{}': {}", path.display(), e))?;
-    emit_canonical_ast_json_from_source(&src)
+    emit_canonical_ast_json_with_options(&src, full)
 }
 
-/// Converts a parsed [`Program`] into deterministic canonical JSON with spans and `ast_hash`.
+/// Converts a parsed [`Program`] into deterministic canonical JSON (`nokyma.ast.v1`).
 pub fn program_to_canonical_json(prog: &Program) -> String {
+    program_to_canonical_json_with_options(prog, false)
+}
+
+/// Converts a parsed [`Program`] into deterministic canonical JSON (`v1` summary or `v2` full).
+pub fn program_to_canonical_json_with_options(prog: &Program, full: bool) -> String {
     let mut root = BTreeMap::new();
-    root.insert("schema".into(), JsonVal::Str("nokyma.ast.v1".into()));
+    root.insert(
+        "schema".into(),
+        JsonVal::Str(if full {
+            "nokyma.ast.v2".into()
+        } else {
+            "nokyma.ast.v1".into()
+        }),
+    );
     root.insert("ast_hash".into(), JsonVal::Str(canonical_ast_sha256(prog)));
-    let decls: Vec<JsonVal> = prog.declarations.iter().map(spanned_decl_to_json).collect();
+    if full {
+        let imports: Vec<JsonVal> = prog
+            .declarations
+            .iter()
+            .filter_map(|d| match &d.node {
+                TopLevelDecl::Import(p) => Some(JsonVal::Str(p.clone())),
+                _ => None,
+            })
+            .collect();
+        root.insert("imports".into(), JsonVal::Arr(imports));
+    }
+    let decls: Vec<JsonVal> = prog
+        .declarations
+        .iter()
+        .map(|d| spanned_decl_to_json(d, full))
+        .collect();
     root.insert("declarations".into(), JsonVal::Arr(decls));
     JsonVal::Obj(root).to_canonical_string()
 }
@@ -80,7 +326,183 @@ fn span_to_json(span: &Span) -> JsonVal {
     JsonVal::Obj(m)
 }
 
-fn spanned_decl_to_json(d: &Spanned<TopLevelDecl>) -> JsonVal {
+fn collect_calls_in_expr(expr: &Expr, out: &mut BTreeSet<String>) {
+    match expr {
+        Expr::Call { callee, args, .. } => {
+            if let Expr::Variable(n) = &**callee {
+                out.insert(n.clone());
+            } else if let Expr::FieldAccess { field, .. } = &**callee {
+                out.insert(format!(".{}", field));
+            }
+            collect_calls_in_expr(callee, out);
+            for a in args {
+                collect_calls_in_expr(a, out);
+            }
+        }
+        Expr::Path {
+            type_name,
+            member,
+            args: Some(arg_list),
+        } => {
+            out.insert(format!("{}::{}", type_name, member));
+            for a in arg_list {
+                collect_calls_in_expr(a, out);
+            }
+        }
+        Expr::FieldAccess { base, .. } | Expr::Try(base) | Expr::NamedArg { value: base, .. } => {
+            collect_calls_in_expr(base, out);
+        }
+        Expr::Binary { left, right, .. } | Expr::Pipeline { left, right } => {
+            collect_calls_in_expr(left, out);
+            collect_calls_in_expr(right, out);
+        }
+        Expr::Unary { operand, .. } => collect_calls_in_expr(operand, out),
+        Expr::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            collect_calls_in_expr(condition, out);
+            collect_calls_in_block(then_branch, out);
+            if let Some(eb) = else_branch {
+                collect_calls_in_block(eb, out);
+            }
+        }
+        Expr::Block(b) => collect_calls_in_block(b, out),
+        Expr::ListLiteral(items) => {
+            for it in items {
+                collect_calls_in_expr(it, out);
+            }
+        }
+        Expr::Index { base, index } => {
+            collect_calls_in_expr(base, out);
+            collect_calls_in_expr(index, out);
+        }
+        Expr::StructInit { fields, .. } => {
+            for (_, v) in fields {
+                collect_calls_in_expr(v, out);
+            }
+        }
+        Expr::Match { target, arms } => {
+            collect_calls_in_expr(target, out);
+            for arm in arms {
+                collect_calls_in_expr(&arm.body, out);
+            }
+        }
+        Expr::Lambda { body, .. } => collect_calls_in_expr(body, out),
+        _ => {}
+    }
+}
+
+fn collect_calls_in_for_iter(iter: &ForIter, out: &mut BTreeSet<String>) {
+    match iter {
+        ForIter::Expr(e) => collect_calls_in_expr(e, out),
+        ForIter::Range { start, end, .. } => {
+            collect_calls_in_expr(start, out);
+            collect_calls_in_expr(end, out);
+        }
+    }
+}
+
+fn collect_calls_in_block(block: &Block, out: &mut BTreeSet<String>) {
+    for st in &block.statements {
+        match &st.node {
+            Statement::Let { value, .. }
+            | Statement::Assignment { value, .. }
+            | Statement::Expr(value)
+            | Statement::Spawn(value) => collect_calls_in_expr(value, out),
+            Statement::Return(Some(e)) => collect_calls_in_expr(e, out),
+            Statement::While { condition, body } => {
+                collect_calls_in_expr(condition, out);
+                collect_calls_in_block(body, out);
+            }
+            Statement::For { iter, body, .. } => {
+                collect_calls_in_for_iter(iter, out);
+                collect_calls_in_block(body, out);
+            }
+            Statement::Sync(b) => collect_calls_in_block(b, out),
+            _ => {}
+        }
+    }
+}
+
+fn stmt_to_json(st: &Spanned<Statement>) -> JsonVal {
+    let mut m = BTreeMap::new();
+    m.insert("span".into(), span_to_json(&st.span));
+    let mut calls = BTreeSet::new();
+    match &st.node {
+        Statement::Let {
+            name,
+            mutable,
+            type_expr,
+            value,
+        } => {
+            m.insert("kind".into(), JsonVal::Str("let".into()));
+            m.insert("name".into(), JsonVal::Str(name.clone()));
+            m.insert("mutable".into(), JsonVal::Bool(*mutable));
+            if let Some(ty) = type_expr {
+                m.insert("type".into(), JsonVal::Str(format_type_expr(ty)));
+            }
+            collect_calls_in_expr(value, &mut calls);
+        }
+        Statement::Assignment { target, value } => {
+            m.insert("kind".into(), JsonVal::Str("assign".into()));
+            m.insert("target".into(), JsonVal::Str(target.clone()));
+            collect_calls_in_expr(value, &mut calls);
+        }
+        Statement::While { condition, body } => {
+            m.insert("kind".into(), JsonVal::Str("while".into()));
+            collect_calls_in_expr(condition, &mut calls);
+            collect_calls_in_block(body, &mut calls);
+            m.insert(
+                "statements".into(),
+                JsonVal::Arr(body.statements.iter().map(stmt_to_json).collect()),
+            );
+        }
+        Statement::For { iter, body, .. } => {
+            m.insert("kind".into(), JsonVal::Str("for".into()));
+            collect_calls_in_for_iter(iter, &mut calls);
+            collect_calls_in_block(body, &mut calls);
+            m.insert(
+                "statements".into(),
+                JsonVal::Arr(body.statements.iter().map(stmt_to_json).collect()),
+            );
+        }
+        Statement::Return(opt) => {
+            m.insert("kind".into(), JsonVal::Str("return".into()));
+            if let Some(e) = opt {
+                collect_calls_in_expr(e, &mut calls);
+            }
+        }
+        Statement::Expr(e) => {
+            m.insert("kind".into(), JsonVal::Str("expr".into()));
+            collect_calls_in_expr(e, &mut calls);
+        }
+        Statement::Sync(b) => {
+            m.insert("kind".into(), JsonVal::Str("sync".into()));
+            collect_calls_in_block(b, &mut calls);
+        }
+        Statement::Spawn(e) => {
+            m.insert("kind".into(), JsonVal::Str("spawn".into()));
+            collect_calls_in_expr(e, &mut calls);
+        }
+        Statement::Break => {
+            m.insert("kind".into(), JsonVal::Str("break".into()));
+        }
+        Statement::Continue => {
+            m.insert("kind".into(), JsonVal::Str("continue".into()));
+        }
+    }
+    if !calls.is_empty() {
+        m.insert(
+            "calls".into(),
+            JsonVal::Arr(calls.into_iter().map(JsonVal::Str).collect()),
+        );
+    }
+    JsonVal::Obj(m)
+}
+
+fn spanned_decl_to_json(d: &Spanned<TopLevelDecl>, full: bool) -> JsonVal {
     let mut m = BTreeMap::new();
     m.insert("span".into(), span_to_json(&d.span));
     match &d.node {
@@ -120,23 +542,23 @@ fn spanned_decl_to_json(d: &Spanned<TopLevelDecl>) -> JsonVal {
         TopLevelDecl::Interface(i) => {
             m.insert("kind".into(), JsonVal::Str("interface".into()));
             m.insert("name".into(), JsonVal::Str(i.name.clone()));
-            let methods = i
+            let methods: Vec<JsonVal> = i
                 .methods
                 .iter()
-                .map(|im| JsonVal::Str(im.name.clone()))
+                .map(|meth| JsonVal::Str(meth.name.clone()))
                 .collect();
             m.insert("methods".into(), JsonVal::Arr(methods));
         }
-        TopLevelDecl::Impl(imp) => {
+        TopLevelDecl::Impl(im) => {
             m.insert("kind".into(), JsonVal::Str("impl".into()));
-            m.insert("target".into(), JsonVal::Str(imp.target_type.clone()));
-            if let Some(ref iface) = imp.interface_name {
+            m.insert("target".into(), JsonVal::Str(im.target_type.clone()));
+            if let Some(ref iface) = im.interface_name {
                 m.insert("interface".into(), JsonVal::Str(iface.clone()));
             }
-            let methods = imp
+            let methods: Vec<JsonVal> = im
                 .methods
                 .iter()
-                .map(|f| JsonVal::Str(f.name.clone()))
+                .map(|meth| JsonVal::Str(meth.name.clone()))
                 .collect();
             m.insert("methods".into(), JsonVal::Arr(methods));
         }
@@ -162,9 +584,15 @@ fn spanned_decl_to_json(d: &Spanned<TopLevelDecl>) -> JsonVal {
                 })
                 .collect();
             m.insert("params".into(), JsonVal::Arr(params));
-            if let Some(ref rt) = f.return_type {
-                m.insert("return_type".into(), JsonVal::Str(format_type_expr(rt)));
-            }
+            m.insert(
+                "return_type".into(),
+                JsonVal::Str(
+                    f.return_type
+                        .as_ref()
+                        .map(format_type_expr)
+                        .unwrap_or_else(|| "Unit".into()),
+                ),
+            );
             m.insert(
                 "contracts_count".into(),
                 JsonVal::Num(f.contracts.len() as f64),
@@ -173,33 +601,233 @@ fn spanned_decl_to_json(d: &Spanned<TopLevelDecl>) -> JsonVal {
                 "statements_count".into(),
                 JsonVal::Num(f.body.statements.len() as f64),
             );
+            if full {
+                let contracts: Vec<JsonVal> = f
+                    .contracts
+                    .iter()
+                    .map(|c| {
+                        let mut cm = BTreeMap::new();
+                        let kind = match c {
+                            ContractClause::Requires(_) => "requires",
+                            ContractClause::Ensures(_) => "ensures",
+                        };
+                        cm.insert("kind".into(), JsonVal::Str(kind.into()));
+                        JsonVal::Obj(cm)
+                    })
+                    .collect();
+                m.insert("contracts".into(), JsonVal::Arr(contracts));
+                let mut calls = BTreeSet::new();
+                collect_calls_in_block(&f.body, &mut calls);
+                m.insert(
+                    "calls".into(),
+                    JsonVal::Arr(calls.into_iter().map(JsonVal::Str).collect()),
+                );
+                m.insert(
+                    "statements".into(),
+                    JsonVal::Arr(f.body.statements.iter().map(stmt_to_json).collect()),
+                );
+            }
         }
         TopLevelDecl::Task(t) => {
             m.insert("kind".into(), JsonVal::Str("task".into()));
             m.insert("name".into(), JsonVal::Str(t.name.clone()));
+            let params: Vec<JsonVal> = t
+                .params
+                .iter()
+                .map(|p| {
+                    let mut pm = BTreeMap::new();
+                    pm.insert("name".into(), JsonVal::Str(p.name.clone()));
+                    pm.insert("type".into(), JsonVal::Str(format_type_expr(&p.type_expr)));
+                    JsonVal::Obj(pm)
+                })
+                .collect();
+            m.insert("params".into(), JsonVal::Arr(params));
+            if full {
+                let mut calls = BTreeSet::new();
+                collect_calls_in_block(&t.body, &mut calls);
+                m.insert(
+                    "calls".into(),
+                    JsonVal::Arr(calls.into_iter().map(JsonVal::Str).collect()),
+                );
+                m.insert(
+                    "statements".into(),
+                    JsonVal::Arr(t.body.statements.iter().map(stmt_to_json).collect()),
+                );
+            }
         }
         TopLevelDecl::Test(t) => {
             m.insert("kind".into(), JsonVal::Str("test".into()));
             m.insert("name".into(), JsonVal::Str(t.name.clone()));
+            if full {
+                let mut calls = BTreeSet::new();
+                collect_calls_in_block(&t.body, &mut calls);
+                m.insert(
+                    "calls".into(),
+                    JsonVal::Arr(calls.into_iter().map(JsonVal::Str).collect()),
+                );
+                m.insert(
+                    "statements".into(),
+                    JsonVal::Arr(t.body.statements.iter().map(stmt_to_json).collect()),
+                );
+            }
         }
     }
     JsonVal::Obj(m)
 }
 
-/// Applies typed structural AST patch operations atomically to `path`, formats canonically,
-/// and typechecks before writing to disk (fail-closed rollback on any error).
+/// Applies typed structural AST patch operations atomically to `path` (and any additional
+/// sibling files listed in multi-file `rename_symbol` ops), formats canonically,
+/// and typechecks before committing (fail-closed rollback on any error).
 pub fn apply_structural_ops_file(
     path: &Path,
     ops_json: &str,
 ) -> Result<StructuralPatchReport, String> {
+    let parsed_ops = parse_json_str(ops_json).map_err(|e| format!("Invalid ops JSON: {}", e))?;
+    let ops_arr = extract_ops_array(&parsed_ops)?;
+
+    // Check if any op is a multi-file `rename_symbol` with `"files": [...]`
+    if ops_arr.len() == 1
+        && let JsonVal::Obj(map) = &ops_arr[0]
+        && get_str(map, "op").as_deref() == Some("rename_symbol")
+        && let Some(JsonVal::Arr(file_vals)) = map.get("files")
+    {
+        let from = get_str(map, "from").ok_or("rename_symbol requires 'from'")?;
+        let to = get_str(map, "to").ok_or("rename_symbol requires 'to'")?;
+        let mut target_paths: Vec<PathBuf> = vec![path.to_path_buf()];
+        let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+        for fv in file_vals {
+            if let JsonVal::Str(s) = fv {
+                let p = PathBuf::from(s);
+                let resolved = if p.is_absolute() || p.exists() {
+                    p
+                } else {
+                    base_dir.join(s)
+                };
+                if !target_paths.contains(&resolved) {
+                    target_paths.push(resolved);
+                }
+            }
+        }
+        return apply_multifile_rename_symbol(path, &target_paths, &from, &to);
+    }
+
     let original = fs::read_to_string(path)
         .map_err(|e| format!("Could not read '{}': {}", path.display(), e))?;
-    let report = apply_structural_ops_source(&original, ops_json)?;
+    let mut report = apply_structural_ops_source(&original, ops_json)?;
     if report.ok {
         fs::write(path, &report.formatted_source)
             .map_err(|e| format!("Could not write '{}': {}", path.display(), e))?;
+        report.files_modified = vec![path.display().to_string()];
     }
     Ok(report)
+}
+
+fn apply_multifile_rename_symbol(
+    entry_path: &Path,
+    files: &[PathBuf],
+    from: &str,
+    to: &str,
+) -> Result<StructuralPatchReport, String> {
+    let mut originals: Vec<(PathBuf, String)> = Vec::with_capacity(files.len());
+    let mut new_contents: Vec<(PathBuf, String)> = Vec::with_capacity(files.len());
+    let mut hash_before = String::new();
+    let mut hash_after = String::new();
+    let mut any_renamed = false;
+
+    for (idx, fpath) in files.iter().enumerate() {
+        let orig = fs::read_to_string(fpath)
+            .map_err(|e| format!("Could not read '{}': {}", fpath.display(), e))?;
+        let toks = lexer::tokenize(&orig).map_err(|(m, sp)| {
+            format!(
+                "Lex error in '{}' at {}..{}: {}",
+                fpath.display(),
+                sp.start,
+                sp.end,
+                m
+            )
+        })?;
+        let mut prog = parser::Parser::new(toks)
+            .parse_program()
+            .map_err(|e| format!("Parse error in '{}': {}", fpath.display(), e.message))?;
+        if idx == 0 {
+            hash_before = canonical_ast_sha256(&prog);
+        }
+        let changed = rename_symbol_in_program(&mut prog, from, to);
+        if changed {
+            any_renamed = true;
+        }
+        let formatted = fmt::format_program(&prog);
+        if idx == 0 {
+            let re_toks = lexer::tokenize(&formatted).map_err(|(m, _)| m)?;
+            let re_prog = parser::Parser::new(re_toks)
+                .parse_program()
+                .map_err(|e| e.message)?;
+            hash_after = canonical_ast_sha256(&re_prog);
+        }
+        originals.push((fpath.clone(), orig));
+        new_contents.push((fpath.clone(), formatted));
+    }
+
+    if !any_renamed {
+        return Err(format!(
+            "Symbol '{}' not found in any of the {} target file(s)",
+            from,
+            files.len()
+        ));
+    }
+
+    // Write all updated files, then verify full multi-file program; rollback ALL on error
+    for (fpath, content) in &new_contents {
+        fs::write(fpath, content)
+            .map_err(|e| format!("Could not write '{}': {}", fpath.display(), e))?;
+    }
+
+    let check_res = loader::load_program_from_file(entry_path)
+        .map_err(|e| e.message)
+        .and_then(|(prog, _)| {
+            TypeChecker::new()
+                .check_program(&prog)
+                .map_err(|e| e.message)
+        });
+
+    if let Err(err_msg) = check_res {
+        for (fpath, orig) in &originals {
+            let _ = fs::write(fpath, orig);
+        }
+        return Ok(StructuralPatchReport {
+            ok: false,
+            ops_applied: 1,
+            ast_hash_before: hash_before,
+            ast_hash_after: hash_after,
+            formatted_source: new_contents[0].1.clone(),
+            files_modified: Vec::new(),
+            error: Some(format!(
+                "Multi-file typecheck failed (rolled back all files): {}",
+                err_msg
+            )),
+        });
+    }
+
+    Ok(StructuralPatchReport {
+        ok: true,
+        ops_applied: 1,
+        ast_hash_before: hash_before,
+        ast_hash_after: hash_after,
+        formatted_source: new_contents[0].1.clone(),
+        files_modified: files.iter().map(|p| p.display().to_string()).collect(),
+        error: None,
+    })
+}
+
+fn extract_ops_array(parsed_ops: &JsonVal) -> Result<Vec<JsonVal>, String> {
+    match parsed_ops {
+        JsonVal::Arr(arr) => Ok(arr.clone()),
+        JsonVal::Obj(m) => match m.get("ops") {
+            Some(JsonVal::Arr(arr)) => Ok(arr.clone()),
+            _ => Err("Expected JSON array of ops or object with 'ops' array".into()),
+        },
+        _ => Err("Expected JSON array of ops".into()),
+    }
 }
 
 /// Pure in-memory structural AST patching + canonical formatting + static typecheck.
@@ -218,14 +846,7 @@ pub fn apply_structural_ops_source(
     let hash_before = canonical_ast_sha256(&prog);
 
     let parsed_ops = parse_json_str(ops_json).map_err(|e| format!("Invalid ops JSON: {}", e))?;
-    let ops_arr = match parsed_ops {
-        JsonVal::Arr(arr) => arr,
-        JsonVal::Obj(ref m) => match m.get("ops") {
-            Some(JsonVal::Arr(arr)) => arr.clone(),
-            _ => return Err("Expected JSON array of ops or object with 'ops' array".into()),
-        },
-        _ => return Err("Expected JSON array of ops".into()),
-    };
+    let ops_arr = extract_ops_array(&parsed_ops)?;
 
     let mut applied = 0usize;
     for op_val in &ops_arr {
@@ -253,6 +874,37 @@ pub fn apply_structural_ops_source(
                 for d in &mut prog.declarations {
                     rename_var_in_decl(&mut d.node, &from, &to);
                 }
+            }
+            "rename_symbol" => {
+                let from = get_str(map, "from").ok_or("rename_symbol requires 'from'")?;
+                let to = get_str(map, "to").ok_or("rename_symbol requires 'to'")?;
+                if !rename_symbol_in_program(&mut prog, &from, &to) {
+                    return Err(format!("Symbol '{}' not found for rename_symbol", from));
+                }
+            }
+            "add_import" => {
+                let imp_path = get_str(map, "path").ok_or("add_import requires 'path'")?;
+                let already = prog
+                    .declarations
+                    .iter()
+                    .any(|d| matches!(&d.node, TopLevelDecl::Import(p) if p == &imp_path));
+                if !already {
+                    prog.declarations.insert(
+                        0,
+                        Spanned {
+                            node: TopLevelDecl::Import(imp_path),
+                            span: 0..0,
+                        },
+                    );
+                }
+            }
+            "update_body" => {
+                let fn_name = get_str(map, "fn").ok_or("update_body requires 'fn'")?;
+                let body_src = get_str(map, "body").ok_or("update_body requires 'body'")?;
+                let stub = format!("fn __stub() {{\n{}\n}}", body_src);
+                let parsed_stub = parse_single_fn(&stub)?;
+                let target_fn = find_fn_mut(&mut prog, &fn_name)?;
+                target_fn.body = parsed_stub.body;
             }
             "add_param" => {
                 let fn_name = get_str(map, "fn").ok_or("add_param requires 'fn'")?;
@@ -360,6 +1012,7 @@ pub fn apply_structural_ops_source(
             ast_hash_before: hash_before,
             ast_hash_after: hash_after,
             formatted_source: formatted,
+            files_modified: Vec::new(),
             error: Some(format!(
                 "Typecheck failed (rolled back): {}",
                 type_err.message
@@ -373,8 +1026,134 @@ pub fn apply_structural_ops_source(
         ast_hash_before: hash_before,
         ast_hash_after: hash_after,
         formatted_source: formatted,
+        files_modified: Vec::new(),
         error: None,
     })
+}
+
+fn rename_symbol_in_program(prog: &mut Program, from: &str, to: &str) -> bool {
+    let mut changed = false;
+    for d in &mut prog.declarations {
+        match &mut d.node {
+            TopLevelDecl::Fn(f) => {
+                if f.name == from {
+                    f.name = to.to_string();
+                    changed = true;
+                }
+                for p in &mut f.params {
+                    if rename_type_expr(&mut p.type_expr, from, to) {
+                        changed = true;
+                    }
+                }
+                if let Some(ref mut rt) = f.return_type
+                    && rename_type_expr(rt, from, to)
+                {
+                    changed = true;
+                }
+            }
+            TopLevelDecl::Task(t) => {
+                if t.name == from {
+                    t.name = to.to_string();
+                    changed = true;
+                }
+                for p in &mut t.params {
+                    if rename_type_expr(&mut p.type_expr, from, to) {
+                        changed = true;
+                    }
+                }
+            }
+            TopLevelDecl::Struct(s) => {
+                if s.name == from {
+                    s.name = to.to_string();
+                    changed = true;
+                }
+                for f in &mut s.fields {
+                    if rename_type_expr(&mut f.type_expr, from, to) {
+                        changed = true;
+                    }
+                }
+            }
+            TopLevelDecl::Type(t) => {
+                if t.name == from {
+                    t.name = to.to_string();
+                    changed = true;
+                }
+                if rename_type_expr(&mut t.type_expr, from, to) {
+                    changed = true;
+                }
+            }
+            TopLevelDecl::Interface(i) => {
+                if i.name == from {
+                    i.name = to.to_string();
+                    changed = true;
+                }
+            }
+            TopLevelDecl::Impl(im) => {
+                if im.target_type == from {
+                    im.target_type = to.to_string();
+                    changed = true;
+                }
+                if im.interface_name.as_deref() == Some(from) {
+                    im.interface_name = Some(to.to_string());
+                    changed = true;
+                }
+            }
+            _ => {}
+        }
+        if rename_var_in_decl(&mut d.node, from, to) {
+            changed = true;
+        }
+    }
+    changed
+}
+
+fn rename_type_expr(ty: &mut TypeExpr, from: &str, to: &str) -> bool {
+    let mut changed = false;
+    match ty {
+        TypeExpr::Simple { name, generics, .. } => {
+            if name == from {
+                *name = to.to_string();
+                changed = true;
+            }
+            for g in generics {
+                if rename_type_expr(g, from, to) {
+                    changed = true;
+                }
+            }
+        }
+        TypeExpr::Fn { params, ret } => {
+            for p in params {
+                if rename_type_expr(p, from, to) {
+                    changed = true;
+                }
+            }
+            if rename_type_expr(ret, from, to) {
+                changed = true;
+            }
+        }
+        TypeExpr::Channel(inner) => {
+            if rename_type_expr(inner, from, to) {
+                changed = true;
+            }
+        }
+        TypeExpr::Sum(variants) => {
+            for v in variants {
+                for p in &mut v.parameters {
+                    if rename_type_expr(p, from, to) {
+                        changed = true;
+                    }
+                }
+            }
+        }
+        TypeExpr::Product(fields) => {
+            for f in fields {
+                if rename_type_expr(&mut f.type_expr, from, to) {
+                    changed = true;
+                }
+            }
+        }
+    }
+    changed
 }
 
 fn get_str(map: &BTreeMap<String, JsonVal>, key: &str) -> Option<String> {
@@ -394,7 +1173,7 @@ fn parse_single_fn(src: &str) -> Result<FnDecl, String> {
             return Ok(f);
         }
     }
-    Err("Expected a 'fn' declaration".into())
+    Err("Expected a function declaration".into())
 }
 
 fn parse_single_struct(src: &str) -> Result<StructDecl, String> {
@@ -407,7 +1186,7 @@ fn parse_single_struct(src: &str) -> Result<StructDecl, String> {
             return Ok(s);
         }
     }
-    Err("Expected a 'struct' declaration".into())
+    Err("Expected a struct declaration".into())
 }
 
 fn find_fn_mut<'a>(prog: &'a mut Program, name: &str) -> Result<&'a mut FnDecl, String> {
@@ -420,108 +1199,216 @@ fn find_fn_mut<'a>(prog: &'a mut Program, name: &str) -> Result<&'a mut FnDecl, 
         .ok_or_else(|| format!("Function '{}' not found", name))
 }
 
-fn rename_var_in_decl(decl: &mut TopLevelDecl, from: &str, to: &str) {
+fn rename_var_in_decl(decl: &mut TopLevelDecl, from: &str, to: &str) -> bool {
+    let mut changed = false;
     match decl {
-        TopLevelDecl::Fn(f) => rename_var_in_block(&mut f.body, from, to),
-        TopLevelDecl::Task(t) => rename_var_in_block(&mut t.body, from, to),
-        TopLevelDecl::Test(t) => rename_var_in_block(&mut t.body, from, to),
-        TopLevelDecl::Impl(imp) => {
-            for m in &mut imp.methods {
-                rename_var_in_block(&mut m.body, from, to);
+        TopLevelDecl::Fn(f) => {
+            if rename_var_in_block(&mut f.body, from, to) {
+                changed = true;
+            }
+        }
+        TopLevelDecl::Task(t) => {
+            if rename_var_in_block(&mut t.body, from, to) {
+                changed = true;
+            }
+        }
+        TopLevelDecl::Test(t) => {
+            if rename_var_in_block(&mut t.body, from, to) {
+                changed = true;
+            }
+        }
+        TopLevelDecl::Impl(im) => {
+            for m in &mut im.methods {
+                if rename_var_in_block(&mut m.body, from, to) {
+                    changed = true;
+                }
             }
         }
         _ => {}
     }
+    changed
 }
 
-fn rename_var_in_block(block: &mut Block, from: &str, to: &str) {
-    for st in &mut block.statements {
-        match &mut st.node {
-            Statement::Let { value, .. }
-            | Statement::Assignment { value, .. }
-            | Statement::Expr(value)
-            | Statement::Spawn(value) => rename_var_in_expr(value, from, to),
-            Statement::Return(Some(e)) => rename_var_in_expr(e, from, to),
-            Statement::While { condition, body } => {
-                rename_var_in_expr(condition, from, to);
-                rename_var_in_block(body, from, to);
-            }
-            Statement::For { iter, body, .. } => {
-                match iter {
-                    ForIter::Expr(e) => rename_var_in_expr(e, from, to),
-                    ForIter::Range { start, end, .. } => {
-                        rename_var_in_expr(start, from, to);
-                        rename_var_in_expr(end, from, to);
-                    }
-                }
-                rename_var_in_block(body, from, to);
-            }
-            Statement::Sync(b) => rename_var_in_block(b, from, to),
-            Statement::Return(None) | Statement::Break | Statement::Continue => {}
+fn rename_var_in_for_iter(iter: &mut ForIter, from: &str, to: &str) -> bool {
+    match iter {
+        ForIter::Expr(e) => rename_var_in_expr(e, from, to),
+        ForIter::Range { start, end, .. } => {
+            let a = rename_var_in_expr(start, from, to);
+            let b = rename_var_in_expr(end, from, to);
+            a || b
         }
     }
 }
 
-fn rename_var_in_expr(expr: &mut Expr, from: &str, to: &str) {
-    match expr {
-        Expr::Variable(v) => {
-            if v == from {
-                *v = to.to_string();
+fn rename_var_in_block(block: &mut Block, from: &str, to: &str) -> bool {
+    let mut changed = false;
+    for stmt in &mut block.statements {
+        match &mut stmt.node {
+            Statement::Let {
+                type_expr, value, ..
+            } => {
+                if let Some(ty) = type_expr
+                    && rename_type_expr(ty, from, to)
+                {
+                    changed = true;
+                }
+                if rename_var_in_expr(value, from, to) {
+                    changed = true;
+                }
             }
+            Statement::Assignment { value, .. }
+            | Statement::Expr(value)
+            | Statement::Spawn(value) => {
+                if rename_var_in_expr(value, from, to) {
+                    changed = true;
+                }
+            }
+            Statement::Return(Some(e)) => {
+                if rename_var_in_expr(e, from, to) {
+                    changed = true;
+                }
+            }
+            Statement::While { condition, body } => {
+                if rename_var_in_expr(condition, from, to) {
+                    changed = true;
+                }
+                if rename_var_in_block(body, from, to) {
+                    changed = true;
+                }
+            }
+            Statement::For { iter, body, .. } => {
+                if rename_var_in_for_iter(iter, from, to) {
+                    changed = true;
+                }
+                if rename_var_in_block(body, from, to) {
+                    changed = true;
+                }
+            }
+            Statement::Sync(b) => {
+                if rename_var_in_block(b, from, to) {
+                    changed = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    changed
+}
+
+fn rename_var_in_expr(expr: &mut Expr, from: &str, to: &str) -> bool {
+    let mut changed = false;
+    match expr {
+        Expr::Variable(n) if n == from => {
+            *n = to.to_string();
+            changed = true;
         }
         Expr::Call { callee, args, .. } => {
-            rename_var_in_expr(callee, from, to);
+            if rename_var_in_expr(callee, from, to) {
+                changed = true;
+            }
             for a in args {
-                rename_var_in_expr(a, from, to);
+                if rename_var_in_expr(a, from, to) {
+                    changed = true;
+                }
             }
         }
-        Expr::NamedArg { value, .. } => rename_var_in_expr(value, from, to),
-        Expr::FieldAccess { base, .. } => rename_var_in_expr(base, from, to),
-        Expr::Pipeline { left, right } | Expr::Binary { left, right, .. } => {
-            rename_var_in_expr(left, from, to);
-            rename_var_in_expr(right, from, to);
+        Expr::FieldAccess { base, .. } | Expr::Try(base) | Expr::NamedArg { value: base, .. } => {
+            if rename_var_in_expr(base, from, to) {
+                changed = true;
+            }
         }
-        Expr::Unary { operand, .. } | Expr::Try(operand) => rename_var_in_expr(operand, from, to),
-        Expr::Block(b) => rename_var_in_block(b, from, to),
+        Expr::Binary { left, right, .. } | Expr::Pipeline { left, right } => {
+            if rename_var_in_expr(left, from, to) {
+                changed = true;
+            }
+            if rename_var_in_expr(right, from, to) {
+                changed = true;
+            }
+        }
+        Expr::Unary { operand, .. } => {
+            if rename_var_in_expr(operand, from, to) {
+                changed = true;
+            }
+        }
         Expr::If {
             condition,
             then_branch,
             else_branch,
         } => {
-            rename_var_in_expr(condition, from, to);
-            rename_var_in_block(then_branch, from, to);
-            if let Some(eb) = else_branch {
-                rename_var_in_block(eb, from, to);
+            if rename_var_in_expr(condition, from, to) {
+                changed = true;
+            }
+            if rename_var_in_block(then_branch, from, to) {
+                changed = true;
+            }
+            if let Some(eb) = else_branch
+                && rename_var_in_block(eb, from, to)
+            {
+                changed = true;
             }
         }
-        Expr::Match { target, arms } => {
-            rename_var_in_expr(target, from, to);
-            for arm in arms {
-                rename_var_in_expr(&mut arm.body, from, to);
+        Expr::Block(b) => {
+            if rename_var_in_block(b, from, to) {
+                changed = true;
             }
         }
-        Expr::StructInit { fields, .. } => {
-            for (_, v) in fields {
-                rename_var_in_expr(v, from, to);
-            }
-        }
-        Expr::ListLiteral(elems) => {
-            for e in elems {
-                rename_var_in_expr(e, from, to);
-            }
-        }
-        Expr::Index { base, index } => {
-            rename_var_in_expr(base, from, to);
-            rename_var_in_expr(index, from, to);
-        }
-        Expr::Path { args, .. } => {
-            if let Some(arg_list) = args {
-                for a in arg_list {
-                    rename_var_in_expr(a, from, to);
+        Expr::ListLiteral(items) => {
+            for it in items {
+                if rename_var_in_expr(it, from, to) {
+                    changed = true;
                 }
             }
         }
-        Expr::Lambda { body, .. } => rename_var_in_expr(body, from, to),
-        Expr::Literal(_) => {}
+        Expr::Index { base, index } => {
+            if rename_var_in_expr(base, from, to) {
+                changed = true;
+            }
+            if rename_var_in_expr(index, from, to) {
+                changed = true;
+            }
+        }
+        Expr::StructInit { name, fields } => {
+            if name == from {
+                *name = to.to_string();
+                changed = true;
+            }
+            for (_, v) in fields {
+                if rename_var_in_expr(v, from, to) {
+                    changed = true;
+                }
+            }
+        }
+        Expr::Path {
+            type_name, args, ..
+        } => {
+            if type_name == from {
+                *type_name = to.to_string();
+                changed = true;
+            }
+            if let Some(a_list) = args {
+                for a in a_list {
+                    if rename_var_in_expr(a, from, to) {
+                        changed = true;
+                    }
+                }
+            }
+        }
+        Expr::Match { target, arms } => {
+            if rename_var_in_expr(target, from, to) {
+                changed = true;
+            }
+            for arm in arms {
+                if rename_var_in_expr(&mut arm.body, from, to) {
+                    changed = true;
+                }
+            }
+        }
+        Expr::Lambda { body, .. } => {
+            if rename_var_in_expr(body, from, to) {
+                changed = true;
+            }
+        }
+        _ => {}
     }
+    changed
 }

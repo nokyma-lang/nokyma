@@ -11,7 +11,7 @@
 | `bytecode_vm` | `nokymac run` (default) | 349 / 349 (100%) | Full reference surface |
 | `c_aot` | `nokymac build --native` / `--emit-c` | 74 / 349 | Rejects with `NK2601` / `NK2602` |
 | `rust_emit` | `nokymac build --emit-rust` | 48 / 349 | Rejects with `NK2601` / `NK2602` |
-| `wasm` | `nokymac build --target wasm` | 2 / 349 (pure deterministic + linear memory) | Rejects with `NK2601` / `NK2602` |
+| `wasm` | `nokymac build --target wasm` | 8 / 349 (pure deterministic + linear memory) | Rejects with `NK2601` / `NK2602` |
 
 ## 2. Feature Matrix
 
@@ -19,7 +19,7 @@
 | :--- | :---: | :---: | :---: | :---: |
 | `scalars_control_flow_recursion` | Yes | Yes | Yes | Yes |
 | `structs_interfaces_generic_adts` | Yes | Yes | Yes | Yes |
-| `option_result_try_operator` | Yes | Yes | Yes | No (`NK2601`/`NK2602`) |
+| `option_result_try_operator` | Yes | Yes | Yes | Yes |
 | `ownership_borrow_borrow_mut_perceus` | Yes | Yes | Yes | Yes |
 | `contracts_requires_ensures_where` | Yes | Yes | Yes | Yes |
 | `maps_lists_strings` | Yes | Yes | Yes | Yes |

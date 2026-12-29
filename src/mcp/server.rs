@@ -246,6 +246,7 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
         "nokyma_apply_edit" => handle_nokyma_apply_edit(&args),
         "nokyma_ast" => handle_nokyma_ast(&args),
         "nokyma_patch_ops" => handle_nokyma_patch_ops(&args),
+        "nokyma_verify" => handle_nokyma_verify(&args),
         unknown => {
             return jsonrpc_error(
                 id_json,
@@ -929,12 +930,15 @@ fn tools_list_json() -> &'static str {
         "{\"description\":\"Atomically applies a surgical edit (old_text/new_text or start_line/end_line), runs check + contract diff + tests in 1 turn, and rolls back automatically on failure or breaking contract changes.\",",
         "\"inputSchema\":{\"properties\":{\"allow_breaking\":{\"type\":\"boolean\"},\"end_line\":{\"type\":\"integer\"},\"new_text\":{\"type\":\"string\"},\"old_text\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"rollback_on_error\":{\"type\":\"boolean\"},\"start_line\":{\"type\":\"integer\"}},\"required\":[\"path\",\"new_text\"],\"type\":\"object\"},",
         "\"name\":\"nokyma_apply_edit\"},",
-        "{\"description\":\"Emits a deterministic, span-annotated canonical AST JSON (schema nokyma.ast.v1) with a canonical ast_hash for a .nk file or inline source.\",",
-        "\"inputSchema\":{\"properties\":{\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "{\"description\":\"Emits a deterministic, span-annotated canonical AST JSON (schema nokyma.ast.v1, or nokyma.ast.v2 with bodies/calls/contracts when full=true) with ast_hash.\",",
+        "\"inputSchema\":{\"properties\":{\"full\":{\"type\":\"boolean\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_ast\"},",
-        "{\"description\":\"Applies typed structural AST patch operations (rename_fn, add_param, add_contract, add_field, replace_fn, add_decl, remove_decl), formats canonically, and typechecks atomically with fail-closed rollback.\",",
+        "{\"description\":\"Applies typed structural AST patch operations (rename_fn, rename_symbol, add_import, update_body, add_param, add_contract, add_field, replace_fn, add_decl, remove_decl), formats canonically, and typechecks atomically with fail-closed rollback.\",",
         "\"inputSchema\":{\"properties\":{\"ops\":{\"type\":\"array\"},\"ops_json\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"rollback_on_error\":{\"type\":\"boolean\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_patch_ops\"},",
+        "{\"description\":\"Single-turn project verification running canonical fmt check, static type/linearity/contract check, native tests, and optional contract diff in one atomic call.\",",
+        "\"inputSchema\":{\"properties\":{\"check_fmt\":{\"type\":\"boolean\"},\"contract_baseline\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"path\"],\"type\":\"object\"},",
+        "\"name\":\"nokyma_verify\"},",
         "{\"description\":\"Disassembles a Nokyma program showing stack opcodes and deterministic Perceus instructions (PERCEUS_DUP, PERCEUS_DROP, MOVE_VAR).\",",
         "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_disasm\"},",
@@ -1024,10 +1028,11 @@ fn handle_nokyma_apply_edit(args: &BTreeMap<String, JsonVal>) -> (bool, String) 
 }
 
 fn handle_nokyma_ast(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
+    let full = matches!(args.get("full"), Some(JsonVal::Bool(true)));
     let res = if let Some(path) = get_str(args, "path") {
-        crate::mcp::ast_patch::emit_canonical_ast_json_file(Path::new(path))
+        crate::mcp::ast_patch::emit_canonical_ast_json_file_with_options(Path::new(path), full)
     } else if let Some(src) = get_str(args, "source") {
-        crate::mcp::ast_patch::emit_canonical_ast_json_from_source(src)
+        crate::mcp::ast_patch::emit_canonical_ast_json_with_options(src, full)
     } else {
         Err("nokyma_ast requires 'path' or 'source'".to_string())
     };
@@ -1038,6 +1043,22 @@ fn handle_nokyma_ast(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
             format!("{{\"ok\":false,\"error\":{}}}", escape_json_str(&e)),
         ),
     }
+}
+
+fn handle_nokyma_verify(args: &BTreeMap<String, JsonVal>) -> (bool, String) {
+    let Some(path) = get_str(args, "path") else {
+        return (
+            true,
+            r#"{"ok":false,"error":"nokyma_verify requires 'path'"}"#.to_string(),
+        );
+    };
+    let check_fmt = match args.get("check_fmt") {
+        Some(JsonVal::Bool(b)) => *b,
+        _ => true,
+    };
+    let baseline = get_str(args, "contract_baseline").map(Path::new);
+    let report = crate::mcp::ast_patch::verify_file(Path::new(path), baseline, check_fmt);
+    (!report.ok, report.to_json())
 }
 
 fn handle_nokyma_patch_ops(args: &BTreeMap<String, JsonVal>) -> (bool, String) {

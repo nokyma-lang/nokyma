@@ -29,6 +29,53 @@ impl TypeChecker {
             return Some(res);
         }
         match func_name {
+            "host_log" => {
+                if args.len() != 1 {
+                    return Some(Err(TypeError {
+                        message: format!(
+                            "La función 'host_log' espera 1 argumentos, pero se pasaron {}",
+                            args.len()
+                        ),
+                        span: span.clone(),
+                    }));
+                }
+                let msg_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)
+                {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&Self::simple_type("String"), &msg_ty, span) {
+                    return Some(Err(e));
+                }
+                Some(Ok(Self::simple_type("Unit")))
+            }
+            "host_call" => {
+                if args.len() != 2 {
+                    return Some(Err(TypeError {
+                        message: format!(
+                            "La función 'host_call' espera 2 argumentos, pero se pasaron {}",
+                            args.len()
+                        ),
+                        span: span.clone(),
+                    }));
+                }
+                let op_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&Self::simple_type("String"), &op_ty, span) {
+                    return Some(Err(e));
+                }
+                let arg_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)
+                {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
+                if let Err(e) = self.expect_type(&Self::simple_type("String"), &arg_ty, span) {
+                    return Some(Err(e));
+                }
+                Some(Ok(Self::simple_type("String")))
+            }
             "channel" => {
                 if !args.is_empty() {
                     return Some(Err(TypeError {

@@ -22,8 +22,10 @@ pub mod introspect;
 pub mod server;
 
 pub use ast_patch::{
-    StructuralPatchReport, apply_structural_ops_file, apply_structural_ops_source,
-    emit_canonical_ast_json_file, emit_canonical_ast_json_from_source, program_to_canonical_json,
+    StructuralPatchReport, VerifyReport, apply_structural_ops_file, apply_structural_ops_source,
+    emit_canonical_ast_json_file, emit_canonical_ast_json_file_with_options,
+    emit_canonical_ast_json_from_source, emit_canonical_ast_json_with_options,
+    program_to_canonical_json, verify_file,
 };
 
 pub use codegen::{

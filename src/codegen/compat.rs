@@ -11,7 +11,16 @@ use crate::ir::{IrExpr, IrModule, IrStmt};
 use nokyma_json::escape_json_str;
 use std::collections::{BTreeSet, HashSet};
 
-const WASM_STDLIB_NAMES: &[&str] = &["assert", "len"];
+const WASM_STDLIB_NAMES: &[&str] = &[
+    "assert",
+    "len",
+    "str_len",
+    "list_len",
+    "to_float",
+    "to_int",
+    "host_log",
+    "host_call",
+];
 
 /// Target execution or codegen backend supported by `nokymac`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -419,7 +428,7 @@ const FEATURE_MATRIX: &[FeatureRow] = &[
         bytecode_vm: true,
         c_aot: true,
         rust_emit: true,
-        wasm: false,
+        wasm: true,
     },
     FeatureRow {
         feature: "ownership_borrow_borrow_mut_perceus",
