@@ -1506,6 +1506,7 @@ fn main() {
     let mut emit_c_only = false;
     let mut emit_rust_only = false;
     let mut emit_wasm_only = false;
+    let mut wasm_host_imports = false;
     let mut output_path: Option<String> = None;
     let mut limits = vm::VmLimits::default();
     let mut filename: Option<String> = None;
@@ -1561,6 +1562,7 @@ fn main() {
             "--emit-c" => emit_c_only = true,
             "--emit-rust" => emit_rust_only = true,
             "--emit-wasm" => emit_wasm_only = true,
+            "--wasm-host" => wasm_host_imports = true,
             "-o" | "--out" => {
                 i += 1;
                 let out = args.get(i).cloned().unwrap_or_else(|| {
@@ -1862,6 +1864,7 @@ fn main() {
         if emit_wasm_only {
             let wasm_opts = nokymac::codegen::WasmEmitOptions {
                 max_steps: limits.max_steps.unwrap_or(1_000_000),
+                enable_host_imports: wasm_host_imports,
             };
             match nokymac::codegen::emit_wasm_binary(&ir_module, &wasm_opts) {
                 Ok(wasm_bytes) => {
@@ -1878,10 +1881,11 @@ fn main() {
                         process::exit(1);
                     }
                     println!(
-                        "✅ Módulo WASM determinista emitido en '{}' ({} bytes, max_steps={}).",
+                        "✅ Módulo WASM determinista emitido en '{}' ({} bytes, max_steps={}, host_imports={}).",
                         target_wasm,
                         wasm_bytes.len(),
-                        wasm_opts.max_steps
+                        wasm_opts.max_steps,
+                        wasm_opts.enable_host_imports
                     );
                     return;
                 }
