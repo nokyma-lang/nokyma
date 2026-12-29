@@ -1,4 +1,4 @@
-# Nokyma Backend Compatibility Matrix (`v1.6.0` — Auto-Generated)
+# Nokyma Backend Compatibility Matrix (`v2.0.0` — Auto-Generated)
 
 > Generated deterministically by `nokymac backends --markdown` from `src/codegen/compat.rs`.
 > Unsupported features or primitives are rejected explicitly at `check --target <backend>` / `build` time with `NK2601` / `NK2602`.
