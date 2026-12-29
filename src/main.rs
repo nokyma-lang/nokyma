@@ -2410,6 +2410,8 @@ fn handle_mcp_serve_subcommand(args: &[String]) {
     let mut version = "1.0.0".to_string();
     let mut http_bind: Option<String> = None;
     let mut sign_seed_hex: Option<String> = None;
+    let mut auth_key: Option<String> = None;
+    let mut require_macaroon = false;
     let mut limits = nokymac::runtime::vm::VmLimits::default();
     let mut i = 0;
     while i < args.len() {
@@ -2429,6 +2431,14 @@ fn handle_mcp_serve_subcommand(args: &[String]) {
             "--sign-seed" if i + 1 < args.len() => {
                 sign_seed_hex = Some(args[i + 1].clone());
                 i += 2;
+            }
+            "--auth-key" if i + 1 < args.len() => {
+                auth_key = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--require-macaroon" => {
+                require_macaroon = true;
+                i += 1;
             }
             "--max-steps" if i + 1 < args.len() => {
                 limits.max_steps = args[i + 1].parse().ok();
@@ -2450,7 +2460,7 @@ fn handle_mcp_serve_subcommand(args: &[String]) {
     }
     let Some(f) = file else {
         eprintln!(
-            "Usage: nokymac mcp-serve <f.nk> [--http :PORT] [--name N] [--version V] [--sign-seed HEX] [--max-steps N] [--max-alloc N]"
+            "Usage: nokymac mcp-serve <f.nk> [--http :PORT] [--name N] [--version V] [--sign-seed HEX] [--auth-key SECRET] [--require-macaroon] [--max-steps N] [--max-alloc N]"
         );
         process::exit(1);
     };
@@ -2475,6 +2485,8 @@ fn handle_mcp_serve_subcommand(args: &[String]) {
             server_version: version,
             limits,
             sign_seed,
+            auth_key,
+            require_macaroon,
         };
         if let Err(e) = mcp::run_module_mcp_http(Path::new(&f), cfg) {
             eprintln!("❌ mcp-serve --http error: {}", e);

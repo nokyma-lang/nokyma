@@ -1,12 +1,21 @@
-//! Streamable MCP HTTP + Google A2A v0.2+ server (`nokymac mcp-serve --http :PORT`).
+//! Streamable MCP HTTP + Google A2A v0.2+ server (`nokymac mcp-serve --http :PORT`, Phases 40 & 48).
 //!
 //! Exposes a verified `.nk` module over standard HTTP/1.1 (zero external dependencies):
 //! - `GET /.well-known/agent.json` — A2A Agent Card with Ed25519 signature (`nokyma_pubkey`,
 //!   `nokyma_contract_sha256`, `nokyma_signature`) for verified `a2a_discover()` handshakes.
-//! - `POST /mcp` — Streamable MCP JSON-RPC 2.0 endpoint (`initialize`, `tools/list`, `tools/call`).
-//! - `POST /a2a/tasks/send` — A2A task execution endpoint (supports both JSON-RPC `tasks/send`
-//!   and direct REST `{ id, skill, arguments }` payloads).
+//! - `POST /mcp` — Streamable MCP JSON-RPC 2.0 endpoint (`initialize`, `tools/list`, `tools/call`);
+//!   responds with `text/event-stream` SSE when `Accept: text/event-stream` is requested.
+//! - `POST /a2a/tasks/send` — Synchronous A2A task execution with persistent task state.
+//! - `POST /a2a/tasks/sendSubscribe` — Streaming A2A SSE (`text/event-stream`) task execution.
+//! - `GET /a2a/tasks/<id>` — Inspect stored A2A task status (`submitted`, `working`, `completed`, `failed`, `canceled`).
+//! - `POST /a2a/tasks/<id>/cancel` — Transition a stored A2A task to `canceled`.
 //! - `GET /health` — Lightweight JSON readiness probe.
+//!
+//! Optional Zero-Trust Auth (`#226`):
+//! - `--auth-key <secret>`: enforces `Authorization: Bearer <secret>` or a valid length-prefixed
+//!   HMAC-SHA256 `MacaroonToken` (matching `std/a2a.nk`) on all `/mcp` and `/a2a/tasks/*` routes.
+//! - `--require-macaroon`: strictly requires a valid attenuated `MacaroonToken` (rejecting raw
+//!   static Bearer secrets) with fail-closed caveat enforcement (`method`, `path_prefix`, `exp_ms`).
 
 use super::codegen::{dispatch_module_mcp_jsonrpc, generate_agent_card_from_program};
 use crate::frontend::ast::Program;
@@ -14,12 +23,16 @@ use crate::frontend::loader;
 use crate::runtime::vm::VmLimits;
 use crate::semantic::typecheck::TypeChecker;
 use nokyma_json::{JsonVal, parse_json_str};
-use nokyma_sec::{bytes_to_hex, ed25519_public_from_seed, ed25519_sign_bytes, sha256_bytes};
+use nokyma_sec::{
+    bytes_to_hex, constant_time_eq_bytes, ed25519_public_from_seed, ed25519_sign_bytes,
+    hmac_sha256_bytes, sha256_bytes,
+};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Configuration for [`run_module_mcp_http`].
 #[derive(Debug, Clone)]
@@ -29,9 +42,42 @@ pub struct HttpMcpConfig {
     pub server_version: String,
     pub limits: VmLimits,
     /// Optional 32-byte Ed25519 signing seed for signing `/.well-known/agent.json`.
-    /// When `None`, a deterministic per-module seed derived from the module contract hash is used
-    /// unless overridden by the caller.
     pub sign_seed: Option<[u8; 32]>,
+    /// Optional shared secret for Bearer / Macaroon authentication on `/mcp` and `/a2a/tasks/*`.
+    pub auth_key: Option<String>,
+    /// When true, requires an attenuated `MacaroonToken` (rejecting raw static Bearer tokens).
+    pub require_macaroon: bool,
+}
+
+#[derive(Debug, Clone)]
+struct A2aTaskRecord {
+    id: String,
+    state: String,
+    output: Option<String>,
+}
+
+impl A2aTaskRecord {
+    fn to_json_val(&self) -> JsonVal {
+        let mut status_obj = BTreeMap::new();
+        status_obj.insert("state".into(), JsonVal::Str(self.state.clone()));
+
+        let mut task_obj = BTreeMap::new();
+        task_obj.insert("id".into(), JsonVal::Str(self.id.clone()));
+        task_obj.insert("status".into(), JsonVal::Obj(status_obj));
+
+        if let Some(ref out) = self.output {
+            let mut part_obj = BTreeMap::new();
+            part_obj.insert("type".into(), JsonVal::Str("text".into()));
+            part_obj.insert("text".into(), JsonVal::Str(out.clone()));
+            let mut artifact_obj = BTreeMap::new();
+            artifact_obj.insert("parts".into(), JsonVal::Arr(vec![JsonVal::Obj(part_obj)]));
+            task_obj.insert(
+                "artifacts".into(),
+                JsonVal::Arr(vec![JsonVal::Obj(artifact_obj)]),
+            );
+        }
+        JsonVal::Obj(task_obj)
+    }
 }
 
 struct SharedHttpState {
@@ -40,6 +86,9 @@ struct SharedHttpState {
     server_version: String,
     agent_card_json: String,
     limits: VmLimits,
+    auth_key: Option<String>,
+    require_macaroon: bool,
+    tasks: Mutex<BTreeMap<String, A2aTaskRecord>>,
 }
 
 /// Normalizes shorthand bind addresses (`:8085` -> `0.0.0.0:8085`).
@@ -120,11 +169,14 @@ pub fn run_module_mcp_http(path: &Path, cfg: HttpMcpConfig) -> Result<(), String
         server_version: cfg.server_version.clone(),
         agent_card_json,
         limits: cfg.limits,
+        auth_key: cfg.auth_key,
+        require_macaroon: cfg.require_macaroon,
+        tasks: Mutex::new(BTreeMap::new()),
     });
 
     eprintln!(
-        "🚀 Nokyma MCP + A2A HTTP server '{}' v{} listening on {} (MCP: POST {}/mcp | A2A Card: GET {}/.well-known/agent.json | A2A Tasks: POST {}/a2a/tasks/send)",
-        srv_name, cfg.server_version, local_addr, base_url, base_url, base_url
+        "🚀 Nokyma MCP + A2A HTTP server '{}' v{} listening on {} (MCP: POST {}/mcp | A2A Card: GET {}/.well-known/agent.json | A2A Tasks: POST {}/a2a/tasks/send | SSE: POST {}/a2a/tasks/sendSubscribe)",
+        srv_name, cfg.server_version, local_addr, base_url, base_url, base_url, base_url
     );
 
     for stream in listener.incoming() {
@@ -135,6 +187,169 @@ pub fn run_module_mcp_http(path: &Path, cfg: HttpMcpConfig) -> Result<(), String
         });
     }
     Ok(())
+}
+
+fn now_epoch_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn lp(s: &str) -> String {
+    format!("{}:{}", s.len(), s)
+}
+
+/// Verifies a `std/a2a.nk`-compatible JSON `MacaroonToken` using length-prefixed HMAC-SHA256
+/// chaining and fail-closed caveat checks (`method`, `path_prefix`, `exp_ms`, `host`).
+fn verify_macaroon_json(
+    root_key: &str,
+    raw_json: &str,
+    req_host: &str,
+    req_method: &str,
+    req_path: &str,
+) -> Result<(), (u16, String)> {
+    let Ok(JsonVal::Obj(obj)) = parse_json_str(raw_json) else {
+        return Err((401, r#"{"error":"invalid_macaroon_json"}"#.into()));
+    };
+    let get_s = |k: &str| match obj.get(k) {
+        Some(JsonVal::Str(s)) => Some(s.as_str()),
+        _ => None,
+    };
+    let Some(id) = get_s("id") else {
+        return Err((401, r#"{"error":"invalid_macaroon_missing_id"}"#.into()));
+    };
+    let Some(location) = get_s("location") else {
+        return Err((
+            401,
+            r#"{"error":"invalid_macaroon_missing_location"}"#.into(),
+        ));
+    };
+    let Some(signature) = get_s("signature") else {
+        return Err((
+            401,
+            r#"{"error":"invalid_macaroon_missing_signature"}"#.into(),
+        ));
+    };
+    let caveats = match obj.get("caveats") {
+        Some(JsonVal::Arr(arr)) => arr,
+        _ => {
+            return Err((
+                401,
+                r#"{"error":"invalid_macaroon_missing_caveats"}"#.into(),
+            ));
+        }
+    };
+
+    let root_msg = format!("nokyma-macaroon-v2|{}|{}", lp(location), lp(id));
+    let mut sig = bytes_to_hex(&hmac_sha256_bytes(root_key.as_bytes(), root_msg.as_bytes()));
+
+    let mut parsed_caveats: Vec<(String, String)> = Vec::with_capacity(caveats.len());
+    for item in caveats {
+        let JsonVal::Obj(cobj) = item else {
+            return Err((401, r#"{"error":"malformed_caveat"}"#.into()));
+        };
+        let (Some(JsonVal::Str(kind)), Some(JsonVal::Str(val))) =
+            (cobj.get("kind"), cobj.get("value"))
+        else {
+            return Err((401, r#"{"error":"malformed_caveat_fields"}"#.into()));
+        };
+        let step_msg = format!("{}|{}", lp(kind), lp(val));
+        sig = bytes_to_hex(&hmac_sha256_bytes(sig.as_bytes(), step_msg.as_bytes()));
+        parsed_caveats.push((kind.clone(), val.clone()));
+    }
+
+    if !constant_time_eq_bytes(sig.as_bytes(), signature.as_bytes()) {
+        return Err((401, r#"{"error":"invalid_macaroon_signature"}"#.into()));
+    }
+
+    let now_ms = now_epoch_ms();
+    for (kind, val) in parsed_caveats {
+        match kind.as_str() {
+            "host" => {
+                if !req_host.is_empty() && val != req_host {
+                    return Err((403, r#"{"error":"caveat_host_denied"}"#.into()));
+                }
+            }
+            "method" => {
+                if val != req_method {
+                    return Err((403, r#"{"error":"caveat_method_denied"}"#.into()));
+                }
+            }
+            "path_prefix" => {
+                if !req_path.starts_with(&val) {
+                    return Err((403, r#"{"error":"caveat_path_denied"}"#.into()));
+                }
+            }
+            "exp_ms" => {
+                let exp = val.parse::<i64>().unwrap_or(0);
+                if now_ms > exp {
+                    return Err((403, r#"{"error":"caveat_expired"}"#.into()));
+                }
+            }
+            "capability" => {}
+            _ => {
+                return Err((403, r#"{"error":"unknown_caveat_kind"}"#.into()));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_http_auth(
+    state: &SharedHttpState,
+    headers: &BTreeMap<String, String>,
+    method: &str,
+    path: &str,
+) -> Result<(), (u16, String)> {
+    if state.auth_key.is_none() && !state.require_macaroon {
+        return Ok(());
+    }
+    let Some(ref secret) = state.auth_key else {
+        return Err((
+            401,
+            r#"{"error":"unauthorized","hint":"Server requires --auth-key when --require-macaroon is enabled"}"#
+                .into(),
+        ));
+    };
+
+    let req_host = headers
+        .get("host")
+        .map(|h| h.split(':').next().unwrap_or(h).trim())
+        .unwrap_or("");
+
+    let macaroon_hdr = headers.get("x-nokyma-macaroon").map(|s| s.trim());
+    let bearer_hdr = headers
+        .get("authorization")
+        .and_then(|v| v.trim().strip_prefix("Bearer ").map(|t| t.trim()))
+        .or_else(|| headers.get("x-nokyma-token").map(|s| s.trim()));
+
+    if let Some(mac) = macaroon_hdr {
+        return verify_macaroon_json(secret, mac, req_host, method, path);
+    }
+
+    if let Some(tok) = bearer_hdr {
+        if tok.starts_with('{') {
+            return verify_macaroon_json(secret, tok, req_host, method, path);
+        }
+        if !state.require_macaroon && constant_time_eq_bytes(tok.as_bytes(), secret.as_bytes()) {
+            return Ok(());
+        }
+        if state.require_macaroon {
+            return Err((
+                403,
+                r#"{"error":"macaroon_required","hint":"Provide a signed MacaroonToken JSON in X-Nokyma-Macaroon or Authorization: Bearer"}"#
+                    .into(),
+            ));
+        }
+        return Err((401, r#"{"error":"invalid_bearer_token"}"#.into()));
+    }
+
+    Err((
+        401,
+        r#"{"error":"unauthorized","hint":"Missing Authorization: Bearer or X-Nokyma-Macaroon header"}"#
+            .into(),
+    ))
 }
 
 fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(), String> {
@@ -164,16 +379,20 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
     let path = raw_target.split('?').next().unwrap_or(raw_target);
 
     let mut content_length: usize = 0;
+    let mut headers: BTreeMap<String, String> = BTreeMap::new();
     loop {
         let mut line = String::new();
         let read = reader.read_line(&mut line).map_err(|e| e.to_string())?;
         if read == 0 || line == "\r\n" || line == "\n" {
             break;
         }
-        if let Some((k, v)) = line.split_once(':')
-            && k.trim().eq_ignore_ascii_case("content-length")
-        {
-            content_length = v.trim().parse::<usize>().unwrap_or(0).min(4 * 1024 * 1024);
+        if let Some((k, v)) = line.split_once(':') {
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_string();
+            if key == "content-length" {
+                content_length = val.parse::<usize>().unwrap_or(0).min(4 * 1024 * 1024);
+            }
+            headers.insert(key, val);
         }
     }
 
@@ -185,35 +404,69 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
     }
     let body = String::from_utf8_lossy(&body_bytes).into_owned();
 
+    // Public routes
     match (method, path) {
-        ("OPTIONS", _) => write_http_response(&mut stream, 204, "No Content", "", None),
+        ("OPTIONS", _) => return write_http_response(&mut stream, 204, "No Content", "", None),
         ("GET", "/health") => {
             let mut m = BTreeMap::new();
             m.insert("status".into(), JsonVal::Str("ok".into()));
-            m.insert("protocol".into(), JsonVal::Str("mcp+a2a".into()));
+            m.insert("protocol".into(), JsonVal::Str("mcp+a2a+sse".into()));
             m.insert("name".into(), JsonVal::Str(state.server_name.clone()));
             m.insert("version".into(), JsonVal::Str(state.server_version.clone()));
-            write_http_response(
+            m.insert(
+                "auth_required".into(),
+                JsonVal::Bool(state.auth_key.is_some() || state.require_macaroon),
+            );
+            return write_http_response(
                 &mut stream,
                 200,
                 "OK",
                 &JsonVal::Obj(m).to_canonical_string(),
                 None,
-            )
+            );
         }
         ("GET", "/.well-known/agent.json") => {
-            write_http_response(&mut stream, 200, "OK", &state.agent_card_json, None)
+            return write_http_response(&mut stream, 200, "OK", &state.agent_card_json, None);
         }
+        _ => {}
+    }
+
+    // Protected routes: enforce Bearer/Macaroon auth if configured
+    if let Err((status, err_body)) = check_http_auth(state, &headers, method, path) {
+        let reason = if status == 401 {
+            "Unauthorized"
+        } else {
+            "Forbidden"
+        };
+        return write_http_response(&mut stream, status, reason, &err_body, None);
+    }
+
+    let wants_sse = headers
+        .get("accept")
+        .map(|a| a.to_ascii_lowercase().contains("text/event-stream"))
+        .unwrap_or(false);
+
+    match (method, path) {
         ("POST", "/mcp") => {
-            match dispatch_module_mcp_jsonrpc(
+            let resp = dispatch_module_mcp_jsonrpc(
                 &state.prog,
                 &state.server_name,
                 &state.server_version,
                 &body,
                 state.limits,
-            ) {
-                Some(resp) => {
-                    write_http_response(&mut stream, 200, "OK", &resp, Some("nokyma-mcp-http-v1"))
+            );
+            if wants_sse {
+                let mut events = vec![(
+                    "progress",
+                    r#"{"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":0,"total":1}}"#.to_string(),
+                )];
+                let msg_data = resp.unwrap_or_else(|| r#"{"accepted":true}"#.to_string());
+                events.push(("message", msg_data));
+                return write_sse_response(&mut stream, &events, Some("nokyma-mcp-http-v1"));
+            }
+            match resp {
+                Some(r) => {
+                    write_http_response(&mut stream, 200, "OK", &r, Some("nokyma-mcp-http-v1"))
                 }
                 None => write_http_response(
                     &mut stream,
@@ -225,23 +478,98 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
             }
         }
         ("POST", "/a2a/tasks/send") => {
-            let (status, resp_json) = handle_a2a_task_send(&body, state);
+            let (status, resp_json, _) = execute_a2a_task(&body, state);
             let reason = if status == 200 { "OK" } else { "Bad Request" };
             write_http_response(&mut stream, status, reason, &resp_json, None)
+        }
+        ("POST", "/a2a/tasks/sendSubscribe") => {
+            let (status, resp_json, task_opt) = execute_a2a_task(&body, state);
+            if status != 200 {
+                return write_http_response(&mut stream, status, "Bad Request", &resp_json, None);
+            }
+            let Some(task) = task_opt else {
+                return write_http_response(
+                    &mut stream,
+                    500,
+                    "Internal Server Error",
+                    &resp_json,
+                    None,
+                );
+            };
+            let submitted_evt = format!(
+                "{{\"id\":{},\"status\":{{\"state\":\"submitted\"}}}}",
+                nokyma_json::escape_json_str(&task.id)
+            );
+            let working_evt = format!(
+                "{{\"id\":{},\"status\":{{\"state\":\"working\"}}}}",
+                nokyma_json::escape_json_str(&task.id)
+            );
+            let final_evt = format!(
+                "{{\"final\":true,\"id\":{},\"status\":{{\"state\":{}}}}}",
+                nokyma_json::escape_json_str(&task.id),
+                nokyma_json::escape_json_str(&task.state)
+            );
+            let events = vec![
+                ("status", submitted_evt),
+                ("status", working_evt),
+                ("artifact", task.to_json_val().to_canonical_string()),
+                ("status", final_evt),
+            ];
+            write_sse_response(&mut stream, &events, None)
+        }
+        ("GET", p) if p.starts_with("/a2a/tasks/") => {
+            let tid = p.trim_start_matches("/a2a/tasks/");
+            let guard = state.tasks.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(rec) = guard.get(tid) {
+                write_http_response(
+                    &mut stream,
+                    200,
+                    "OK",
+                    &rec.to_json_val().to_canonical_string(),
+                    None,
+                )
+            } else {
+                write_http_response(
+                    &mut stream,
+                    404,
+                    "Not Found",
+                    r#"{"error":"task_not_found"}"#,
+                    None,
+                )
+            }
+        }
+        ("POST", p) if p.starts_with("/a2a/tasks/") && p.ends_with("/cancel") => {
+            let tid = p
+                .trim_start_matches("/a2a/tasks/")
+                .trim_end_matches("/cancel");
+            let mut guard = state.tasks.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(rec) = guard.get_mut(tid) {
+                rec.state = "canceled".to_string();
+                let payload = rec.to_json_val().to_canonical_string();
+                write_http_response(&mut stream, 200, "OK", &payload, None)
+            } else {
+                write_http_response(
+                    &mut stream,
+                    404,
+                    "Not Found",
+                    r#"{"error":"task_not_found"}"#,
+                    None,
+                )
+            }
         }
         _ => write_http_response(
             &mut stream,
             404,
             "Not Found",
-            r#"{"error":"not_found","endpoints":["GET /health","GET /.well-known/agent.json","POST /mcp","POST /a2a/tasks/send"]}"#,
+            r#"{"error":"not_found","endpoints":["GET /health","GET /.well-known/agent.json","POST /mcp","POST /a2a/tasks/send","POST /a2a/tasks/sendSubscribe","GET /a2a/tasks/<id>","POST /a2a/tasks/<id>/cancel"]}"#,
             None,
         ),
     }
 }
 
-fn handle_a2a_task_send(body: &str, state: &SharedHttpState) -> (u16, String) {
+fn execute_a2a_task(body: &str, state: &SharedHttpState) -> (u16, String, Option<A2aTaskRecord>) {
     let Ok(JsonVal::Obj(root)) = parse_json_str(body) else {
-        return (400, r#"{"error":"invalid_json"}"#.to_string());
+        return (400, r#"{"error":"invalid_json"}"#.to_string(), None);
     };
 
     let is_jsonrpc = root.contains_key("jsonrpc");
@@ -290,8 +618,22 @@ fn handle_a2a_task_send(body: &str, state: &SharedHttpState) -> (u16, String) {
             400,
             r#"{"error":"missing_skill","hint":"Provide 'skill' (or 'message.parts[0].data.skill') and 'arguments'"}"#
                 .to_string(),
+            None,
         );
     };
+
+    // Record submitted -> working in task store
+    {
+        let mut guard = state.tasks.lock().unwrap_or_else(|e| e.into_inner());
+        guard.insert(
+            task_id.clone(),
+            A2aTaskRecord {
+                id: task_id.clone(),
+                state: "working".into(),
+                output: None,
+            },
+        );
+    }
 
     // Reuse MCP tools/call dispatcher for exact deterministic sandboxed execution
     let mut mcp_params = BTreeMap::new();
@@ -344,33 +686,57 @@ fn handle_a2a_task_send(body: &str, state: &SharedHttpState) -> (u16, String) {
         _ => ("failed", mcp_resp_raw),
     };
 
-    let mut status_obj = BTreeMap::new();
-    status_obj.insert("state".into(), JsonVal::Str(task_state.into()));
+    let record = A2aTaskRecord {
+        id: task_id.clone(),
+        state: task_state.to_string(),
+        output: Some(text_out),
+    };
+    {
+        let mut guard = state.tasks.lock().unwrap_or_else(|e| e.into_inner());
+        guard.insert(task_id, record.clone());
+    }
 
-    let mut part_obj = BTreeMap::new();
-    part_obj.insert("type".into(), JsonVal::Str("text".into()));
-    part_obj.insert("text".into(), JsonVal::Str(text_out));
-
-    let mut artifact_obj = BTreeMap::new();
-    artifact_obj.insert("parts".into(), JsonVal::Arr(vec![JsonVal::Obj(part_obj)]));
-
-    let mut task_obj = BTreeMap::new();
-    task_obj.insert("id".into(), JsonVal::Str(task_id));
-    task_obj.insert("status".into(), JsonVal::Obj(status_obj));
-    task_obj.insert(
-        "artifacts".into(),
-        JsonVal::Arr(vec![JsonVal::Obj(artifact_obj)]),
-    );
-
+    let task_val = record.to_json_val();
     if is_jsonrpc {
         let mut envelope = BTreeMap::new();
         envelope.insert("jsonrpc".into(), JsonVal::Str("2.0".into()));
         envelope.insert("id".into(), rpc_id);
-        envelope.insert("result".into(), JsonVal::Obj(task_obj));
-        (200, JsonVal::Obj(envelope).to_canonical_string())
+        envelope.insert("result".into(), task_val);
+        (
+            200,
+            JsonVal::Obj(envelope).to_canonical_string(),
+            Some(record),
+        )
     } else {
-        (200, JsonVal::Obj(task_obj).to_canonical_string())
+        (200, task_val.to_canonical_string(), Some(record))
     }
+}
+
+fn write_sse_response(
+    stream: &mut TcpStream,
+    events: &[(&str, String)],
+    session_id: Option<&str>,
+) -> Result<(), String> {
+    let mut payload = String::new();
+    for (ev, data) in events {
+        payload.push_str(&format!("event: {}\ndata: {}\n\n", ev, data));
+    }
+    let mut headers = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, X-Nokyma-Macaroon, Mcp-Session-Id\r\nConnection: close\r\n",
+        payload.len()
+    );
+    if let Some(sid) = session_id {
+        headers.push_str(&format!("Mcp-Session-Id: {}\r\n", sid));
+    }
+    headers.push_str("\r\n");
+    stream
+        .write_all(headers.as_bytes())
+        .map_err(|e| e.to_string())?;
+    stream
+        .write_all(payload.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let _ = stream.flush();
+    Ok(())
 }
 
 fn write_http_response(
@@ -381,7 +747,7 @@ fn write_http_response(
     session_id: Option<&str>,
 ) -> Result<(), String> {
     let mut headers = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, Mcp-Session-Id\r\nConnection: close\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, X-Nokyma-Macaroon, Mcp-Session-Id\r\nConnection: close\r\n",
         status,
         reason,
         body.len()
