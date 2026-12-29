@@ -1,0 +1,76 @@
+name: Publish @nokyma/mcp to npm
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v2.3.0)"
+        required: true
+        type: string
+      dry_run:
+        description: "Validate and pack without publishing to npm"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish-npm:
+    name: Pack & Publish @nokyma/mcp
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: integrations/mcp-npm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Determine package version from release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Sync package.json version to release tag
+        run: |
+          npm version "${{ steps.meta.outputs.version }}" --no-git-tag-version --allow-same-version
+          node -e "const p = require('./package.json'); if (p.version !== '${{ steps.meta.outputs.version }}') process.exit(1);"
+
+      - name: Smoke-test CLI launcher and tarball contents
+        run: |
+          node --check ./bin/nokyma-mcp.js
+          npm pack --dry-run
+
+      - name: Publish @nokyma/mcp to npm with provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry-run enabled; skipping npm publish."
+            exit 0
+          fi
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "::notice::NPM_TOKEN secret is not configured; skipping live npm publish for @nokyma/mcp@${{ steps.meta.outputs.version }}."
+            exit 0
+          fi
+          npm publish --provenance --access public

@@ -6,7 +6,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const NOKYMA_VERSION = process.env.NOKYMA_VERSION || "v1.6.0";
+const pkg = require("../package.json");
+const NOKYMA_VERSION = process.env.NOKYMA_VERSION || `v${pkg.version}`;
 
 function resolveBinary() {
   if (process.env.NOKYMAC_BIN && fs.existsSync(process.env.NOKYMAC_BIN)) {

@@ -304,10 +304,20 @@ pub fn fetch_dependencies(
 
     let mut locked = Vec::new();
     for dep in &proj.dependencies {
-        let lib_rel = format!("packages/{}/{}/lib.nk", dep.name, dep.version);
+        let resolved_ver = if is_semver_range(&dep.version) {
+            let index_bytes = fetch_bytes(registry, "index.json")?;
+            let index_str = String::from_utf8(index_bytes)
+                .map_err(|e| format!("Invalid UTF-8 in registry index.json: {}", e))?;
+            let req = SemVerReq::parse(&dep.version)?;
+            resolve_semver_from_index(&index_str, &dep.name, &req)?
+        } else {
+            dep.version.clone()
+        };
+
+        let lib_rel = format!("packages/{}/{}/lib.nk", dep.name, resolved_ver);
         let pkg_rel = format!(
             "packages/{}/{}/{}",
-            dep.name, dep.version, MANIFEST_FILENAME
+            dep.name, resolved_ver, MANIFEST_FILENAME
         );
 
         let lib_bytes = fetch_bytes(registry, &lib_rel)?;
@@ -344,7 +354,7 @@ pub fn fetch_dependencies(
 
         locked.push(LockedPackage {
             name: dep.name.clone(),
-            version: dep.version.clone(),
+            version: resolved_ver,
             pubkey: verified.pubkey,
             ast_sha256: verified.ast_sha256,
             local_path: format!("vendor/{}/lib.nk", dep.name),
@@ -353,6 +363,433 @@ pub fn fetch_dependencies(
 
     write_lockfile(&project_dir.join(LOCKFILE_FILENAME), &locked)?;
     Ok(locked)
+}
+
+/// Zero-dependency Semantic Version (`MAJOR.MINOR.PATCH`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SemVer {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+}
+
+impl SemVer {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let trimmed = raw.trim().strip_prefix('v').unwrap_or(raw.trim());
+        let parts: Vec<&str> = trimmed.split('.').collect();
+        if parts.len() != 3 {
+            return Err(format!(
+                "Invalid SemVer '{}': expected MAJOR.MINOR.PATCH",
+                raw
+            ));
+        }
+        let major = parts[0]
+            .parse::<u64>()
+            .map_err(|_| format!("Invalid SemVer major in '{}'", raw))?;
+        let minor = parts[1]
+            .parse::<u64>()
+            .map_err(|_| format!("Invalid SemVer minor in '{}'", raw))?;
+        let patch_str = parts[2].split(['-', '+']).next().unwrap_or(parts[2]);
+        let patch = patch_str
+            .parse::<u64>()
+            .map_err(|_| format!("Invalid SemVer patch in '{}'", raw))?;
+        Ok(Self {
+            major,
+            minor,
+            patch,
+        })
+    }
+}
+
+/// Semantic Version requirement supporting exact, caret (`^`), tilde (`~`), `>=`, and `*`/`latest`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SemVerReq {
+    Any,
+    Exact(SemVer),
+    Caret(SemVer),
+    Tilde(SemVer),
+    Gte(SemVer),
+}
+
+impl SemVerReq {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let s = raw.trim();
+        if s.is_empty() || s == "*" || s.eq_ignore_ascii_case("latest") {
+            return Ok(Self::Any);
+        }
+        if let Some(rest) = s.strip_prefix('^') {
+            return Ok(Self::Caret(SemVer::parse(rest)?));
+        }
+        if let Some(rest) = s.strip_prefix('~') {
+            return Ok(Self::Tilde(SemVer::parse(rest)?));
+        }
+        if let Some(rest) = s.strip_prefix(">=") {
+            return Ok(Self::Gte(SemVer::parse(rest)?));
+        }
+        if let Some(rest) = s.strip_prefix('=') {
+            return Ok(Self::Exact(SemVer::parse(rest)?));
+        }
+        Ok(Self::Exact(SemVer::parse(s)?))
+    }
+
+    pub fn matches(&self, v: SemVer) -> bool {
+        match *self {
+            Self::Any => true,
+            Self::Exact(req) => v == req,
+            Self::Gte(req) => v >= req,
+            Self::Tilde(req) => v >= req && v.major == req.major && v.minor == req.minor,
+            Self::Caret(req) => {
+                if v < req {
+                    return false;
+                }
+                if req.major > 0 {
+                    v.major == req.major
+                } else if req.minor > 0 {
+                    v.major == 0 && v.minor == req.minor
+                } else {
+                    v == req
+                }
+            }
+        }
+    }
+}
+
+fn is_semver_range(v: &str) -> bool {
+    let t = v.trim();
+    t == "*"
+        || t.eq_ignore_ascii_case("latest")
+        || t.starts_with('^')
+        || t.starts_with('~')
+        || t.starts_with(">=")
+        || t.starts_with('=')
+}
+
+/// Resolves the highest matching SemVer for `name` from a registry `index.json`.
+pub fn resolve_semver_from_index(
+    index_json: &str,
+    name: &str,
+    req: &SemVerReq,
+) -> Result<String, String> {
+    let parsed = nokyma_json::parse_json_str(index_json)
+        .map_err(|e| format!("Failed to parse registry index.json: {}", e))?;
+    let nokyma_json::JsonVal::Obj(entries) = parsed else {
+        return Err("Registry index.json root must be a JSON object".to_string());
+    };
+
+    let mut best: Option<(SemVer, String)> = None;
+    for (_key, val) in entries {
+        let nokyma_json::JsonVal::Obj(obj) = val else {
+            continue;
+        };
+        let entry_name = obj.iter().find_map(|(k, v)| {
+            if k == "name"
+                && let nokyma_json::JsonVal::Str(s) = v
+            {
+                return Some(s.as_str());
+            }
+            None
+        });
+        let entry_ver = obj.iter().find_map(|(k, v)| {
+            if k == "version"
+                && let nokyma_json::JsonVal::Str(s) = v
+            {
+                return Some(s.as_str());
+            }
+            None
+        });
+        if entry_name == Some(name)
+            && let Some(ver_str) = entry_ver
+            && let Ok(sv) = SemVer::parse(ver_str)
+            && req.matches(sv)
+            && best.as_ref().is_none_or(|(b, _)| sv > *b)
+        {
+            best = Some((sv, ver_str.to_string()));
+        }
+    }
+
+    best.map(|(_, s)| s).ok_or_else(|| {
+        format!(
+            "No version of package '{}' in registry index satisfies requirement '{:?}'",
+            name, req
+        )
+    })
+}
+
+/// Installs a single package by direct URL/directory or `<name>@<semver>` from a registry,
+/// verifying its mandatory Ed25519 signature + canonical AST SHA-256 + capability ceiling,
+/// and updating both `nokyma.toml` and `nokyma.lock` atomically (fail-closed on any error).
+pub fn install_package(
+    project_dir: &Path,
+    spec: &str,
+    registry: Option<&str>,
+    expected_pubkey: Option<&str>,
+    allow_caps: Option<&[String]>,
+) -> Result<LockedPackage, String> {
+    fs::create_dir_all(project_dir).map_err(|e| {
+        format!(
+            "Could not create project directory '{}': {}",
+            project_dir.display(),
+            e
+        )
+    })?;
+
+    let is_direct_url = spec.starts_with("http://");
+    let is_local_path = !is_direct_url && Path::new(spec).exists();
+
+    let (lib_bytes, pkg_bytes, requested_name) = if is_direct_url || is_local_path {
+        let base = spec
+            .trim_end_matches('/')
+            .strip_suffix("/lib.nk")
+            .unwrap_or_else(|| spec.trim_end_matches('/'));
+        let lib_b = fetch_bytes(base, "lib.nk")?;
+        let pkg_b = fetch_bytes(base, MANIFEST_FILENAME)?;
+        (lib_b, pkg_b, None)
+    } else {
+        let reg = registry.ok_or_else(|| {
+            format!(
+                "'nokymac pkg install {}' requires '--registry <dir|http://url>' (or pass a direct package URL)",
+                spec
+            )
+        })?;
+        let (name, req_str) = match spec.split_once('@') {
+            Some((n, r)) => (n.trim(), r.trim()),
+            None => (spec.trim(), "*"),
+        };
+        if name.is_empty() {
+            return Err(format!("Invalid package spec '{}'", spec));
+        }
+        let req = SemVerReq::parse(req_str)?;
+        let index_bytes = fetch_bytes(reg, "index.json")?;
+        let index_str = String::from_utf8(index_bytes)
+            .map_err(|e| format!("Invalid UTF-8 in registry index.json: {}", e))?;
+        let resolved_ver = resolve_semver_from_index(&index_str, name, &req)?;
+        let lib_rel = format!("packages/{}/{}/lib.nk", name, resolved_ver);
+        let pkg_rel = format!("packages/{}/{}/{}", name, resolved_ver, MANIFEST_FILENAME);
+        let lib_b = fetch_bytes(reg, &lib_rel)?;
+        let pkg_b = fetch_bytes(reg, &pkg_rel)?;
+        (lib_b, pkg_b, Some(name.to_string()))
+    };
+
+    // Stage into a temporary directory first so a tampered package never touches vendor/ or lockfile.
+    let stage_dir = project_dir
+        .join("vendor")
+        .join(format!(".staging_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&stage_dir);
+    fs::create_dir_all(&stage_dir).map_err(|e| {
+        format!(
+            "Could not create staging directory '{}': {}",
+            stage_dir.display(),
+            e
+        )
+    })?;
+    let stage_lib = stage_dir.join("lib.nk");
+    let stage_pkg = stage_dir.join(MANIFEST_FILENAME);
+    fs::write(&stage_lib, &lib_bytes)
+        .map_err(|e| format!("Could not write '{}': {}", stage_lib.display(), e))?;
+    fs::write(&stage_pkg, &pkg_bytes)
+        .map_err(|e| format!("Could not write '{}': {}", stage_pkg.display(), e))?;
+
+    let verified = match verify_package_entry(&stage_lib, expected_pubkey, None, allow_caps) {
+        Ok(m) => m,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&stage_dir);
+            return Err(e);
+        }
+    };
+
+    if let Some(ref req_name) = requested_name
+        && &verified.name != req_name
+    {
+        let _ = fs::remove_dir_all(&stage_dir);
+        return Err(format!(
+            "Package name mismatch: requested '{}', but signed manifest declares '{}'",
+            req_name, verified.name
+        ));
+    }
+
+    let final_vendor_dir = project_dir.join("vendor").join(&verified.name);
+    if final_vendor_dir.exists() {
+        let _ = fs::remove_dir_all(&final_vendor_dir);
+    }
+    fs::rename(&stage_dir, &final_vendor_dir).map_err(|e| {
+        let _ = fs::remove_dir_all(&stage_dir);
+        format!(
+            "Could not move verified package into '{}': {}",
+            final_vendor_dir.display(),
+            e
+        )
+    })?;
+
+    let caps_vec = allow_caps
+        .map(|s| s.to_vec())
+        .unwrap_or_else(|| vec!["PURE_COMPUTATION".to_string()]);
+    let dep_spec = DependencySpec {
+        name: verified.name.clone(),
+        version: verified.version.clone(),
+        pubkey: Some(verified.pubkey.clone()),
+        allow_caps: caps_vec,
+    };
+    upsert_manifest_dep(project_dir, &dep_spec)?;
+
+    let new_locked = LockedPackage {
+        name: verified.name.clone(),
+        version: verified.version.clone(),
+        pubkey: verified.pubkey,
+        ast_sha256: verified.ast_sha256,
+        local_path: format!("vendor/{}/lib.nk", verified.name),
+    };
+
+    let lock_path = project_dir.join(LOCKFILE_FILENAME);
+    let mut locked_map: BTreeMap<String, LockedPackage> = BTreeMap::new();
+    for existing in read_lockfile(&lock_path) {
+        locked_map.insert(existing.name.clone(), existing);
+    }
+    locked_map.insert(new_locked.name.clone(), new_locked.clone());
+    let merged: Vec<LockedPackage> = locked_map.into_values().collect();
+    write_lockfile(&lock_path, &merged)?;
+
+    Ok(new_locked)
+}
+
+fn upsert_manifest_dep(project_dir: &Path, dep: &DependencySpec) -> Result<(), String> {
+    let manifest_path = project_dir.join(PROJECT_MANIFEST_FILENAME);
+    if !manifest_path.exists() {
+        init_project(project_dir, "nokyma-app")?;
+    }
+    let raw = fs::read_to_string(&manifest_path)
+        .map_err(|e| format!("Could not read '{}': {}", manifest_path.display(), e))?;
+    let caps_lit = dep
+        .allow_caps
+        .iter()
+        .map(|c| format!("\"{}\"", c))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let dep_line = if let Some(ref pk) = dep.pubkey {
+        format!(
+            "{} = {{ version = \"{}\", pubkey = \"{}\", allow_caps = [{}] }}",
+            dep.name, dep.version, pk, caps_lit
+        )
+    } else {
+        format!(
+            "{} = {{ version = \"{}\", allow_caps = [{}] }}",
+            dep.name, dep.version, caps_lit
+        )
+    };
+
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut in_deps = false;
+    let mut replaced = false;
+    let mut saw_deps_header = false;
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if in_deps && !replaced {
+                out_lines.push(dep_line.clone());
+                replaced = true;
+            }
+            in_deps = trimmed == "[dependencies]";
+            if in_deps {
+                saw_deps_header = true;
+            }
+            out_lines.push(line.to_string());
+            continue;
+        }
+        if in_deps
+            && let Some((lhs, _)) = trimmed.split_once('=')
+            && lhs.trim() == dep.name
+        {
+            out_lines.push(dep_line.clone());
+            replaced = true;
+            continue;
+        }
+        out_lines.push(line.to_string());
+    }
+
+    if !replaced {
+        if !saw_deps_header {
+            out_lines.push(String::new());
+            out_lines.push("[dependencies]".to_string());
+        }
+        out_lines.push(dep_line);
+    }
+
+    let mut final_content = out_lines.join("\n");
+    final_content.push('\n');
+    fs::write(&manifest_path, final_content)
+        .map_err(|e| format!("Could not write '{}': {}", manifest_path.display(), e))
+}
+
+fn read_lockfile(path: &Path) -> Vec<LockedPackage> {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut cur_name = String::new();
+    let mut cur_ver = String::new();
+    let mut cur_pk = String::new();
+    let mut cur_sha = String::new();
+    let mut cur_path = String::new();
+    let mut active = false;
+
+    let flush = |out: &mut Vec<LockedPackage>,
+                 active: &mut bool,
+                 name: &mut String,
+                 ver: &mut String,
+                 pk: &mut String,
+                 sha: &mut String,
+                 lp: &mut String| {
+        if *active && !name.is_empty() {
+            out.push(LockedPackage {
+                name: std::mem::take(name),
+                version: std::mem::take(ver),
+                pubkey: std::mem::take(pk),
+                ast_sha256: std::mem::take(sha),
+                local_path: std::mem::take(lp),
+            });
+        }
+        *active = false;
+    };
+
+    for line in raw.lines() {
+        let t = line.trim();
+        if t == "[[package]]" {
+            flush(
+                &mut out,
+                &mut active,
+                &mut cur_name,
+                &mut cur_ver,
+                &mut cur_pk,
+                &mut cur_sha,
+                &mut cur_path,
+            );
+            active = true;
+            continue;
+        }
+        if active
+            && let Some((k, v)) = t.split_once('=')
+            && let Ok(val) = unquote(v)
+        {
+            match k.trim() {
+                "name" => cur_name = val,
+                "version" => cur_ver = val,
+                "pubkey" => cur_pk = val,
+                "ast_sha256" => cur_sha = val,
+                "path" => cur_path = val,
+                _ => {}
+            }
+        }
+    }
+    flush(
+        &mut out,
+        &mut active,
+        &mut cur_name,
+        &mut cur_ver,
+        &mut cur_pk,
+        &mut cur_sha,
+        &mut cur_path,
+    );
+    out
 }
 
 fn fetch_bytes(registry: &str, rel_path: &str) -> Result<Vec<u8>, String> {
@@ -397,7 +834,9 @@ fn fetch_bytes(registry: &str, rel_path: &str) -> Result<Vec<u8>, String> {
 }
 
 fn write_lockfile(path: &Path, locked: &[LockedPackage]) -> Result<(), String> {
-    let mut out = String::from("# Auto-generated by `nokymac pkg fetch` — do not edit manually\n");
+    let mut out = String::from(
+        "# Auto-generated by `nokymac pkg fetch` / `nokymac pkg install` — do not edit manually\n",
+    );
     for pkg in locked {
         out.push_str("\n[[package]]\n");
         out.push_str(&format!("name = \"{}\"\n", pkg.name));
