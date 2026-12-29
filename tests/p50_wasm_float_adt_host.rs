@@ -96,8 +96,8 @@ fn main() -> Int {
     return truncate_sum(calc_price(100.0, 21), 0.5)
 }
 "#;
-    let wasm = compile_nk_to_wasm(src, &WasmEmitOptions::default())
-        .expect("float wasm emit must succeed");
+    let wasm =
+        compile_nk_to_wasm(src, &WasmEmitOptions::default()).expect("float wasm emit must succeed");
     let out = run_node_wasm_script(
         &wasm,
         r#"

@@ -342,13 +342,11 @@ fn collect_calls_in_expr(expr: &Expr, out: &mut BTreeSet<String>) {
         Expr::Path {
             type_name,
             member,
-            args,
+            args: Some(arg_list),
         } => {
-            if let Some(arg_list) = args {
-                out.insert(format!("{}::{}", type_name, member));
-                for a in arg_list {
-                    collect_calls_in_expr(a, out);
-                }
+            out.insert(format!("{}::{}", type_name, member));
+            for a in arg_list {
+                collect_calls_in_expr(a, out);
             }
         }
         Expr::FieldAccess { base, .. } | Expr::Try(base) | Expr::NamedArg { value: base, .. } => {
@@ -700,9 +698,7 @@ pub fn apply_structural_ops_file(
         for fv in file_vals {
             if let JsonVal::Str(s) = fv {
                 let p = PathBuf::from(s);
-                let resolved = if p.is_absolute() {
-                    p
-                } else if p.exists() {
+                let resolved = if p.is_absolute() || p.exists() {
                     p
                 } else {
                     base_dir.join(s)

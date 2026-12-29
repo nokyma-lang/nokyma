@@ -147,8 +147,8 @@ pub fn emit_wasm_binary(module: &IrModule, opts: &WasmEmitOptions) -> Result<Vec
     variant_tags.insert("Err".into(), 1);
     let mut next_tag = 100i32;
     for v in extra_variants {
-        if !variant_tags.contains_key(&v) {
-            variant_tags.insert(v, next_tag);
+        if let std::collections::hash_map::Entry::Vacant(e) = variant_tags.entry(v) {
+            e.insert(next_tag);
             next_tag += 1;
         }
     }
@@ -280,7 +280,10 @@ pub fn emit_wasm_binary(module: &IrModule, opts: &WasmEmitOptions) -> Result<Vec
     // 6. Export section: all user functions + memory + __nokyma_steps + __nokyma_heap_ptr (+ __nk_alloc in host mode)
     let extra_exports = if opts.enable_host_imports { 4 } else { 3 };
     let mut exp_sec = Vec::new();
-    write_uleb128(&mut exp_sec, (module.functions.len() + extra_exports) as u64);
+    write_uleb128(
+        &mut exp_sec,
+        (module.functions.len() + extra_exports) as u64,
+    );
     for (idx, f) in module.functions.iter().enumerate() {
         write_name(&mut exp_sec, &f.name);
         exp_sec.push(0x00); // func
@@ -1495,7 +1498,10 @@ fn emit_expr(expr: &IrExpr, state: &mut FnEmitState<'_>, out: &mut Vec<u8>) -> R
                         out.push(0xad);
                     }
                     _ => {
-                        return Err(format!("WASM emitter: unsupported float binary op {:?}", op));
+                        return Err(format!(
+                            "WASM emitter: unsupported float binary op {:?}",
+                            op
+                        ));
                     }
                 }
                 return Ok(());
