@@ -50,18 +50,19 @@ fn good_closure() -> Int {
 }
 ```
 
-### Pitfall 3: Qualified `Result[T, E]` & `Option[T]` Constructors (vs bare `Ok` / `Some`)
+### Pitfall 3: Boolean Operators (`and`/`or`/`not` vs `&&`/`||`/`!`) & Unqualified `Ok`/`Some`
 ```nokyma-bad
-fn bad_result() -> Int {
-    let r = Ok(42)
-    return 42
+fn bad_bool(a: Bool, b: Bool) -> Bool {
+    return a && !b
 }
 ```
 ```nokyma-good
-fn good_result() -> Result[Int, String] {
-    let r: Result[Int, String] = Result::Ok(42)
-    let _maybe: Option[Int] = Option::Some(r?)
-    return Result::Ok(42)
+fn good_result(a: Bool, b: Bool) -> Result[Int, String] {
+    if a and not b {
+        let _maybe: Option[Int] = Some(42)
+        return Ok(42)
+    }
+    return Err("condition_failed")
 }
 ```
 
