@@ -9,4 +9,4 @@ Connect any AI coding agent (**Claude Code**, **Cursor**, **OpenAI Codex**, **Ge
   - Cursor: [`configs/cursor.mcp.json`](configs/cursor.mcp.json)
   - OpenAI Codex: [`configs/codex.toml`](configs/codex.toml)
   - Gemini CLI: [`configs/gemini_cli.settings.json`](configs/gemini_cli.settings.json)
-- **Multi-Arch Container**: `docker run --rm ghcr.io/nokyma-lang/nokymac:1.6.0 version`
+- **Multi-Arch Container**: `docker run --rm ghcr.io/nokyma-lang/nokymac:2.0.0 version`

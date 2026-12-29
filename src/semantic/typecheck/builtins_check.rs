@@ -314,10 +314,10 @@ impl TypeChecker {
                 Some(Ok(res_ty))
             }
             "assert" => {
-                if args.len() != 2 {
+                if args.is_empty() || args.len() > 2 {
                     return Some(Err(TypeError {
                         message: format!(
-                            "La función 'assert' espera 2 argumentos, pero se pasaron {}",
+                            "La función 'assert' espera 1 o 2 argumentos, pero se pasaron {}",
                             args.len()
                         ),
                         span: span.clone(),
@@ -331,13 +331,15 @@ impl TypeChecker {
                 if let Err(e) = self.expect_type(&cond_ty, &Self::simple_type("Bool"), span) {
                     return Some(Err(e));
                 }
-                let msg_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)
-                {
-                    Ok(t) => t,
-                    Err(e) => return Some(Err(e)),
-                };
-                if let Err(e) = self.expect_type(&msg_ty, &Self::simple_type("String"), span) {
-                    return Some(Err(e));
+                if args.len() == 2 {
+                    let msg_ty =
+                        match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span) {
+                            Ok(t) => t,
+                            Err(e) => return Some(Err(e)),
+                        };
+                    if let Err(e) = self.expect_type(&msg_ty, &Self::simple_type("String"), span) {
+                        return Some(Err(e));
+                    }
                 }
                 Some(Ok(Self::simple_type("Unit")))
             }

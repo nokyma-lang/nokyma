@@ -257,7 +257,7 @@ def check_security_framing(errors: list[str]) -> None:
             errors.append(f"{rel}: dead reference to `nsjail.cfg` must be removed.")
 
 
-def check_ai_docs_coherence(errors: list[str]) -> None:
+def check_ai_docs_coherence(manifest: dict | None, errors: list[str]) -> None:
     """Prevent AI-first entry-point docs from drifting behind core language features."""
     for rel in ("llms.txt", "docs/ai_ready/system_prompt_compact.md"):
         p = ROOT / rel
@@ -295,11 +295,33 @@ def check_ai_docs_coherence(errors: list[str]) -> None:
         errors.append("docs/ai_ready/system_prompt.md: missing system prompt.")
     else:
         stext = sys_prompt.read_text(encoding="utf-8")
-        if "std/option.nk" not in stext:
-            errors.append("docs/ai_ready/system_prompt.md: must list `std/option.nk`.")
-        for stale in ("(10 Modules)", "212 Builtin Primitives"):
+        for req_mod in ("std/option.nk", "std/a2a.nk", "std/mcp.nk", "std/observability.nk"):
+            if req_mod not in stext:
+                errors.append(f"docs/ai_ready/system_prompt.md: must list `{req_mod}`.")
+        for stale in ("(10 Modules)", "(11 Modules)", "212 Builtin Primitives", "264 Builtin Primitives", "(`VM`, `IR`, `AOT`, `--emit-rust`)"):
             if stale in stext:
-                errors.append(f"docs/ai_ready/system_prompt.md: stale count `{stale}` found.")
+                errors.append(f"docs/ai_ready/system_prompt.md: stale reference `{stale}` found.")
+        if manifest:
+            exp_mods = f"({manifest['std_modules_count']} Modules)"
+            exp_prims = f"{manifest['stdlib_primitives_total']} Builtin Primitives"
+            if exp_mods not in stext:
+                errors.append(f"docs/ai_ready/system_prompt.md: expected `{exp_mods}` matching manifest.")
+            if exp_prims not in stext:
+                errors.append(f"docs/ai_ready/system_prompt.md: expected `{exp_prims}` matching manifest.")
+
+    compact_prompt = ROOT / "docs" / "ai_ready" / "system_prompt_compact.md"
+    if compact_prompt.is_file():
+        ctext = compact_prompt.read_text(encoding="utf-8")
+        for required in ("std/a2a.nk", "std/mcp.nk", "nokymac ast", "nokymac patch", "wasm"):
+            if required not in ctext:
+                errors.append(f"docs/ai_ready/system_prompt_compact.md: must document `{required}`.")
+        if manifest:
+            exp_mod_str = f"{manifest['std_modules_count']} `std/*.nk` modules"
+            exp_prim_str = f"{manifest['stdlib_primitives_total']} primitives"
+            if exp_mod_str not in ctext:
+                errors.append(f"docs/ai_ready/system_prompt_compact.md: expected `{exp_mod_str}`.")
+            if exp_prim_str not in ctext:
+                errors.append(f"docs/ai_ready/system_prompt_compact.md: expected `{exp_prim_str}`.")
 
 
 def check_backend_compat_matrix(nokymac_bin: str, errors: list[str]) -> None:
@@ -344,7 +366,7 @@ def main() -> int:
         check_counts_and_versions(files, manifest, errors)
     check_links(files, errors)
     check_security_framing(errors)
-    check_ai_docs_coherence(errors)
+    check_ai_docs_coherence(manifest, errors)
     check_backend_compat_matrix(args.nokymac, errors)
 
     if errors:

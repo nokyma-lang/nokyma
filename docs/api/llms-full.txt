@@ -3384,6 +3384,9 @@ fn a2a_discover(net: borrow NetCap, base_url: String, expected_pubkey_hex: Strin
 /// Negotiates a fail-closed attenuated `MacaroonToken` scoped to a discovered A2A agent's
 /// location, HTTP method, path prefix, and expiration timestamp.
 fn a2a_negotiate_macaroon(root_key: String, token_id: String, agent: DiscoveredAgent, method: String, path_prefix: String, exp_ms: Int) -> MacaroonToken
+/// Sends an authenticated A2A task (`POST <agent.url>/a2a/tasks/send`) carrying a negotiated
+/// `MacaroonToken` in the `Authorization: Bearer` header over `NetCap`.
+fn a2a_send_task(net: borrow NetCap, agent: DiscoveredAgent, task_id: String, skill: String, args_json: String, macaroon: MacaroonToken) -> Result[String, String]
 ```
 
 ### std/auth.nk

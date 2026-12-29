@@ -418,6 +418,29 @@ fn a2a_negotiate_macaroon(root_key: String, token_id: String, agent: DiscoveredA
     return c3
 }
 
+/// Sends an authenticated A2A task (`POST <agent.url>/a2a/tasks/send`) carrying a negotiated
+/// `MacaroonToken` in the `Authorization: Bearer` header over `NetCap`.
+fn a2a_send_task(net: borrow NetCap, agent: DiscoveredAgent, task_id: String, skill: String, args_json: String, macaroon: MacaroonToken) -> Result[String, String] {
+    let task_url = if str_ends_with(agent.url, "/") {
+        agent.url + "a2a/tasks/send"
+    } else {
+        agent.url + "/a2a/tasks/send"
+    }
+    let payload = "{\"id\":\"" + task_id + "\",\"skill\":\"" + skill + "\",\"arguments\":" + args_json + "}"
+    let tok_json = json_stringify(macaroon)
+    let resp = http_request(net, "POST", task_url, payload, tok_json)
+    return match resp {
+        HttpResult::HttpOk(status, body) => {
+            if status >= 200 and status < 300 {
+                Result::Ok(body)
+            } else {
+                Result::Err("a2a_send_task_http_" + to_string(status) + ": " + body)
+            }
+        },
+        HttpResult::HttpErr(err) => Result::Err("a2a_send_task_transport_error: " + err)
+    }
+}
+
 test "std/a2a macaroon fail-closed caveats, length-prefixed HMAC and kv anti-replay" {
     let root_key = "super-secret-root-key-32-bytes-ok"
     let root_tok = a2a_mint_macaroon(root_key, "tok-001", "https://api.petshop.internal")
