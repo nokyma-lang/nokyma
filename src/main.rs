@@ -721,6 +721,100 @@ fn handle_pkg_subcommand(args: &[String]) {
                 }
             }
         }
+        "install" => {
+            let mut spec: Option<String> = None;
+            let mut dir = String::from(".");
+            let mut registry: Option<String> = None;
+            let mut pubkey: Option<String> = None;
+            let mut allow_caps: Option<Vec<String>> = None;
+            let mut json_out = false;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--dir" => {
+                        i += 1;
+                        if let Some(v) = args.get(i) {
+                            dir = v.clone();
+                        }
+                    }
+                    "--registry" => {
+                        i += 1;
+                        registry = args.get(i).cloned();
+                    }
+                    "--pubkey" => {
+                        i += 1;
+                        pubkey = args.get(i).cloned();
+                    }
+                    "--allow-caps" => {
+                        i += 1;
+                        if let Some(csv) = args.get(i) {
+                            allow_caps = Some(
+                                csv.split(',')
+                                    .map(|s| s.trim().to_string())
+                                    .filter(|s| !s.is_empty())
+                                    .collect(),
+                            );
+                        }
+                    }
+                    "--json" => json_out = true,
+                    other if !other.starts_with('-') => {
+                        if spec.is_none() {
+                            spec = Some(other.to_string());
+                        } else {
+                            eprintln!("❌ Unexpected argument in 'pkg install': {}", other);
+                            process::exit(1);
+                        }
+                    }
+                    other => {
+                        eprintln!("❌ Unknown option in 'pkg install': {}", other);
+                        process::exit(1);
+                    }
+                }
+                i += 1;
+            }
+            let Some(pkg_spec) = spec else {
+                eprintln!(
+                    "Usage: nokymac pkg install <url|name@semver> [--registry <dir|http://url>] [--dir <project_dir>] [--pubkey <hex>] [--allow-caps Cap1,Cap2] [--json]"
+                );
+                process::exit(1);
+            };
+            match nokymac::pkg::registry::install_package(
+                Path::new(&dir),
+                &pkg_spec,
+                registry.as_deref(),
+                pubkey.as_deref(),
+                allow_caps.as_deref(),
+            ) {
+                Ok(locked) => {
+                    if json_out {
+                        println!(
+                            "{{\"ok\":true,\"name\":\"{}\",\"version\":\"{}\",\"pubkey\":\"{}\",\"ast_sha256\":\"{}\",\"path\":\"{}\"}}",
+                            locked.name,
+                            locked.version,
+                            locked.pubkey,
+                            locked.ast_sha256,
+                            locked.local_path
+                        );
+                    } else {
+                        println!(
+                            "✅ Installed '{}@{}' into '{}' (Ed25519 verified, ast_sha256={}, locked in nokyma.lock).",
+                            locked.name, locked.version, locked.local_path, locked.ast_sha256
+                        );
+                    }
+                }
+                Err(e) => {
+                    if json_out {
+                        println!(
+                            "{{\"ok\":false,\"error\":{}}}",
+                            nokyma_json::escape_json_str(&e)
+                        );
+                    } else {
+                        eprintln!("❌ {}", e);
+                    }
+                    process::exit(1);
+                }
+            }
+        }
         other => {
             eprintln!("❌ Subcomando 'pkg' desconocido: {}", other);
             process::exit(1);
