@@ -7,7 +7,14 @@
 <h1 align="center">Nokyma (<code>nokymac</code> v3.0.0 — Edition 2027 LTS · Pre-Auditoría)</h1>
 
 <p align="center">
-  <strong>Sintaxis Canónica Cero-Alucinaciones · Capacidades Explícitas · Propiedad Lineal Perceus · MCP y A2A Nativos · C11 AOT (<code>-O3</code>) y WASM Sandbox</strong>
+  <strong>Sintaxis Canónica de Baja Ambigüedad · Capacidades Explícitas · Propiedad Lineal Perceus · MCP y A2A Nativos · C11 AOT (<code>-O3</code>) y WASM Sandbox</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/nokyma-lang/nokyma/wiki/Inicio-ES"><strong>📖 Wiki de GitHub (How-Tos y Estrategia 2027–2028)</strong></a> ·
+  <a href="https://nokyma-lang.github.io/nokyma/">Portal API</a> ·
+  <a href="https://github.com/nokyma-lang/nokyma-examples">Ejemplos</a> ·
+  <a href="https://github.com/nokyma-lang/nokyma-playground">Playground</a>
 </p>
 
 > [!WARNING]

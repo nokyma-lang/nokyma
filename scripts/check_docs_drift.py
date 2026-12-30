@@ -37,7 +37,7 @@ DOC_FILES_STATIC = [
 
 def collect_doc_files() -> list[Path]:
     files = list(DOC_FILES_STATIC)
-    for sub in ("human_ready", "ai_ready"):
+    for sub in ("human_ready", "ai_ready", "wiki"):
         d = ROOT / "docs" / sub
         if d.is_dir():
             files.extend(sorted(d.glob("*.md")))
@@ -226,6 +226,10 @@ def check_links(files: list[Path], errors: list[str]) -> None:
                 if not target_no_anchor:
                     continue
                 resolved = (path.parent / target_no_anchor).resolve()
+                if not resolved.exists() and rel.startswith("docs/wiki/") and "/" not in target_no_anchor:
+                    wiki_md = (path.parent / f"{target_no_anchor}.md").resolve()
+                    if wiki_md.exists():
+                        resolved = wiki_md
                 if not resolved.exists():
                     errors.append(
                         f"{rel}:{lineno}: broken relative link `{target}` (resolved to {resolved.relative_to(ROOT) if resolved.is_relative_to(ROOT) else resolved})."

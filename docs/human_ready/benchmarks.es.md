@@ -4,22 +4,38 @@
 
 Todos los benchmarks de este documento son **100% reproducibles** con [`benchmarks/run_benchmarks.py`](../../benchmarks/run_benchmarks.py) y comparan **Nokyma AOT (`-O3`)** y **Nokyma Bytecode VM** frente a implementaciones equivalentes en **C (`gcc -O3`)**, **Rust (`rustc -O`)**, **Go (`go build`)** y **Python 3.12** en el mismo hardware.
 
-> **Frontera Honesta AOT vs. VM:**
-> - **Nokyma AOT (`nokymac build --native`)** compila cómputo, `Map`, JSON RFC 8259 zero-copy, `Matrix` SIMD y concurrencia `pthreads` (con aislamiento `setjmp` por tarea) a binarios ELF `-O3` de `~50 KB` usando **`0.50–0.75 MB` de RSS**. **No** ejecuta la E/S enterprise completa (`pg_*`, `mongo_*`, `http_listen`/`http_respond`, closures).
-> - **Nokyma Bytecode VM (`nokymac run`)** ejecuta las 349 primitivas enterprise de E/S (HTTP/TLS, PostgreSQL 16, MongoDB 7 con SCRAM-SHA-256, SFTP, Email, KV, Queue, closures) en **`~4–5 MB` de RSS**. Es un intérprete de bytecode sin JIT (más lento que Python en bucles puros de CPU, rápido en I/O y JSON). Para generación nativa full-stack, usa `nokymac build --emit-rust`.
+> **Frontera Honesta AOT vs. VM (`v3.0.0` / `ADR-001`):**
+> - **Nokyma Bytecode VM (`nokymac run`)** es el runtime por defecto en producción para las 349 primitivas de E/S (HTTP/TLS, PostgreSQL 16, MongoDB 7, KV, MCP, A2A) mediante drivers Rust seguros en memoria — alcanzando **`0.79x Go` en p50** (`819.4 req/s`) en HTTP/1.1 + `json_decode` + TX ACID, y superando a Python 3.12 en bucles puros de CPU.
+> - **Nokyma C11 AOT (`nokymac build --native`)** compila cómputo, `Map`, JSON RFC 8259 zero-copy (`0.19x Go`), `Matrix` SIMD, closures de primera clase y concurrencia `pthreads` a binarios ELF `-O3` de `~52–80 KB` (`1.01x Go` en Collatz).
+> - **WASM Determinista (`nokymac build --target wasm`)** ejecuta plugins generados por agentes bajo `nokyma.wasm_policy.v1` con límites unificados de `max_steps` y `max_memory_bytes`.
 
-## Entorno de Hardware y Compiladores
+## 0. Línea Base Actual `v3.0.0` (`ADR-001`)
 
-- **CPU:** Intel(R) Xeon(R) CPU @ 2.30GHz (2 vCPUs, 1 hilo/núcleo, `x86_64`)
-- **SO / Kernel:** Linux `6.18.57-x86_64` (Ubuntu 24.04, glibc 2.39)
-- **Nokyma:** `nokymac v1.1.0+` (Fase 20: medición aislada de RSS vía `/usr/bin/time -f '%M'`, aritmética `i64` con trampa de overflow por defecto, RC single-thread no-atómico, literales inmortales en `.rodata`, `NkMap` FxHash64, slab pool `NkEnum`, parser JSON RFC 8259 zero-copy en C11, `-fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE`)
-- **C:** `gcc 13.3.0` (`-O3`) · **Rust:** `rustc 1.100.0` (`-O`) · **Go:** `go1.24.3 linux/amd64` · **Python:** `Python 3.12.16`
-- **Metodología:** 3 ejecuciones por benchmark (mediana en ms); **RSS pico aislado medido por proceso hijo vía GNU `/usr/bin/time -f '%M'`** (sin contaminación de `fork()` del harness Python). Loopback HTTP/1.1 medido sobre 500 peticiones secuenciales tras 10 de calentamiento.
+- **Compilador / Commit:** `nokymac v3.0.0` (commit base `fcd03ca`, ver [`ADR-001`](../architecture/ADR-001-aot-vs-vm-jit-fast-io.md))
+- **Hardware y Toolchain:** Linux `x86_64`, 4 vCPUs, Ubuntu 24.04 (`glibc 2.39`), Go `1.24.3`, Python `3.12`
+- **Metodología:** 5 ejecuciones + 1 calentamiento con `python3 benchmarks/run_benchmarks.py --workloads http_json,fullstack_http_pg,compute_collatz,map_100k,json_parse --runs 5 --warmup 1 --nokymac target/release/nokymac`
+
+| Carga de Trabajo | Runtime | p50 / Throughput | p95 | Ratio vs. Go `1.24.3` (p50) |
+| :--- | :--- | :---: | :---: | :---: |
+| **`fullstack_http_pg`** (HTTP/1.1 + `json_decode` + TX ACID, 120 reqs, c=4) | **Nokyma VM** | **`819.4 req/s` (`4.18 ms`)** | **`7.97 ms`** | **`0.79x`** (Go: `694.6 req/s`, `5.31 ms`) |
+| **`http_json`** (API JSON HTTP/1.1, 500 reqs) | **Nokyma VM** | **`1,468.3 req/s` (`0.60 ms`)** | **`0.99 ms`** | **`0.80x`** (Go: `1,234.7 req/s`, `0.75 ms`) |
+| **`json_parse`** (250k parseos) | **Nokyma AOT (zero-copy)** | **`11.27 ms`** | **`11.72 ms`** | **`0.19x`** (Go: `59.78 ms`) |
+| **`json_parse`** (250k parseos) | **Nokyma VM (`nokyma-json`)** | **`59.55 ms`** | **`72.92 ms`** | **`1.00x`** (Go: `59.78 ms`) |
+| **`compute_collatz`** | **Nokyma AOT (`-O3`)** | **`91.01 ms`** | **`113.37 ms`** | **`1.01x`** (Go: `90.27 ms`) |
+| **`map_100k`** | **Nokyma AOT (`NkMap`)** | **`132.71 ms`** | **`151.21 ms`** | **`1.66x`** (Go: `80.08 ms`) |
+
+> **Nota Honesta:** Los bucles aritméticos puros dentro de `BytecodeVm` corren a velocidad de intérprete (`1,489 ms` frente a `90.27 ms` de Go en Collatz; `~1.8x` más rápido que Python 3.12). Para cómputo intensivo usa `nokymac build --native`.
+
+---
+
+## Línea Base Histórica de RSS Aislado y Pool de Workers (`v1.1.0+`)
+
+Las tablas detalladas de RSS pico aislado por proceso (`/usr/bin/time -f '%M'`) y pool de workers que aparecen a continuación corresponden a la medición histórica inicial (`nokymac v1.1.0+`, 2 vCPUs Xeon @ 2.30GHz, Ubuntu 24.04) y se conservan como referencia histórica de huella de memoria:
 
 ### Reproducir Localmente
 ```bash
 cargo build --release --bin nokymac && cargo build --release -p nokyma-rt-cabi
-python3 benchmarks/run_benchmarks.py
+python3 benchmarks/run_benchmarks.py --nokyma-only --runs 5 --warmup 1 --nokymac target/release/nokymac --check-slo benchmarks/slos.json
 ```
 
 ---

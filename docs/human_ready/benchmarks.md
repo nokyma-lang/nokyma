@@ -4,15 +4,33 @@
 
 All benchmarks in this document are **100% reproducible** from [`benchmarks/run_benchmarks.py`](../../benchmarks/run_benchmarks.py) and compare **Nokyma AOT (`-O3`)** and **Nokyma Bytecode VM** against equivalent implementations in **C (`gcc -O3`)**, **Rust (`rustc -O`)**, **Go (`go build`)**, and **Python 3.12** on identical hardware.
 
-> **Honest AOT vs. VM Runtime Boundary (`v1.4.0`):**
-> - **Nokyma AOT (`nokymac build --native`)** compiles compute, `Map`, zero-copy RFC 8259 JSON, SIMD `Matrix`, first-class closures, `pthreads` concurrency (with selective zero-overhead cancellation checkpoints for pure functions), and expanded C-ABI enterprise I/O (`FsCap`, `NetCap`/`http_*`, `PgCap`, SHA-256/HMAC/Base64) to `~80 KB` `-O3` ELF binaries.
-> - **Nokyma Bytecode VM (`nokymac run`)** executes the full stdlib with compact 16-byte `Value` representation, `NkFastMap`, O(1) `CallDirect`, and slot-to-slot superinstructions — now **faster than Python 3.12 on pure CPU loops** (`1.54 s` vs `2.85 s` on Collatz). For native Rust codegen, use `nokymac build --emit-rust`.
+> **Honest AOT vs. VM Runtime Boundary (`v3.0.0` / `ADR-001`):**
+> - **Nokyma Bytecode VM (`nokymac run`)** is the default production runtime for all 349 I/O primitives (HTTP/TLS, PostgreSQL 16, MongoDB 7, KV, MCP, A2A) via memory-safe Rust drivers — achieving **`0.79x Go` p50** (`819.4 req/s`) on HTTP/1.1 + `json_decode` + ACID TX, and beating Python 3.12 on pure CPU loops.
+> - **Nokyma C11 AOT (`nokymac build --native`)** compiles compute, `Map`, zero-copy RFC 8259 JSON (`0.19x Go`), SIMD `Matrix`, first-class closures, and `pthreads` concurrency to `~52–80 KB` `-O3` ELF binaries (`1.01x Go` on Collatz).
+> - **Deterministic WASM (`nokymac build --target wasm`)** executes untrusted agent plugins under `nokyma.wasm_policy.v1` with unified `max_steps` and `max_memory_bytes` budgets.
 
-## Hardware & Toolchain Environment
+## 0. Current `v3.0.0` (`ADR-001`) Reproducible Baseline
 
-- **CPU:** `x86_64` (4 vCPUs, Ubuntu 24.04, glibc 2.39)
-- **Nokyma:** `nokymac v1.4.0` (Axis A Phases 34–36 + Phase 36d: compact 16B `Value`, bounded string interning, FNV-1a `NkFastMap`, 7 ALU/branch superinstructions, AOT first-class closures, selective `nk_cancel_checkpoint()` reachability fast-path, tightened Gate E SLOs in [`benchmarks/slos.json`](../../benchmarks/slos.json))
-- **Methodology:** 5 runs + 1 warmup via `benchmarks/run_benchmarks.py` (median & p95 wall-clock ms reported).
+- **Compiler / Commit:** `nokymac v3.0.0` (baseline commit `fcd03ca`, see [`ADR-001`](../architecture/ADR-001-aot-vs-vm-jit-fast-io.md))
+- **Hardware & Toolchain:** Linux `x86_64`, 4 vCPUs, Ubuntu 24.04 (`glibc 2.39`), Go `1.24.3`, Python `3.12`
+- **Methodology:** 5 runs + 1 warmup via `python3 benchmarks/run_benchmarks.py --workloads http_json,fullstack_http_pg,compute_collatz,map_100k,json_parse --runs 5 --warmup 1 --nokymac target/release/nokymac`
+
+| Workload | Runtime | p50 / Throughput | p95 | Ratio vs. Go `1.24.3` (p50) |
+| :--- | :--- | :---: | :---: | :---: |
+| **`fullstack_http_pg`** (HTTP/1.1 + `json_decode` + ACID TX, 120 reqs, c=4) | **Nokyma VM** | **`819.4 req/s` (`4.18 ms`)** | **`7.97 ms`** | **`0.79x`** (Go: `694.6 req/s`, `5.31 ms`) |
+| **`http_json`** (HTTP/1.1 JSON API, 500 reqs) | **Nokyma VM** | **`1,468.3 req/s` (`0.60 ms`)** | **`0.99 ms`** | **`0.80x`** (Go: `1,234.7 req/s`, `0.75 ms`) |
+| **`json_parse`** (250k parses) | **Nokyma AOT (zero-copy)** | **`11.27 ms`** | **`11.72 ms`** | **`0.19x`** (Go: `59.78 ms`) |
+| **`json_parse`** (250k parses) | **Nokyma VM (`nokyma-json`)** | **`59.55 ms`** | **`72.92 ms`** | **`1.00x`** (Go: `59.78 ms`) |
+| **`compute_collatz`** | **Nokyma AOT (`-O3`)** | **`91.01 ms`** | **`113.37 ms`** | **`1.01x`** (Go: `90.27 ms`) |
+| **`map_100k`** | **Nokyma AOT (`NkMap`)** | **`132.71 ms`** | **`151.21 ms`** | **`1.66x`** (Go: `80.08 ms`) |
+
+> **Honest Note:** Tight pure-Nokyma arithmetic loops inside `BytecodeVm` run at interpreter speed (`1,489 ms` vs `90.27 ms` Go on Collatz; `~1.8x` faster than Python 3.12). Use `nokymac build --native` for CPU-bound batch kernels.
+
+---
+
+## Historical Detailed RSS & Worker-Pool Baseline (`v1.4.0`)
+
+The detailed RSS and worker-pool tables below were recorded on `nokymac v1.4.0` (4 vCPUs, Ubuntu 24.04, glibc 2.39, 5 runs + 1 warmup, Gate E SLOs in [`benchmarks/slos.json`](../../benchmarks/slos.json)) and are retained for isolated peak-RSS transparency:
 
 ### Reproducing Locally
 ```bash
