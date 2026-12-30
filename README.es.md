@@ -1,111 +1,102 @@
 <p align="right"><a href="README.md">English</a> | <strong>Español</strong></p>
 
 <p align="center">
-  <img src="assets/logo.jpeg" alt="Nokyma — The LLM-Native Language" width="220" />
+  <img src="assets/logo.jpeg" alt="Nokyma — El Lenguaje AI-First" width="220" />
 </p>
 
-<h1 align="center">Nokyma (<code>nokymac</code> v2.4.0 — Technical Preview / Pre-Auditoría)</h1>
+<h1 align="center">Nokyma (<code>nokymac</code> v3.0.0 — Edition 2027 LTS · Pre-Auditoría)</h1>
 
 <p align="center">
-  <strong>Propiedad Lineal Perceus · Capacidades Explícitas · AOT C11 Nativo (<code>-O3</code>, pthreads) · <code>Result</code>/<code>?</code> Explícitos · Genéricos y Closures · Migraciones SQL · Profiler y Stack Traces · MCP Nativo</strong>
+  <strong>Sintaxis Canónica Cero-Alucinaciones · Capacidades Explícitas · Propiedad Lineal Perceus · MCP y A2A Nativos · C11 AOT (<code>-O3</code>) y WASM Sandbox</strong>
 </p>
 
 > [!WARNING]
-> **Estado: Technical Preview (Sin Auditoría Externa Aún).** Nokyma `v2.4.0` ha completado las Fases 1–52 (excluyendo el barrido empírico de Fase 39 y la Fase 29 diferida, ver [`ROADMAP.es.md`](ROADMAP.es.md)) y registra sus controles internos de ingeniería en [`docs/human_ready/security_checklist_v1_1.es.md`](docs/human_ready/security_checklist_v1_1.es.md). **No** ha pasado todavía una auditoría externa independiente de criptografía ni seguridad de memoria; consulta [`docs/manifest.json`](docs/manifest.json) como fuente única de verdad generada por el compilador para versiones y conteos de primitivas.
+> **Estado: Edition 2027 (`v3.0.0`) — Pre-Auditoría Externa.** Nokyma `v3.0.0` completa el roadmap Edition 2027 (Fases 1–59, excluyendo el barrido empírico en vivo Milestone `#35` y la Fase 29 diferida, ver [`ROADMAP.es.md`](ROADMAP.es.md)). Incluye [especificación formal Edition 2027](docs/spec/nokyma-edition-2027-spec.md), batería de conformancia independiente ([`tests/conformance_edition_2027.rs`](tests/conformance_edition_2027.rs)), [`GOVERNANCE.md`](GOVERNANCE.md) (RFC abierto + LTS 24 meses) y [alcance de auditoría externa](docs/spec/external-security-audit-scope.md). Aún **no** ha pasado una auditoría externa independiente de criptografía o seguridad de memoria; consulta [`docs/manifest.json`](docs/manifest.json) como fuente única de verdad generada por el compilador.
 
 ```bash
-# Instalación en 1 línea (Linux x86_64 con verificación SHA-256)
+# Instalación en una línea (Linux x86_64/arm64 con verificación SHA-256)
 curl -fsSL https://raw.githubusercontent.com/nokyma-lang/nokyma/main/scripts/install.sh | sh
 ```
 
 ---
 
-## Matriz de Verificación: Garantías en Compilación vs Runtime
+## ¿Por qué elegir Nokyma `v3.0.0`?
 
-Nokyma separa las garantías **estáticas (en compilación)** de las comprobaciones **dinámicas (en runtime)**. Esta tabla refleja el estado exacto de `nokymac v2.4.0`:
+Nokyma está diseñado desde cero para que **agentes de IA y equipos humanos construyan software más seguro, rápido y sin ambigüedades**:
 
-| Propiedad | Momento de Verificación | Implementación Actual y Fronteras Honestas |
-| :--- | :--- | :--- |
-| **Consumo lineal de recursos (`unique`)** | **Compilación** (`TypeChecker`) + **Runtime** (`PERCEUS_DROP`) | Detección estática de *use-after-move* sobre `PgTx`, `KvTx`, `HttpReply`, `QueueMsg`. Los recursos no consumidos disparan `ROLLBACK` / HTTP `500` / reencolado al salir del ámbito. |
-| **Tipado de capacidades (`FsCap`, `NetCap`, `EnvCap`, …)** | **Compilación** (firmas y `inspect`) | Ninguna función puede invocar primitivas de I/O sin recibir la capacidad correspondiente; `nokymac inspect --json` extrae estáticamente las capacidades requeridas y acuñadas. |
-| **Confinamiento de rutas `import`** | **Compilación** (`frontend::loader`, `NK0203`) | Las rutas `import` están confinadas a la raíz del proyecto, `std/` y directorios declarados explícitamente en `nokyma.policy.json` (bloquea rutas absolutas, `..` y archivos no `.nk`). |
-| **Contratos (`requires`, `ensures`, `where`)** | **Runtime** (aserciones en IR) | Se compilan como comprobaciones `Assert` en tiempo de ejecución al entrar/salir de la función — **no** se demuestran estáticamente con un solver SMT. |
-| **`match` exhaustivo, ADTs Genéricos y `?`** | **Compilación** (`TypeChecker`) | Sin `try/catch/throw`; los ADTs genéricos de usuario (`type Res[T] = Ok(T) \| Err(String)`) y resultados builtin (`PgCommitResult`, `JsonParseResult`, `HttpResult`) se comprueban exhaustivamente en compilación. |
-| **Firmas de paquetes (`Ed25519`) y `allow_caps`** | **Compilación** (`pkg verify` / `nokyma.policy.json`) | Usa `ed25519-dalek` + `zeroize` auditados por defecto. *(El módulo `--features zero-dep-crypto` es `EXPERIMENTAL / UNAUDITED` solo opt-in y no se activa en producción.)* |
-| **TLS / HTTPS, PostgreSQL y MongoDB Auth** | **Runtime** (`nokymac run`) | `rustls 0.23` (`ring`) + `webpki-roots` auditados en proceso para HTTPS, PostgreSQL `SSLRequest` + `SCRAM-SHA-256`, y MongoDB TLS + `SCRAM-SHA-256`. *(El módulo `--features zero-dep-tls` es `EXPERIMENTAL / UNAUDITED` solo opt-in.)* |
-| **AOT C11 (`--native`) vs Bytecode VM (`run`) vs WASM** | **Frontera Explícita de Runtime** | **AOT (`--native`)** compila cómputo, `Map`, JSON zero-copy, `Matrix` SIMD y concurrencia `pthreads` a ELFs `-O3` de ~50 KB (74 builtins C11). **Bytecode VM (`run`)** ejecuta las 349 primitivas enterprise y closures (~1.5× más rápida que Python en bucles de cómputo). **WASM (`--target wasm`)** emite WebAssembly determinista con combustible (`Float`, `String`, `List`, `struct`, ADTs/`match`, `--wasm-host`). Para código nativo full-stack, usa `--emit-rust`. |
-
----
-
-## Pilares de Diseño
-
-1. **Propiedad Lineal sin Anotaciones de *Lifetimes***: la propiedad Perceus (`unique` + `PERCEUS_DROP` determinista) ejecuta `ROLLBACK` automático en `PgTx`/`KvTx`, HTTP `500` en `HttpReply` y reencolado/DLQ en `QueueMsg` sin GC de trazado ni anotaciones `'a`.
-2. **Errores Explícitos (`Result` + `?` + `match` Exhaustivo)**: Nokyma omite `try/catch/throw`. Todo fallo recuperable — incluido `pg_commit(tx) -> PgCommitResult` — es un tipo suma verificado en compilación.
-3. **Extracción Estructurada de Interfaces LLM-a-LLM**: `nokymac inspect --json`, `nokymac ast --json --full`, `nokymac patch`, `nokymac verify` y `nokymac mcp` permiten a agentes IA inspeccionar interfaces, aplicar parches estructurales atómicos y verificar contratos en un solo turno.
-4. **Documentación y Corpus LLM Derivados del AST**: `nokymac doc` genera el Portal API, OpenAPI 3.1 y `llms.txt` directamente desde el AST y el catálogo stdlib.
-5. **Política Declarativa de Paquetes (`nokyma.policy.json`)**: firmas Ed25519 sobre hashes AST canónicos verifican procedencia, mientras `allow_caps` restringe qué capacidades puede usar un paquete importado.
-6. **Workspace Completo y `std/*.nk` *Self-Hosted***: **349 primitivas stdlib** en 13 miembros del workspace (incluido el compilador raíz) + **14 módulos `std/*.nk` *self-hosted***.
-7. **CLI Unificada de Desarrollo y Operación**: 56 códigos estables (`NK0001`–`NK2900`) en **8 idiomas**, `nokymac explain --json`, `nokymac fmt`, `nokymac lsp`, `nokymac test`, `nokymac verify`, `nokymac pkg install`, `nokymac migrate` y `nokymac mcp-serve --http`.
-
----
-
-## Repositorios de la Organización `nokyma-lang`
-
-| Repositorio | Responsabilidad |
+| Caso de Uso | Qué ofrece Nokyma de serie |
 | :--- | :--- |
-| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(este repo)* | Compilador core (`nokymac`), 13 miembros del workspace, 14 módulos `std/*.nk` *self-hosted*, `fmt`/`lsp`/`test`/`verify`/`patch`/`pkg`, plugins IDE, servidor HTTP/SSE MCP+A2A, Portal API versionado y GitHub Releases. |
-| [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) | Playground Web interactivo en 8 idiomas con runner WASM en navegador, inspector vivo de AST `v2` & Patch y `nokyma-doc`. |
-| [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) | Aplicaciones escaparate en `.nk` (PetShop CQRS + Cloud Run 0 €/mes, SDKs cliente Python/TS A2A+MCP, kernels WASM productivos y paquetes Ed25519). |
+| **A2A (Agent-to-Agent)** | Descubrimiento con `AgentCard` firmado (`/.well-known/agent.json`), **Macaroons atenuados HMAC-SHA256** (`Caveat::Host`/`Method`/`PathPrefix`/`Capability`/`ExpiresAt`), protección anti-replay (`KvStore`/`PgCap`), streaming HTTP/SSE y scaffolding en 1 comando (`nokymac new --template a2a-agent`). |
+| **MCP (Model Context Protocol)** | Expón cualquier función `/// @mcp` como herramienta MCP con **JSON Schema automático desde tipos refinados** (`type Age = Int where value >= 13 and value <= 120`), validación unificada `json_decode[T]`, `nokymac mcp-serve --http --require-macaroon`, **AST Profundo `v3` + `nokymac patch` atómico a nivel de sentencia**, y **GBNF validado en CI** (`llama.cpp`, `Ollama`, `vLLM`). |
+| **Desarrollo de Aplicaciones** | **0.79× Go p50** (`819 req/s`) en HTTP/1.1 + `json_decode` + transacciones ACID (`BytecodeVm` + drivers Rust auditados, ver [`ADR-001`](docs/architecture/ADR-001-aot-vs-vm-jit-fast-io.md)), **1.01× Go** en cómputo C11 AOT `-O3` (`0.19× Go` en JSON zero-copy), **propiedad lineal Perceus** (`ROLLBACK` / HTTP `500` automáticos sin pausas GC), `Result`/`?` explícitos y **cero autoridad ambiental**. |
+| **Ejecución de Código Ajeno** | Plugins WebAssembly deterministas (`nokymac build --target wasm --wasm-policy policy.json`) con **aprobación declarativa *fail-closed*** (`nokyma.wasm_policy.v1`), **logs de auditoría JSONL** y **presupuestos unificados `max_steps` + `max_memory_bytes`** compartidos con `BytecodeVm`. |
 
 ---
 
-## Hoja de Ruta ([`ROADMAP.es.md`](ROADMAP.es.md))
+## Matriz de Verificación: Garantías en Compilación vs Ejecución
 
-```mermaid
-flowchart LR
-    V24["Fases 1–52 ✅ (v2.4.0)<br/>Compilador, VM, AOT, WASM,<br/>AST v2/Patch, MCP/A2A SSE,<br/>Playground WASM en Navegador"] --> P53["Fases 53–54 (v2.5)<br/>Soundness N1–N4 y<br/>Validación Unificada"]
-    P53 --> P55["Fases 55–57 (v2.6–v2.8)<br/>Ergonomía P1, AST v3,<br/>Nokyma Gym y Barrido #39"]
-    P55 --> P58["Fases 58–59 (v2.9–v3.0)<br/>Runtime Código Ajeno,<br/>E/S Rápida y Spec Formal"]
-```
+Nokyma separa claramente las garantías **estáticas (compilación)** de las **dinámicas (ejecución)** en `nokymac v3.0.0`:
 
----
-
-## Documentación, Portal API Versionado y Corpus LLM
-
-- [**Portal Interactivo API Versionado (6 Dominios + 10 Guías + `Ctrl+K` + EN/ES + Selector de Versión)**](https://nokyma-lang.github.io/nokyma/) — Explora las **349 primitivas stdlib**, 10 Guías del Lenguaje y Arquitectura, y 14 módulos *self-hosted* `std/*.nk` entre versiones.
-- [**Internos del Compilador (Rustdoc)**](https://nokyma-lang.github.io/nokyma/rustdoc/nokymac/index.html) — Documentación Rust completa de `nokymac` y los 13 miembros del workspace.
-- [**Corpus LLM RAG / SFT (`llms.txt`, `llms-full.txt`, `llm_training_examples.jsonl`)**](https://nokyma-lang.github.io/nokyma/llms.txt) — Dataset verificado por el compilador.
-- **Guías Humanas**: [`docs/README.es.md`](docs/README.es.md) ([Filosofía](docs/human_ready/philosophy.es.md) · [Tutorial](docs/human_ready/tutorial.es.md) · [LRM](docs/human_ready/language_reference.es.md) · [Arquitectura](docs/human_ready/architecture.es.md) · [Benchmarks](docs/human_ready/benchmarks.es.md) · [Evidencia de Seguridad](docs/human_ready/security_checklist_v1_1.es.md) · [Evals LLM Neutrales v2](evals/v2/RESULTS.md)).
-- **Especificaciones AI-Ready**: [`docs/ai_ready/`](docs/ai_ready/) ([Prompt Compacto <1.5k tok](docs/ai_ready/system_prompt_compact.md) · [Prompt Completo](docs/ai_ready/system_prompt.md) · [Gramática EBNF](docs/ai_ready/grammar.ebnf) · [Reglas Perceus](docs/ai_ready/memory_rules.md) · [CLI y MCP](docs/ai_ready/diagnostics_and_cli.md)).
+| Propiedad | Aplicada en | Implementación y Límites Honestos |
+| :--- | :--- | :--- |
+| **Consumo lineal de recursos (`unique`)** | **Compilación** (`TypeChecker`) + **Ejecución** (`PERCEUS_DROP`) | Detección estática de *use-after-move* en `PgTx`, `KvTx`, `HttpReply`, `QueueMsg`. Los recursos sin consumir disparan `ROLLBACK` / HTTP `500` / reencolado automático al salir del ámbito. |
+| **Tipado de capacidades (`FsCap`, `NetCap`, `EnvCap`, …)** | **Compilación** (firmas de tipos e `inspect`) | Ninguna función puede invocar primitivos de E/S sin recibir su capacidad; `nokymac inspect --json` extrae estáticamente el grafo de capacidades. |
+| **Confinamiento de `import`** | **Compilación** (`frontend::loader`, `NK0203`) | Los `import` se confinan a la raíz del proyecto, `std/` y dependencias declaradas en `nokyma.policy.json` (bloquea `/abs`, `..` y ficheros no `.nk`). |
+| **Refinamientos y contratos (`where`, `requires`, `ensures`)** | **Ejecución** (aserciones IR + `json_decode[T]` + MCP/A2A) + **Estático** OpenAPI/JSON Schema | Se validan en entrada/salida de funciones, structs y payloads MCP/A2A — **no** demostrados estáticamente por un solver SMT. `nokymac contract diff` evalúa compatibilidad direccional. |
+| **`match` exhaustivo, Tuplas, ADTs genéricos y `?`** | **Compilación** (`TypeChecker`) | Sin `try/catch/throw` ni `null`; unificación de ramas `if`/`match`, desestructuración de tuplas, asignación por índice (`m[k] = v`, `xs[i] = v`) e interpolación de expresiones (`"{i + 1}"`) verificadas estáticamente. |
+| **Firmas `Ed25519` y política WASM** | **Compilación** (`pkg verify`) + **Ejecución** (`wasm-policy run`) | `ed25519-dalek` + `zeroize` por defecto y política `nokyma.wasm_policy.v1` *fail-closed* con auditoría JSONL. *(La feature opcional `--features zero-dep-crypto` no está auditada.)* |
+| **TLS / HTTPS, PostgreSQL y MongoDB** | **Ejecución** (`nokymac run`) | `rustls 0.23` (`ring`) + `webpki-roots`, PostgreSQL `SSLRequest` + `SCRAM-SHA-256`, MongoDB TLS + `SCRAM-SHA-256`. *(La feature opcional `--features zero-dep-tls` no está auditada.)* |
+| **Arquitectura Híbrida (`ADR-001`)** | **Frontera Explícita de Runtime** | **Bytecode VM (`run`)**: 349 primitivos de E/S (`0.79× Go` en HTTP+TX). **C11 AOT (`--native`)**: binarios `-O3` para cómputo, `Map`, JSON zero-copy, `Matrix` SIMD y `pthreads` (`1.01× Go`). **WASM (`--target wasm`)**: plugins zero-trust con cuotas unificadas de fuel y memoria. |
 
 ---
 
-## Inicio Rápido
+## Inicio Rápido (Edition 2027)
 
 ```bash
-# 1. Ejecutar todas las pruebas del workspace (requiere PostgreSQL 16 + MongoDB 7 para tests DB en vivo)
-REQUIRE_DB_TESTS=1 cargo test --workspace --locked
+# 1. Crear un agente A2A, servidor MCP o servicio API
+nokymac new --template a2a-agent mi-agente
 
-# 2. Formatear, ejecutar tests nativos .nk (JSON / JUnit) en std/ o iniciar el servidor LSP
-cargo run -- fmt --check std
-cargo run -- test --json std
-cargo run -- lsp
+# 2. Verificar, auto-corregir, formatear y ejecutar tests nativos .nk (JSON / JUnit)
+nokymac check --fix src/main.nk && nokymac fmt --check src/main.nk
+nokymac test --json std
 
-# 3. Comprobar y explicar diagnósticos en 8 idiomas (en, es, fr, de, pt, it, ja, zh)
-cargo run -- --lang es check --json std/auth.nk
-cargo run -- --lang ja explain NK1201
+# 3. Ejecutar Nokyma Gym (104 tareas + 20 oráculos adversarios de seguridad)
+nokymac eval evals/gym/tasks.jsonl
 
-# 4. Inicializar manifiesto y verificar paquetes Ed25519
-cargo run -- pkg init --name mi-servicio --dir /tmp/mi-servicio
-cargo run -- pkg verify tests/fixtures/signed_packages/vendor/pure_pricing/lib.nk --allow-caps PURE_COMPUTATION
+# 4. Compilar y ejecutar un plugin WASM gobernado por política con auditoría JSONL
+nokymac build --target wasm --wasm-policy policy.json -o plugin.wasm plugin.nk
+nokymac wasm-policy run plugin.wasm --policy policy.json --audit-log audit.jsonl --json
 
-# 5. Compilar a binario nativo ELF (-O3) o regenerar el Portal API
-cargo run --release -- build --native -o /tmp/fib_aot tests/fixtures/aot_benchmarks/fib_collatz.nk && /tmp/fib_aot
-cargo run -- doc --out docs/api std
+# 5. Servir MCP + A2A sobre HTTP/SSE con verificación obligatoria de Macaroons
+nokymac mcp-serve --http :8088 --auth-key "$SECRET" --require-macaroon service.nk
+
+# 6. Inspeccionar AST v3 profundo y aplicar parches estructurales atómicos
+nokymac ast --json --full src/main.nk
+nokymac patch src/main.nk patch.json --check
+
+# 7. Compilar kernels de cómputo a binario nativo ELF (-O3)
+nokymac build --native -o /tmp/fib_aot tests/fixtures/aot_benchmarks/fib_collatz.nk && /tmp/fib_aot
 ```
 
-> ¿Buscas aplicaciones escaparate completas (PetShop CQRS, pool multihilo, paquetes firmados, benchmarks AOT) o un entorno interactivo? Visita [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) y [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground).
+---
+
+## Repositorios de la Organización Nokyma
+
+| Repositorio | Rol |
+| :--- | :--- |
+| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(este repo)* | Compilador núcleo (`nokymac v3.0.0`), 13 crates de workspace, 14 módulos `std/*.nk`, `fmt`/`lsp`/`test`/`eval`/`patch`/`wasm-policy`/`pkg`/`mcp-serve`, Especificación Edition 2027, Suite de Conformancia y Portal API Versionado. |
+| [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) | Web Playground interactivo en 8 idiomas (`v3.0.0`) con ejecutor WASM en navegador, sandbox WASM Host interactivo, inspector AST `v3` & Patch y `nokyma-doc`. |
+| [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) | Aplicaciones de referencia (`v3.0.0`): PetShop CQRS + Cloud Run 0 €/mes, `agent_wasm_plugin/` con `nokyma.wasm_policy.v1`, SDKs políglotas Python/TS A2A+MCP y paquetes firmados. |
+
+---
+
+## Roadmap, Especificación y Documentación
+
+- **Especificación y Gobernanza**: [Especificación Edition 2027](docs/spec/nokyma-edition-2027-spec.md) · [Suite de Conformancia](tests/conformance_edition_2027.rs) · [Alcance Auditoría Externa](docs/spec/external-security-audit-scope.md) · [`ADR-001` E/S Rápida](docs/architecture/ADR-001-aot-vs-vm-jit-fast-io.md) · [`GOVERNANCE.md`](GOVERNANCE.md) · [`ROADMAP.es.md`](ROADMAP.es.md)
+- **Portal API y Rustdoc**: [Portal API Versionado (349 primitivos + 14 `std/*.nk`)](https://nokyma-lang.github.io/nokyma/) · [Rustdoc del Compilador](https://nokyma-lang.github.io/nokyma/rustdoc/nokymac/index.html) · [`llms.txt`](https://nokyma-lang.github.io/nokyma/llms.txt)
+- **Guías Humanas**: [`docs/human_ready/`](docs/human_ready/) ([Filosofía](docs/human_ready/philosophy.es.md) · [Tutorial](docs/human_ready/tutorial.es.md) · [LRM](docs/human_ready/language_reference.es.md) · [Benchmarks](docs/human_ready/benchmarks.es.md) · [Evidencia de Seguridad](docs/human_ready/security_checklist_v1_1.es.md))
+- **Especificaciones para Agentes IA**: [`docs/ai_ready/`](docs/ai_ready/) ([Prompt Compacto <1.5k tok](docs/ai_ready/system_prompt_compact.md) · [Gramática GBNF y Adaptadores](docs/ai_ready/gbnf_adapters/README.md) · [Nokyma Gym](evals/gym/README.md) · [Reglas Perceus](docs/ai_ready/memory_rules.md) · [CLI y MCP](docs/ai_ready/diagnostics_and_cli.md))
 
 ## Licencia
 
-Licencia dual **MIT OR Apache-2.0**.
+Doble licencia bajo **MIT OR Apache-2.0**.
