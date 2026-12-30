@@ -15,6 +15,7 @@
 //! ```
 
 pub mod ast_patch;
+pub mod ast_v3;
 pub mod codegen;
 pub mod http_server;
 pub mod impact;
@@ -27,6 +28,7 @@ pub use ast_patch::{
     emit_canonical_ast_json_from_source, emit_canonical_ast_json_with_options,
     program_to_canonical_json, verify_file,
 };
+pub use ast_v3::{reconstruct_source_from_ast_json, reconstruct_source_from_ast_json_file};
 
 pub use codegen::{
     ExportedToolSpec, discover_exported_tools, dispatch_module_mcp_jsonrpc,
