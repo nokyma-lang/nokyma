@@ -1374,6 +1374,156 @@ fn main() {
         return;
     }
 
+    if command == "wasm-policy" {
+        let sub = args.get(2).map(|s| s.as_str()).unwrap_or("");
+        match sub {
+            "check" => {
+                let mut policy_arg: Option<String> = None;
+                let mut json_mode = false;
+                let mut idx = 3;
+                while idx < args.len() {
+                    match args[idx].as_str() {
+                        "--json" => {
+                            json_mode = true;
+                            idx += 1;
+                        }
+                        other if !other.starts_with('-') && policy_arg.is_none() => {
+                            policy_arg = Some(other.to_string());
+                            idx += 1;
+                        }
+                        other => {
+                            eprintln!("❌ Unknown option for 'wasm-policy check': {}", other);
+                            process::exit(1);
+                        }
+                    }
+                }
+                let Some(pp) = policy_arg else {
+                    eprintln!("Usage: nokymac wasm-policy check <policy.json> [--json]");
+                    process::exit(1);
+                };
+                match nokymac::wasm_policy::WasmHostPolicy::from_file(Path::new(&pp)) {
+                    Ok(pol) => {
+                        if json_mode {
+                            println!("{}", pol.to_canonical_json());
+                        } else {
+                            println!(
+                                "✅ Valid WASM host policy '{}' (default={}, allow_log={}, ops={}, max_steps={}, max_memory_bytes={}).",
+                                pp,
+                                pol.default_action,
+                                pol.allow_log,
+                                pol.allowed_ops.len(),
+                                pol.max_steps,
+                                pol.max_memory_bytes
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("❌ Invalid WASM policy: {}", e);
+                        process::exit(1);
+                    }
+                }
+            }
+            "run" => {
+                let mut wasm_arg: Option<String> = None;
+                let mut policy_arg: Option<String> = None;
+                let mut fn_name = "main".to_string();
+                let mut audit_log: Option<String> = None;
+                let mut json_mode = false;
+                let mut idx = 3;
+                while idx < args.len() {
+                    match args[idx].as_str() {
+                        "--policy" => {
+                            idx += 1;
+                            policy_arg = args.get(idx).cloned();
+                            idx += 1;
+                        }
+                        "--fn" => {
+                            idx += 1;
+                            if let Some(f) = args.get(idx) {
+                                fn_name = f.clone();
+                            }
+                            idx += 1;
+                        }
+                        "--audit-log" => {
+                            idx += 1;
+                            audit_log = args.get(idx).cloned();
+                            idx += 1;
+                        }
+                        "--json" => {
+                            json_mode = true;
+                            idx += 1;
+                        }
+                        other if !other.starts_with('-') && wasm_arg.is_none() => {
+                            wasm_arg = Some(other.to_string());
+                            idx += 1;
+                        }
+                        other => {
+                            eprintln!("❌ Unknown option for 'wasm-policy run': {}", other);
+                            process::exit(1);
+                        }
+                    }
+                }
+                let (Some(wp), Some(pp)) = (wasm_arg, policy_arg) else {
+                    eprintln!(
+                        "Usage: nokymac wasm-policy run <module.wasm> --policy <policy.json> [--fn <name>] [--audit-log <file.jsonl>] [--json]"
+                    );
+                    process::exit(1);
+                };
+                let policy = match nokymac::wasm_policy::WasmHostPolicy::from_file(Path::new(&pp)) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        eprintln!("❌ Invalid WASM policy: {}", e);
+                        process::exit(1);
+                    }
+                };
+                match nokymac::wasm_policy::run_wasm_with_policy(
+                    Path::new(&wp),
+                    &policy,
+                    &fn_name,
+                    audit_log.as_deref().map(Path::new),
+                ) {
+                    Ok(rep) => {
+                        if json_mode {
+                            println!("{}", rep.to_json());
+                        } else if rep.ok {
+                            println!(
+                                "✅ WASM '{}'::{}( ) => {} (steps={}/{}, heap={}/{} bytes)",
+                                wp,
+                                fn_name,
+                                rep.return_value.as_deref().unwrap_or("void"),
+                                rep.steps_used,
+                                rep.steps_limit,
+                                rep.heap_ptr,
+                                rep.memory_limit_bytes
+                            );
+                        } else {
+                            eprintln!(
+                                "❌ WASM '{}'::{}( ) rejected: {}",
+                                wp,
+                                fn_name,
+                                rep.error.as_deref().unwrap_or("unknown error")
+                            );
+                        }
+                        if !rep.ok {
+                            process::exit(1);
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("❌ wasm-policy run failed: {}", e);
+                        process::exit(1);
+                    }
+                }
+            }
+            _ => {
+                eprintln!(
+                    "Usage:\n  nokymac wasm-policy check <policy.json> [--json]\n  nokymac wasm-policy run <module.wasm> --policy <policy.json> [--fn <name>] [--audit-log <file.jsonl>] [--json]"
+                );
+                process::exit(1);
+            }
+        }
+        return;
+    }
+
     if command == "impact" {
         let mut file_arg: Option<String> = None;
         let mut symbol_arg: Option<String> = None;
@@ -1733,6 +1883,7 @@ fn main() {
     let mut emit_rust_only = false;
     let mut emit_wasm_only = false;
     let mut wasm_host_imports = false;
+    let mut wasm_policy_path: Option<String> = None;
     let mut output_path: Option<String> = None;
     let mut limits = vm::VmLimits::default();
     let mut filename: Option<String> = None;
@@ -1789,6 +1940,15 @@ fn main() {
             "--emit-rust" => emit_rust_only = true,
             "--emit-wasm" => emit_wasm_only = true,
             "--wasm-host" => wasm_host_imports = true,
+            "--wasm-policy" => {
+                i += 1;
+                let p = args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("❌ '--wasm-policy' requiere una ruta a policy.json.");
+                    process::exit(1);
+                });
+                wasm_policy_path = Some(p);
+                wasm_host_imports = true;
+            }
             "-o" | "--out" => {
                 i += 1;
                 let out = args.get(i).cloned().unwrap_or_else(|| {
@@ -1818,6 +1978,17 @@ fn main() {
                         process::exit(1);
                     });
                 limits.max_collection_items = Some(val);
+            }
+            "--max-memory" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or_else(|| {
+                        eprintln!("❌ '--max-memory' requiere un entero positivo en bytes.");
+                        process::exit(1);
+                    });
+                limits.max_memory_bytes = Some(val);
             }
             other if other.starts_with('-') => {
                 eprintln!("❌ Opción desconocida: {}", other);
@@ -2088,9 +2259,25 @@ fn main() {
             }
         }
         if emit_wasm_only {
-            let wasm_opts = nokymac::codegen::WasmEmitOptions {
-                max_steps: limits.max_steps.unwrap_or(1_000_000),
-                enable_host_imports: wasm_host_imports,
+            let wasm_opts = if let Some(ref pol_path) = wasm_policy_path {
+                match nokymac::wasm_policy::WasmHostPolicy::from_file(Path::new(pol_path)) {
+                    Ok(pol) => {
+                        let mut opts = pol.to_wasm_emit_options(wasm_host_imports);
+                        if let Some(ms) = limits.max_steps {
+                            opts.max_steps = ms;
+                        }
+                        if let Some(mm) = limits.max_memory_bytes {
+                            opts.max_memory_bytes = mm;
+                        }
+                        opts
+                    }
+                    Err(e) => {
+                        eprintln!("❌ Política WASM inválida '{}': {}", pol_path, e);
+                        process::exit(1);
+                    }
+                }
+            } else {
+                nokymac::codegen::WasmEmitOptions::from_vm_limits(&limits, wasm_host_imports)
             };
             match nokymac::codegen::emit_wasm_binary(&ir_module, &wasm_opts) {
                 Ok(wasm_bytes) => {
@@ -2107,10 +2294,11 @@ fn main() {
                         process::exit(1);
                     }
                     println!(
-                        "✅ Módulo WASM determinista emitido en '{}' ({} bytes, max_steps={}, host_imports={}).",
+                        "✅ Módulo WASM determinista emitido en '{}' ({} bytes, max_steps={}, max_memory_bytes={}, host_imports={}).",
                         target_wasm,
                         wasm_bytes.len(),
                         wasm_opts.max_steps,
+                        wasm_opts.effective_max_memory_bytes(),
                         wasm_opts.enable_host_imports
                     );
                     return;

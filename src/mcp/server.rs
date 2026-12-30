@@ -341,6 +341,7 @@ fn parse_vm_limits(args: &BTreeMap<String, JsonVal>) -> VmLimits {
     VmLimits {
         max_steps: Some(max_steps),
         max_collection_items: Some(max_alloc),
+        max_memory_bytes: None,
     }
 }
 

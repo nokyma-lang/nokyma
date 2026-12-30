@@ -90,6 +90,7 @@ pub mod sandbox;
 pub mod scaffold;
 pub mod stdlib;
 pub mod test_runner;
+pub mod wasm_policy;
 
 /// Análisis léxico, carga de módulos `import` y árbol sintáctico abstracto (AST).
 pub mod frontend {

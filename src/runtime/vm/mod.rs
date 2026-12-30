@@ -220,9 +220,46 @@ impl Value {
 pub struct VmLimits {
     pub max_steps: Option<u64>,
     pub max_collection_items: Option<usize>,
+    /// Unified memory ceiling in bytes shared across Bytecode VM and WASM backends (Phase 58 `#244`).
+    pub max_memory_bytes: Option<usize>,
 }
 
 impl VmLimits {
+    /// Default unified step budget (1,000,000 steps) shared across Bytecode VM and WASM.
+    pub const DEFAULT_MAX_STEPS: u64 = 1_000_000;
+    /// Default unified memory budget (16 MiB = 256 WASM pages) shared across Bytecode VM and WASM.
+    pub const DEFAULT_MAX_MEMORY_BYTES: usize = 16 * 1024 * 1024;
+
+    /// Constructs a unified budget applicable to both Bytecode VM and WASM execution.
+    pub fn unified_budget(
+        max_steps: u64,
+        max_memory_bytes: usize,
+        max_collection_items: Option<usize>,
+    ) -> Self {
+        Self {
+            max_steps: Some(max_steps),
+            max_collection_items,
+            max_memory_bytes: Some(max_memory_bytes),
+        }
+    }
+
+    pub fn effective_max_steps(&self) -> u64 {
+        self.max_steps.unwrap_or(Self::DEFAULT_MAX_STEPS)
+    }
+
+    pub fn effective_max_memory_bytes(&self) -> usize {
+        self.max_memory_bytes
+            .unwrap_or(Self::DEFAULT_MAX_MEMORY_BYTES)
+            .max(65_536)
+    }
+
+    /// Converts `effective_max_memory_bytes()` to 64 KiB WebAssembly linear memory pages.
+    pub fn to_wasm_memory_pages(&self) -> u32 {
+        let bytes = self.effective_max_memory_bytes();
+        let pages = bytes.div_ceil(65_536);
+        (pages as u32).clamp(1, 65_536)
+    }
+
     pub fn check_steps(&self, steps: u64) -> Result<(), String> {
         if let Some(max) = self.max_steps
             && steps > max
@@ -243,6 +280,16 @@ impl VmLimits {
                 "CUOTA DE MEMORIA VM EXCEDIDA: {} solicitó {} elementos (máximo permitido: {})",
                 kind, items, max
             ));
+        }
+        if let Some(max_bytes) = self.max_memory_bytes {
+            // Conservative 16-byte-per-item estimate for CompactValue collections.
+            let est_bytes = items.saturating_mul(16);
+            if est_bytes > max_bytes {
+                return Err(format!(
+                    "CUOTA DE MEMORIA VM EXCEDIDA: {} solicitó ~{} bytes (máximo permitido: {} bytes)",
+                    kind, est_bytes, max_bytes
+                ));
+            }
         }
         Ok(())
     }
