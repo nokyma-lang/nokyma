@@ -64,6 +64,68 @@ impl TypeChecker {
                     }
                     last_type = Self::simple_type("Unit");
                 }
+                Statement::LetTuple {
+                    names,
+                    mutable,
+                    value,
+                    type_expr,
+                } => {
+                    let inferred_type =
+                        self.infer_expr(value, env, fn_return_type, loop_depth, &stmt.span)?;
+                    let bound_type = if let Some(declared_type) = type_expr {
+                        self.expect_type(declared_type, &inferred_type, &stmt.span)?;
+                        declared_type.clone()
+                    } else {
+                        inferred_type.clone()
+                    };
+                    match &bound_type {
+                        TypeExpr::Simple { name, generics, .. } if name == "Tuple" => {
+                            if generics.len() != names.len() {
+                                return Err(TypeError {
+                                    message: format!(
+                                        "Tuple destructuring arity mismatch: expected {} elements, found {}",
+                                        names.len(),
+                                        generics.len()
+                                    ),
+                                    span: stmt.span.clone(),
+                                });
+                            }
+                            for (n, elem_ty) in names.iter().zip(generics.iter()) {
+                                if n == "_" {
+                                    if Self::is_unique_type(elem_ty) {
+                                        return Err(TypeError {
+                                            message: format!(
+                                                "Error de linealidad: no se puede descartar con '_' un recurso lineal 'unique' ({:?}).",
+                                                elem_ty
+                                            ),
+                                            span: stmt.span.clone(),
+                                        });
+                                    }
+                                } else {
+                                    env.insert(
+                                        n.clone(),
+                                        VarBinding {
+                                            id: self.fresh_binding_id(),
+                                            ty: elem_ty.clone(),
+                                            mutable: *mutable,
+                                            moved: false,
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                        other => {
+                            return Err(TypeError {
+                                message: format!(
+                                    "Cannot destructure non-tuple type {:?} in 'let (...)'",
+                                    other
+                                ),
+                                span: stmt.span.clone(),
+                            });
+                        }
+                    }
+                    last_type = Self::simple_type("Unit");
+                }
                 Statement::Assignment { target, value } => {
                     let binding = env.get(target).cloned().ok_or_else(|| TypeError {
                         message: format!("Variable no declarada: '{}'", target),
@@ -89,6 +151,60 @@ impl TypeChecker {
                         });
                     }
                     self.expect_type(&binding.ty, &val_type, &stmt.span)?;
+                    if let Some(entry) = env.get_mut(target) {
+                        entry.moved = false;
+                    }
+                    last_type = Self::simple_type("Unit");
+                }
+                Statement::IndexAssignment {
+                    target,
+                    index,
+                    value,
+                } => {
+                    let binding = env.get(target).cloned().ok_or_else(|| TypeError {
+                        message: format!("Variable no declarada: '{}'", target),
+                        span: stmt.span.clone(),
+                    })?;
+                    if !binding.mutable {
+                        return Err(TypeError {
+                            message: format!(
+                                "Error de inmutabilidad: no se puede modificar por índice la variable inmutable '{}'. Declárala con 'let mut {}' si necesita mutar.",
+                                target, target
+                            ),
+                            span: stmt.span.clone(),
+                        });
+                    }
+                    let idx_ty =
+                        self.infer_expr(index, env, fn_return_type, loop_depth, &stmt.span)?;
+                    let val_ty =
+                        self.infer_expr(value, env, fn_return_type, loop_depth, &stmt.span)?;
+                    match &binding.ty {
+                        TypeExpr::Simple { name, generics, .. } if name == "Map" => {
+                            let expected_k = generics
+                                .first()
+                                .cloned()
+                                .unwrap_or_else(|| Self::simple_type("String"));
+                            self.expect_type(&expected_k, &idx_ty, &stmt.span)?;
+                            if let Some(expected_v) = generics.get(1) {
+                                self.expect_type(expected_v, &val_ty, &stmt.span)?;
+                            }
+                        }
+                        TypeExpr::Simple { name, generics, .. } if name == "List" => {
+                            self.expect_type(&Self::simple_type("Int"), &idx_ty, &stmt.span)?;
+                            if let Some(expected_elem) = generics.first() {
+                                self.expect_type(expected_elem, &val_ty, &stmt.span)?;
+                            }
+                        }
+                        other => {
+                            return Err(TypeError {
+                                message: format!(
+                                    "Index assignment is only supported on List[T] or Map[String, V], found {:?}",
+                                    other
+                                ),
+                                span: stmt.span.clone(),
+                            });
+                        }
+                    }
                     if let Some(entry) = env.get_mut(target) {
                         entry.moved = false;
                     }

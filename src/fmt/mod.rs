@@ -334,7 +334,16 @@ impl Formatter {
             }
             self.out.push_str(&p.name);
             self.out.push_str(": ");
-            if let Some(q) = &p.qualifier {
+            let type_has_qual = matches!(
+                &p.type_expr,
+                TypeExpr::Simple {
+                    qualifier: Some(_),
+                    ..
+                }
+            );
+            if let Some(q) = &p.qualifier
+                && !type_has_qual
+            {
                 self.fmt_qualifier(q);
                 self.out.push(' ');
             }
@@ -378,6 +387,17 @@ impl Formatter {
                 if let Some(q) = qualifier {
                     self.fmt_qualifier(q);
                     self.out.push(' ');
+                }
+                if name == "Tuple" && !generics.is_empty() {
+                    self.out.push('(');
+                    for (i, g) in generics.iter().enumerate() {
+                        if i > 0 {
+                            self.out.push_str(", ");
+                        }
+                        self.fmt_type(g);
+                    }
+                    self.out.push(')');
+                    return;
                 }
                 self.out.push_str(name);
                 if !generics.is_empty() {
@@ -477,9 +497,40 @@ impl Formatter {
                 self.out.push_str(" = ");
                 self.fmt_expr(value, 0);
             }
+            Statement::LetTuple {
+                names,
+                mutable,
+                type_expr,
+                value,
+            } => {
+                self.out.push_str("let ");
+                if *mutable {
+                    self.out.push_str("mut ");
+                }
+                self.out.push('(');
+                self.out.push_str(&names.join(", "));
+                self.out.push(')');
+                if let Some(ty) = type_expr {
+                    self.out.push_str(": ");
+                    self.fmt_type(ty);
+                }
+                self.out.push_str(" = ");
+                self.fmt_expr(value, 0);
+            }
             Statement::Assignment { target, value } => {
                 self.out.push_str(target);
                 self.out.push_str(" = ");
+                self.fmt_expr(value, 0);
+            }
+            Statement::IndexAssignment {
+                target,
+                index,
+                value,
+            } => {
+                self.out.push_str(target);
+                self.out.push('[');
+                self.fmt_expr(index, 0);
+                self.out.push_str("] = ");
                 self.fmt_expr(value, 0);
             }
             Statement::While { condition, body } => {
@@ -554,6 +605,16 @@ impl Formatter {
         match expr {
             Expr::Literal(lit) => self.fmt_literal(lit),
             Expr::Variable(v) => self.out.push_str(v),
+            Expr::Tuple(elems) => {
+                self.out.push('(');
+                for (i, e) in elems.iter().enumerate() {
+                    if i > 0 {
+                        self.out.push_str(", ");
+                    }
+                    self.fmt_expr(e, 0);
+                }
+                self.out.push(')');
+            }
             Expr::NamedArg { name, value } => {
                 self.out.push_str(name);
                 self.out.push_str(": ");
@@ -564,6 +625,16 @@ impl Formatter {
                 type_args,
                 args,
             } => {
+                // Canonical normalization: `x.len()` -> `x.length`
+                if type_args.is_empty()
+                    && args.is_empty()
+                    && let Expr::FieldAccess { base, field } = callee.as_ref()
+                    && field == "len"
+                {
+                    self.fmt_expr(base, 9);
+                    self.out.push_str(".length");
+                    return;
+                }
                 self.fmt_expr(callee, 9);
                 if !type_args.is_empty() {
                     self.out.push('[');

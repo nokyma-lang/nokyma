@@ -266,6 +266,9 @@ fn scan_block_drop_effects(block: &Block, drops: &mut BTreeSet<String>) {
         match &stmt.node {
             Statement::Let {
                 type_expr, value, ..
+            }
+            | Statement::LetTuple {
+                type_expr, value, ..
             } => {
                 if let Some(ty) = type_expr {
                     collect_drop_effects_from_type(ty, drops);
@@ -275,6 +278,10 @@ fn scan_block_drop_effects(block: &Block, drops: &mut BTreeSet<String>) {
             Statement::Assignment { value, .. }
             | Statement::Expr(value)
             | Statement::Spawn(value) => scan_expr_drop_effects(value, drops),
+            Statement::IndexAssignment { index, value, .. } => {
+                scan_expr_drop_effects(index, drops);
+                scan_expr_drop_effects(value, drops);
+            }
             Statement::Return(Some(e)) => scan_expr_drop_effects(e, drops),
             Statement::While { condition, body } => {
                 scan_expr_drop_effects(condition, drops);
@@ -436,9 +443,14 @@ fn scan_block_minted_caps(block: &Block, minted: &mut BTreeSet<String>) {
     for stmt in &block.statements {
         match &stmt.node {
             Statement::Let { value, .. }
+            | Statement::LetTuple { value, .. }
             | Statement::Assignment { value, .. }
             | Statement::Expr(value)
             | Statement::Spawn(value) => scan_expr_minted_caps(value, minted),
+            Statement::IndexAssignment { index, value, .. } => {
+                scan_expr_minted_caps(index, minted);
+                scan_expr_minted_caps(value, minted);
+            }
             Statement::Return(Some(e)) => scan_expr_minted_caps(e, minted),
             Statement::While { condition, body } => {
                 scan_expr_minted_caps(condition, minted);

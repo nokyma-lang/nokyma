@@ -286,9 +286,20 @@ impl Parser {
         }
 
         if self.match_token(Token::LParen) {
-            let expr = self.parse_expr()?;
+            let first = self.parse_expr()?;
+            if self.match_token(Token::Comma) {
+                let mut elems = vec![first];
+                while !self.check(Token::RParen) && !self.is_at_end() {
+                    elems.push(self.parse_expr()?);
+                    if !self.match_token(Token::Comma) {
+                        break;
+                    }
+                }
+                self.expect(Token::RParen)?;
+                return self.parse_postfix(Expr::Tuple(elems));
+            }
             self.expect(Token::RParen)?;
-            return self.parse_postfix(expr);
+            return self.parse_postfix(first);
         }
 
         if let Some(Token::Ident(name)) = self.peek_token() {
@@ -356,9 +367,15 @@ impl Parser {
                     args: self.parse_arg_list()?,
                 };
             } else if self.match_token(Token::Dot) {
+                let field = if let Some(Token::IntLit(n)) = self.peek_token() {
+                    self.advance();
+                    n.to_string()
+                } else {
+                    self.expect_identifier()?
+                };
                 expr = Expr::FieldAccess {
                     base: Box::new(expr),
-                    field: self.expect_identifier()?,
+                    field,
                 };
             } else if self.check(Token::LBracket) {
                 if let Some(type_args) = self.try_parse_call_type_args(false)? {

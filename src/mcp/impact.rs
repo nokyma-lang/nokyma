@@ -123,7 +123,7 @@ fn collect_expr_refs(expr: &Expr, out: &mut BTreeSet<String>) {
                 collect_block_refs(eb, out);
             }
         }
-        Expr::ListLiteral(items) => {
+        Expr::Tuple(items) | Expr::ListLiteral(items) => {
             for it in items {
                 collect_expr_refs(it, out);
             }
@@ -164,6 +164,9 @@ fn collect_stmt_refs(stmt: &Statement, out: &mut BTreeSet<String>) {
     match stmt {
         Statement::Let {
             type_expr, value, ..
+        }
+        | Statement::LetTuple {
+            type_expr, value, ..
         } => {
             if let Some(t) = type_expr {
                 collect_type_refs(t, out);
@@ -171,6 +174,10 @@ fn collect_stmt_refs(stmt: &Statement, out: &mut BTreeSet<String>) {
             collect_expr_refs(value, out);
         }
         Statement::Assignment { value, .. } => collect_expr_refs(value, out),
+        Statement::IndexAssignment { index, value, .. } => {
+            collect_expr_refs(index, out);
+            collect_expr_refs(value, out);
+        }
         Statement::Expr(e) => collect_expr_refs(e, out),
         Statement::Return(opt) => {
             if let Some(e) = opt {

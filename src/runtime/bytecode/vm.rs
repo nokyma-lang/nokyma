@@ -984,6 +984,61 @@ impl BytecodeVm {
                                     );
                                 }
                             }
+                        } else if name == "__index_set" && eval_args.len() == 3 {
+                            let mut it = eval_args.into_iter();
+                            let coll_v = it.next().unwrap();
+                            let key_v = it.next().unwrap();
+                            let val_v = it.next().unwrap();
+                            match (coll_v, key_v) {
+                                (Value::Map(mut arc_m), Value::String(k)) => {
+                                    match code.get(ip + 1) {
+                                        Some(OpCode::StoreLocal(slot)) => {
+                                            if let Value::Map(existing) = &locals[*slot]
+                                                && Arc::ptr_eq(existing, &arc_m)
+                                            {
+                                                locals[*slot] = Value::Unit;
+                                            }
+                                        }
+                                        Some(OpCode::StoreAssign(var_name))
+                                        | Some(OpCode::StoreLet(var_name)) => {
+                                            let same = matches!(
+                                                self.env.get(var_name),
+                                                Some(Value::Map(existing)) if Arc::ptr_eq(existing, &arc_m)
+                                            );
+                                            if same {
+                                                self.env.remove(var_name);
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                    if Arc::strong_count(&arc_m) == 1 {
+                                        self.stats.in_place_reuses += 1;
+                                    }
+                                    Arc::make_mut(&mut arc_m).insert(
+                                        Arc::try_unwrap(k).unwrap_or_else(|a| (*a).clone()),
+                                        val_v,
+                                    );
+                                    stack.push(Value::Map(arc_m));
+                                }
+                                (Value::List(mut list_l), Value::Int(idx)) => {
+                                    if idx < 0 || (idx as usize) >= list_l.len() {
+                                        return Err(format!(
+                                            "Index out of bounds in xs[{}]: length is {}",
+                                            idx,
+                                            list_l.len()
+                                        )
+                                        .into());
+                                    }
+                                    list_l[idx as usize] = val_v;
+                                    stack.push(Value::List(list_l));
+                                }
+                                _ => {
+                                    return Err(
+                                        "Index assignment requires Map[String, V] or List[T]"
+                                            .into(),
+                                    );
+                                }
+                            }
                         } else if name == "map_remove" && eval_args.len() == 2 {
                             let mut it = eval_args.into_iter();
                             let map_v = it.next().unwrap();

@@ -385,6 +385,26 @@ impl LoweringContext {
                     self.var_refinements.remove(name);
                 }
             }
+            Statement::LetTuple { names, value, .. } => {
+                let tmp = format!("__tuple_{}", self.for_counter);
+                self.for_counter += 1;
+                let lowered_val = self.lower_expr(value);
+                out.push(IrStmt::Let {
+                    name: tmp.clone(),
+                    value: lowered_val,
+                });
+                for (i, n) in names.iter().enumerate() {
+                    if n != "_" {
+                        out.push(IrStmt::Let {
+                            name: n.clone(),
+                            value: IrExpr::Index {
+                                base: Box::new(IrExpr::Var(tmp.clone())),
+                                index: Box::new(IrExpr::Literal(Literal::Int(i as i64))),
+                            },
+                        });
+                    }
+                }
+            }
             Statement::Assignment { target, value } => {
                 let lowered_val = self.lower_expr(value);
                 out.push(IrStmt::Assign {
@@ -405,6 +425,21 @@ impl LoweringContext {
                         ),
                     });
                 }
+            }
+            Statement::IndexAssignment {
+                target,
+                index,
+                value,
+            } => {
+                let lowered_idx = self.lower_expr(index);
+                let lowered_val = self.lower_expr(value);
+                out.push(IrStmt::Assign {
+                    target: target.clone(),
+                    value: IrExpr::Call {
+                        callee: Box::new(IrExpr::Var("__index_set".into())),
+                        args: vec![IrExpr::Var(target.clone()), lowered_idx, lowered_val],
+                    },
+                });
             }
             Statement::While { condition, body } => out.push(IrStmt::While {
                 condition: self.lower_expr(condition),
@@ -659,10 +694,19 @@ impl LoweringContext {
                 IrExpr::Var(var.clone())
             }
             Expr::NamedArg { value, .. } => self.lower_expr(value),
-            Expr::FieldAccess { base, field } => IrExpr::FieldAccess {
-                base: Box::new(self.lower_expr(base)),
-                field: field.clone(),
-            },
+            Expr::FieldAccess { base, field } => {
+                if let Ok(idx) = field.parse::<i64>() {
+                    IrExpr::Index {
+                        base: Box::new(self.lower_expr(base)),
+                        index: Box::new(IrExpr::Literal(Literal::Int(idx))),
+                    }
+                } else {
+                    IrExpr::FieldAccess {
+                        base: Box::new(self.lower_expr(base)),
+                        field: field.clone(),
+                    }
+                }
+            }
             Expr::Call {
                 callee,
                 type_args,
@@ -800,7 +844,7 @@ impl LoweringContext {
                     .map(|(k, v)| (k.clone(), self.lower_expr(v)))
                     .collect(),
             },
-            Expr::ListLiteral(elements) => {
+            Expr::Tuple(elements) | Expr::ListLiteral(elements) => {
                 IrExpr::ListLiteral(elements.iter().map(|e| self.lower_expr(e)).collect())
             }
             Expr::Index { base, index } => IrExpr::Index {
@@ -981,7 +1025,7 @@ impl LoweringContext {
             }
             Expr::Unary { operand, .. } => self.collect_free_vars_expr(operand, bound, free),
             Expr::Try(inner) => self.collect_free_vars_expr(inner, bound, free),
-            Expr::ListLiteral(items) => {
+            Expr::Tuple(items) | Expr::ListLiteral(items) => {
                 for it in items {
                     self.collect_free_vars_expr(it, bound, free);
                 }
@@ -1046,10 +1090,29 @@ impl LoweringContext {
                     self.collect_free_vars_expr(value, &mut local_bound, free);
                     local_bound.insert(name.clone());
                 }
+                Statement::LetTuple { names, value, .. } => {
+                    self.collect_free_vars_expr(value, &mut local_bound, free);
+                    for n in names {
+                        if n != "_" {
+                            local_bound.insert(n.clone());
+                        }
+                    }
+                }
                 Statement::Assignment { target, value } => {
                     if !local_bound.contains(target) && !self.top_level_names.contains(target) {
                         free.insert(target.clone());
                     }
+                    self.collect_free_vars_expr(value, &mut local_bound, free);
+                }
+                Statement::IndexAssignment {
+                    target,
+                    index,
+                    value,
+                } => {
+                    if !local_bound.contains(target) && !self.top_level_names.contains(target) {
+                        free.insert(target.clone());
+                    }
+                    self.collect_free_vars_expr(index, &mut local_bound, free);
                     self.collect_free_vars_expr(value, &mut local_bound, free);
                 }
                 Statement::While { condition, body } => {

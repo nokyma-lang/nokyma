@@ -195,8 +195,19 @@ pub enum Statement {
         type_expr: Option<TypeExpr>,
         value: Expr,
     },
+    LetTuple {
+        names: Vec<String>,
+        mutable: bool,
+        type_expr: Option<TypeExpr>,
+        value: Expr,
+    },
     Assignment {
         target: String,
+        value: Expr,
+    },
+    IndexAssignment {
+        target: String,
+        index: Expr,
         value: Expr,
     },
     While {
@@ -220,6 +231,7 @@ pub enum Statement {
 pub enum Expr {
     Literal(Literal),
     Variable(String),
+    Tuple(Vec<Expr>),
     Call {
         callee: Box<Expr>,
         #[serde(default)]
