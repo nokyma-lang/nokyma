@@ -78,6 +78,7 @@
 pub mod codegen;
 pub mod diagnostics;
 pub mod docgen;
+pub mod eval;
 pub mod fmt;
 pub mod i18n;
 pub mod lsp;

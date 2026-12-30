@@ -1293,6 +1293,87 @@ fn main() {
         return;
     }
 
+    if command == "eval" {
+        let mut suite_arg: Option<String> = None;
+        let mut filter_arg: Option<String> = None;
+        let mut out_jsonl: Option<String> = None;
+        let mut out_md: Option<String> = None;
+        let mut json_mode = false;
+        let mut max_steps: usize = 500_000;
+        let mut idx = 2;
+        while idx < args.len() {
+            match args[idx].as_str() {
+                "--json" => {
+                    json_mode = true;
+                    idx += 1;
+                }
+                "--filter" => {
+                    idx += 1;
+                    filter_arg = args.get(idx).cloned();
+                    idx += 1;
+                }
+                "--out-jsonl" => {
+                    idx += 1;
+                    out_jsonl = args.get(idx).cloned();
+                    idx += 1;
+                }
+                "--out-md" => {
+                    idx += 1;
+                    out_md = args.get(idx).cloned();
+                    idx += 1;
+                }
+                "--max-steps" => {
+                    idx += 1;
+                    if let Some(v) = args.get(idx)
+                        && let Ok(n) = v.parse::<usize>()
+                    {
+                        max_steps = n;
+                    }
+                    idx += 1;
+                }
+                other if !other.starts_with('-') && suite_arg.is_none() => {
+                    suite_arg = Some(other.to_string());
+                    idx += 1;
+                }
+                other => {
+                    eprintln!("❌ Unknown option for 'eval': {}", other);
+                    process::exit(1);
+                }
+            }
+        }
+        let suite_path = suite_arg.unwrap_or_else(|| "evals/gym/tasks.jsonl".to_string());
+        match nokymac::eval::run_gym_eval(Path::new(&suite_path), filter_arg.as_deref(), max_steps)
+        {
+            Ok(card) => {
+                if let Some(jp) = out_jsonl
+                    && let Err(e) = std::fs::write(&jp, card.to_jsonl())
+                {
+                    eprintln!("❌ Failed to write JSONL '{}': {}", jp, e);
+                    process::exit(1);
+                }
+                if let Some(mp) = out_md
+                    && let Err(e) = std::fs::write(&mp, card.to_markdown())
+                {
+                    eprintln!("❌ Failed to write Markdown scorecard '{}': {}", mp, e);
+                    process::exit(1);
+                }
+                if json_mode {
+                    println!("{}", card.to_summary_json());
+                } else {
+                    print!("{}", card.to_markdown());
+                }
+                if card.failed > 0 {
+                    process::exit(1);
+                }
+            }
+            Err(e) => {
+                eprintln!("❌ eval failed: {}", e);
+                process::exit(1);
+            }
+        }
+        return;
+    }
+
     if command == "impact" {
         let mut file_arg: Option<String> = None;
         let mut symbol_arg: Option<String> = None;

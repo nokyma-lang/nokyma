@@ -30,13 +30,14 @@ param       ::= (qualifier ws)? ident ws ":" ws (qualifier ws)? type-expr (ws "=
 qualifier   ::= "borrow" ws "mut" | "borrow" | "unique" | "shared"
 
 type-expr   ::= (qualifier ws)? ident (ws "[" ws type-expr (ws "," ws type-expr)* ws "]")?
+              | "(" ws type-expr ws "," ws type-expr (ws "," ws type-expr)* ws ")"
               | "fn" ws "(" ws (type-expr (ws "," ws type-expr)*)? ws ")" ws "->" ws type-expr
               | ident (ws "(" ws (type-expr (ws "," ws type-expr)*)? ws ")")? (ws "|" ws ident (ws "(" ws (type-expr (ws "," ws type-expr)*)? ws ")")?)+
 
 block       ::= "{" ws (stmt ws)* "}"
 stmt        ::= let-stmt | return-stmt | while-stmt | for-stmt | sync-stmt | spawn-stmt | "break" | "continue" | assign-stmt | expr
-let-stmt    ::= "let" ws ("mut" ws)? ident (ws ":" ws type-expr)? ws "=" ws expr
-assign-stmt ::= ident ws "=" ws expr
+let-stmt    ::= "let" ws ("mut" ws)? (ident | "(" ws (ident | "_") (ws "," ws (ident | "_"))+ ws ")") (ws ":" ws type-expr)? ws "=" ws expr
+assign-stmt ::= ident (ws "[" ws expr ws "]")? ws "=" ws expr
 return-stmt ::= "return" (ws expr)?
 while-stmt  ::= "while" ws expr ws block
 for-stmt    ::= "for" ws (ident | "(" ws ident ws "," ws ident ws ")") ws "in" ws expr (ws ("..=" | "..") ws expr)? ws block
@@ -57,10 +58,10 @@ call-suffix ::= (ws "[" ws type-expr (ws "," ws type-expr)* ws "]")? "(" ws arg-
 arg-list    ::= arg (ws "," ws arg)*
 arg         ::= (ident ws ":" ws)? expr
 index-suffix ::= "[" ws expr ws "]"
-field-suffix ::= "." ident
+field-suffix ::= "." (ident | int-lit)
 
 primary     ::= int-lit | float-lit | string-lit | "true" | "false"
-              | if-expr | match-expr | lambda-expr | list-lit | struct-init | path-expr | ident | "(" ws expr ws ")"
+              | if-expr | match-expr | lambda-expr | list-lit | struct-init | path-expr | ident | "(" ws expr (ws "," ws expr)* ws ")"
 
 if-expr     ::= "if" ws expr ws block (ws "else" ws (if-expr | block))?
 match-expr  ::= "match" ws expr ws "{" ws (match-arm (ws "," ws match-arm)* (ws ",")?)? ws "}"

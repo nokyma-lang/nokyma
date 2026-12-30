@@ -32,6 +32,9 @@ jobs:
       - name: Run tests
         run: cargo test --locked --workspace
 
+      - name: Validate GBNF grammar and adapters (Phase 57 #243)
+        run: python3 scripts/validate_gbnf.py
+
       - name: Build release compiler
         run: cargo build --release --locked -p nokymac
 
