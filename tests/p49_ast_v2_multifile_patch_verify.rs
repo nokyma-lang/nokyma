@@ -50,7 +50,7 @@ fn main() -> Int {
         .expect("nokymac ast --full failed");
     assert!(ast_out.status.success());
     let ast_json = String::from_utf8_lossy(&ast_out.stdout);
-    assert!(ast_json.contains("\"schema\":\"nokyma.ast.v2\""));
+    assert!(ast_json.contains("\"schema\":\"nokyma.ast.v3\""));
     assert!(ast_json.contains("\"imports\":[\"math_lib.nk\"]"));
     assert!(ast_json.contains("\"calls\":["));
     assert!(ast_json.contains("\"calc_tax\""));

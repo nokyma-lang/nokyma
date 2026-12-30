@@ -287,18 +287,23 @@ pub fn program_to_canonical_json(prog: &Program) -> String {
     program_to_canonical_json_with_options(prog, false)
 }
 
-/// Converts a parsed [`Program`] into deterministic canonical JSON (`v1` summary or `v2` full).
+/// Converts a parsed [`Program`] into deterministic canonical JSON (`v1` summary or `v3` full with deep expression trees & resolved types).
 pub fn program_to_canonical_json_with_options(prog: &Program, full: bool) -> String {
     let mut root = BTreeMap::new();
     root.insert(
         "schema".into(),
         JsonVal::Str(if full {
-            "nokyma.ast.v2".into()
+            "nokyma.ast.v3".into()
         } else {
             "nokyma.ast.v1".into()
         }),
     );
     root.insert("ast_hash".into(), JsonVal::Str(canonical_ast_sha256(prog)));
+    let type_index = if full {
+        Some(crate::mcp::ast_v3::AstTypeIndex::from_program(prog))
+    } else {
+        None
+    };
     if full {
         let imports: Vec<JsonVal> = prog
             .declarations
@@ -313,7 +318,7 @@ pub fn program_to_canonical_json_with_options(prog: &Program, full: bool) -> Str
     let decls: Vec<JsonVal> = prog
         .declarations
         .iter()
-        .map(|d| spanned_decl_to_json(d, full))
+        .map(|d| spanned_decl_to_json(d, full, type_index.as_ref()))
         .collect();
     root.insert("declarations".into(), JsonVal::Arr(decls));
     JsonVal::Obj(root).to_canonical_string()
@@ -529,9 +534,133 @@ fn stmt_to_json(st: &Spanned<Statement>) -> JsonVal {
     JsonVal::Obj(m)
 }
 
-fn spanned_decl_to_json(d: &Spanned<TopLevelDecl>, full: bool) -> JsonVal {
+fn qualifier_str(q: &LinearQualifier) -> &'static str {
+    match q {
+        LinearQualifier::Unique => "unique",
+        LinearQualifier::Borrow => "borrow",
+        LinearQualifier::MutableBorrow => "borrow mut",
+    }
+}
+
+fn fn_decl_to_json(
+    f: &FnDecl,
+    full: bool,
+    type_index: Option<&crate::mcp::ast_v3::AstTypeIndex>,
+) -> BTreeMap<String, JsonVal> {
+    let mut m = BTreeMap::new();
+    m.insert("kind".into(), JsonVal::Str("fn".into()));
+    m.insert("name".into(), JsonVal::Str(f.name.clone()));
+    if full && !f.docs.is_empty() {
+        m.insert(
+            "docs".into(),
+            JsonVal::Arr(f.docs.iter().cloned().map(JsonVal::Str).collect()),
+        );
+    }
+    m.insert(
+        "generics".into(),
+        JsonVal::Arr(f.generics.iter().cloned().map(JsonVal::Str).collect()),
+    );
+    let mut fn_env = BTreeMap::new();
+    let params: Vec<JsonVal> = f
+        .params
+        .iter()
+        .map(|p| {
+            let tstr = format_type_expr(&p.type_expr);
+            fn_env.insert(p.name.clone(), tstr.clone());
+            let mut pm = BTreeMap::new();
+            pm.insert("name".into(), JsonVal::Str(p.name.clone()));
+            pm.insert("type".into(), JsonVal::Str(tstr));
+            pm.insert(
+                "has_default".into(),
+                JsonVal::Bool(p.default_value.is_some()),
+            );
+            if full {
+                if let Some(ref q) = p.qualifier {
+                    pm.insert("qualifier".into(), JsonVal::Str(qualifier_str(q).into()));
+                }
+                if let (Some(def), Some(idx)) = (&p.default_value, type_index) {
+                    pm.insert(
+                        "default".into(),
+                        crate::mcp::ast_v3::expr_to_v3_json(def, &fn_env, idx),
+                    );
+                }
+            }
+            JsonVal::Obj(pm)
+        })
+        .collect();
+    m.insert("params".into(), JsonVal::Arr(params));
+    m.insert(
+        "return_type".into(),
+        JsonVal::Str(
+            f.return_type
+                .as_ref()
+                .map(format_type_expr)
+                .unwrap_or_else(|| "Unit".into()),
+        ),
+    );
+    if full {
+        m.insert(
+            "explicit_return_type".into(),
+            JsonVal::Bool(f.return_type.is_some()),
+        );
+    }
+    m.insert(
+        "contracts_count".into(),
+        JsonVal::Num(f.contracts.len() as f64),
+    );
+    m.insert(
+        "statements_count".into(),
+        JsonVal::Num(f.body.statements.len() as f64),
+    );
+    if full {
+        let contracts: Vec<JsonVal> = f
+            .contracts
+            .iter()
+            .map(|c| {
+                let mut cm = BTreeMap::new();
+                let (kind, expr) = match c {
+                    ContractClause::Requires(e) => ("requires", e),
+                    ContractClause::Ensures(e) => ("ensures", e),
+                };
+                cm.insert("kind".into(), JsonVal::Str(kind.into()));
+                if let Some(idx) = type_index {
+                    cm.insert(
+                        "expr".into(),
+                        crate::mcp::ast_v3::expr_to_v3_json(expr, &fn_env, idx),
+                    );
+                }
+                JsonVal::Obj(cm)
+            })
+            .collect();
+        m.insert("contracts".into(), JsonVal::Arr(contracts));
+        let mut calls = BTreeSet::new();
+        collect_calls_in_block(&f.body, &mut calls);
+        m.insert(
+            "calls".into(),
+            JsonVal::Arr(calls.into_iter().map(JsonVal::Str).collect()),
+        );
+        let stmts: Vec<JsonVal> = if let Some(idx) = type_index {
+            f.body
+                .statements
+                .iter()
+                .map(|s| crate::mcp::ast_v3::stmt_to_v3_json(s, &mut fn_env, idx))
+                .collect()
+        } else {
+            f.body.statements.iter().map(stmt_to_json).collect()
+        };
+        m.insert("statements".into(), JsonVal::Arr(stmts));
+    }
+    m
+}
+
+fn spanned_decl_to_json(
+    d: &Spanned<TopLevelDecl>,
+    full: bool,
+    type_index: Option<&crate::mcp::ast_v3::AstTypeIndex>,
+) -> JsonVal {
     let mut m = BTreeMap::new();
     m.insert("span".into(), span_to_json(&d.span));
+    let empty_env = BTreeMap::new();
     match &d.node {
         TopLevelDecl::Import(path) => {
             m.insert("kind".into(), JsonVal::Str("import".into()));
@@ -543,6 +672,12 @@ fn spanned_decl_to_json(d: &Spanned<TopLevelDecl>, full: bool) -> JsonVal {
                 JsonVal::Str(if s.is_newtype { "newtype" } else { "struct" }.into()),
             );
             m.insert("name".into(), JsonVal::Str(s.name.clone()));
+            if full && !s.docs.is_empty() {
+                m.insert(
+                    "docs".into(),
+                    JsonVal::Arr(s.docs.iter().cloned().map(JsonVal::Str).collect()),
+                );
+            }
             m.insert(
                 "generics".into(),
                 JsonVal::Arr(s.generics.iter().cloned().map(JsonVal::Str).collect()),
@@ -552,9 +687,19 @@ fn spanned_decl_to_json(d: &Spanned<TopLevelDecl>, full: bool) -> JsonVal {
                 .iter()
                 .map(|f| {
                     let mut fm = BTreeMap::new();
+                    let fty = format_type_expr(&f.type_expr);
                     fm.insert("name".into(), JsonVal::Str(f.name.clone()));
-                    fm.insert("type".into(), JsonVal::Str(format_type_expr(&f.type_expr)));
+                    fm.insert("type".into(), JsonVal::Str(fty.clone()));
                     fm.insert("has_where".into(), JsonVal::Bool(f.constraint.is_some()));
+                    if full && let (Some(c), Some(idx)) = (&f.constraint, type_index) {
+                        let mut fenv = BTreeMap::new();
+                        fenv.insert("value".into(), fty.clone());
+                        fenv.insert(f.name.clone(), fty);
+                        fm.insert(
+                            "where".into(),
+                            crate::mcp::ast_v3::expr_to_v3_json(c, &fenv, idx),
+                        );
+                    }
                     JsonVal::Obj(fm)
                 })
                 .collect();
@@ -563,22 +708,96 @@ fn spanned_decl_to_json(d: &Spanned<TopLevelDecl>, full: bool) -> JsonVal {
         TopLevelDecl::Type(t) => {
             m.insert("kind".into(), JsonVal::Str("type".into()));
             m.insert("name".into(), JsonVal::Str(t.name.clone()));
-            m.insert("type".into(), JsonVal::Str(format_type_expr(&t.type_expr)));
+            if full && !t.docs.is_empty() {
+                m.insert(
+                    "docs".into(),
+                    JsonVal::Arr(t.docs.iter().cloned().map(JsonVal::Str).collect()),
+                );
+            }
+            if full && !t.generics.is_empty() {
+                m.insert(
+                    "generics".into(),
+                    JsonVal::Arr(t.generics.iter().cloned().map(JsonVal::Str).collect()),
+                );
+            }
+            let base_ty = format_type_expr(&t.type_expr);
+            m.insert("type".into(), JsonVal::Str(base_ty.clone()));
             m.insert("has_where".into(), JsonVal::Bool(t.refinement.is_some()));
+            if full && let (Some(ref_expr), Some(idx)) = (&t.refinement, type_index) {
+                let mut tenv = BTreeMap::new();
+                tenv.insert("value".into(), base_ty);
+                m.insert(
+                    "where".into(),
+                    crate::mcp::ast_v3::expr_to_v3_json(ref_expr, &tenv, idx),
+                );
+            }
         }
         TopLevelDecl::Interface(i) => {
             m.insert("kind".into(), JsonVal::Str("interface".into()));
             m.insert("name".into(), JsonVal::Str(i.name.clone()));
+            if full && !i.docs.is_empty() {
+                m.insert(
+                    "docs".into(),
+                    JsonVal::Arr(i.docs.iter().cloned().map(JsonVal::Str).collect()),
+                );
+            }
             let methods: Vec<JsonVal> = i
                 .methods
                 .iter()
                 .map(|meth| JsonVal::Str(meth.name.clone()))
                 .collect();
             m.insert("methods".into(), JsonVal::Arr(methods));
+            if full {
+                let mdefs: Vec<JsonVal> = i
+                    .methods
+                    .iter()
+                    .map(|meth| {
+                        let mut mm = BTreeMap::new();
+                        mm.insert("name".into(), JsonVal::Str(meth.name.clone()));
+                        let ps: Vec<JsonVal> = meth
+                            .params
+                            .iter()
+                            .map(|p| {
+                                let mut pm = BTreeMap::new();
+                                pm.insert("name".into(), JsonVal::Str(p.name.clone()));
+                                pm.insert(
+                                    "type".into(),
+                                    JsonVal::Str(format_type_expr(&p.type_expr)),
+                                );
+                                if let Some(ref q) = p.qualifier {
+                                    pm.insert(
+                                        "qualifier".into(),
+                                        JsonVal::Str(qualifier_str(q).into()),
+                                    );
+                                }
+                                JsonVal::Obj(pm)
+                            })
+                            .collect();
+                        mm.insert("params".into(), JsonVal::Arr(ps));
+                        mm.insert(
+                            "return_type".into(),
+                            JsonVal::Str(
+                                meth.return_type
+                                    .as_ref()
+                                    .map(format_type_expr)
+                                    .unwrap_or_else(|| "Unit".into()),
+                            ),
+                        );
+                        JsonVal::Obj(mm)
+                    })
+                    .collect();
+                m.insert("method_defs".into(), JsonVal::Arr(mdefs));
+            }
         }
         TopLevelDecl::Impl(im) => {
             m.insert("kind".into(), JsonVal::Str("impl".into()));
             m.insert("target".into(), JsonVal::Str(im.target_type.clone()));
+            if full && !im.docs.is_empty() {
+                m.insert(
+                    "docs".into(),
+                    JsonVal::Arr(im.docs.iter().cloned().map(JsonVal::Str).collect()),
+                );
+            }
             if let Some(ref iface) = im.interface_name {
                 m.insert("interface".into(), JsonVal::Str(iface.clone()));
             }
@@ -588,83 +807,39 @@ fn spanned_decl_to_json(d: &Spanned<TopLevelDecl>, full: bool) -> JsonVal {
                 .map(|meth| JsonVal::Str(meth.name.clone()))
                 .collect();
             m.insert("methods".into(), JsonVal::Arr(methods));
+            if full {
+                let mdefs: Vec<JsonVal> = im
+                    .methods
+                    .iter()
+                    .map(|meth| JsonVal::Obj(fn_decl_to_json(meth, true, type_index)))
+                    .collect();
+                m.insert("method_defs".into(), JsonVal::Arr(mdefs));
+            }
         }
         TopLevelDecl::Fn(f) => {
-            m.insert("kind".into(), JsonVal::Str("fn".into()));
-            m.insert("name".into(), JsonVal::Str(f.name.clone()));
-            m.insert(
-                "generics".into(),
-                JsonVal::Arr(f.generics.iter().cloned().map(JsonVal::Str).collect()),
-            );
-            let params: Vec<JsonVal> = f
-                .params
-                .iter()
-                .map(|p| {
-                    let mut pm = BTreeMap::new();
-                    pm.insert("name".into(), JsonVal::Str(p.name.clone()));
-                    pm.insert("type".into(), JsonVal::Str(format_type_expr(&p.type_expr)));
-                    pm.insert(
-                        "has_default".into(),
-                        JsonVal::Bool(p.default_value.is_some()),
-                    );
-                    JsonVal::Obj(pm)
-                })
-                .collect();
-            m.insert("params".into(), JsonVal::Arr(params));
-            m.insert(
-                "return_type".into(),
-                JsonVal::Str(
-                    f.return_type
-                        .as_ref()
-                        .map(format_type_expr)
-                        .unwrap_or_else(|| "Unit".into()),
-                ),
-            );
-            m.insert(
-                "contracts_count".into(),
-                JsonVal::Num(f.contracts.len() as f64),
-            );
-            m.insert(
-                "statements_count".into(),
-                JsonVal::Num(f.body.statements.len() as f64),
-            );
-            if full {
-                let contracts: Vec<JsonVal> = f
-                    .contracts
-                    .iter()
-                    .map(|c| {
-                        let mut cm = BTreeMap::new();
-                        let kind = match c {
-                            ContractClause::Requires(_) => "requires",
-                            ContractClause::Ensures(_) => "ensures",
-                        };
-                        cm.insert("kind".into(), JsonVal::Str(kind.into()));
-                        JsonVal::Obj(cm)
-                    })
-                    .collect();
-                m.insert("contracts".into(), JsonVal::Arr(contracts));
-                let mut calls = BTreeSet::new();
-                collect_calls_in_block(&f.body, &mut calls);
-                m.insert(
-                    "calls".into(),
-                    JsonVal::Arr(calls.into_iter().map(JsonVal::Str).collect()),
-                );
-                m.insert(
-                    "statements".into(),
-                    JsonVal::Arr(f.body.statements.iter().map(stmt_to_json).collect()),
-                );
+            for (k, v) in fn_decl_to_json(f, full, type_index) {
+                m.insert(k, v);
             }
         }
         TopLevelDecl::Task(t) => {
             m.insert("kind".into(), JsonVal::Str("task".into()));
             m.insert("name".into(), JsonVal::Str(t.name.clone()));
+            if full && !t.docs.is_empty() {
+                m.insert(
+                    "docs".into(),
+                    JsonVal::Arr(t.docs.iter().cloned().map(JsonVal::Str).collect()),
+                );
+            }
+            let mut task_env = BTreeMap::new();
             let params: Vec<JsonVal> = t
                 .params
                 .iter()
                 .map(|p| {
+                    let tstr = format_type_expr(&p.type_expr);
+                    task_env.insert(p.name.clone(), tstr.clone());
                     let mut pm = BTreeMap::new();
                     pm.insert("name".into(), JsonVal::Str(p.name.clone()));
-                    pm.insert("type".into(), JsonVal::Str(format_type_expr(&p.type_expr)));
+                    pm.insert("type".into(), JsonVal::Str(tstr));
                     JsonVal::Obj(pm)
                 })
                 .collect();
@@ -676,15 +851,27 @@ fn spanned_decl_to_json(d: &Spanned<TopLevelDecl>, full: bool) -> JsonVal {
                     "calls".into(),
                     JsonVal::Arr(calls.into_iter().map(JsonVal::Str).collect()),
                 );
-                m.insert(
-                    "statements".into(),
-                    JsonVal::Arr(t.body.statements.iter().map(stmt_to_json).collect()),
-                );
+                let stmts: Vec<JsonVal> = if let Some(idx) = type_index {
+                    t.body
+                        .statements
+                        .iter()
+                        .map(|s| crate::mcp::ast_v3::stmt_to_v3_json(s, &mut task_env, idx))
+                        .collect()
+                } else {
+                    t.body.statements.iter().map(stmt_to_json).collect()
+                };
+                m.insert("statements".into(), JsonVal::Arr(stmts));
             }
         }
         TopLevelDecl::Test(t) => {
             m.insert("kind".into(), JsonVal::Str("test".into()));
             m.insert("name".into(), JsonVal::Str(t.name.clone()));
+            if full && !t.docs.is_empty() {
+                m.insert(
+                    "docs".into(),
+                    JsonVal::Arr(t.docs.iter().cloned().map(JsonVal::Str).collect()),
+                );
+            }
             if full {
                 let mut calls = BTreeSet::new();
                 collect_calls_in_block(&t.body, &mut calls);
@@ -692,10 +879,17 @@ fn spanned_decl_to_json(d: &Spanned<TopLevelDecl>, full: bool) -> JsonVal {
                     "calls".into(),
                     JsonVal::Arr(calls.into_iter().map(JsonVal::Str).collect()),
                 );
-                m.insert(
-                    "statements".into(),
-                    JsonVal::Arr(t.body.statements.iter().map(stmt_to_json).collect()),
-                );
+                let mut test_env = empty_env;
+                let stmts: Vec<JsonVal> = if let Some(idx) = type_index {
+                    t.body
+                        .statements
+                        .iter()
+                        .map(|s| crate::mcp::ast_v3::stmt_to_v3_json(s, &mut test_env, idx))
+                        .collect()
+                } else {
+                    t.body.statements.iter().map(stmt_to_json).collect()
+                };
+                m.insert("statements".into(), JsonVal::Arr(stmts));
             }
         }
     }
@@ -1017,6 +1211,103 @@ pub fn apply_structural_ops_source(
                 });
                 if prog.declarations.len() == before {
                     return Err(format!("Declaration '{}' not found for remove_decl", name));
+                }
+            }
+            "insert_stmt" => {
+                let fn_name = get_str(map, "fn").ok_or("insert_stmt requires 'fn'")?;
+                let stmt_src = get_str(map, "stmt").ok_or("insert_stmt requires 'stmt'")?;
+                let stub = format!("fn __stub() {{\n{}\n}}", stmt_src);
+                let parsed_stub = parse_single_fn(&stub)?;
+                let new_stmts = parsed_stub.body.statements;
+                if new_stmts.is_empty() {
+                    return Err("insert_stmt 'stmt' parsed to zero statements".into());
+                }
+                let target_fn = find_fn_mut(&mut prog, &fn_name)?;
+                let insert_at = match map.get("index") {
+                    Some(JsonVal::Num(n)) if *n >= 0.0 => {
+                        (*n as usize).min(target_fn.body.statements.len())
+                    }
+                    _ => {
+                        // Default: insert before trailing `return` if present, else at end
+                        if matches!(
+                            target_fn.body.statements.last().map(|s| &s.node),
+                            Some(Statement::Return(_))
+                        ) {
+                            target_fn.body.statements.len().saturating_sub(1)
+                        } else {
+                            target_fn.body.statements.len()
+                        }
+                    }
+                };
+                for (offset, st) in new_stmts.into_iter().enumerate() {
+                    target_fn.body.statements.insert(insert_at + offset, st);
+                }
+            }
+            "replace_expr" => {
+                let fn_name = get_str(map, "fn").ok_or("replace_expr requires 'fn'")?;
+                let target_src = get_str(map, "target").ok_or("replace_expr requires 'target'")?;
+                let repl_src =
+                    get_str(map, "replacement").ok_or("replace_expr requires 'replacement'")?;
+                let replace_all = matches!(map.get("all"), Some(JsonVal::Bool(true)));
+                let target_expr = parse_single_expr(&target_src)?;
+                let repl_expr = parse_single_expr(&repl_src)?;
+                let target_fn = find_fn_mut(&mut prog, &fn_name)?;
+                let count = replace_expr_in_block(
+                    &mut target_fn.body,
+                    &target_expr,
+                    &repl_expr,
+                    replace_all,
+                );
+                if count == 0 {
+                    return Err(format!(
+                        "Target expression '{}' not found in function '{}' for replace_expr",
+                        target_src, fn_name
+                    ));
+                }
+            }
+            "wrap_try" => {
+                let fn_name = get_str(map, "fn").ok_or("wrap_try requires 'fn'")?;
+                let target_fn = find_fn_mut(&mut prog, &fn_name)?;
+                if let Some(target_src) = get_str(map, "target") {
+                    let target_expr = parse_single_expr(&target_src)?;
+                    let wrapped = Expr::Try(Box::new(target_expr.clone()));
+                    let count =
+                        replace_expr_in_block(&mut target_fn.body, &target_expr, &wrapped, false);
+                    if count == 0 {
+                        return Err(format!(
+                            "Target expression '{}' not found in function '{}' for wrap_try",
+                            target_src, fn_name
+                        ));
+                    }
+                } else if let Some(JsonVal::Num(idx_num)) = map.get("stmt_index") {
+                    let idx = *idx_num as usize;
+                    let st = target_fn.body.statements.get_mut(idx).ok_or_else(|| {
+                        format!("stmt_index {} out of bounds in function '{}'", idx, fn_name)
+                    })?;
+                    let wrap = |e: &mut Expr| {
+                        if !matches!(e, Expr::Try(_)) {
+                            let inner = std::mem::replace(e, Expr::Literal(Literal::Bool(false)));
+                            *e = Expr::Try(Box::new(inner));
+                        }
+                    };
+                    match &mut st.node {
+                        Statement::Let { value, .. }
+                        | Statement::LetTuple { value, .. }
+                        | Statement::Assignment { value, .. }
+                        | Statement::IndexAssignment { value, .. }
+                        | Statement::Expr(value)
+                        | Statement::Return(Some(value)) => wrap(value),
+                        _ => {
+                            return Err(format!(
+                                "Statement at index {} in '{}' has no expression to wrap with '?'",
+                                idx, fn_name
+                            ));
+                        }
+                    }
+                } else {
+                    return Err(
+                        "wrap_try requires either 'target' expression or 'stmt_index'".into(),
+                    );
                 }
             }
             other => return Err(format!("Unknown structural op '{}'", other)),
@@ -1438,4 +1729,174 @@ fn rename_var_in_expr(expr: &mut Expr, from: &str, to: &str) -> bool {
         _ => {}
     }
     changed
+}
+
+fn parse_single_expr(expr_src: &str) -> Result<Expr, String> {
+    let stub = format!("fn __stub() {{\n    let __e = {}\n}}", expr_src);
+    let f = parse_single_fn(&stub)?;
+    for st in f.body.statements {
+        if let Statement::Let { value, .. } = st.node {
+            return Ok(value);
+        }
+    }
+    Err(format!("Failed to parse expression '{}'", expr_src))
+}
+
+fn replace_expr_in_block(
+    block: &mut Block,
+    target: &Expr,
+    replacement: &Expr,
+    replace_all: bool,
+) -> usize {
+    let mut count = 0usize;
+    for st in &mut block.statements {
+        match &mut st.node {
+            Statement::Let { value, .. }
+            | Statement::LetTuple { value, .. }
+            | Statement::Assignment { value, .. }
+            | Statement::Expr(value)
+            | Statement::Spawn(value)
+            | Statement::Return(Some(value)) => {
+                count += replace_expr_in_expr(value, target, replacement, replace_all);
+            }
+            Statement::IndexAssignment { index, value, .. } => {
+                count += replace_expr_in_expr(index, target, replacement, replace_all);
+                if replace_all || count == 0 {
+                    count += replace_expr_in_expr(value, target, replacement, replace_all);
+                }
+            }
+            Statement::While { condition, body } => {
+                count += replace_expr_in_expr(condition, target, replacement, replace_all);
+                if replace_all || count == 0 {
+                    count += replace_expr_in_block(body, target, replacement, replace_all);
+                }
+            }
+            Statement::For { iter, body, .. } => {
+                match iter {
+                    ForIter::Expr(e) => {
+                        count += replace_expr_in_expr(e, target, replacement, replace_all);
+                    }
+                    ForIter::Range { start, end, .. } => {
+                        count += replace_expr_in_expr(start, target, replacement, replace_all);
+                        if replace_all || count == 0 {
+                            count += replace_expr_in_expr(end, target, replacement, replace_all);
+                        }
+                    }
+                }
+                if replace_all || count == 0 {
+                    count += replace_expr_in_block(body, target, replacement, replace_all);
+                }
+            }
+            Statement::Sync(b) => {
+                count += replace_expr_in_block(b, target, replacement, replace_all);
+            }
+            Statement::Break | Statement::Continue | Statement::Return(None) => {}
+        }
+        if !replace_all && count > 0 {
+            return count;
+        }
+    }
+    count
+}
+
+fn replace_expr_in_expr(
+    expr: &mut Expr,
+    target: &Expr,
+    replacement: &Expr,
+    replace_all: bool,
+) -> usize {
+    if *expr == *target {
+        *expr = replacement.clone();
+        return 1;
+    }
+    let mut count = 0usize;
+    match expr {
+        Expr::Binary { left, right, .. } | Expr::Pipeline { left, right } => {
+            count += replace_expr_in_expr(left, target, replacement, replace_all);
+            if replace_all || count == 0 {
+                count += replace_expr_in_expr(right, target, replacement, replace_all);
+            }
+        }
+        Expr::Unary { operand, .. }
+        | Expr::Try(operand)
+        | Expr::NamedArg { value: operand, .. } => {
+            count += replace_expr_in_expr(operand, target, replacement, replace_all);
+        }
+        Expr::FieldAccess { base, .. } => {
+            count += replace_expr_in_expr(base, target, replacement, replace_all);
+        }
+        Expr::Index { base, index } => {
+            count += replace_expr_in_expr(base, target, replacement, replace_all);
+            if replace_all || count == 0 {
+                count += replace_expr_in_expr(index, target, replacement, replace_all);
+            }
+        }
+        Expr::Call { callee, args, .. } => {
+            count += replace_expr_in_expr(callee, target, replacement, replace_all);
+            for a in args {
+                if !replace_all && count > 0 {
+                    break;
+                }
+                count += replace_expr_in_expr(a, target, replacement, replace_all);
+            }
+        }
+        Expr::Tuple(elems) | Expr::ListLiteral(elems) => {
+            for e in elems {
+                if !replace_all && count > 0 {
+                    break;
+                }
+                count += replace_expr_in_expr(e, target, replacement, replace_all);
+            }
+        }
+        Expr::StructInit { fields, .. } => {
+            for (_, v) in fields {
+                if !replace_all && count > 0 {
+                    break;
+                }
+                count += replace_expr_in_expr(v, target, replacement, replace_all);
+            }
+        }
+        Expr::Path {
+            args: Some(args), ..
+        } => {
+            for a in args {
+                if !replace_all && count > 0 {
+                    break;
+                }
+                count += replace_expr_in_expr(a, target, replacement, replace_all);
+            }
+        }
+        Expr::Block(b) => {
+            count += replace_expr_in_block(b, target, replacement, replace_all);
+        }
+        Expr::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            count += replace_expr_in_expr(condition, target, replacement, replace_all);
+            if replace_all || count == 0 {
+                count += replace_expr_in_block(then_branch, target, replacement, replace_all);
+            }
+            if (replace_all || count == 0)
+                && let Some(eb) = else_branch
+            {
+                count += replace_expr_in_block(eb, target, replacement, replace_all);
+            }
+        }
+        Expr::Match { target: mt, arms } => {
+            count += replace_expr_in_expr(mt, target, replacement, replace_all);
+            for arm in arms {
+                if !replace_all && count > 0 {
+                    break;
+                }
+                count += replace_expr_in_expr(&mut arm.body, target, replacement, replace_all);
+            }
+        }
+        Expr::Lambda { body, .. } => {
+            count += replace_expr_in_expr(body, target, replacement, replace_all);
+        }
+        _ => {}
+    }
+    count
 }

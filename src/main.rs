@@ -1352,13 +1352,32 @@ fn main() {
 
     if command == "ast" {
         let mut file_arg: Option<String> = None;
+        let mut from_json_arg: Option<String> = None;
+        let mut out_arg: Option<String> = None;
         let mut full_mode = false;
-        for arg in &args[2..] {
-            match arg.as_str() {
-                "--json" => {}
-                "--full" => full_mode = true,
+        let mut idx = 2;
+        while idx < args.len() {
+            match args[idx].as_str() {
+                "--json" => {
+                    idx += 1;
+                }
+                "--full" => {
+                    full_mode = true;
+                    idx += 1;
+                }
+                "--from-json" => {
+                    idx += 1;
+                    from_json_arg = args.get(idx).cloned();
+                    idx += 1;
+                }
+                "--out" | "-o" => {
+                    idx += 1;
+                    out_arg = args.get(idx).cloned();
+                    idx += 1;
+                }
                 other if !other.starts_with('-') && file_arg.is_none() => {
                     file_arg = Some(other.to_string());
+                    idx += 1;
                 }
                 other => {
                     eprintln!("❌ Unknown option for 'ast': {}", other);
@@ -1366,8 +1385,40 @@ fn main() {
                 }
             }
         }
+        if let Some(json_path) = from_json_arg {
+            let res = if json_path == "-" {
+                use std::io::Read;
+                let mut buf = String::new();
+                if let Err(e) = std::io::stdin().read_to_string(&mut buf) {
+                    Err(format!("Failed to read stdin: {}", e))
+                } else {
+                    nokymac::mcp::reconstruct_source_from_ast_json(&buf)
+                }
+            } else {
+                nokymac::mcp::reconstruct_source_from_ast_json_file(Path::new(&json_path))
+            };
+            match res {
+                Ok(src) => {
+                    if let Some(out_path) = out_arg {
+                        if let Err(e) = std::fs::write(&out_path, &src) {
+                            eprintln!("❌ Failed to write '{}': {}", out_path, e);
+                            process::exit(1);
+                        }
+                    } else {
+                        print!("{}", src);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("❌ ast --from-json failed: {}", e);
+                    process::exit(1);
+                }
+            }
+            return;
+        }
         let Some(f) = file_arg else {
-            eprintln!("Usage: nokymac ast [--json] [--full] <file.nk>");
+            eprintln!(
+                "Usage: nokymac ast [--json] [--full] <file.nk> | nokymac ast --from-json <ast.json> [--out <file.nk>]"
+            );
             process::exit(1);
         };
         match nokymac::mcp::emit_canonical_ast_json_file_with_options(Path::new(&f), full_mode) {
