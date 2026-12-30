@@ -69,7 +69,7 @@ impl Default for WasmEmitOptions {
 }
 
 impl WasmEmitOptions {
-    /// Builds deterministic WASM emit options from a unified [`VmLimits`] budget.
+    /// Builds deterministic WASM emit options from a unified [`crate::runtime::vm::VmLimits`] budget.
     pub fn from_vm_limits(
         limits: &crate::runtime::vm::VmLimits,
         enable_host_imports: bool,
