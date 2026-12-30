@@ -17,8 +17,8 @@ use crate::mcp::introspect::{ModuleManifest, inspect_program};
 use doctest::verify_file_doctests;
 use llm_corpus::{render_llms_full_txt, render_llms_txt, render_training_jsonl};
 use openapi::{
-    RestEndpointDoc, collect_structs_from_program, extract_endpoints_from_program,
-    render_openapi_json,
+    RestEndpointDoc, collect_structs_from_program, collect_types_from_program,
+    extract_endpoints_from_program, render_openapi_json_with_types,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -150,6 +150,7 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
     let mut module_sources = Vec::with_capacity(nk_files.len());
     let mut endpoints = Vec::new();
     let mut known_structs = BTreeMap::new();
+    let mut known_types = BTreeMap::new();
     let mut doctests_verified = 0usize;
 
     for file in &nk_files {
@@ -168,6 +169,7 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
 
         doctests_verified += verify_file_doctests(file, &prog)?;
         collect_structs_from_program(&prog, &mut known_structs);
+        collect_types_from_program(&prog, &mut known_types);
         endpoints.extend(extract_endpoints_from_program(&display_name, &prog));
         let manifest = inspect_program(&display_name, &prog);
         module_sources.push((manifest.clone(), source));
@@ -187,7 +189,7 @@ pub fn generate_api_docs(target_path: &Path, out_dir: &Path) -> Result<DocGenSum
 
     let stdlib_md = render_stdlib_markdown();
     let modules_md = render_modules_markdown(&manifests, &endpoints);
-    let openapi_json = render_openapi_json(&endpoints, &known_structs);
+    let openapi_json = render_openapi_json_with_types(&endpoints, &known_structs, &known_types);
     let portal_html = html::render_portal_html(&manifests, &endpoints, &categories);
     let llms_full_txt = render_llms_full_txt(&categories, &manifests, &endpoints);
     let (training_jsonl, llm_training_pairs) = render_training_jsonl(&categories, &module_sources);

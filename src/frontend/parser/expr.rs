@@ -589,47 +589,46 @@ fn desugar_string_literal(raw: &str, span: Span) -> Result<Expr, ParseError> {
                 idx += 2;
                 continue;
             }
-            // Check if `{ident(.field)*}`
-            let mut j = idx + 1;
-            if j < bytes.len() && (bytes[j].is_ascii_alphabetic() || bytes[j] == b'_') {
-                while j < bytes.len()
-                    && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_' || bytes[j] == b'.')
-                {
-                    j += 1;
-                }
-                if j < bytes.len() && bytes[j] == b'}' {
-                    let path = &raw[idx + 1..j];
-                    let valid_segments = !path.is_empty()
-                        && path.split('.').all(|seg| {
-                            !seg.is_empty()
-                                && seg
-                                    .bytes()
-                                    .next()
-                                    .map(|b| b.is_ascii_alphabetic() || b == b'_')
-                                    .unwrap_or(false)
-                        });
-                    if valid_segments {
+            // Find matching `}` respecting nested (), [], {}, and string literals.
+            if let Some(close_idx) = find_matching_interp_brace(raw, idx) {
+                let inner = raw[idx + 1..close_idx].trim();
+                let is_non_interp_literal = inner.is_empty()
+                    || inner.starts_with('"')
+                    || inner.starts_with('\'')
+                    || inner.contains(", plural,")
+                    || inner.contains(", select,")
+                    || inner.contains(", selectordinal,")
+                    || inner.contains("=\"")
+                    || looks_like_json_object_key(inner);
+                if !is_non_interp_literal {
+                    if let Ok(parsed_expr) = parse_interpolation_expr(inner) {
                         found_interp = true;
                         if !lit_buf.is_empty() {
                             parts
                                 .push(Expr::Literal(Literal::String(std::mem::take(&mut lit_buf))));
                         }
-                        let mut segs = path.split('.');
-                        let first = segs.next().unwrap();
-                        let mut target = Expr::Variable(first.to_string());
-                        for field in segs {
-                            target = Expr::FieldAccess {
-                                base: Box::new(target),
-                                field: field.to_string(),
-                            };
-                        }
                         parts.push(Expr::Call {
                             callee: Box::new(Expr::Variable("to_string".to_string())),
                             type_args: Vec::new(),
-                            args: vec![target],
+                            args: vec![parsed_expr],
                         });
-                        idx = j + 1;
+                        idx = close_idx + 1;
                         continue;
+                    }
+                    // Reject clearly malformed interpolation expressions instead of silently keeping them literal.
+                    let looks_like_attempted_expr = inner
+                        .bytes()
+                        .next()
+                        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_' || b == b'(')
+                        && !inner.contains(':');
+                    if looks_like_attempted_expr {
+                        return Err(ParseError {
+                            message: format!(
+                                "Invalid expression inside string interpolation '{{{}}}': escape literal braces as '{{{{' and '}}}}'",
+                                inner
+                            ),
+                            span,
+                        });
                     }
                 }
             }
@@ -666,4 +665,71 @@ fn desugar_string_literal(raw: &str, span: Span) -> Result<Expr, ParseError> {
         };
     }
     Ok(acc)
+}
+
+fn find_matching_interp_brace(raw: &str, open_idx: usize) -> Option<usize> {
+    let bytes = raw.as_bytes();
+    let mut i = open_idx + 1;
+    let mut depth = 1usize;
+    let mut in_str = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_str {
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == b'"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn looks_like_json_object_key(inner: &str) -> bool {
+    let bytes = inner.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b':' {
+            let prev_colon = i > 0 && bytes[i - 1] == b':';
+            let next_colon = i + 1 < bytes.len() && bytes[i + 1] == b':';
+            if !prev_colon && !next_colon {
+                // Single ':' outside '::' (e.g. JSON or named-arg object literal)
+                return !inner.contains('(');
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn parse_interpolation_expr(inner: &str) -> Result<Expr, ParseError> {
+    let tokens = crate::frontend::lexer::tokenize(inner).map_err(|(msg, sp)| ParseError {
+        message: format!("Lexer error in interpolation: {}", msg),
+        span: sp,
+    })?;
+    let mut sub_parser = Parser::new(tokens);
+    let expr = sub_parser.parse_expr()?;
+    if sub_parser.cursor < sub_parser.tokens.len() {
+        return Err(ParseError {
+            message: "Trailing tokens inside string interpolation".into(),
+            span: 0..inner.len(),
+        });
+    }
+    Ok(expr)
 }

@@ -418,6 +418,15 @@ impl MethodResolver {
         }
     }
 
+    fn infer_block_type_name(&self, block: &Block) -> Option<String> {
+        let last = block.statements.last()?;
+        match &last.node {
+            Statement::Expr(e) => self.infer_expr_type_name(e),
+            Statement::Return(Some(e)) => self.infer_expr_type_name(e),
+            _ => None,
+        }
+    }
+
     pub(super) fn infer_expr_type_name(&self, expr: &Expr) -> Option<String> {
         match expr {
             Expr::Literal(Literal::Int(_)) => Some("Int".into()),
@@ -442,6 +451,49 @@ impl MethodResolver {
                 .infer_expr_type_expr(&Expr::Try(Box::new((**inner).clone())))
                 .as_ref()
                 .and_then(extract_type_name),
+            Expr::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                let then_ty = self.infer_block_type_name(then_branch);
+                if then_ty.is_some() {
+                    then_ty
+                } else {
+                    else_branch
+                        .as_ref()
+                        .and_then(|eb| self.infer_block_type_name(eb))
+                }
+            }
+            Expr::Match { arms, .. } => arms
+                .iter()
+                .find_map(|arm| self.infer_expr_type_name(&arm.body)),
+            Expr::Block(block) => self.infer_block_type_name(block),
+            Expr::Binary { op, left, .. } => match op {
+                BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
+                    self.infer_expr_type_name(left)
+                }
+                _ => Some("Bool".into()),
+            },
+            Expr::Unary { op, operand } => match op {
+                UnaryOp::Not => Some("Bool".into()),
+                UnaryOp::Neg => self.infer_expr_type_name(operand),
+            },
+            Expr::Index { base, .. } => {
+                if let Some(TypeExpr::Simple { name, generics, .. }) =
+                    self.infer_expr_type_expr(base)
+                {
+                    if name == "List" {
+                        generics.first().and_then(extract_type_name)
+                    } else if name == "Map" {
+                        generics.get(1).and_then(extract_type_name)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            }
             Expr::FieldAccess { base, field } => {
                 if field == "length" {
                     return Some("Int".into());

@@ -1229,6 +1229,16 @@ impl TypeChecker {
                     let raw_base_ty =
                         self.infer_expr(base, env, fn_return_type, loop_depth, span)?;
                     let resolved_base_ty = self.resolve_base_type(&raw_base_ty);
+                    if matches!(&resolved_base_ty, TypeExpr::Simple { name, .. } if name == "Unknown")
+                    {
+                        return Err(TypeError {
+                            message: format!(
+                                "Cannot call method '.{}()' on value of unknown type; add an explicit type annotation",
+                                field
+                            ),
+                            span: span.clone(),
+                        });
+                    }
 
                     let candidate_names: Vec<String> = match (&raw_base_ty, &resolved_base_ty) {
                         (
