@@ -171,6 +171,25 @@ impl Parser {
             return Ok(TypeExpr::Channel(Box::new(inner)));
         }
 
+        if self.match_token(Token::LParen) {
+            let mut elems = Vec::new();
+            while !self.check(Token::RParen) && !self.is_at_end() {
+                elems.push(self.parse_type_expr()?);
+                if !self.match_token(Token::Comma) {
+                    break;
+                }
+            }
+            self.expect(Token::RParen)?;
+            if elems.len() == 1 {
+                return Ok(elems.into_iter().next().unwrap());
+            }
+            return Ok(TypeExpr::Simple {
+                qualifier: None,
+                name: "Tuple".into(),
+                generics: elems,
+            });
+        }
+
         let qualifier = if self.match_token(Token::KwUnique) {
             Some(LinearQualifier::Unique)
         } else if self.match_token(Token::KwBorrow) {

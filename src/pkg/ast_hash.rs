@@ -251,8 +251,34 @@ fn write_stmt(out: &mut String, st: &Statement) {
             write_expr(out, value);
             out.push(')');
         }
+        Statement::LetTuple {
+            names,
+            mutable,
+            type_expr,
+            value,
+        } => {
+            let _ = write!(out, "LETTUPLE(mut={},({})", mutable, names.join(","));
+            if let Some(te) = type_expr {
+                out.push(':');
+                write_type_expr(out, te);
+            }
+            out.push('=');
+            write_expr(out, value);
+            out.push(')');
+        }
         Statement::Assignment { target, value } => {
             let _ = write!(out, "SET({}=", target);
+            write_expr(out, value);
+            out.push(')');
+        }
+        Statement::IndexAssignment {
+            target,
+            index,
+            value,
+        } => {
+            let _ = write!(out, "SETIDX({}[", target);
+            write_expr(out, index);
+            out.push_str("]=");
             write_expr(out, value);
             out.push(')');
         }
@@ -361,6 +387,16 @@ fn write_lit(out: &mut String, lit: &Literal) {
 fn write_expr(out: &mut String, expr: &Expr) {
     match expr {
         Expr::Literal(lit) => write_lit(out, lit),
+        Expr::Tuple(elems) => {
+            out.push_str("TUP(");
+            for (i, e) in elems.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_expr(out, e);
+            }
+            out.push(')');
+        }
         Expr::Variable(id) => {
             let _ = write!(out, "ID({})", id);
         }

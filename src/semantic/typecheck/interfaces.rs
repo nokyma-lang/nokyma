@@ -63,6 +63,12 @@ pub(crate) fn substitute_self_in_type(ty: &TypeExpr, target_type: &str) -> TypeE
 fn substitute_vars_in_expr(expr: &Expr, map: &HashMap<String, String>) -> Expr {
     match expr {
         Expr::Literal(l) => Expr::Literal(l.clone()),
+        Expr::Tuple(elems) => Expr::Tuple(
+            elems
+                .iter()
+                .map(|e| substitute_vars_in_expr(e, map))
+                .collect(),
+        ),
         Expr::Variable(name) => {
             if let Some(new_name) = map.get(name) {
                 Expr::Variable(new_name.clone())
@@ -182,8 +188,28 @@ fn substitute_vars_in_block(block: &Block, map: &HashMap<String, String>) -> Blo
                         type_expr: type_expr.clone(),
                         value: substitute_vars_in_expr(value, map),
                     },
+                    Statement::LetTuple {
+                        names,
+                        mutable,
+                        type_expr,
+                        value,
+                    } => Statement::LetTuple {
+                        names: names.clone(),
+                        mutable: *mutable,
+                        type_expr: type_expr.clone(),
+                        value: substitute_vars_in_expr(value, map),
+                    },
                     Statement::Assignment { target, value } => Statement::Assignment {
                         target: target.clone(),
+                        value: substitute_vars_in_expr(value, map),
+                    },
+                    Statement::IndexAssignment {
+                        target,
+                        index,
+                        value,
+                    } => Statement::IndexAssignment {
+                        target: target.clone(),
+                        index: substitute_vars_in_expr(index, map),
                         value: substitute_vars_in_expr(value, map),
                     },
                     Statement::While { condition, body } => Statement::While {

@@ -12,10 +12,15 @@ impl TypeChecker {
             match &stmt.node {
                 Statement::Expr(e)
                 | Statement::Let { value: e, .. }
+                | Statement::LetTuple { value: e, .. }
                 | Statement::Assignment { value: e, .. }
                 | Statement::Return(Some(e))
                 | Statement::Spawn(e) => {
                     self.verify_spawn_captures(e, env, &stmt.span)?;
+                }
+                Statement::IndexAssignment { index, value, .. } => {
+                    self.verify_spawn_captures(index, env, &stmt.span)?;
+                    self.verify_spawn_captures(value, env, &stmt.span)?;
                 }
                 Statement::Sync(inner) => {
                     self.verify_block_spawn_captures(inner, env)?;

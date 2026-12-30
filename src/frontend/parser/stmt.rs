@@ -18,6 +18,43 @@ impl Parser {
 
         if self.match_token(Token::KwLet) {
             let mutable = self.match_token(Token::KwMut);
+            if self.match_token(Token::LParen) {
+                let mut names = Vec::new();
+                while !self.check(Token::RParen) && !self.is_at_end() {
+                    let elem_name = if self.match_token(Token::Underscore) {
+                        "_".to_string()
+                    } else {
+                        self.expect_identifier()?
+                    };
+                    names.push(elem_name);
+                    if !self.match_token(Token::Comma) {
+                        break;
+                    }
+                }
+                self.expect(Token::RParen)?;
+                if names.len() < 2 {
+                    return Err(ParseError {
+                        message: "Tuple destructuring requires at least 2 bindings (e.g. let (a, b) = ...)".into(),
+                        span: start..self.previous_span().end,
+                    });
+                }
+                let type_expr = if self.match_token(Token::Colon) {
+                    Some(self.parse_type_expr()?)
+                } else {
+                    None
+                };
+                self.expect(Token::Assign)?;
+                let value = self.parse_expr()?;
+                return Ok(Spanned {
+                    node: Statement::LetTuple {
+                        names,
+                        mutable,
+                        type_expr,
+                        value,
+                    },
+                    span: start..self.previous_span().end,
+                });
+            }
             let name = if !mutable && self.match_token(Token::Underscore) {
                 "_".to_string()
             } else {
@@ -146,20 +183,45 @@ impl Parser {
         let expr = self.parse_expr()?;
         if self.match_token(Token::Assign) {
             let value = self.parse_expr()?;
-            let target = match expr {
-                Expr::Variable(name) => name,
-                Expr::FieldAccess { .. } => format!("{:?}", expr),
+            match expr {
+                Expr::Variable(target) => {
+                    return Ok(Spanned {
+                        node: Statement::Assignment { target, value },
+                        span: start..self.previous_span().end,
+                    });
+                }
+                Expr::Index { base, index } => {
+                    if let Expr::Variable(target) = *base {
+                        return Ok(Spanned {
+                            node: Statement::IndexAssignment {
+                                target,
+                                index: *index,
+                                value,
+                            },
+                            span: start..self.previous_span().end,
+                        });
+                    }
+                    return Err(ParseError {
+                        message: "Index assignment target must be a mutable variable (e.g. m[k] = v or xs[i] = v)".into(),
+                        span: start..self.previous_span().end,
+                    });
+                }
+                Expr::FieldAccess { .. } => {
+                    return Ok(Spanned {
+                        node: Statement::Assignment {
+                            target: format!("{:?}", expr),
+                            value,
+                        },
+                        span: start..self.previous_span().end,
+                    });
+                }
                 _ => {
                     return Err(ParseError {
                         message: "LValue inválido".into(),
                         span: start..self.previous_span().end,
                     });
                 }
-            };
-            return Ok(Spanned {
-                node: Statement::Assignment { target, value },
-                span: start..self.previous_span().end,
-            });
+            }
         }
 
         Ok(Spanned {

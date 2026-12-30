@@ -265,6 +265,9 @@ impl TypeChecker {
                         .get(name)
                         .is_some_and(|binding| Self::contains_borrow_type(&binding.ty))
             }
+            Expr::Tuple(items) => items
+                .iter()
+                .any(|item| self.expr_uses_borrowed_binding_inner(item, env, bound)),
             Expr::Call { callee, args, .. } => {
                 self.expr_uses_borrowed_binding_inner(callee, env, bound)
                     || args
@@ -346,11 +349,24 @@ impl TypeChecker {
                     local_bound.insert(name.clone());
                     uses
                 }
+                Statement::LetTuple { names, value, .. } => {
+                    let uses = self.expr_uses_borrowed_binding_inner(value, env, &mut local_bound);
+                    for n in names {
+                        if n != "_" {
+                            local_bound.insert(n.clone());
+                        }
+                    }
+                    uses
+                }
                 Statement::Assignment { value, .. }
                 | Statement::Expr(value)
                 | Statement::Return(Some(value))
                 | Statement::Spawn(value) => {
                     self.expr_uses_borrowed_binding_inner(value, env, &mut local_bound)
+                }
+                Statement::IndexAssignment { index, value, .. } => {
+                    self.expr_uses_borrowed_binding_inner(index, env, &mut local_bound)
+                        || self.expr_uses_borrowed_binding_inner(value, env, &mut local_bound)
                 }
                 Statement::Sync(inner) => {
                     self.block_uses_borrowed_binding(inner, env, &mut local_bound.clone())
@@ -562,11 +578,38 @@ impl TypeChecker {
                     )?;
                     local_bound.push(name.as_str());
                 }
+                Statement::LetTuple { names, value, .. } => {
+                    self.forbid_unique_captures_in_lambda(
+                        value,
+                        outer_env,
+                        &local_bound,
+                        &stmt.span,
+                    )?;
+                    for n in names {
+                        if n != "_" {
+                            local_bound.push(n.as_str());
+                        }
+                    }
+                }
                 Statement::Expr(e)
                 | Statement::Assignment { value: e, .. }
                 | Statement::Return(Some(e))
                 | Statement::Spawn(e) => {
                     self.forbid_unique_captures_in_lambda(e, outer_env, &local_bound, &stmt.span)?;
+                }
+                Statement::IndexAssignment { index, value, .. } => {
+                    self.forbid_unique_captures_in_lambda(
+                        index,
+                        outer_env,
+                        &local_bound,
+                        &stmt.span,
+                    )?;
+                    self.forbid_unique_captures_in_lambda(
+                        value,
+                        outer_env,
+                        &local_bound,
+                        &stmt.span,
+                    )?;
                 }
                 Statement::Sync(b) => {
                     self.forbid_unique_captures_in_block(b, outer_env, &local_bound)?;

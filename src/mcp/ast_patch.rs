@@ -445,9 +445,36 @@ fn stmt_to_json(st: &Spanned<Statement>) -> JsonVal {
             }
             collect_calls_in_expr(value, &mut calls);
         }
+        Statement::LetTuple {
+            names,
+            mutable,
+            type_expr,
+            value,
+        } => {
+            m.insert("kind".into(), JsonVal::Str("let_tuple".into()));
+            m.insert(
+                "names".into(),
+                JsonVal::Arr(names.iter().cloned().map(JsonVal::Str).collect()),
+            );
+            m.insert("mutable".into(), JsonVal::Bool(*mutable));
+            if let Some(ty) = type_expr {
+                m.insert("type".into(), JsonVal::Str(format_type_expr(ty)));
+            }
+            collect_calls_in_expr(value, &mut calls);
+        }
         Statement::Assignment { target, value } => {
             m.insert("kind".into(), JsonVal::Str("assign".into()));
             m.insert("target".into(), JsonVal::Str(target.clone()));
+            collect_calls_in_expr(value, &mut calls);
+        }
+        Statement::IndexAssignment {
+            target,
+            index,
+            value,
+        } => {
+            m.insert("kind".into(), JsonVal::Str("index_assign".into()));
+            m.insert("target".into(), JsonVal::Str(target.clone()));
+            collect_calls_in_expr(index, &mut calls);
             collect_calls_in_expr(value, &mut calls);
         }
         Statement::While { condition, body } => {

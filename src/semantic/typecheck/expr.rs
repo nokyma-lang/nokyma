@@ -454,6 +454,22 @@ impl TypeChecker {
                             return Ok(Self::simple_type("Int"));
                         }
 
+                        if struct_name == "Tuple"
+                            && let Ok(idx) = field.parse::<usize>()
+                        {
+                            if let Some(elem_ty) = base_generics.get(idx) {
+                                return Ok(elem_ty.clone());
+                            }
+                            return Err(TypeError {
+                                message: format!(
+                                    "Tuple index '{}' out of bounds for {}-element tuple",
+                                    idx,
+                                    base_generics.len()
+                                ),
+                                span: span.clone(),
+                            });
+                        }
+
                         let fields = self.structs.get(&struct_name).ok_or_else(|| TypeError {
                             message: format!(
                                 "El tipo '{}' no es un struct con campos conocidos",
@@ -490,6 +506,25 @@ impl TypeChecker {
                         span: span.clone(),
                     }),
                 }
+            }
+
+            Expr::Tuple(elements) => {
+                let mut elem_types = Vec::with_capacity(elements.len());
+                for elem in elements {
+                    let elem_ty = self.infer_expr(elem, env, fn_return_type, loop_depth, span)?;
+                    if self.expression_is_borrowed_identity(elem, &elem_ty, env) {
+                        return Err(TypeError {
+                            message: "Error de ownership: no se puede almacenar en una tupla un recurso derivado de un préstamo.".into(),
+                            span: span.clone(),
+                        });
+                    }
+                    elem_types.push(elem_ty);
+                }
+                Ok(TypeExpr::Simple {
+                    qualifier: None,
+                    name: "Tuple".into(),
+                    generics: elem_types,
+                })
             }
 
             Expr::ListLiteral(elements) => {
