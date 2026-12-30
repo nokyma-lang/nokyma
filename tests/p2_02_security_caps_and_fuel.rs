@@ -178,6 +178,7 @@ fn test_presupuestos_vm_fuel_cpu_hilos_y_cuota_memoria() {
     let strict_fuel = VmLimits {
         max_steps: Some(250),
         max_collection_items: None,
+        ..VmLimits::default()
     };
 
     let mut ir_vm = VirtualMachine::new(&ir).with_limits(strict_fuel);
@@ -215,6 +216,7 @@ fn test_presupuestos_vm_fuel_cpu_hilos_y_cuota_memoria() {
     let mut bc_mem = BytecodeVm::new(compiled_mem).with_limits(VmLimits {
         max_steps: Some(50_000),
         max_collection_items: Some(32),
+        ..VmLimits::default()
     });
     let mem_err = bc_mem.execute_function("main", vec![]).unwrap_err();
     assert!(

@@ -133,6 +133,7 @@ fn test_matrix_errores_linealidad_dimensiones_y_cuota_memoria() {
     let mut vm = BytecodeVm::new(compiled).with_limits(VmLimits {
         max_steps: Some(10_000),
         max_collection_items: Some(4096),
+        ..VmLimits::default()
     });
     let err = vm.execute_function("main", vec![]).unwrap_err();
     assert!(err.contains("CUOTA DE MEMORIA VM EXCEDIDA"), "err: {}", err);

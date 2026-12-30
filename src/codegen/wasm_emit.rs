@@ -41,16 +41,18 @@ const SEC_DATA: u8 = 11;
 
 const DATA_BASE_ADDR: u32 = 1024;
 const INITIAL_MEM_PAGES: u32 = 4; // 256 KiB
-const MAX_MEM_PAGES: u32 = 256; // 16 MiB
 
 const GLOBAL_STEPS: u32 = 0;
 const GLOBAL_MAX_STEPS: u32 = 1;
 const GLOBAL_HEAP_PTR: u32 = 2;
+const GLOBAL_MAX_MEMORY_BYTES: u32 = 3;
 
 /// Options controlling deterministic WASM compilation and resource budgets.
 #[derive(Debug, Clone)]
 pub struct WasmEmitOptions {
     pub max_steps: u64,
+    /// Maximum linear memory budget in bytes enforced by both `SEC_MEMORY` and `__nk_alloc` (Phase 58 `#244`).
+    pub max_memory_bytes: usize,
     /// When `true` (`--wasm-host`), emits `env.nk_host_log` and `env.nk_host_call` imports
     /// and exports `__nk_alloc` for sandboxed agent plugin hosting. Default is `false` (zero imports).
     pub enable_host_imports: bool,
@@ -59,9 +61,32 @@ pub struct WasmEmitOptions {
 impl Default for WasmEmitOptions {
     fn default() -> Self {
         Self {
-            max_steps: 1_000_000,
+            max_steps: crate::runtime::vm::VmLimits::DEFAULT_MAX_STEPS,
+            max_memory_bytes: crate::runtime::vm::VmLimits::DEFAULT_MAX_MEMORY_BYTES,
             enable_host_imports: false,
         }
+    }
+}
+
+impl WasmEmitOptions {
+    /// Builds deterministic WASM emit options from a unified [`VmLimits`] budget.
+    pub fn from_vm_limits(
+        limits: &crate::runtime::vm::VmLimits,
+        enable_host_imports: bool,
+    ) -> Self {
+        Self {
+            max_steps: limits.effective_max_steps(),
+            max_memory_bytes: limits.effective_max_memory_bytes(),
+            enable_host_imports,
+        }
+    }
+
+    pub fn effective_max_memory_bytes(&self) -> usize {
+        self.max_memory_bytes.max(65_536)
+    }
+
+    pub fn max_memory_pages(&self) -> u32 {
+        (self.effective_max_memory_bytes().div_ceil(65_536) as u32).clamp(1, 65_536)
     }
 }
 
@@ -244,20 +269,24 @@ pub fn emit_wasm_binary(module: &IrModule, opts: &WasmEmitOptions) -> Result<Vec
     }
     write_section(&mut out, SEC_FUNCTION, &func_sec);
 
-    // 4. Memory section: 1 memory (min=INITIAL_MEM_PAGES, max=MAX_MEM_PAGES)
+    // 4. Memory section: 1 memory (min=INITIAL_MEM_PAGES.min(max_pages), max=max_pages)
+    let max_pages = opts.max_memory_pages();
+    let min_pages = INITIAL_MEM_PAGES.min(max_pages).max(1);
+    let max_mem_bytes = opts.effective_max_memory_bytes().min(i32::MAX as usize) as i32;
     let mut mem_sec = Vec::new();
     write_uleb128(&mut mem_sec, 1);
     mem_sec.push(0x01); // limits with max
-    write_uleb128(&mut mem_sec, INITIAL_MEM_PAGES as u64);
-    write_uleb128(&mut mem_sec, MAX_MEM_PAGES as u64);
+    write_uleb128(&mut mem_sec, min_pages as u64);
+    write_uleb128(&mut mem_sec, max_pages as u64);
     write_section(&mut out, SEC_MEMORY, &mem_sec);
 
     // 5. Global section:
     //    global 0: mut i64 = 0 (__nokyma_steps)
     //    global 1: const i64 = max_steps (__nokyma_max_steps)
     //    global 2: mut i32 = initial_heap_ptr (__nokyma_heap_ptr)
+    //    global 3: const i32 = max_memory_bytes (__nokyma_max_memory_bytes)
     let mut glob_sec = Vec::new();
-    write_uleb128(&mut glob_sec, 3);
+    write_uleb128(&mut glob_sec, 4);
     glob_sec.push(VALTYPE_I64);
     glob_sec.push(0x01);
     glob_sec.push(0x42);
@@ -275,10 +304,17 @@ pub fn emit_wasm_binary(module: &IrModule, opts: &WasmEmitOptions) -> Result<Vec
     glob_sec.push(0x41);
     write_sleb128(&mut glob_sec, initial_heap_ptr as i64);
     glob_sec.push(0x0b);
+
+    glob_sec.push(VALTYPE_I32);
+    glob_sec.push(0x00);
+    glob_sec.push(0x41);
+    write_sleb128(&mut glob_sec, max_mem_bytes as i64);
+    glob_sec.push(0x0b);
     write_section(&mut out, SEC_GLOBAL, &glob_sec);
 
-    // 6. Export section: all user functions + memory + __nokyma_steps + __nokyma_heap_ptr (+ __nk_alloc in host mode)
-    let extra_exports = if opts.enable_host_imports { 4 } else { 3 };
+    // 6. Export section: all user functions + memory + __nokyma_steps + __nokyma_max_steps
+    //    + __nokyma_heap_ptr + __nokyma_max_memory_bytes (+ __nk_alloc in host mode)
+    let extra_exports = if opts.enable_host_imports { 6 } else { 5 };
     let mut exp_sec = Vec::new();
     write_uleb128(
         &mut exp_sec,
@@ -295,9 +331,15 @@ pub fn emit_wasm_binary(module: &IrModule, opts: &WasmEmitOptions) -> Result<Vec
     write_name(&mut exp_sec, "__nokyma_steps");
     exp_sec.push(0x03);
     write_uleb128(&mut exp_sec, GLOBAL_STEPS as u64);
+    write_name(&mut exp_sec, "__nokyma_max_steps");
+    exp_sec.push(0x03);
+    write_uleb128(&mut exp_sec, GLOBAL_MAX_STEPS as u64);
     write_name(&mut exp_sec, "__nokyma_heap_ptr");
     exp_sec.push(0x03);
     write_uleb128(&mut exp_sec, GLOBAL_HEAP_PTR as u64);
+    write_name(&mut exp_sec, "__nokyma_max_memory_bytes");
+    exp_sec.push(0x03);
+    write_uleb128(&mut exp_sec, GLOBAL_MAX_MEMORY_BYTES as u64);
     if opts.enable_host_imports {
         write_name(&mut exp_sec, "__nk_alloc");
         exp_sec.push(0x00);
@@ -1788,6 +1830,17 @@ fn emit_helper_alloc() -> Vec<u8> {
     b.push(0x71);
     b.push(0x21);
     write_uleb128(&mut b, 2);
+
+    // Fail-closed unified memory budget check: if new_ptr > __nokyma_max_memory_bytes { unreachable }
+    b.push(0x20);
+    write_uleb128(&mut b, 2);
+    b.push(0x23);
+    write_uleb128(&mut b, GLOBAL_MAX_MEMORY_BYTES as u64);
+    b.push(0x4b); // i32.gt_u
+    b.push(0x04); // if
+    b.push(0x40);
+    b.push(0x00); // unreachable
+    b.push(0x0b); // end
 
     b.push(0x3f);
     b.push(0x00);

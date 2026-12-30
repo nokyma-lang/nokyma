@@ -91,6 +91,7 @@ fn main(entrante: String) -> Int {
     let tight_limits = VmLimits {
         max_steps: Some(10_000),
         max_collection_items: Some(24),
+        ..VmLimits::default()
     };
     let payload_grande =
         Value::str("{\"payload\":\"01234567890123456789012345678901234567890123456789\"}");

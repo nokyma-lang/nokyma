@@ -627,6 +627,21 @@ def main(argv: list[str] | None = None) -> int:
         if "fullstack_http_pg" in selected:
             print("Running fullstack_http_pg...")
             entries = {}
+            if not args.nokyma_only:
+                if shutil.which("go"):
+                    go_fs = td / "fullstack_go"
+                    go_c_ms = measure_compile(
+                        ["go", "build", "-o", str(go_fs), str(BENCH_DIR / "fullstack_http_pg/server.go")]
+                    )
+                    entries["Go (net/http + encoding/json + TX)"] = measure_fullstack_http_server(
+                        [str(go_fs)],
+                        18996,
+                        total_reqs=120,
+                        concurrency=4,
+                    )
+                    entries["Go (net/http + encoding/json + TX)"]["compile_ms"] = round(go_c_ms, 2)
+                else:
+                    entries["Go (net/http + encoding/json + TX)"] = {"skipped": "go not found"}
             entries["Nokyma VM (HTTP + json_decode + TX)"] = measure_fullstack_http_server(
                 [nokymac, "run", str(BENCH_DIR / "fullstack_http_pg/server.nk")],
                 18995,
