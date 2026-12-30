@@ -22,6 +22,15 @@ pub fn collect_structs_from_program(prog: &Program, out: &mut BTreeMap<String, V
     }
 }
 
+/// Extrae todas las declaraciones `type` (alias y tipos refinados `where`) para resolver esquemas exactos en OpenAPI 3.1.
+pub fn collect_types_from_program(prog: &Program, out: &mut BTreeMap<String, TypeDecl>) {
+    for decl in &prog.declarations {
+        if let TopLevelDecl::Type(t) = &decl.node {
+            out.insert(t.name.clone(), t.clone());
+        }
+    }
+}
+
 /// Analiza estáticamente el AST de módulos Nokyma para descubrir rutas HTTP/1.1 REST
 /// (`metodo == "GET"`, `ruta == "/pets"`, `str_starts_with(ruta, "/pets/")`, `http_json` y `http_respond`),
 /// generando una especificación OpenAPI 3.1.0 con `components.schemas` reales sin decoradores mágicos.
@@ -289,6 +298,8 @@ fn collect_responses_expr(expr: &Expr, codes: &mut Vec<i64>, schemas: &mut BTree
 fn type_expr_to_json_schema(
     ty: &TypeExpr,
     known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+    known_types: &BTreeMap<String, TypeDecl>,
+    depth: usize,
 ) -> String {
     match ty {
         TypeExpr::Simple { name, generics, .. } => match name.as_str() {
@@ -299,16 +310,46 @@ fn type_expr_to_json_schema(
             "List" => {
                 let inner = generics
                     .first()
-                    .map(|g| type_expr_to_json_schema(g, known_structs))
+                    .map(|g| type_expr_to_json_schema(g, known_structs, known_types, depth + 1))
                     .unwrap_or_else(|| "{}".into());
                 format!("{{\"items\":{},\"type\":\"array\"}}", inner)
             }
+            "Option" => generics
+                .first()
+                .map(|g| type_expr_to_json_schema(g, known_structs, known_types, depth + 1))
+                .unwrap_or_else(|| "{}".into()),
             other if known_structs.contains_key(other) => {
                 format!("{{\"$ref\":\"#/components/schemas/{}\"}}", other)
+            }
+            other if depth < 8 && known_types.contains_key(other) => {
+                let td = &known_types[other];
+                let base =
+                    type_expr_to_json_schema(&td.type_expr, known_structs, known_types, depth + 1);
+                if let Some(ref pred) = td.refinement {
+                    enrich_schema_with_constraint(&base, pred)
+                } else {
+                    base
+                }
             }
             _ => "{\"type\":\"string\"}".into(),
         },
         _ => "{\"type\":\"object\"}".into(),
+    }
+}
+
+fn extract_numeric_literal(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Literal(Literal::Int(n)) => Some(n.to_string()),
+        Expr::Literal(Literal::Float(f)) => Some(f.to_string()),
+        Expr::Unary {
+            op: UnaryOp::Neg,
+            operand,
+        } => match &**operand {
+            Expr::Literal(Literal::Int(n)) => Some((-n).to_string()),
+            Expr::Literal(Literal::Float(f)) => Some((-f).to_string()),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -336,9 +377,11 @@ fn collect_constraint_props(expr: &Expr, extra: &mut BTreeMap<&'static str, Stri
                 Expr::Literal(Literal::Int(n)) => Some(*n),
                 _ => None,
             };
-            if let Some(n) = rhs_int {
-                match &**left {
-                    Expr::FieldAccess { field, .. } if field == "length" => match op {
+            let is_len_lhs = matches!(&**left, Expr::FieldAccess { field, .. } if field == "length")
+                || matches!(&**left, Expr::Call { callee, .. } if matches!(&**callee, Expr::Variable(v) if v == "str_len"));
+            if is_len_lhs {
+                if let Some(n) = rhs_int {
+                    match op {
                         BinaryOp::Gte => {
                             extra.insert("minLength", n.to_string());
                         }
@@ -352,22 +395,24 @@ fn collect_constraint_props(expr: &Expr, extra: &mut BTreeMap<&'static str, Stri
                             extra.insert("maxLength", (n - 1).to_string());
                         }
                         _ => {}
-                    },
-                    Expr::Variable(_) => match op {
-                        BinaryOp::Gte => {
-                            extra.insert("minimum", n.to_string());
-                        }
-                        BinaryOp::Gt => {
-                            extra.insert("exclusiveMinimum", n.to_string());
-                        }
-                        BinaryOp::Lte => {
-                            extra.insert("maximum", n.to_string());
-                        }
-                        BinaryOp::Lt => {
-                            extra.insert("exclusiveMaximum", n.to_string());
-                        }
-                        _ => {}
-                    },
+                    }
+                }
+            } else if matches!(&**left, Expr::Variable(_))
+                && let Some(num_str) = extract_numeric_literal(right)
+            {
+                match op {
+                    BinaryOp::Gte => {
+                        extra.insert("minimum", num_str);
+                    }
+                    BinaryOp::Gt => {
+                        extra.insert("exclusiveMinimum", num_str);
+                    }
+                    BinaryOp::Lte => {
+                        extra.insert("maximum", num_str);
+                    }
+                    BinaryOp::Lt => {
+                        extra.insert("exclusiveMaximum", num_str);
+                    }
                     _ => {}
                 }
             }
@@ -390,7 +435,10 @@ fn enrich_schema_with_constraint(base_schema: &str, constraint: &Expr) -> String
     format!("{},{}}}", prefix, additions.join(","))
 }
 
-fn render_components_schemas(known_structs: &BTreeMap<String, Vec<FieldDecl>>) -> String {
+fn render_components_schemas(
+    known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+    known_types: &BTreeMap<String, TypeDecl>,
+) -> String {
     let mut entries = Vec::new();
     for (name, fields) in known_structs {
         // Omitir structs que porten capacidades de infraestructura (ej. RepoPostgresOutbox { pg: PgCap })
@@ -415,7 +463,8 @@ fn render_components_schemas(known_structs: &BTreeMap<String, Vec<FieldDecl>>) -
         let props: Vec<String> = sorted_fields
             .iter()
             .map(|f| {
-                let base_schema = type_expr_to_json_schema(&f.type_expr, known_structs);
+                let base_schema =
+                    type_expr_to_json_schema(&f.type_expr, known_structs, known_types, 0);
                 let enriched = if let Some(ref c) = f.constraint {
                     enrich_schema_with_constraint(&base_schema, c)
                 } else {
@@ -439,9 +488,24 @@ pub fn render_openapi_json(
     endpoints: &[RestEndpointDoc],
     known_structs: &BTreeMap<String, Vec<FieldDecl>>,
 ) -> String {
-    render_openapi_json_with_meta(
+    render_openapi_json_with_meta_and_types(
         endpoints,
         known_structs,
+        &BTreeMap::new(),
+        "Nokyma REST API",
+        env!("CARGO_PKG_VERSION"),
+    )
+}
+
+pub fn render_openapi_json_with_types(
+    endpoints: &[RestEndpointDoc],
+    known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+    known_types: &BTreeMap<String, TypeDecl>,
+) -> String {
+    render_openapi_json_with_meta_and_types(
+        endpoints,
+        known_structs,
+        known_types,
         "Nokyma REST API",
         env!("CARGO_PKG_VERSION"),
     )
@@ -450,6 +514,22 @@ pub fn render_openapi_json(
 pub fn render_openapi_json_with_meta(
     endpoints: &[RestEndpointDoc],
     known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+    title: &str,
+    version: &str,
+) -> String {
+    render_openapi_json_with_meta_and_types(
+        endpoints,
+        known_structs,
+        &BTreeMap::new(),
+        title,
+        version,
+    )
+}
+
+pub fn render_openapi_json_with_meta_and_types(
+    endpoints: &[RestEndpointDoc],
+    known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+    known_types: &BTreeMap<String, TypeDecl>,
     title: &str,
     version: &str,
 ) -> String {
@@ -542,7 +622,7 @@ pub fn render_openapi_json_with_meta(
         ));
     }
 
-    let schemas_block = render_components_schemas(known_structs);
+    let schemas_block = render_components_schemas(known_structs, known_types);
 
     format!(
         "{{\n  \"openapi\": \"3.1.0\",\n  \"info\": {{\n    \"title\": {},\n    \"version\": {},\n    \"description\": \"OpenAPI 3.1 specification with typed components.schemas auto-generated by `nokymac` from Nokyma AST structs and routes.\"\n  }},\n  \"components\": {{\n    \"schemas\": {{\n{}\n    }},\n    \"securitySchemes\": {{\n      \"NokymaHmacToken\": {{\n        \"type\": \"apiKey\",\n        \"in\": \"header\",\n        \"name\": \"X-Nokyma-Token\"\n      }}\n    }}\n  }},\n  \"paths\": {{\n{}\n  }}\n}}\n",

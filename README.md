@@ -11,7 +11,7 @@
 </p>
 
 > [!WARNING]
-> **Status: Technical Preview (No External Audit Yet).** Nokyma `v1.1.0` has completed Phases 1–23 & 25 ([`ROADMAP.md`](ROADMAP.md)) and records self-managed internal engineering gates in [`docs/human_ready/security_checklist_v1_1.md`](docs/human_ready/security_checklist_v1_1.md). It has **not** undergone an independent external cryptographic or memory-safety audit yet; see [`docs/manifest.json`](docs/manifest.json) for the compiler-generated single source of truth for version and primitive counts.
+> **Status: Technical Preview (No External Audit Yet).** Nokyma `v2.4.0` has completed Phases 1–52 (excluding Phase 39 live multi-model sweep & deferred Phase 29, see [`ROADMAP.md`](ROADMAP.md)) and records self-managed internal engineering gates in [`docs/human_ready/security_checklist_v1_1.md`](docs/human_ready/security_checklist_v1_1.md). It has **not** undergone an independent external cryptographic or memory-safety audit yet; see [`docs/manifest.json`](docs/manifest.json) for the compiler-generated single source of truth for version and primitive counts.
 
 ```bash
 # One-line install (Linux x86_64 with SHA-256 verification)
@@ -22,7 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/nokyma-lang/nokyma/main/scripts/ins
 
 ## Verification Matrix: Compile-Time vs Runtime Guarantees
 
-Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)** checks. This table reflects the exact state of `nokymac v1.1.0`:
+Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)** checks. This table reflects the exact state of `nokymac v2.4.0`:
 
 | Property | Enforced At | Current Implementation & Honest Boundaries |
 | :--- | :--- | :--- |
@@ -33,7 +33,7 @@ Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)**
 | **Exhaustive `match`, Generic ADTs & `?`** | **Compile time** (`TypeChecker`) | No `try/catch/throw`; user-defined generic ADTs (`type Res[T] = Ok(T) \| Err(String)`) and builtin results (`PgCommitResult`, `JsonParseResult`, `HttpResult`) are checked for exhaustiveness. |
 | **Package signatures (`Ed25519`) & `allow_caps`** | **Compile time** (`pkg verify` / `nokyma.policy.json`) | Uses audited `ed25519-dalek` + `zeroize` by default. *(An experimental, unaudited `--features zero-dep-crypto` module exists opt-in only and is not enabled in production builds.)* |
 | **TLS / HTTPS, PostgreSQL & MongoDB Auth** | **Runtime** (`nokymac run`) | In-process audited `rustls 0.23` (`ring`) + `webpki-roots` for HTTPS, PostgreSQL `SSLRequest` + `SCRAM-SHA-256`, and MongoDB TLS + `SCRAM-SHA-256`. *(Experimental `--features zero-dep-tls` is opt-in/unaudited only.)* |
-| **C11 AOT (`--native`) vs Bytecode VM (`run`)** | **Explicit Runtime Boundary** | **AOT (`--native`)** compiles compute, `Map`, zero-copy JSON, SIMD `Matrix`, and `pthreads` concurrency (with `setjmp` task isolation) to ~50 KB `-O3` ELFs — it does **not** support full enterprise I/O (`pg_*`, `mongo_*`, `http_respond`, closures). **Bytecode VM (`run`)** executes all 349 enterprise I/O primitives and closures (non-JIT interpreter: slower than Python on pure CPU loops, fast on JSON/HTTP I/O). For native full-stack codegen, use `--emit-rust`. |
+| **C11 AOT (`--native`) vs Bytecode VM (`run`) vs WASM** | **Explicit Runtime Boundary** | **AOT (`--native`)** compiles compute, `Map`, zero-copy JSON, SIMD `Matrix`, and `pthreads` concurrency to ~50 KB `-O3` ELFs (74 C11 builtins). **Bytecode VM (`run`)** executes all 349 enterprise I/O primitives and closures (~1.5× faster than Python on compute loops). **WASM (`--target wasm`)** emits deterministic fuel-metered WebAssembly (`Float`, `String`, `List`, `struct`, ADTs/`match`, optional `--wasm-host`). For native full-stack codegen, use `--emit-rust`. |
 
 ---
 
@@ -41,11 +41,11 @@ Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)**
 
 1. **Linear Ownership Without Lifetime Annotations**: Perceus ownership (`unique` + deterministic `PERCEUS_DROP`) automatically issues `ROLLBACK` on `PgTx`/`KvTx`, HTTP `500` on `HttpReply`, and requeue/DLQ on `QueueMsg` — without a tracing GC or lifetime annotations.
 2. **Explicit Errors (`Result` + `?` + Exhaustive `match`)**: Nokyma omits `try/catch/throw`. Recoverable failures — including `pg_commit(tx) -> PgCommitResult` — are explicit sum types checked at compile time.
-3. **Structured LLM-to-LLM Interface Extraction**: `nokymac inspect --json` and `nokymac mcp` emit typed module manifests (signatures, contracts, and capability profiles) so an agent can inspect interfaces with far fewer tokens than reading full implementations. *(Note: interface extraction reduces context size and isolates untrusted code from full source ingestion, but is **not** a formal defense against prompt injection in comments or strings.)*
+3. **Structured LLM-to-LLM Interface Extraction**: `nokymac inspect --json`, `nokymac ast --json --full`, `nokymac patch`, `nokymac verify`, and `nokymac mcp` let AI agents inspect interfaces, apply atomic structural edits, and verify contracts in a single turn.
 4. **AST-Derived Documentation & LLM Corpus**: `nokymac doc` generates the API Portal, OpenAPI 3.1 spec, and `llms.txt` directly from parsed ASTs and the stdlib catalog.
 5. **Declarative Package Policy (`nokyma.policy.json`)**: Ed25519 signatures over canonical AST hashes verify provenance, while `allow_caps` restricts which capabilities an imported package may require or mint.
-6. **Batteries-Included Workspace & Self-Hosted `std/*.nk`**: **349 stdlib primitives** across 13 workspace members (including the root compiler) (plus `logos` and `serde` in `nokymac`) + **14 self-hosted `std/*.nk` modules** (`std/auth.nk`, `std/collections.nk`, `std/concurrency.nk`, `std/context.nk`, `std/http_client.nk`, `std/http_router.nk`, `std/option.nk`, `std/resp.nk`, `std/result.nk`, `std/session.nk`, `std/validation.nk`).
-7. **Unified Developer & Operations CLI**: 56 stable diagnostic codes (`NK0001`–`NK2900`) in **8 languages**, `nokymac explain --json`, `nokymac fmt`, `nokymac lsp`, `nokymac test` (`--json`/`--junit`), `nokymac migrate` (SQL migrations with SHA-256 drift detection), and `nokymac run --profile`.
+6. **Batteries-Included Workspace & Self-Hosted `std/*.nk`**: **349 stdlib primitives** across 13 workspace members (including the root compiler) + **14 self-hosted `std/*.nk` modules**.
+7. **Unified Developer & Operations CLI**: 56 stable diagnostic codes (`NK0001`–`NK2900`) in **8 languages**, `nokymac explain --json`, `nokymac fmt`, `nokymac lsp`, `nokymac test`, `nokymac verify`, `nokymac pkg install`, `nokymac migrate`, and `nokymac mcp-serve --http`.
 
 ---
 
@@ -53,9 +53,9 @@ Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)**
 
 | Repository | Role |
 | :--- | :--- |
-| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(this repo)* | Core compiler (`nokymac`), 13 workspace members, 14 self-hosted `std/*.nk` modules, `fmt`/`lsp`/`test`/`migrate`, Ed25519 package tooling, IDE plugins (VS Code & IntelliJ), MCP server, Versioned API Portal, and GitHub Releases. |
-| [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) | Standalone 8-language interactive Web Playground & capability-audited execution server consuming pinned `nokymac` releases. |
-| [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) | Showcase `.nk` applications (PetShop CQRS with PostgreSQL 16 + Outbox + MongoDB 7 + i18n, Multi-Threaded Worker Pool, Ed25519 signed packages, AOT benchmarks). |
+| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(this repo)* | Core compiler (`nokymac`), 13 workspace members, 14 self-hosted `std/*.nk` modules, `fmt`/`lsp`/`test`/`verify`/`patch`/`pkg`, IDE plugins, MCP+A2A HTTP/SSE server, Versioned API Portal, and GitHub Releases. |
+| [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) | Standalone 8-language interactive Web Playground with browser-native WASM runner, live AST `v2` & Patch inspector, and `nokyma-doc`. |
+| [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) | Showcase `.nk` applications (PetShop CQRS + Cloud Run 0 EUR/mo, reusable Python/TS A2A+MCP SDKs, Production WASM kernels, Ed25519 packages). |
 
 ---
 
@@ -63,9 +63,9 @@ Nokyma separates **static (compile-time)** guarantees from **dynamic (runtime)**
 
 ```mermaid
 flowchart LR
-    P1_23["Phases 1–23 & 25 ✅<br/>Compiler, VM, AOT, --emit-rust,<br/>Gate A, Gate B OS Sandbox<br/>& Gate C Neutral Evals v2"] --> P24["Phase 24 · Demo UX<br/>Browser PetShop<br/>(USER & ADMIN RBAC)"]
-    P1_23 --> P26["Phase 26 · Agent UX<br/>Full-Cycle MCP<br/>& Fix-Its"]
-    P26 --> P27["Phase 27 · Gate D/E<br/>Backend Parity Matrix<br/>& Workload SLOs"]
+    V24["Phases 1–52 ✅ (v2.4.0)<br/>Compiler, VM, AOT, WASM,<br/>AST v2/Patch, MCP/A2A SSE,<br/>Browser WASM Playground"] --> P53["Phases 53–54 (v2.5)<br/>Soundness N1–N4 &<br/>Unified Validation"]
+    P53 --> P55["Phases 55–57 (v2.6–v2.8)<br/>Ergonomics P1, AST v3,<br/>Nokyma Gym & Sweep #39"]
+    P55 --> P58["Phases 58–59 (v2.9–v3.0)<br/>Untrusted Agent Runtime,<br/>Fast I/O & Formal Spec"]
 ```
 
 ---

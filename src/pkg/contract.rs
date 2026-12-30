@@ -9,7 +9,8 @@
 
 use super::ast_hash::canonical_ast_sha256;
 use crate::docgen::openapi::{
-    collect_structs_from_program, extract_endpoints_from_program, render_openapi_json_with_meta,
+    collect_structs_from_program, collect_types_from_program, extract_endpoints_from_program,
+    render_openapi_json_with_meta_and_types,
 };
 use crate::frontend::ast::{
     BinaryOp, Expr, FieldDecl, FnDecl, LinearQualifier, Literal, Program, TopLevelDecl, TypeExpr,
@@ -489,10 +490,13 @@ pub fn emit_contract_from_program(
 
     let mut known_structs: BTreeMap<String, Vec<FieldDecl>> = BTreeMap::new();
     collect_structs_from_program(prog, &mut known_structs);
+    let mut known_types = BTreeMap::new();
+    collect_types_from_program(prog, &mut known_types);
     let endpoints = extract_endpoints_from_program(module_name, prog);
-    let openapi_3_1_json = render_openapi_json_with_meta(
+    let openapi_3_1_json = render_openapi_json_with_meta_and_types(
         &endpoints,
         &known_structs,
+        &known_types,
         module_name,
         env!("CARGO_PKG_VERSION"),
     );
@@ -1214,18 +1218,27 @@ fn diff_function(
             detail: format!("Función '{}' ya no requiere capacidad {}", sym, removed),
         });
     }
-    // Preconditions (`requires`) are contravariant: adding or tightening a precondition is breaking.
+    // Preconditions (`requires`) are contravariant: adding or tightening a precondition is breaking,
+    // while relaxing an existing bound (e.g. `x >= 10` -> `x >= 3`) is non-breaking.
     let old_req: BTreeSet<&str> = old_fn.requires.iter().map(|s| s.as_str()).collect();
     let new_req: BTreeSet<&str> = new_fn.requires.iter().map(|s| s.as_str()).collect();
     for added in new_req.difference(&old_req) {
-        breaking.push(ContractChange {
-            kind: "function_requires_tightened".into(),
-            symbol: sym.to_string(),
-            detail: format!(
-                "Precondición 'requires' añadida o endurecida en '{}': {}",
-                sym, added
-            ),
-        });
+        if is_requires_relaxed_from_old(added, &old_req) {
+            non_breaking.push(ContractChange {
+                kind: "function_requires_relaxed".into(),
+                symbol: sym.to_string(),
+                detail: format!("Precondición 'requires' relajada en '{}': {}", sym, added),
+            });
+        } else {
+            breaking.push(ContractChange {
+                kind: "function_requires_tightened".into(),
+                symbol: sym.to_string(),
+                detail: format!(
+                    "Precondición 'requires' añadida o endurecida en '{}': {}",
+                    sym, added
+                ),
+            });
+        }
     }
     for removed in old_req.difference(&new_req) {
         non_breaking.push(ContractChange {
@@ -1234,18 +1247,30 @@ fn diff_function(
             detail: format!("Precondición 'requires' relajada en '{}': {}", sym, removed),
         });
     }
-    // Postconditions (`ensures`) are covariant: removing or weakening a guarantee is breaking.
+    // Postconditions (`ensures`) are covariant: removing or weakening a guarantee is breaking,
+    // while strengthening an existing bound (e.g. `result >= 3` -> `result >= 10`) is non-breaking.
     let old_ens: BTreeSet<&str> = old_fn.ensures.iter().map(|s| s.as_str()).collect();
     let new_ens: BTreeSet<&str> = new_fn.ensures.iter().map(|s| s.as_str()).collect();
     for removed in old_ens.difference(&new_ens) {
-        breaking.push(ContractChange {
-            kind: "function_ensures_weakened".into(),
-            symbol: sym.to_string(),
-            detail: format!(
-                "Postcondición 'ensures' eliminada o debilitada en '{}': {}",
-                sym, removed
-            ),
-        });
+        if is_requires_relaxed_from_old(removed, &new_ens) {
+            non_breaking.push(ContractChange {
+                kind: "function_ensures_strengthened".into(),
+                symbol: sym.to_string(),
+                detail: format!(
+                    "Postcondición 'ensures' reforzada en '{}' (reemplaza '{}')",
+                    sym, removed
+                ),
+            });
+        } else {
+            breaking.push(ContractChange {
+                kind: "function_ensures_weakened".into(),
+                symbol: sym.to_string(),
+                detail: format!(
+                    "Postcondición 'ensures' eliminada o debilitada en '{}': {}",
+                    sym, removed
+                ),
+            });
+        }
     }
     for added in new_ens.difference(&old_ens) {
         non_breaking.push(ContractChange {
@@ -1254,6 +1279,125 @@ fn diff_function(
             detail: format!("Postcondición 'ensures' reforzada en '{}': {}", sym, added),
         });
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BoundOp {
+    Gte,
+    Gt,
+    Lte,
+    Lt,
+    Eq,
+}
+
+fn strip_outer_parens(s: &str) -> &str {
+    let mut cur = s.trim();
+    while cur.starts_with('(') && cur.ends_with(')') {
+        let inner = &cur[1..cur.len() - 1];
+        let mut depth = 0i32;
+        let mut balanced = true;
+        for ch in inner.chars() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth < 0 {
+                        balanced = false;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if balanced && depth == 0 {
+            cur = inner.trim();
+        } else {
+            break;
+        }
+    }
+    cur
+}
+
+fn split_conjuncts(clause: &str) -> Vec<String> {
+    strip_outer_parens(clause)
+        .split(" and ")
+        .map(|part| strip_outer_parens(part).to_string())
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+fn parse_simple_bound(clause: &str) -> Option<(String, BoundOp, f64)> {
+    let trimmed = strip_outer_parens(clause);
+    let ops = [
+        (">=", BoundOp::Gte),
+        ("<=", BoundOp::Lte),
+        ("==", BoundOp::Eq),
+        (">", BoundOp::Gt),
+        ("<", BoundOp::Lt),
+    ];
+    for (tok, op) in ops {
+        if let Some(pos) = trimmed.find(tok) {
+            let lhs = trimmed[..pos].trim();
+            let rhs = trimmed[pos + tok.len()..].trim();
+            if lhs.is_empty() || rhs.is_empty() {
+                continue;
+            }
+            if let Ok(val) = rhs.parse::<f64>() {
+                return Some((lhs.to_string(), op, val));
+            }
+        }
+    }
+    None
+}
+
+fn bound_implies(old_clause: &str, new_clause: &str) -> bool {
+    if old_clause == new_clause {
+        return true;
+    }
+    let Some((old_lhs, old_op, a)) = parse_simple_bound(old_clause) else {
+        return false;
+    };
+    let Some((new_lhs, new_op, b)) = parse_simple_bound(new_clause) else {
+        return false;
+    };
+    if old_lhs != new_lhs {
+        return false;
+    }
+    match (old_op, new_op) {
+        (BoundOp::Gte, BoundOp::Gte) => a >= b,
+        (BoundOp::Gte, BoundOp::Gt) => a > b,
+        (BoundOp::Gt, BoundOp::Gte) => a >= b,
+        (BoundOp::Gt, BoundOp::Gt) => a >= b,
+        (BoundOp::Lte, BoundOp::Lte) => a <= b,
+        (BoundOp::Lte, BoundOp::Lt) => a < b,
+        (BoundOp::Lt, BoundOp::Lte) => a <= b,
+        (BoundOp::Lt, BoundOp::Lt) => a <= b,
+        (BoundOp::Eq, BoundOp::Gte) => a >= b,
+        (BoundOp::Eq, BoundOp::Gt) => a > b,
+        (BoundOp::Eq, BoundOp::Lte) => a <= b,
+        (BoundOp::Eq, BoundOp::Lt) => a < b,
+        (BoundOp::Eq, BoundOp::Eq) => (a - b).abs() < f64::EPSILON,
+        _ => false,
+    }
+}
+
+/// Returns `true` when `new_clause` is logically implied by `old_clauses`
+/// (e.g., old `x >= 10` implies new `x >= 3`, so the precondition was relaxed, not tightened).
+fn is_requires_relaxed_from_old(new_clause: &str, old_clauses: &BTreeSet<&str>) -> bool {
+    let new_conjuncts = split_conjuncts(new_clause);
+    if new_conjuncts.is_empty() {
+        return false;
+    }
+    let old_conjuncts: Vec<String> = old_clauses
+        .iter()
+        .flat_map(|c| split_conjuncts(c))
+        .collect();
+    if old_conjuncts.is_empty() {
+        return false;
+    }
+    new_conjuncts
+        .iter()
+        .all(|nc| old_conjuncts.iter().any(|oc| bound_implies(oc, nc)))
 }
 
 fn fn_to_json(f: &ContractFunction) -> JsonVal {

@@ -317,6 +317,40 @@ fn infer_suggested_fix(
         }
     }
 
+    // 0d. Foreign angle-bracket generics `List<T>` / `Map<K, V>` -> `List[T]` / `Map[K, V]`
+    if fallback_message.contains("found '<'")
+        && let Some(tail) = src.get(sp.start..)
+        && tail.starts_with('<')
+        && let Some(close_rel) = tail.find('>')
+    {
+        let inner = &tail[1..close_rel];
+        if !inner.is_empty() && !inner.contains('\n') && !inner.contains('<') {
+            return Some(SuggestedFix {
+                title: format!(
+                    "Use Nokyma square-bracket generics `[{}]` instead of `<{}>`",
+                    inner, inner
+                ),
+                applicability: "machine_applicable",
+                span: sp.start..sp.start + close_rel + 1,
+                replacement: format!("[{}]", inner),
+            });
+        }
+    }
+
+    // 0e. Python `.append(...)` on List -> Nokyma `.push(...)`
+    if fallback_message.contains("does not implement method 'append'")
+        && let Some(line_slice) = src.get(sp.start..sp.end)
+        && let Some(rel) = line_slice.find(".append(")
+    {
+        let pos = sp.start + rel;
+        return Some(SuggestedFix {
+            title: "Use Nokyma `.push(...)` instead of `.append(...)`".into(),
+            applicability: "machine_applicable",
+            span: pos..pos + ".append(".len(),
+            replacement: ".push(".into(),
+        });
+    }
+
     // 1. Immutable variable reassignment / mutation (NK1205) -> insert `mut ` after `let `
     if (code == Some("NK1205")
         || fallback_message.contains("inmutable")

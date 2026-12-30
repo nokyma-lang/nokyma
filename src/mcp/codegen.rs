@@ -7,7 +7,9 @@
 //!   (excepto `main` y las que empiezan por `_`) se exponen automáticamente.
 
 use crate::docgen::openapi::collect_structs_from_program;
-use crate::frontend::ast::{FieldDecl, FnDecl, Program, TopLevelDecl, TypeExpr};
+use crate::frontend::ast::{
+    BinaryOp, Expr, FieldDecl, FnDecl, Literal, Program, TopLevelDecl, TypeExpr, UnaryOp,
+};
 use crate::frontend::loader::load_program_raw_no_policy;
 use crate::ir::{lower, perceus};
 use crate::mcp::introspect::format_type_expr;
@@ -582,6 +584,14 @@ fn json_to_vm_value(prog: &Program, val: Option<&JsonVal>, ty: &TypeExpr) -> Res
                         for f in &s.fields {
                             let fv = json_to_vm_value(prog, obj.get(&f.name), &f.type_expr)
                                 .map_err(|e| format!("field '{}.{}': {}", other, f.name, e))?;
+                            if let Some(ref pred) = f.constraint
+                                && !eval_refinement_predicate(pred, &f.name, &fv)?
+                            {
+                                return Err(format!(
+                                    "Refinement constraint violated at field '{}.{}'",
+                                    other, f.name
+                                ));
+                            }
                             fields.insert(f.name.clone(), fv);
                         }
                         return Ok(Value::struct_val(s.name.clone(), fields));
@@ -589,13 +599,122 @@ fn json_to_vm_value(prog: &Program, val: Option<&JsonVal>, ty: &TypeExpr) -> Res
                     if let TopLevelDecl::Type(td) = &decl.node
                         && td.name == other
                     {
-                        return json_to_vm_value(prog, val, &td.type_expr);
+                        let v = json_to_vm_value(prog, val, &td.type_expr)?;
+                        if let Some(ref pred) = td.refinement
+                            && !eval_refinement_predicate(pred, "self", &v)?
+                        {
+                            return Err(format!("Refinement '{}' violated", td.name));
+                        }
+                        return Ok(v);
                     }
                 }
                 Err(format!("unsupported direct MCP argument type '{}'", other))
             }
         },
         _ => Err("unsupported complex argument type".into()),
+    }
+}
+
+fn eval_refinement_predicate(expr: &Expr, var_name: &str, val: &Value) -> Result<bool, String> {
+    match eval_refinement_expr(expr, var_name, val)? {
+        Value::Bool(b) => Ok(b),
+        _ => Err("refinement predicate did not evaluate to Bool".into()),
+    }
+}
+
+fn eval_refinement_expr(expr: &Expr, var_name: &str, val: &Value) -> Result<Value, String> {
+    match expr {
+        Expr::Literal(Literal::Int(n)) => Ok(Value::Int(*n)),
+        Expr::Literal(Literal::Float(f)) => Ok(Value::Float(*f)),
+        Expr::Literal(Literal::Bool(b)) => Ok(Value::Bool(*b)),
+        Expr::Literal(Literal::String(s)) => Ok(Value::str(s)),
+        Expr::Variable(n) if n == "value" || n == "self" || n == var_name => Ok(val.clone()),
+        Expr::FieldAccess { base, field } if field == "length" => {
+            match eval_refinement_expr(base, var_name, val)? {
+                Value::String(s) => Ok(Value::Int(s.chars().count() as i64)),
+                Value::List(items) => Ok(Value::Int(items.len() as i64)),
+                _ => Err("cannot read .length on refinement value".into()),
+            }
+        }
+        Expr::Call { callee, args, .. } => {
+            if let Expr::Variable(fname) = &**callee
+                && args.len() == 1
+            {
+                let arg_v = eval_refinement_expr(&args[0], var_name, val)?;
+                match fname.as_str() {
+                    "str_len" | "len" => match arg_v {
+                        Value::String(s) => return Ok(Value::Int(s.chars().count() as i64)),
+                        Value::List(items) => return Ok(Value::Int(items.len() as i64)),
+                        _ => {}
+                    },
+                    "str_is_email" => {
+                        if let Value::String(s) = arg_v {
+                            let ok = s.contains('@')
+                                && s.split('@').nth(1).is_some_and(|d| d.contains('.'));
+                            return Ok(Value::Bool(ok));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Err("unsupported function call in MCP refinement predicate".into())
+        }
+        Expr::Unary { op, operand } => {
+            let v = eval_refinement_expr(operand, var_name, val)?;
+            match (op, v) {
+                (UnaryOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
+                (UnaryOp::Neg, Value::Int(n)) => Ok(Value::Int(-n)),
+                (UnaryOp::Neg, Value::Float(f)) => Ok(Value::Float(-f)),
+                _ => Err("invalid unary op in refinement predicate".into()),
+            }
+        }
+        Expr::Binary { op, left, right } => {
+            if matches!(op, BinaryOp::And) {
+                let lv = eval_refinement_predicate(left, var_name, val)?;
+                if !lv {
+                    return Ok(Value::Bool(false));
+                }
+                return Ok(Value::Bool(eval_refinement_predicate(
+                    right, var_name, val,
+                )?));
+            }
+            if matches!(op, BinaryOp::Or) {
+                let lv = eval_refinement_predicate(left, var_name, val)?;
+                if lv {
+                    return Ok(Value::Bool(true));
+                }
+                return Ok(Value::Bool(eval_refinement_predicate(
+                    right, var_name, val,
+                )?));
+            }
+            let lv = eval_refinement_expr(left, var_name, val)?;
+            let rv = eval_refinement_expr(right, var_name, val)?;
+            match (op, lv, rv) {
+                (BinaryOp::Eq, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a == b)),
+                (BinaryOp::Neq, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a != b)),
+                (BinaryOp::Lt, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a < b)),
+                (BinaryOp::Gt, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a > b)),
+                (BinaryOp::Lte, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a <= b)),
+                (BinaryOp::Gte, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a >= b)),
+                (BinaryOp::Add, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a + b)),
+                (BinaryOp::Sub, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a - b)),
+                (BinaryOp::Mul, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a * b)),
+                (BinaryOp::Div, Value::Int(a), Value::Int(b)) if b != 0 => Ok(Value::Int(a / b)),
+                (BinaryOp::Mod, Value::Int(a), Value::Int(b)) if b != 0 => Ok(Value::Int(a % b)),
+                (BinaryOp::Eq, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a == b)),
+                (BinaryOp::Neq, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a != b)),
+                (BinaryOp::Lt, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a < b)),
+                (BinaryOp::Gt, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a > b)),
+                (BinaryOp::Lte, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a <= b)),
+                (BinaryOp::Gte, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a >= b)),
+                (BinaryOp::Eq, Value::String(a), Value::String(b)) => Ok(Value::Bool(a == b)),
+                (BinaryOp::Neq, Value::String(a), Value::String(b)) => Ok(Value::Bool(a != b)),
+                (BinaryOp::Eq, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a == b)),
+                (BinaryOp::Neq, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a != b)),
+                _ => Err("unsupported binary operation in refinement predicate".into()),
+            }
+        }
+        _ => Err("unsupported expression in refinement predicate".into()),
     }
 }
 

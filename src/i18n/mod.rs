@@ -743,8 +743,32 @@ pub fn classify_static_error(phase: &str, raw: &str) -> Option<(&'static str, Ve
                         quoted.get(1).cloned().unwrap_or_else(|| raw.to_string()),
                     ],
                 ))
+            } else if raw.contains("Unused return value of pure function") {
+                Some((
+                    "NK1203",
+                    vec![quoted.first().cloned().unwrap_or_else(|| "value".into())],
+                ))
+            } else if raw.contains("does not implement method")
+                || raw.contains("Cannot call method")
+            {
+                Some((
+                    "NK1003",
+                    vec![
+                        quoted
+                            .get(1)
+                            .or_else(|| quoted.first())
+                            .cloned()
+                            .unwrap_or_else(|| raw.to_string()),
+                    ],
+                ))
+            } else if raw.contains("no es indexable")
+                || raw.contains("Cannot index")
+                || raw.contains("Indexing is only supported")
+                || raw.contains("indexar")
+            {
+                Some(("NK1008", vec!["[]".into(), raw.to_string()]))
             } else {
-                None
+                Some(("NK1001", vec!["valid expression".into(), raw.to_string()]))
             }
         }
         _ => None,
