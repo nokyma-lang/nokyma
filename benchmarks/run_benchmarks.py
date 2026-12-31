@@ -616,7 +616,15 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     entries["Go (net/http)"] = {"skipped": "go not found"}
             entries["Nokyma VM (nokyma-http)"] = measure_http_server(
-                [nokymac, "run", str(BENCH_DIR / "http_json/server.nk")], 18991, 500
+                [
+                    nokymac,
+                    "run",
+                    "--allow-net",
+                    "127.0.0.1:18991",
+                    str(BENCH_DIR / "http_json/server.nk"),
+                ],
+                18991,
+                500,
             )
             if not args.nokyma_only:
                 entries["Python 3.12 (http.server)"] = measure_http_server(
@@ -643,7 +651,15 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     entries["Go (net/http + encoding/json + TX)"] = {"skipped": "go not found"}
             entries["Nokyma VM (HTTP + json_decode + TX)"] = measure_fullstack_http_server(
-                [nokymac, "run", str(BENCH_DIR / "fullstack_http_pg/server.nk")],
+                [
+                    nokymac,
+                    "run",
+                    "--allow-env",
+                    "BENCH_PG_ENDPOINT,BENCH_PG_USER,BENCH_PG_PASS,BENCH_PG_DB",
+                    "--allow-net",
+                    "127.0.0.1:18995",
+                    str(BENCH_DIR / "fullstack_http_pg/server.nk"),
+                ],
                 18995,
                 total_reqs=120,
                 concurrency=4,

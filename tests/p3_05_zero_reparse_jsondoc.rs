@@ -1,6 +1,6 @@
 mod common;
 
-use common::{assert_parity_int, assert_parity_str, assert_runtime_err, compile_to_ir};
+use common::{assert_parity_str, assert_runtime_err, compile_to_ir};
 use nokymac::frontend::{lexer, parser};
 use nokymac::mcp::introspect::inspect_program;
 use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
@@ -151,14 +151,12 @@ fn test_live_pg_query_doc_y_pg_tx_query_doc_cero_reparseo() {
     }
 
     let src = r#"
-fn main() -> Int {
-    let env = env_sandbox(["PG_ENDPOINT", "PG_USER", "PG_PASS", "PG_DB"])
+fn main(env: EnvCap, net: NetCap) -> Int {
     let ep = env_get_or(env, "PG_ENDPOINT", "127.0.0.1:5432")
     let user = env_get_or(env, "PG_USER", "nokyma")
     let pass = env_get_or(env, "PG_PASS", "nokyma_secret_pg_password")
     let db = env_get_or(env, "PG_DB", "petshop")
 
-    let net = net_sandbox([ep])
     let pg = pg_connect(net, ep, user, pass, db)
 
     let _ = pg_exec(pg, "CREATE TABLE IF NOT EXISTS jdoc_probe (code TEXT PRIMARY KEY, qty INTEGER NOT NULL)", [])
@@ -175,5 +173,12 @@ fn main() -> Int {
     return suma_tx * 100 + qty_b2
 }
 "#;
-    assert_parity_int(src, 4227);
+    common::assert_parity_int_with_args(
+        src,
+        vec![
+            common::host_env_cap(&["PG_ENDPOINT", "PG_USER", "PG_PASS", "PG_DB"]),
+            common::host_net_cap(&[&pg_ep]),
+        ],
+        4227,
+    );
 }

@@ -5,6 +5,10 @@ use nokymac::runtime::vm::{Value, VirtualMachine};
 use nokymac::semantic::typecheck::TypeChecker;
 
 fn run_both_vms(src: &str) -> Value {
+    run_both_vms_with_args(src, vec![])
+}
+
+fn run_both_vms_with_args(src: &str, args: Vec<Value>) -> Value {
     let tokens = lexer::tokenize(src).expect("tokenize");
     let ast = parser::Parser::new(tokens).parse_program().expect("parse");
     TypeChecker::new().check_program(&ast).expect("typecheck");
@@ -18,12 +22,14 @@ fn run_both_vms(src: &str) -> Value {
         .find(|f| f.name == "main")
         .expect("main fn");
     let mut tree_vm = VirtualMachine::new(&ir);
-    let tree_value = tree_vm.execute_function(main_fn, vec![]).expect("tree VM");
+    let tree_value = tree_vm
+        .execute_function(main_fn, args.clone())
+        .expect("tree VM");
 
     let bytecode = BytecodeCompiler::compile_module(&ir).expect("bytecode compile");
     let mut bytecode_vm = BytecodeVm::new(bytecode);
     let bytecode_value = bytecode_vm
-        .execute_function("main", vec![])
+        .execute_function("main", args)
         .expect("bytecode VM");
 
     assert_eq!(
@@ -408,14 +414,12 @@ fn register(pg: PgCap, should_fail: Bool, table: String, id: String) -> ServiceR
     }}
 }}
 
-fn main() -> String {{
+fn main(env: EnvCap, net: NetCap) -> String {{
     let table = "{table}"
-    let env = env_sandbox(["PG_ENDPOINT", "PG_USER", "PG_PASS", "PG_DB"])
     let endpoint = env_get_or(env, "PG_ENDPOINT", "127.0.0.1:5432")
     let user = env_get_or(env, "PG_USER", "nokyma")
     let password = env_get_or(env, "PG_PASS", "nokyma_secret_pg_password")
     let database = env_get_or(env, "PG_DB", "petshop")
-    let net = net_sandbox([endpoint])
     let pg = pg_connect(net, endpoint, user, password, database)
 
     let _ = pg_exec(pg, "DROP TABLE IF EXISTS " + table, [])
@@ -445,8 +449,21 @@ fn main() -> String {{
         table = table
     );
 
+    let env_cap = Value::handle(nokymac::stdlib::caps::NativeHandle::EnvCap(
+        std::sync::Arc::new(nokymac::stdlib::caps::EnvCapData {
+            allowed_keys: ["PG_ENDPOINT", "PG_USER", "PG_PASS", "PG_DB"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+        }),
+    ));
+    let net_cap = Value::handle(nokymac::stdlib::caps::NativeHandle::NetCap(
+        std::sync::Arc::new(nokymac::stdlib::caps::NetCapData {
+            allowed_endpoints: [endpoint.clone()].into_iter().collect(),
+        }),
+    ));
     assert!(matches!(
-        run_both_vms(&src),
+        run_both_vms_with_args(&src, vec![env_cap, net_cap]),
         Value::String(value)
             if value.as_str() == "Err:forced_failure|failed_rows=0|Ok:true|success_rows=1"
     ));

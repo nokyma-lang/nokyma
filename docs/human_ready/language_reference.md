@@ -1,6 +1,6 @@
 > 🇬🇧 **English** | [🇪🇸 Español](language_reference.es.md)
 
-# Nokyma Language Reference Manual (LRM — `v0.10.0-alpha.1`)
+# Nokyma Language Reference Manual (LRM — `v0.10.0-alpha.2`)
 
 Nokyma is a statically typed, expression-oriented, zero-GC language with Perceus linear ownership and object-capability security.
 

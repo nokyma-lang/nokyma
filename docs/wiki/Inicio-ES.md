@@ -1,9 +1,9 @@
-# Wiki de Nokyma — Inicio en Español (`v0.10.0-alpha.1`)
+# Wiki de Nokyma — Inicio en Español (`v0.10.0-alpha.2`)
 
 > **Nicho objetivo:** El lenguaje en el que un agente de IA escribe código que orquesta herramientas MCP, con **permisos verificables antes de ejecutarlo**.
 
 > [!CAUTION]
-> **Estado Experimental (`v0.10.0-alpha.1` — Ingeniería Puerta 2 Completa · NO apto para producción):**
+> **Estado Experimental (`v0.10.0-alpha.2` — Ingeniería Puerta 2 Completa · NO apto para producción):**
 > **Cero defectos P0 abiertos y entregables de ingeniería Fases 61–64 completados:** P0-1..P0-4, P1-5..P1-7, `nokymac perms`, `nokymac mcp import` ([#264](https://github.com/nokyma-lang/nokyma/issues/264)), ejecutor 2-tool `nokymac mcp-executor` (`search` + `execute` con manifiesto legible de permisos y auditoría JSONL, [#265](https://github.com/nokyma-lang/nokyma/issues/265)), SDKs embebibles TypeScript/Python sin dependencias ([#266](https://github.com/nokyma-lang/nokyma/issues/266)) y demo lado a lado de prompt-injection ([#267](https://github.com/nokyma-lang/nokyma/issues/267)). Pendiente antes de `v0.10.0` final: barrido en vivo multi-modelo ([#196](https://github.com/nokyma-lang/nokyma/issues/196), compatible con Hugging Face `HF_TOKEN`) y auditoría externa independiente + 2.º mantenedor + 3 usuarios externos ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
 
 ---
@@ -20,7 +20,7 @@
 
 | Recurso | Descripción |
 | :--- | :--- |
-| [**README en Español**](https://github.com/nokyma-lang/nokyma/blob/main/README.es.md) | Estado real `v0.10.0-alpha.1` (cero P0 abiertos) y comandos rápidos (`check`, `perms`, `mcp-serve`, `test`). |
+| [**README en Español**](https://github.com/nokyma-lang/nokyma/blob/main/README.es.md) | Estado real `v0.10.0-alpha.2` (cero P0 abiertos) y comandos rápidos (`check`, `perms`, `mcp-serve`, `test`). |
 | [**Roadmap Puertas 1–3**](https://github.com/nokyma-lang/nokyma/blob/main/ROADMAP.es.md) | Fases 60–65 con criterios medibles de salida por puerta. |
 | [**Filosofía y Diseño**](https://github.com/nokyma-lang/nokyma/blob/main/docs/human_ready/philosophy.es.md) | Principios de diseño orientado a agentes. |
 | [**Tutorial Rápido (10 min)**](https://github.com/nokyma-lang/nokyma/blob/main/docs/human_ready/tutorial.es.md) | Primeros pasos con tipos, refinamientos y pruebas nativas. |

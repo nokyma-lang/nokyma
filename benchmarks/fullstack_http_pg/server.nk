@@ -15,15 +15,8 @@ struct BenchOrderResp {
     backend: String
 }
 
-fn main() -> Int {
-    let env = env_sandbox(["BENCH_PG_ENDPOINT", "BENCH_PG_USER", "BENCH_PG_PASS", "BENCH_PG_DB"])
+fn main(env: EnvCap, net: NetCap) -> Int {
     let pg_ep = env_get_or(env, "BENCH_PG_ENDPOINT", "")
-    let allowed = if pg_ep.length > 0 {
-        ["127.0.0.1:18995", pg_ep]
-    } else {
-        ["127.0.0.1:18995"]
-    }
-    let net = net_sandbox(allowed)
     let srv = http_listen(net, "127.0.0.1:18995")
     let kv = kv_open()
 

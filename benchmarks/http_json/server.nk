@@ -3,8 +3,7 @@ struct ItemResp {
     seq: Int
 }
 
-fn main() -> Int {
-    let net = net_sandbox(["127.0.0.1:18991"])
+fn main(net: NetCap) -> Int {
     let srv = http_listen(net, "127.0.0.1:18991")
     print("READY")
     let mut count = 0

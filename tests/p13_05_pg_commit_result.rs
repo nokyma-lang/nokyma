@@ -1,6 +1,6 @@
 mod common;
 
-use common::assert_parity_int;
+use common::{assert_parity_int_with_args, host_env_cap, host_net_cap};
 
 #[test]
 fn p13_05_pg_commit_returns_err_on_deferred_constraint_violation() {
@@ -21,13 +21,11 @@ fn p13_05_pg_commit_returns_err_on_deferred_constraint_violation() {
     }
 
     let src = r#"
-fn main() -> Int {
-    let env = env_sandbox(["PG_ENDPOINT", "PG_USER", "PG_PASS", "PG_DB"])
+fn main(env: EnvCap, net: NetCap) -> Int {
     let ep = env_get_or(env, "PG_ENDPOINT", "127.0.0.1:5432")
     let user = env_get_or(env, "PG_USER", "nokyma")
     let pass = env_get_or(env, "PG_PASS", "nokyma_secret_pg_password")
     let db = env_get_or(env, "PG_DB", "petshop")
-    let net = net_sandbox([ep])
     let pg = pg_connect(net, ep, user, pass, db)
 
     let _ = pg_exec(pg, "DROP TABLE IF EXISTS p13_deferred_child", [])
@@ -58,5 +56,12 @@ fn main() -> Int {
 }
 "#;
 
-    assert_parity_int(src, 15);
+    assert_parity_int_with_args(
+        src,
+        vec![
+            host_env_cap(&["PG_ENDPOINT", "PG_USER", "PG_PASS", "PG_DB"]),
+            host_net_cap(&[&pg_ep]),
+        ],
+        15,
+    );
 }

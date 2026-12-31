@@ -75,7 +75,11 @@ pub fn run_both_vms(
 
 /// Verifica que un programa compile y produzca `Int(expected)` idéntico en ambas VMs.
 pub fn assert_parity_int(source: &str, expected: i64) -> MemoryStats {
-    let (ir_res, bc_res, stats) = run_both_vms(source, vec![]);
+    assert_parity_int_with_args(source, vec![], expected)
+}
+
+pub fn assert_parity_int_with_args(source: &str, args: Vec<Value>, expected: i64) -> MemoryStats {
+    let (ir_res, bc_res, stats) = run_both_vms(source, args);
     assert!(
         matches!(ir_res, Ok(Value::Int(v)) if v == expected),
         "IR VM esperaba Int({}), obtuvo {:?}",

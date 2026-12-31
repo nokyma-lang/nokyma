@@ -1,6 +1,6 @@
 > [🇬🇧 English](tutorial.md) | 🇪🇸 **Español**
 
-# Tutorial Rápido de Nokyma (`v0.10.0-alpha.1`)
+# Tutorial Rápido de Nokyma (`v0.10.0-alpha.2`)
 
 Esta guía práctica te lleva en 10 minutos desde tu primer programa `.nk` hasta contratos ejecutables, ADTs genéricos, closures, concurrencia Share-Nothing, compilación nativa AOT y `--emit-rust`.
 

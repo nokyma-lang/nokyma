@@ -35,7 +35,7 @@ Feature freeze on non-core surface. Close all reproduced P0/P1 defects:
 
 ---
 
-## Gate 2 — Medium Term (Apr–Sep 2027): *"The Best Place to Run Agent Code"* (`v0.10.0-alpha.1` → `v0.10.0`)
+## Gate 2 — Medium Term (Apr–Sep 2027): *"The Best Place to Run Agent Code"* (`v0.10.0-alpha.2` → `v0.10.0`)
 
 Tracked in [Milestone #60](https://github.com/nokyma-lang/nokyma/milestone/60):
 - ✅ `nokymac mcp import <server|tools.json>` generating typed `.nk` tool bindings with `$defs` structs, refinement types, and explicit capabilities ([#264](https://github.com/nokyma-lang/nokyma/issues/264)).
