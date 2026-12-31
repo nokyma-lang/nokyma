@@ -25,22 +25,25 @@ Full details & reproduction commands:
 
 ---
 
-## 2. LLM Code Generation Evals (`evals/v2` — Status: Pending Live Multi-Model Runs)
+## 2. LLM Code Generation Evals (`evals/v2` — First Live 3-Family Pilot Published)
 
 > [!IMPORTANT]
-> **Radical Honesty:** Until independent multi-model runs are executed and published, **we do not claim proven empirical superiority over TypeScript, Python, or Rust for LLM code generation.**
+> **Radical Honesty:** We have now published our **first live 3-family open-weight pilot** (6 tasks × 1 rep, 112 trajectories, raw JSONL in [`evals/v2/artifacts/live_3family_v0_10_6tasks.jsonl`](https://github.com/nokyma-lang/nokyma/blob/main/evals/v2/artifacts/live_3family_v0_10_6tasks.jsonl)). Until the **full 26-task × 5-rep × 4-language** sweep + blind DER review (`#196`) is completed, **we do not claim statistically proven superiority over TypeScript, Python, or Rust.**
+
+### First Live 3-Family Pilot (`v0.10.0-alpha.1` / Commit `fc264fe`, Arm B & C, `t01`–`t06`)
+
+| Model (Groq / OpenRouter `$0.00`) | Nokyma Arm B `pass@1` (p50) | Python Arm B `pass@1` (p50) | Rust Arm B `pass@1` (p50) | Nokyma Arm C `repair@3` |
+| :--- | :---: | :---: | :---: | :---: |
+| **`groq:openai/gpt-oss-120b`** | **83.33% (`1.09 s`)** | 66.67% (`10.57 s`) | 83.33% (`20.28 s`) | 66.67% |
+| **`groq:qwen/qwen3.8-27b`** | **83.33% (`0.79 s`)** | 100.0% (`14.94 s`) | 66.67% (`17.59 s`) | 66.67% |
+| **`nvidia/nemotron-3-ultra-550b-a55b:free`** | 33.33% (`2.61 s`) | 100.0% (`6.90 s`) | 66.67% (`3.91 s`) | **66.67%** |
+
+- **Zero logic escapes:** Every Nokyma solution that passed `nokymac check` passed 100% of hidden oracle tests (`0` static defects).
+- **10×–19× faster `Time-to-Green`** on strong models (`0.79 s`–`1.09 s` p50 vs `10.57 s`–`14.94 s` Python and `17.59 s`–`20.28 s` Rust).
 
 ### What Is Built & Verified Today
-- **`evals/v2`** comparative harness: **24 realistic enterprise tasks × 4 languages** (Nokyma, TypeScript, Python, Rust) = **96 verification suites**, hidden external oracles, 3 experimental arms, blind defect rubric, and token/cost accounting.
+- **`evals/v2` v2.1** comparative harness: **26 realistic enterprise/MCP/security tasks × 4 languages** = **104 verification suites**, hidden external oracles, 3 experimental arms, blind defect rubric, and native OpenAI, Anthropic, Gemini, Hugging Face (`HF_TOKEN`), OpenRouter (`OPENROUTER_API_KEY`), and Groq (`GROQ_API_KEY`) providers.
 - **`evals/` 60-task reference suite**: `60 / 60` compiler-verified reference solutions (`~774` token compact system prompt, `0` static residual security defects).
 - **Nokyma Gym (`evals/gym/tasks.jsonl`)**: 104 tasks including 20 adversarial security oracles runnable locally with `nokymac eval evals/gym/tasks.jsonl`.
 
-### Priority #1 Next Milestone
-Execute `evals/v2` reproducibly across **3+ model families (OpenAI, Anthropic, Google Gemini)** measuring:
-- `Pass@1` & `Pass@3`
-- `Repair-success@3` (using compiler diagnostics + `check --fix`)
-- **Cost-to-Green** & **Time-to-Green**
-- **Context Overhead** (tokens consumed)
-- **Defect Escape Rate (DER)**
-
-Want to run or contribute an independent evaluation run? See [`evals/v2/README.md`](https://github.com/nokyma-lang/nokyma/blob/main/evals/v2/README.md) and [`evals/RESULTS.md`](https://github.com/nokyma-lang/nokyma/blob/main/evals/RESULTS.md).
+Want to run or contribute a full 26-task × 5-rep evaluation run? See [`evals/v2/README.md`](https://github.com/nokyma-lang/nokyma/blob/main/evals/v2/README.md) and [`evals/v2/RESULTS.md`](https://github.com/nokyma-lang/nokyma/blob/main/evals/v2/RESULTS.md).

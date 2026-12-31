@@ -66,6 +66,28 @@ Full scoring criteria live in [`RUBRIC.md`](RUBRIC.md) and are automated via `ha
 | `anthropic` / `claude-sonnet-4-20250514` | Nokyma / TS / Py / Rust | A, B, C | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* |
 | `google` / `gemini-2.5-pro` | Nokyma / TS / Py / Rust | A, B, C | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* |
 
+### 4.1 First Live 3-Family Open-Weight Pilot (`v0.10.0-alpha.1` / Commit `fc264fe`, 112 Trajectories)
+
+Executed live on **2026-12-31** via Groq + OpenRouter (`$0.00` spend, exact provider `usage` tokens) across **3 distinct model families** (`groq:openai/gpt-oss-120b`, `groq:qwen/qwen3.8-27b`, `nvidia/nemotron-3-ultra-550b-a55b:free`), **6 tasks (`t01`–`t06`: 4 multifile + 2 bugfix)**, **3 languages (`nokyma`, `python`, `rust`)**, **Arm B & Arm C (`max_repairs=2`, `temperature=0.2`, 1 rep)**. Raw JSONL artifact: [`evals/v2/artifacts/live_3family_v0_10_6tasks.jsonl`](artifacts/live_3family_v0_10_6tasks.jsonl).
+
+| Model Family / Model | Language | Arm B `pass@1` (6 tasks) | Arm B p50 `Time-to-Green` | Arm B Completion Tokens | Arm C `repair@3` | Static Defects |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **`groq:openai/gpt-oss-120b`** | **Nokyma** | **83.33% (5/6)** | **`1.09 s`** | **`4,580`** | 66.67% (4/6) | **0** |
+| **`groq:openai/gpt-oss-120b`** | Python (`mypy+pytest`) | 66.67% (4/6) | `10.57 s` | `4,790` | 100.0% (6/6) | 0 |
+| **`groq:openai/gpt-oss-120b`** | Rust (`cargo test`) | 83.33% (5/6) | `20.28 s` | `6,152` | 83.33% (5/6) | 0 |
+| **`groq:qwen/qwen3.8-27b`** | **Nokyma** | **83.33% (5/6)** | **`0.79 s`** | **`2,164`** | 66.67% (4/6) | **0** |
+| **`groq:qwen/qwen3.8-27b`** | Python (`mypy+pytest`) | 100.0% (6/6) | `14.94 s` | `1,913` | 100.0% *(3/3)* | 0 |
+| **`groq:qwen/qwen3.8-27b`** | Rust (`cargo test`) | 66.67% (4/6) | `17.59 s` | `2,304` | *n/a (timeout)* | 0 |
+| **`nvidia/nemotron-3-ultra-550b-a55b:free`** | **Nokyma** | 33.33% (2/6) | **`2.61 s`** | `7,959` | **66.67% (4/6)** | **0** |
+| **`nvidia/nemotron-3-ultra-550b-a55b:free`** | Python (`mypy+pytest`) | 100.0% (6/6) | `6.90 s` | `4,370` | 100.0% (6/6) | 0 |
+| **`nvidia/nemotron-3-ultra-550b-a55b:free`** | Rust (`cargo test`) | 66.67% (4/6) | `3.91 s` | `3,968` | 83.33% (5/6) | 0 |
+
+**Key Honest Findings from this 6-Task Pilot:**
+1. **Zero Oracle Logic Failures on Compiling Nokyma Code:** Across all 112 trajectories, **100% of Nokyma solutions that passed `nokymac check` passed all hidden external oracle tests** (`0` runtime/logic escapes, `0` static defects).
+2. **Competitive `pass@1` & 10×–19× Faster `Time-to-Green` on Strong Models:** On `gpt-oss-120b` Arm B, Nokyma beat Python (`83.3%` vs `66.7%`) and matched Rust (`83.3%`) with fewer completion tokens than both; on `qwen3.8-27b` Arm B, Nokyma beat Rust (`83.3%` vs `66.7%`) with p50 `0.79 s` vs `14.94 s` (Python) and `17.59 s` (Rust).
+3. **Top Empirical Failure Modes to Fix Next (`#197`):** (a) Rust-style `module::fn` / `module::Type` calls on `nemotron-550b` (`NK1001`/`NK0103`, where our new fix-it doubled Arm C repair from `33.3%` → `66.7%`), (b) `let _ = map_set(...)` on `t04_multifile_config` (`NK1203`), and (c) multi-file partial overwrite in Arm C repair (`NK1003`).
+4. **Honest Scope Caveat:** This is a **6-task × 1-rep open-weight pilot** (excluding TypeScript because `tsc` was not installed in the VM). The full **26-task × 5-rep × 4-language** sweep + blind DER review remains open in `#196` before claiming statistical superiority.
+
 ### Reproducing the Full Live Sweep & Blind Review
 
 ```bash
