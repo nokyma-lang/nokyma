@@ -327,6 +327,37 @@ pub fn try_call_caps(func_name: &str, args: &[Value]) -> Option<Result<Value, St
                 _ => Err("env_sandbox espera (List[String])".into()),
             })
         }
+        "env_narrow" => Some(
+            match (args.first().and_then(Value::as_handle), args.get(1)) {
+                (Some(NativeHandle::EnvCap(cap)), Some(Value::List(items))) => {
+                    let mut narrowed = HashSet::with_capacity(items.len());
+                    for item in items.iter() {
+                        match item {
+                            Value::String(k) if !k.trim().is_empty() => {
+                                let key = k.trim();
+                                if !cap.allowed_keys.contains(key) {
+                                    return Some(Err(format!(
+                                        "Violación de atenuación EnvCap: '{}' no está autorizada por la capacidad padre",
+                                        key
+                                    )));
+                                }
+                                narrowed.insert(key.to_string());
+                            }
+                            _ => {
+                                return Some(Err(
+                                    "env_narrow: cada nombre de variable debe ser un String no vacío"
+                                        .into(),
+                                ));
+                            }
+                        }
+                    }
+                    Ok(Value::handle(NativeHandle::EnvCap(Arc::new(EnvCapData {
+                        allowed_keys: narrowed,
+                    }))))
+                }
+                _ => Err("env_narrow espera (EnvCap, List[String])".into()),
+            },
+        ),
         "env_get_or" => Some(
             match (
                 args.first().and_then(Value::as_handle),

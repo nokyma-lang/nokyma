@@ -575,6 +575,101 @@ fn scan_expr_minted_caps(expr: &Expr, minted: &mut BTreeSet<String>) {
     }
 }
 
+fn scan_block_callees(block: &Block, callees: &mut BTreeSet<String>) {
+    for stmt in &block.statements {
+        match &stmt.node {
+            Statement::Let { value, .. }
+            | Statement::LetTuple { value, .. }
+            | Statement::Assignment { value, .. }
+            | Statement::Expr(value)
+            | Statement::Spawn(value) => scan_expr_callees(value, callees),
+            Statement::IndexAssignment { index, value, .. } => {
+                scan_expr_callees(index, callees);
+                scan_expr_callees(value, callees);
+            }
+            Statement::While { condition, body } => {
+                scan_expr_callees(condition, callees);
+                scan_block_callees(body, callees);
+            }
+            Statement::For { iter, body, .. } => {
+                match iter {
+                    ForIter::Range { start, end, .. } => {
+                        scan_expr_callees(start, callees);
+                        scan_expr_callees(end, callees);
+                    }
+                    ForIter::Expr(e) => scan_expr_callees(e, callees),
+                }
+                scan_block_callees(body, callees);
+            }
+            Statement::Sync(b) => scan_block_callees(b, callees),
+            Statement::Return(Some(e)) => scan_expr_callees(e, callees),
+            Statement::Return(None) | Statement::Break | Statement::Continue => {}
+        }
+    }
+}
+
+fn scan_expr_callees(expr: &Expr, callees: &mut BTreeSet<String>) {
+    match expr {
+        Expr::Call { callee, args, .. } => {
+            if let Expr::Variable(name) = &**callee {
+                callees.insert(name.clone());
+            }
+            scan_expr_callees(callee, callees);
+            for a in args {
+                scan_expr_callees(a, callees);
+            }
+        }
+        Expr::Pipeline { left, right } | Expr::Binary { left, right, .. } => {
+            scan_expr_callees(left, callees);
+            scan_expr_callees(right, callees);
+        }
+        Expr::Unary { operand, .. } | Expr::FieldAccess { base: operand, .. } => {
+            scan_expr_callees(operand, callees);
+        }
+        Expr::Index { base, index } => {
+            scan_expr_callees(base, callees);
+            scan_expr_callees(index, callees);
+        }
+        Expr::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            scan_expr_callees(condition, callees);
+            scan_block_callees(then_branch, callees);
+            if let Some(eb) = else_branch {
+                scan_block_callees(eb, callees);
+            }
+        }
+        Expr::Block(b) => scan_block_callees(b, callees),
+        Expr::ListLiteral(items) => {
+            for e in items {
+                scan_expr_callees(e, callees);
+            }
+        }
+        Expr::StructInit { fields, .. } => {
+            for (_, v) in fields {
+                scan_expr_callees(v, callees);
+            }
+        }
+        Expr::Path {
+            args: Some(list), ..
+        } => {
+            for a in list {
+                scan_expr_callees(a, callees);
+            }
+        }
+        Expr::Match { target, arms } => {
+            scan_expr_callees(target, callees);
+            for arm in arms {
+                scan_expr_callees(&arm.body, callees);
+            }
+        }
+        Expr::Try(inner) => scan_expr_callees(inner, callees),
+        _ => {}
+    }
+}
+
 /// Genera el Manifiesto AI-First de un programa `.nk` eliminando cuerpos e implementación interna
 /// (ahorro de tokens e inmunidad ante prompt-injection en comentarios de terceros).
 pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
@@ -658,9 +753,18 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                 });
             }
             TopLevelDecl::Fn(f) => {
-                let (params, return_type, capabilities) =
+                let (params, return_type, mut capabilities) =
                     summarize_params_and_caps(&f.params, f.return_type.as_ref(), &mut all_caps);
-                scan_block_minted_caps(&f.body, &mut minted_caps);
+                let mut fn_minted = BTreeSet::new();
+                scan_block_minted_caps(&f.body, &mut fn_minted);
+                for cap in &fn_minted {
+                    minted_caps.insert(cap.clone());
+                    if !capabilities.contains(cap) {
+                        capabilities.push(cap.clone());
+                    }
+                }
+                capabilities.sort();
+                capabilities.dedup();
                 let (requires, ensures) = extract_contracts(&f.contracts);
                 let implicit_drops = summarize_implicit_drops(&f.params, Some(&f.body));
                 functions.push(FunctionSummary {
@@ -676,9 +780,18 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
                 });
             }
             TopLevelDecl::Task(t) => {
-                let (params, return_type, capabilities) =
+                let (params, return_type, mut capabilities) =
                     summarize_params_and_caps(&t.params, None, &mut all_caps);
-                scan_block_minted_caps(&t.body, &mut minted_caps);
+                let mut task_minted = BTreeSet::new();
+                scan_block_minted_caps(&t.body, &mut task_minted);
+                for cap in &task_minted {
+                    minted_caps.insert(cap.clone());
+                    if !capabilities.contains(cap) {
+                        capabilities.push(cap.clone());
+                    }
+                }
+                capabilities.sort();
+                capabilities.dedup();
                 let implicit_drops = summarize_implicit_drops(&t.params, Some(&t.body));
                 functions.push(FunctionSummary {
                     docs: t.docs.clone(),
@@ -695,6 +808,60 @@ pub fn inspect_program(file: &str, prog: &Program) -> ModuleManifest {
             TopLevelDecl::Test(t) => {
                 scan_block_minted_caps(&t.body, &mut minted_caps);
             }
+        }
+    }
+
+    // Propagate capabilities transitively across the call graph so `inspect` never reports
+    // `capabilities: []` on a function that calls another function requiring/minting capabilities.
+    let mut call_edges: std::collections::HashMap<String, BTreeSet<String>> =
+        std::collections::HashMap::new();
+    for decl in &prog.declarations {
+        match &decl.node {
+            TopLevelDecl::Fn(f) => {
+                let mut callees = BTreeSet::new();
+                scan_block_callees(&f.body, &mut callees);
+                call_edges.insert(f.name.clone(), callees);
+            }
+            TopLevelDecl::Task(t) => {
+                let mut callees = BTreeSet::new();
+                scan_block_callees(&t.body, &mut callees);
+                call_edges.insert(t.name.clone(), callees);
+            }
+            _ => {}
+        }
+    }
+    let mut fn_caps_map: std::collections::HashMap<String, BTreeSet<String>> = functions
+        .iter()
+        .map(|f| {
+            (
+                f.name.clone(),
+                f.capabilities.iter().cloned().collect::<BTreeSet<String>>(),
+            )
+        })
+        .collect();
+    loop {
+        let mut changed = false;
+        let snapshot = fn_caps_map.clone();
+        for (caller, callees) in &call_edges {
+            if let Some(caller_caps) = fn_caps_map.get_mut(caller) {
+                for callee in callees {
+                    if let Some(callee_caps) = snapshot.get(callee) {
+                        for cap in callee_caps {
+                            if caller_caps.insert(cap.clone()) {
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    for f in &mut functions {
+        if let Some(caps) = fn_caps_map.get(&f.name) {
+            f.capabilities = caps.iter().cloned().collect();
         }
     }
 

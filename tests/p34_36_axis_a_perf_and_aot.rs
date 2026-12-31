@@ -203,35 +203,30 @@ fn p36_aot_cabi_fs_crypto_json_and_live_http_server() {
     let exe_path = dir.join("cabi_srv_bin");
     let addr_file = sandbox_dir.join("addr.txt");
 
-    let nk_code = format!(
-        r#"
-fn main() -> Int {{
-    let fs = fs_sandbox("{sandbox}")
+    let nk_code = r#"
+fn main(fs: FsCap, net: NetCap) -> Int {
     let _ = fs_write_text(fs, "hello.txt", "nokyma-aot")
     let txt = fs_read_text(fs, "hello.txt")
     let digest = sha256(txt)
-    let ok_json = json_valid("{{\"ok\":true}}")
-    if ok_json == false {{
+    let ok_json = json_valid("{\"ok\":true}")
+    if ok_json == false {
         return 1
-    }}
+    }
 
-    let net = net_sandbox(["127.0.0.1:0"])
     let srv = http_listen(net, "127.0.0.1:0")
     let addr = http_listener_addr(srv)
     let _ = fs_write_text(fs, "addr.txt", addr)
 
     let req = http_accept_once(srv)
-    match req {{
-        HttpReq(method, path, _tok, _body, reply) => {{
-            let payload = "{{\"method\":\"" + method + "\",\"path\":\"" + path + "\",\"sha256\":\"" + digest + "\"}}"
+    match req {
+        HttpReq(method, path, _tok, _body, reply) => {
+            let payload = "{\"method\":\"" + method + "\",\"path\":\"" + path + "\",\"sha256\":\"" + digest + "\"}"
             let _ = http_respond(reply, 200, payload)
-        }}
-    }}
+        }
+    }
     return 0
-}}
-"#,
-        sandbox = sandbox_dir.to_str().unwrap()
-    );
+}
+"#;
     fs::write(&src_path, nk_code).unwrap();
 
     let build = Command::new(bin)
@@ -251,7 +246,11 @@ fn main() -> Int {{
         String::from_utf8_lossy(&build.stderr)
     );
 
-    let mut child = Command::new(&exe_path).spawn().expect("spawn AOT server");
+    let mut child = Command::new(&exe_path)
+        .env("NOKYMA_ALLOW_FS", sandbox_dir.to_str().unwrap())
+        .env("NOKYMA_ALLOW_NET", "127.0.0.1:0")
+        .spawn()
+        .expect("spawn AOT server");
     // Wait for server to write its ephemeral port
     let mut addr = String::new();
     for _ in 0..100 {

@@ -1863,6 +1863,182 @@ fn main() {
         return;
     }
 
+    if command == "perms" {
+        let mut file_arg: Option<String> = None;
+        let mut json_out = false;
+        let mut baseline_path: Option<String> = None;
+        let mut idx = 2;
+        while idx < args.len() {
+            match args[idx].as_str() {
+                "--json" => {
+                    json_out = true;
+                    idx += 1;
+                }
+                "--fail-on-escalation" if idx + 1 < args.len() => {
+                    baseline_path = Some(args[idx + 1].clone());
+                    idx += 2;
+                }
+                other if !other.starts_with('-') && file_arg.is_none() => {
+                    file_arg = Some(other.to_string());
+                    idx += 1;
+                }
+                other => {
+                    eprintln!("❌ Unknown option for 'perms': {}", other);
+                    process::exit(1);
+                }
+            }
+        }
+        let Some(f) = file_arg else {
+            eprintln!(
+                "Usage: nokymac perms <file.nk> [--json] [--fail-on-escalation <baseline.json>]"
+            );
+            process::exit(1);
+        };
+        let (program, _src) = match loader::load_program_from_file(Path::new(&f)) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("❌ Failed to load '{}': {}", f, e.message);
+                process::exit(1);
+            }
+        };
+        let manifest = mcp::introspect::inspect_program(&f, &program);
+        let mut effective_caps: std::collections::BTreeSet<String> =
+            std::collections::BTreeSet::new();
+        for c in manifest
+            .capabilities_required
+            .iter()
+            .chain(manifest.capabilities_minted.iter())
+        {
+            effective_caps.insert(c.clone());
+        }
+        let effective_vec: Vec<String> = effective_caps.iter().cloned().collect();
+
+        let summary = if effective_vec.is_empty() {
+            "Pure computation (0 capabilities): no filesystem, no network, no environment, no clock/rand/stdio access.".to_string()
+        } else {
+            let fn_list: Vec<String> = manifest
+                .functions
+                .iter()
+                .filter(|func| !func.capabilities.is_empty())
+                .map(|func| format!("{} [{}]", func.name, func.capabilities.join(", ")))
+                .collect();
+            if fn_list.is_empty() {
+                format!("Requires capabilities: {}.", effective_vec.join(", "))
+            } else {
+                format!(
+                    "Requires capabilities: {}. Functions touching capabilities: {}.",
+                    effective_vec.join(", "),
+                    fn_list.join("; ")
+                )
+            }
+        };
+
+        let mut escalated: Vec<String> = Vec::new();
+        if let Some(ref bpath) = baseline_path {
+            let raw = match std::fs::read_to_string(bpath) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("❌ Could not read baseline '{}': {}", bpath, e);
+                    process::exit(1);
+                }
+            };
+            let parsed = match nokyma_json::parse_json_str(&raw) {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("❌ Invalid JSON in baseline '{}': {}", bpath, e);
+                    process::exit(1);
+                }
+            };
+            let mut baseline_caps: std::collections::BTreeSet<String> =
+                std::collections::BTreeSet::new();
+            if let nokyma_json::JsonVal::Obj(map) = parsed {
+                for key in [
+                    "capabilities",
+                    "capabilities_required",
+                    "capabilities_minted",
+                ] {
+                    if let Some(nokyma_json::JsonVal::Arr(arr)) = map.get(key) {
+                        for item in arr {
+                            if let nokyma_json::JsonVal::Str(s) = item {
+                                baseline_caps.insert(s.clone());
+                            }
+                        }
+                    }
+                }
+            } else {
+                eprintln!("❌ Baseline JSON '{}' must be an object.", bpath);
+                process::exit(1);
+            }
+            for cap in &effective_vec {
+                if !baseline_caps.contains(cap) {
+                    escalated.push(cap.clone());
+                }
+            }
+        }
+
+        let ok = escalated.is_empty();
+        if json_out {
+            let caps_json: Vec<String> = effective_vec
+                .iter()
+                .map(|c| nokyma_json::escape_json_str(c))
+                .collect();
+            let req_json: Vec<String> = manifest
+                .capabilities_required
+                .iter()
+                .map(|c| nokyma_json::escape_json_str(c))
+                .collect();
+            let mint_json: Vec<String> = manifest
+                .capabilities_minted
+                .iter()
+                .map(|c| nokyma_json::escape_json_str(c))
+                .collect();
+            let esc_json: Vec<String> = escalated
+                .iter()
+                .map(|c| nokyma_json::escape_json_str(c))
+                .collect();
+            let fns_json: Vec<String> = manifest
+                .functions
+                .iter()
+                .map(|func| {
+                    let fc: Vec<String> = func
+                        .capabilities
+                        .iter()
+                        .map(|c| nokyma_json::escape_json_str(c))
+                        .collect();
+                    format!(
+                        "{{\"name\":{},\"capabilities\":[{}]}}",
+                        nokyma_json::escape_json_str(&func.name),
+                        fc.join(",")
+                    )
+                })
+                .collect();
+            println!(
+                "{{\"ok\":{},\"file\":{},\"pure_computation\":{},\"capabilities\":[{}],\"capabilities_required\":[{}],\"capabilities_minted\":[{}],\"escalated\":[{}],\"summary\":{},\"functions\":[{}]}}",
+                ok,
+                nokyma_json::escape_json_str(&f),
+                effective_vec.is_empty(),
+                caps_json.join(","),
+                req_json.join(","),
+                mint_json.join(","),
+                esc_json.join(","),
+                nokyma_json::escape_json_str(&summary),
+                fns_json.join(",")
+            );
+        } else {
+            println!("Permissions for '{}': {}", f, summary);
+            if !escalated.is_empty() {
+                eprintln!(
+                    "❌ Capability escalation detected vs baseline: [{}]",
+                    escalated.join(", ")
+                );
+            }
+        }
+        if !ok {
+            process::exit(1);
+        }
+        return;
+    }
+
     if args.len() < 3 {
         print_usage();
         process::exit(1);
@@ -1887,6 +2063,12 @@ fn main() {
     let mut output_path: Option<String> = None;
     let mut limits = vm::VmLimits::default();
     let mut filename: Option<String> = None;
+    let mut host_allow_fs: Option<String> = None;
+    let mut host_allow_net: Option<Vec<String>> = None;
+    let mut host_allow_env: Option<Vec<String>> = None;
+    let mut host_allow_clock = false;
+    let mut host_allow_rand = false;
+    let mut host_allow_stdio = false;
 
     let mut i = 2;
     while i < args.len() {
@@ -1934,6 +2116,43 @@ fn main() {
             }
             "--ir" => use_ir_vm = true,
             "--sandbox" => sandbox_mode = true,
+            "--allow-fs" => {
+                i += 1;
+                let root = args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("❌ '--allow-fs' requires a root directory path.");
+                    process::exit(1);
+                });
+                host_allow_fs = Some(root);
+            }
+            "--allow-net" => {
+                i += 1;
+                let csv = args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("❌ '--allow-net' requires a comma-separated endpoint list.");
+                    process::exit(1);
+                });
+                host_allow_net = Some(
+                    csv.split(',')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect(),
+                );
+            }
+            "--allow-env" => {
+                i += 1;
+                let csv = args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("❌ '--allow-env' requires a comma-separated env key list.");
+                    process::exit(1);
+                });
+                host_allow_env = Some(
+                    csv.split(',')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect(),
+                );
+            }
+            "--allow-clock" => host_allow_clock = true,
+            "--allow-rand" => host_allow_rand = true,
+            "--allow-stdio" => host_allow_stdio = true,
             "--profile" => profile_mode = true,
             "--native" => {}
             "--emit-c" => emit_c_only = true,
@@ -2384,13 +2603,150 @@ fn main() {
         }
     };
 
+    if sandbox_mode
+        && (host_allow_fs.is_some()
+            || host_allow_net.is_some()
+            || host_allow_env.is_some()
+            || host_allow_clock
+            || host_allow_rand
+            || host_allow_stdio)
+    {
+        eprintln!(
+            "❌ OS Sandbox (--sandbox) fail-closed: host capability flags (--allow-*) are not permitted in sandbox mode."
+        );
+        process::exit(1);
+    }
+
+    let ast_main = ast.declarations.iter().find_map(|d| match &d.node {
+        nokymac::frontend::ast::TopLevelDecl::Fn(f) if f.name == "main" => Some(f),
+        _ => None,
+    });
+
     let input_args = if main_func.params.is_empty() {
         vec![]
+    } else if let Some(main_decl) = ast_main {
+        let mut built = Vec::with_capacity(main_decl.params.len());
+        for p in &main_decl.params {
+            let ty_name = match &p.type_expr {
+                nokymac::frontend::ast::TypeExpr::Simple { name, .. } => name.as_str(),
+                _ => "",
+            };
+            match ty_name {
+                "FsCap" => {
+                    let Some(ref root) = host_allow_fs else {
+                        eprintln!(
+                            "❌ Host policy denied 'FsCap' requested by 'main' (parameter '{}'). Pass --allow-fs <root> to grant.",
+                            p.name
+                        );
+                        process::exit(1);
+                    };
+                    match nokymac::stdlib::caps::FsCapData::new_sandbox(root) {
+                        Ok(cap) => built.push(vm::Value::handle(
+                            nokymac::stdlib::caps::NativeHandle::FsCap(std::sync::Arc::new(cap)),
+                        )),
+                        Err(e) => {
+                            eprintln!("❌ Invalid --allow-fs '{}': {}", root, e);
+                            process::exit(1);
+                        }
+                    }
+                }
+                "NetCap" => {
+                    let Some(ref eps) = host_allow_net else {
+                        eprintln!(
+                            "❌ Host policy denied 'NetCap' requested by 'main' (parameter '{}'). Pass --allow-net <ep1,ep2> to grant.",
+                            p.name
+                        );
+                        process::exit(1);
+                    };
+                    let set: std::collections::HashSet<String> = eps.iter().cloned().collect();
+                    built.push(vm::Value::handle(
+                        nokymac::stdlib::caps::NativeHandle::NetCap(std::sync::Arc::new(
+                            nokymac::stdlib::caps::NetCapData {
+                                allowed_endpoints: set,
+                            },
+                        )),
+                    ));
+                }
+                "EnvCap" => {
+                    let Some(ref keys) = host_allow_env else {
+                        eprintln!(
+                            "❌ Host policy denied 'EnvCap' requested by 'main' (parameter '{}'). Pass --allow-env <KEY1,KEY2> to grant.",
+                            p.name
+                        );
+                        process::exit(1);
+                    };
+                    let set: std::collections::HashSet<String> = keys.iter().cloned().collect();
+                    built.push(vm::Value::handle(
+                        nokymac::stdlib::caps::NativeHandle::EnvCap(std::sync::Arc::new(
+                            nokymac::stdlib::caps::EnvCapData { allowed_keys: set },
+                        )),
+                    ));
+                }
+                "ClockCap" => {
+                    if !host_allow_clock {
+                        eprintln!(
+                            "❌ Host policy denied 'ClockCap' requested by 'main' (parameter '{}'). Pass --allow-clock to grant.",
+                            p.name
+                        );
+                        process::exit(1);
+                    }
+                    built.push(vm::Value::handle(
+                        nokymac::stdlib::caps::NativeHandle::ClockCap(None),
+                    ));
+                }
+                "RandCap" => {
+                    if !host_allow_rand {
+                        eprintln!(
+                            "❌ Host policy denied 'RandCap' requested by 'main' (parameter '{}'). Pass --allow-rand to grant.",
+                            p.name
+                        );
+                        process::exit(1);
+                    }
+                    built.push(vm::Value::handle(
+                        nokymac::stdlib::caps::NativeHandle::RandCap(std::sync::Arc::new(
+                            std::sync::Mutex::new(nokymac::stdlib::caps::RandCapSource::System),
+                        )),
+                    ));
+                }
+                "StdioCap" => {
+                    if !host_allow_stdio {
+                        eprintln!(
+                            "❌ Host policy denied 'StdioCap' requested by 'main' (parameter '{}'). Pass --allow-stdio to grant.",
+                            p.name
+                        );
+                        process::exit(1);
+                    }
+                    built.push(vm::Value::handle(
+                        nokymac::stdlib::caps::NativeHandle::StdioCap,
+                    ));
+                }
+                "Tensor" => {
+                    built.push(vm::Value::Tensor(100));
+                }
+                other => {
+                    eprintln!(
+                        "❌ Unsupported 'main' parameter '{}' of type '{}'. Only capability parameters (FsCap, NetCap, EnvCap, ClockCap, RandCap, StdioCap) are injected by the host.",
+                        p.name, other
+                    );
+                    process::exit(1);
+                }
+            }
+        }
+        built
     } else {
         vec![vm::Value::Tensor(100)]
     };
 
     if sandbox_mode {
+        // P0-1 defense-in-depth: clear ALL host environment variables before sandboxed execution
+        // so secrets (e.g. AWS_SECRET_ACCESS_KEY) cannot be read from process memory.
+        let env_keys: Vec<std::ffi::OsString> = std::env::vars_os().map(|(k, _)| k).collect();
+        for key in env_keys {
+            // SAFETY: single-threaded CLI entry point prior to spawning VM worker threads.
+            unsafe {
+                std::env::remove_var(key);
+            }
+        }
         if limits.max_steps.is_none() {
             limits.max_steps = Some(1_000_000);
         }

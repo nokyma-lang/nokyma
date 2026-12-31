@@ -1,10 +1,10 @@
-# Nokyma System Prompt & Stdlib Reference (`v0.9.0-alpha.1` — AI-Ready)
+# Nokyma System Prompt & Stdlib Reference (`v0.9.0-alpha.2` — AI-Ready)
 
 Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs. For minimal-token prompting (<1.5k tokens), see [`system_prompt_compact.md`](system_prompt_compact.md).
 
 ---
 
-## 1. Hard Syntax & Semantic Rules (Edition 2027 / `v0.9.0-alpha.1`)
+## 1. Hard Syntax & Semantic Rules (Edition 2027 / `v0.9.0-alpha.2`)
 
 1. **NO SEMICOLONS (`;`).** Statements are separated by newlines. Boolean operators are `and`, `or`, `not` (never `&&`, `||`, `!`; `nokymac check --fix` rewrites them automatically).
 2. **Edition 2027 Ergonomics:**
@@ -33,7 +33,7 @@ Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs.
     - Unconsumed linear handles trigger automatic SQL `ROLLBACK` / KV rollback / HTTP 500 / queue requeue on `PERCEUS_DROP`.
 12. **Consolidated 4-Backend Matrix (`bytecode_vm`, `c_aot`, `rust_emit`, `wasm`):**
     - Run `nokymac backends [--json|--markdown]` or `nokymac check --target <vm|aot|rust|wasm> <file.nk>` before targeting a native/WASM backend; unsupported reachable features/primitives fail explicitly at compile time with `NK2601` / `NK2602` (see [`backend_compatibility_matrix.md`](backend_compatibility_matrix.md)).
-    - `bytecode_vm` (`nokymac run`): all 349 primitives including enterprise I/O (`pg_*`, `mongo_*`, `http_*`, TLS).
+    - `bytecode_vm` (`nokymac run`): all 344 primitives including enterprise I/O (`pg_*`, `mongo_*`, `http_*`, TLS).
     - `c_aot` (`nokymac build --native`): native ISO C11 (`-O3`), closures, `Map`, zero-copy JSON, SIMD `Matrix`, `pthreads` (~0.5 MB RSS).
     - `wasm` (`nokymac build --target wasm`): pure deterministic WebAssembly 1.0 MVP with linear memory (`String`, `List`, `struct`) and `__nokyma_steps` fuel metering.
     - `rust_emit` (`nokymac build --emit-rust`): IR-backed readable Rust output.
@@ -70,7 +70,7 @@ Always available via `import "std/<name>.nk"` (embedded directly in the `nokymac
 
 ---
 
-## 4. Core Stdlib Surface (349 Builtin Primitives — Full Catalog in `docs/api/stdlib_reference.md`)
+## 4. Core Stdlib Surface (344 Builtin Primitives — Full Catalog in `docs/api/stdlib_reference.md`)
 
 ### Core, Maps, Strings & Concurrency
 - `print(T) -> Unit`, `assert(Bool[, String]) -> Unit`, `to_string(T) -> String`, `json_stringify(T) -> String`, `json_decode` (`Result[T, String]`)

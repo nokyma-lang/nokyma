@@ -165,8 +165,7 @@ print("PY_INTEROP_OK")
             r#"
 import "std/a2a.nk"
 
-fn main() -> Int {{
-    let net = net_sandbox(["{bind}"])
+fn main(net: NetCap) -> Int {{
     let discovered = a2a_discover(net, "http://{bind}", "{expected_pubkey}")
     let agent = match discovered {{
         Result::Ok(a) => a,
@@ -194,7 +193,7 @@ fn main() -> Int {{
     .unwrap();
 
     let nk_out = Command::new(nokymac_bin())
-        .args(["run", client_file.to_str().unwrap()])
+        .args(["run", "--allow-net", &bind, client_file.to_str().unwrap()])
         .output()
         .expect("run discover_client.nk");
 

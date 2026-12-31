@@ -24,6 +24,29 @@ pub fn compile_to_ir(source: &str) -> Result<IrModule, String> {
     Ok(ir)
 }
 
+pub fn host_fs_cap(root: &str) -> Value {
+    let cap = nokymac::stdlib::caps::FsCapData::new_sandbox(root).expect("host_fs_cap");
+    Value::handle(nokymac::stdlib::caps::NativeHandle::FsCap(
+        std::sync::Arc::new(cap),
+    ))
+}
+
+pub fn host_net_cap(endpoints: &[&str]) -> Value {
+    let set: std::collections::HashSet<String> = endpoints.iter().map(|s| s.to_string()).collect();
+    Value::handle(nokymac::stdlib::caps::NativeHandle::NetCap(
+        std::sync::Arc::new(nokymac::stdlib::caps::NetCapData {
+            allowed_endpoints: set,
+        }),
+    ))
+}
+
+pub fn host_env_cap(keys: &[&str]) -> Value {
+    let set: std::collections::HashSet<String> = keys.iter().map(|s| s.to_string()).collect();
+    Value::handle(nokymac::stdlib::caps::NativeHandle::EnvCap(
+        std::sync::Arc::new(nokymac::stdlib::caps::EnvCapData { allowed_keys: set }),
+    ))
+}
+
 /// Ejecuta `main` tanto en la `VirtualMachine` IR de referencia como en la `BytecodeVm` v1.0,
 /// devolviendo ambos resultados y las `MemoryStats` de `BytecodeVm`.
 pub fn run_both_vms(
@@ -70,7 +93,11 @@ pub fn assert_parity_int(source: &str, expected: i64) -> MemoryStats {
 
 /// Verifica que un programa compile y produzca `String(expected)` idéntico en ambas VMs.
 pub fn assert_parity_str(source: &str, expected: &str) -> MemoryStats {
-    let (ir_res, bc_res, stats) = run_both_vms(source, vec![]);
+    assert_parity_str_with_args(source, vec![], expected)
+}
+
+pub fn assert_parity_str_with_args(source: &str, args: Vec<Value>, expected: &str) -> MemoryStats {
+    let (ir_res, bc_res, stats) = run_both_vms(source, args);
     assert!(
         matches!(ir_res, Ok(Value::String(ref s)) if s.as_str() == expected),
         "IR VM esperaba {:?}, obtuvo {:?}",
@@ -88,7 +115,11 @@ pub fn assert_parity_str(source: &str, expected: &str) -> MemoryStats {
 
 /// Verifica que ambas VMs fallen en tiempo de ejecución conteniendo `needle`.
 pub fn assert_runtime_err(source: &str, needle: &str) {
-    let (ir_res, bc_res, _) = run_both_vms(source, vec![]);
+    assert_runtime_err_with_args(source, vec![], needle);
+}
+
+pub fn assert_runtime_err_with_args(source: &str, args: Vec<Value>, needle: &str) {
+    let (ir_res, bc_res, _) = run_both_vms(source, args);
     let ir_err = ir_res.expect_err("IR VM debía fallar en runtime");
     let bc_err = bc_res.expect_err("Bytecode VM debía fallar en runtime");
     assert!(

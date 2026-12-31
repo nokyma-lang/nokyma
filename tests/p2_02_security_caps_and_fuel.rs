@@ -1,8 +1,6 @@
 mod common;
 
-use common::{
-    assert_parity_int, assert_parity_str, assert_runtime_err, compile_to_ir, make_temp_dir,
-};
+use common::{assert_parity_str, compile_to_ir, make_temp_dir};
 use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
 use nokymac::runtime::vm::{VirtualMachine, VmLimits};
 use std::fs;
@@ -103,48 +101,54 @@ fn test_capacidades_fscap_netcap_atenuacion_y_bloqueo_escalada() {
     let dir = make_temp_dir("caps");
     let root_str = dir.to_str().unwrap();
 
-    let ok_source = format!(
-        r#"
-        fn main() -> Int {{
-            let root_cap = fs_sandbox("{root}")
+    let ok_source = r#"
+        fn main(root_cap: FsCap, net_padre: NetCap) -> Int {
             let sub_cap = fs_narrow(root_cap, "agente_b")
             let ro_cap = fs_readonly(sub_cap)
 
-            let net_padre = net_sandbox(["127.0.0.1:8080", "api.nokyma.internal:443"])
             let net_hijo = net_narrow(net_padre, ["127.0.0.1:8080"])
 
-            if not fs_is_readonly(root_cap) and fs_is_readonly(ro_cap) and net_allows(net_hijo, "127.0.0.1:8080") and not net_allows(net_hijo, "api.nokyma.internal:443") {{
+            if not fs_is_readonly(root_cap) and fs_is_readonly(ro_cap) and net_allows(net_hijo, "127.0.0.1:8080") and not net_allows(net_hijo, "api.nokyma.internal:443") {
                 return 1
-            }}
+            }
             return 0
-        }}
-        "#,
-        root = root_str
+        }
+        "#;
+    let (ir_res, bc_res, _) = common::run_both_vms(
+        ok_source,
+        vec![
+            common::host_fs_cap(root_str),
+            common::host_net_cap(&["127.0.0.1:8080", "api.nokyma.internal:443"]),
+        ],
     );
-    assert_parity_int(&ok_source, 1);
+    assert!(matches!(ir_res, Ok(nokymac::runtime::vm::Value::Int(1))));
+    assert!(matches!(bc_res, Ok(nokymac::runtime::vm::Value::Int(1))));
 
     // Intento de escape con '..' en fs_narrow debe fallar
-    let escape_fs = format!(
-        r#"
-        fn main() -> Int {{
-            let root_cap = fs_sandbox("{root}")
+    let escape_fs = r#"
+        fn main(root_cap: FsCap) -> Int {
             let mal = fs_narrow(root_cap, "../etc")
             return 0
-        }}
-        "#,
-        root = root_str
+        }
+        "#;
+    common::assert_runtime_err_with_args(
+        escape_fs,
+        vec![common::host_fs_cap(root_str)],
+        "Violación FsCap",
     );
-    assert_runtime_err(&escape_fs, "Violación FsCap");
 
     // Intento de escalada de privilegios en net_narrow hacia un dominio no autorizado
     let escalate_net = r#"
-        fn main() -> Int {
-            let padre = net_sandbox(["127.0.0.1:8080"])
+        fn main(padre: NetCap) -> Int {
             let intruso = net_narrow(padre, ["attacker.evil:9999"])
             return 0
         }
     "#;
-    assert_runtime_err(escalate_net, "Violación NetCap");
+    common::assert_runtime_err_with_args(
+        escalate_net,
+        vec![common::host_net_cap(&["127.0.0.1:8080"])],
+        "Violación NetCap",
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }

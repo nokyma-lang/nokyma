@@ -98,7 +98,7 @@ fn test_check_target_and_build_reject_unsupported_features_with_nk260x() {
     let io_file = dir.join("mongo_app.nk");
     fs::write(
         &io_file,
-        "fn main() -> Int {\n    let net = net_sandbox([\"127.0.0.1:27017\"])\n    let _ = mongo_connect(net, \"127.0.0.1:27017\", \"d\")\n    return 0\n}\n",
+        "fn main(net: NetCap) -> Int {\n    let _ = mongo_connect(net, \"127.0.0.1:27017\", \"d\")\n    return 0\n}\n",
     )
     .unwrap();
     for target in ["aot", "rust"] {

@@ -338,11 +338,8 @@ pub fn fetch_dependencies(
         fs::write(&local_pkg, &pkg_bytes)
             .map_err(|e| format!("Could not write '{}': {}", local_pkg.display(), e))?;
 
-        let allow_slice = if dep.allow_caps.is_empty() {
-            None
-        } else {
-            Some(dep.allow_caps.as_slice())
-        };
+        // P0-1: Fail-closed — an empty `allow_caps = []` permits ZERO capabilities (pure computation only).
+        let allow_slice = Some(dep.allow_caps.as_slice());
         let verified =
             match verify_package_entry(&local_lib, dep.pubkey.as_deref(), None, allow_slice) {
                 Ok(m) => m,

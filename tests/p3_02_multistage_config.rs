@@ -1,6 +1,6 @@
 mod common;
 
-use common::{assert_parity_str, assert_runtime_err, make_temp_dir};
+use common::make_temp_dir;
 use std::fs;
 use std::process::Command;
 
@@ -34,11 +34,9 @@ fn test_configcap_jerarquia_default_stage_y_bloqueo_conflicto_tipos() {
 
     let dir_lit = cfg_dir.to_string_lossy().replace('\\', "/");
 
-    let src_staging = format!(
-        r#"
-fn main() -> String {{
-    let fs = fs_readonly(fs_sandbox("{}"))
-    let env = env_sandbox(["NOKYMA_STAGE"])
+    let src_staging = r#"
+fn main(fs_root: FsCap, env: EnvCap) -> String {
+    let fs = fs_readonly(fs_root)
     let cfg = config_load(fs, env, "staging")
     let name = config_str(cfg, "app.name")
     let w = config_int(cfg, "app.workers")
@@ -47,42 +45,50 @@ fn main() -> String {{
     let ep = config_str(cfg, "db.endpoint")
     let has_missing = config_has(cfg, "db.password")
     return config_stage(cfg) + "|" + name + "|" + to_string(w) + "|" + to_string(r) + "|" + to_string(tls) + "|" + ep + "|secret=" + to_string(has_missing)
-}}
-"#,
-        dir_lit
-    );
-    assert_parity_str(
-        &src_staging,
+}
+"#;
+    common::assert_parity_str_with_args(
+        src_staging,
+        vec![
+            common::host_fs_cap(&dir_lit),
+            common::host_env_cap(&["NOKYMA_STAGE"]),
+        ],
         "staging|nokyma-svc|16|0.75|true|pg-staging.internal:5432|secret=false",
     );
 
     // Verificar detección automática de conflicto de tipos entre default.json y broken_prod.json
-    let src_conflict = format!(
-        r#"
-fn main() -> String {{
-    let fs = fs_readonly(fs_sandbox("{}"))
-    let env = env_sandbox(["NOKYMA_STAGE"])
+    let src_conflict = r#"
+fn main(fs_root: FsCap, env: EnvCap) -> String {
+    let fs = fs_readonly(fs_root)
     let cfg = config_load(fs, env, "broken_prod")
     return config_stage(cfg)
-}}
-"#,
-        dir_lit
+}
+"#;
+    common::assert_runtime_err_with_args(
+        src_conflict,
+        vec![
+            common::host_fs_cap(&dir_lit),
+            common::host_env_cap(&["NOKYMA_STAGE"]),
+        ],
+        "conflicto de tipo en 'app.workers'",
     );
-    assert_runtime_err(&src_conflict, "conflicto de tipo en 'app.workers'");
 
     // Bloquear intento de path traversal en nombre de stage
-    let src_traversal = format!(
-        r#"
-fn main() -> String {{
-    let fs = fs_readonly(fs_sandbox("{}"))
-    let env = env_sandbox(["NOKYMA_STAGE"])
+    let src_traversal = r#"
+fn main(fs_root: FsCap, env: EnvCap) -> String {
+    let fs = fs_readonly(fs_root)
     let cfg = config_load(fs, env, "../secret")
     return config_stage(cfg)
-}}
-"#,
-        dir_lit
+}
+"#;
+    common::assert_runtime_err_with_args(
+        src_traversal,
+        vec![
+            common::host_fs_cap(&dir_lit),
+            common::host_env_cap(&["NOKYMA_STAGE"]),
+        ],
+        "Violación ConfigCap",
     );
-    assert_runtime_err(&src_traversal, "Violación ConfigCap");
 
     let _ = fs::remove_dir_all(&cfg_dir);
 }

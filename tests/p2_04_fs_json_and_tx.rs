@@ -1,8 +1,6 @@
 mod common;
 
-use common::{
-    assert_compile_err, assert_parity_int, assert_parity_str, assert_runtime_err, make_temp_dir,
-};
+use common::{assert_compile_err, assert_parity_int, assert_parity_str, make_temp_dir};
 use std::fs;
 
 #[test]
@@ -10,10 +8,8 @@ fn test_fscap_escritura_atomica_listado_readonly_y_bloqueo_traversal() {
     let dir = make_temp_dir("fs_ops");
     let root = dir.to_str().unwrap();
 
-    let source = format!(
-        r#"
-        fn main() -> String {{
-            let cap = fs_sandbox("{root}")
+    let source = r#"
+        fn main(cap: FsCap) -> String {
             let ok1 = fs_write_text(cap, "notas/b.txt", "Hola")
             let ok2 = fs_append_text(cap, "notas/b.txt", " Mundo")
             let ok3 = fs_write_text(cap, "notas/a.txt", "Primero")
@@ -26,35 +22,34 @@ fn test_fscap_escritura_atomica_listado_readonly_y_bloqueo_traversal() {
             let existe_a = fs_exists(cap, "notas/a.txt")
 
             return lista[0] + "," + lista[1] + "|" + contenido + "|del=" + to_string(borrado) + ",ex=" + to_string(existe_a)
-        }}
-        "#,
-        root = root
+        }
+        "#;
+    common::assert_parity_str_with_args(
+        source,
+        vec![common::host_fs_cap(root)],
+        "a.txt,b.txt|Hola Mundo|del=true,ex=false",
     );
-    assert_parity_str(&source, "a.txt,b.txt|Hola Mundo|del=true,ex=false");
 
     // Escribir con capacidad de solo lectura debe fallar
-    let ro_write = format!(
-        r#"
-        fn main() -> Bool {{
-            let cap = fs_readonly(fs_sandbox("{root}"))
+    let ro_write = r#"
+        fn main(fs_root: FsCap) -> Bool {
+            let cap = fs_readonly(fs_root)
             return fs_write_text(cap, "prohibido.txt", "x")
-        }}
-        "#,
-        root = root
-    );
-    assert_runtime_err(&ro_write, "solo lectura");
+        }
+        "#;
+    common::assert_runtime_err_with_args(ro_write, vec![common::host_fs_cap(root)], "solo lectura");
 
     // Path traversal fuera del sandbox debe fallar
-    let escape = format!(
-        r#"
-        fn main() -> String {{
-            let cap = fs_sandbox("{root}")
+    let escape = r#"
+        fn main(cap: FsCap) -> String {
             return fs_read_text(cap, "../../etc/passwd")
-        }}
-        "#,
-        root = root
+        }
+        "#;
+    common::assert_runtime_err_with_args(
+        escape,
+        vec![common::host_fs_cap(root)],
+        "Violación FsCap",
     );
-    assert_runtime_err(&escape, "Violación FsCap");
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -100,33 +95,31 @@ fn test_kv_tx_rollback_automatico_en_perceus_drop_y_persistencia() {
     let dir = make_temp_dir("kv_tx");
     let root = dir.to_str().unwrap();
 
-    let source = format!(
-        r#"
-        fn registrar_mascota(store: KvStore, id: String, payload_json: String, autorizado: Bool) -> String {{
+    let source = r#"
+        fn registrar_mascota(store: KvStore, id: String, payload_json: String, autorizado: Bool) -> String {
             let tx = kv_begin(store)
             let tx = kv_tx_put(tx, id, payload_json)
 
-            if not autorizado {{
+            if not autorizado {
                 // Salida temprana SIN llamar a kv_commit(tx):
                 // Perceus inyecta PERCEUS_DROP tx y ejecuta ROLLBACK automático!
                 return "DENEGADO"
-            }}
+            }
 
             let ok = kv_commit(tx)
             return "CREADO"
-        }}
+        }
 
-        fn main() -> String {{
+        fn main(cap: FsCap) -> String {
             let store = kv_open()
-            let cap = fs_sandbox("{root}")
 
             // 1. Intento no autorizado -> debe revertirse automáticamente y liberar el lock de tx
-            let r1 = registrar_mascota(store, "pet:1", "{{\"nombre\":\"Rex\"}}", false)
+            let r1 = registrar_mascota(store, "pet:1", "{\"nombre\":\"Rex\"}", false)
             let existe_tras_aborto = kv_has(store, "pet:1")
             let rb_count = kv_rollback_count(store)
 
             // 2. Intento autorizado sobre el mismo store -> debe hacer commit limpio
-            let r2 = registrar_mascota(store, "pet:2", "{{\"nombre\":\"Luna\"}}", true)
+            let r2 = registrar_mascota(store, "pet:2", "{\"nombre\":\"Luna\"}", true)
             let cm_count = kv_commit_count(store)
 
             // 3. Guardar snapshot a disco con FsCap y recargarlo en otro KvStore
@@ -135,12 +128,14 @@ fn test_kv_tx_rollback_automatico_en_perceus_drop_y_persistencia() {
             let recuperado = json_get_str(kv_get(restaurado, "pet:2"), "nombre")
 
             return r1 + ":" + to_string(existe_tras_aborto) + ":rb=" + to_string(rb_count) + "|" + r2 + ":cm=" + to_string(cm_count) + "|" + recuperado
-        }}
-        "#,
-        root = root
-    );
+        }
+        "#;
 
-    assert_parity_str(&source, "DENEGADO:false:rb=1|CREADO:cm=1|Luna");
+    common::assert_parity_str_with_args(
+        source,
+        vec![common::host_fs_cap(root)],
+        "DENEGADO:false:rb=1|CREADO:cm=1|Luna",
+    );
 
     // Verificar que el compilador prohíbe hacer doble commit sobre unique KvTx (use-after-move)
     let double_commit = r#"

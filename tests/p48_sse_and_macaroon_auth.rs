@@ -241,8 +241,7 @@ fn main() -> Int {
             r#"
 import "std/a2a.nk"
 
-fn main() -> Int {{
-    let net = net_sandbox(["127.0.0.1:{port}"])
+fn main(net: NetCap) -> Int {{
     let base = "http://127.0.0.1:{port}"
     let agent_res = a2a_discover(net, base, "")
     let agent = match agent_res {{
@@ -282,8 +281,9 @@ fn main() -> Int {{
     )
     .unwrap();
 
+    let allow_net = format!("127.0.0.1:{}", port);
     let run = Command::new(bin)
-        .args(["run", cli_path.to_str().unwrap()])
+        .args(["run", "--allow-net", &allow_net, cli_path.to_str().unwrap()])
         .output()
         .expect("run client_agent.nk");
     assert!(

@@ -1,7 +1,5 @@
 mod common;
 
-use common::assert_parity_str;
-
 #[test]
 fn p14_05_http_worker_contract_violation_rolls_back_pgtx_sends_500_and_keeps_server_alive() {
     let require_db = std::env::var("REQUIRE_DB_TESTS").unwrap_or_default() == "1";
@@ -71,13 +69,11 @@ fn run_client(client_net: NetCap, addr: String, ch: Channel[String]) -> Int {
     return 0
 }
 
-fn main() -> String {
-    let env = env_sandbox(["PG_ENDPOINT", "PG_USER", "PG_PASS", "PG_DB"])
+fn main(env: EnvCap, net: NetCap) -> String {
     let ep = env_get_or(env, "PG_ENDPOINT", "127.0.0.1:5432")
     let user = env_get_or(env, "PG_USER", "nokyma")
     let pass = env_get_or(env, "PG_PASS", "nokyma_secret_pg_password")
     let db = env_get_or(env, "PG_DB", "petshop")
-    let net = net_sandbox([ep, "127.0.0.1:0"])
     let pg = pg_connect(net, ep, user, pass, db)
 
     let _ = pg_exec(pg, "CREATE TABLE IF NOT EXISTS p14_05_orders (id TEXT PRIMARY KEY, amount DOUBLE PRECISION NOT NULL)", [])
@@ -85,7 +81,7 @@ fn main() -> String {
 
     let srv = http_listen(net, "127.0.0.1:0")
     let addr = http_listener_addr(srv)
-    let client_net = net_sandbox([addr])
+    let client_net = net_narrow(net, [addr])
 
     let ch: Channel[String] = channel()
     sync {
@@ -103,7 +99,15 @@ fn main() -> String {
 }
 "#;
 
-    assert_parity_str(src, "500|200:SERVER_HEALTHY|ROWS=0");
+    let pg_ep = std::env::var("PG_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:5432".into());
+    common::assert_parity_str_with_args(
+        src,
+        vec![
+            common::host_env_cap(&["PG_ENDPOINT", "PG_USER", "PG_PASS", "PG_DB"]),
+            common::host_net_cap(&[&pg_ep, "127.0.0.1:*"]),
+        ],
+        "500|200:SERVER_HEALTHY|ROWS=0",
+    );
 }
 
 #[test]
@@ -152,11 +156,10 @@ fn run_client(client_net: NetCap, addr: String, ch: Channel[String]) -> Int {
     return 0
 }
 
-fn main() -> String {
-    let net = net_sandbox(["127.0.0.1:0"])
+fn main(net: NetCap) -> String {
     let srv = http_listen(net, "127.0.0.1:0")
     let addr = http_listener_addr(srv)
-    let client_net = net_sandbox([addr])
+    let client_net = net_narrow(net, [addr])
 
     let ch: Channel[String] = channel()
     sync {
@@ -170,5 +173,9 @@ fn main() -> String {
 }
 "#;
 
-    assert_parity_str(src, "500|200:SERVER_HEALTHY");
+    common::assert_parity_str_with_args(
+        src,
+        vec![common::host_net_cap(&["127.0.0.1:*"])],
+        "500|200:SERVER_HEALTHY",
+    );
 }

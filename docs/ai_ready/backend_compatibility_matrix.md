@@ -1,4 +1,4 @@
-# Nokyma Backend Compatibility Matrix (`v0.9.0-alpha.1` — Auto-Generated)
+# Nokyma Backend Compatibility Matrix (`v0.9.0-alpha.2` — Auto-Generated)
 
 > Generated deterministically by `nokymac backends --markdown` from `src/codegen/compat.rs`.
 > Unsupported features or primitives are rejected explicitly at `check --target <backend>` / `build` time with `NK2601` / `NK2602`.
@@ -8,10 +8,10 @@
 
 | Backend ID | CLI Invocation | Stdlib Primitives Supported | Unsupported Behavior |
 | :--- | :--- | :---: | :--- |
-| `bytecode_vm` | `nokymac run` (default) | 349 / 349 (100%) | Full reference surface |
-| `c_aot` | `nokymac build --native` / `--emit-c` | 74 / 349 | Rejects with `NK2601` / `NK2602` |
-| `rust_emit` | `nokymac build --emit-rust` | 48 / 349 | Rejects with `NK2601` / `NK2602` |
-| `wasm` | `nokymac build --target wasm` | 8 / 349 (pure deterministic + linear memory) | Rejects with `NK2601` / `NK2602` |
+| `bytecode_vm` | `nokymac run` (default) | 344 / 344 (100%) | Full reference surface |
+| `c_aot` | `nokymac build --native` / `--emit-c` | 74 / 344 | Rejects with `NK2601` / `NK2602` |
+| `rust_emit` | `nokymac build --emit-rust` | 48 / 344 | Rejects with `NK2601` / `NK2602` |
+| `wasm` | `nokymac build --target wasm` | 8 / 344 (pure deterministic + linear memory) | Rejects with `NK2601` / `NK2602` |
 
 ## 2. Feature Matrix
 

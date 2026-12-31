@@ -73,8 +73,7 @@ task servidor_tipado(srv: HttpListener) {
     }
 }
 
-fn main() -> String {
-    let net = net_sandbox(["127.0.0.1:*"])
+fn main(net: NetCap) -> String {
     let srv = http_listen(net, "127.0.0.1:0")
     let url = "http://" + http_listener_addr(srv)
     let mut salida = ""
@@ -92,8 +91,9 @@ fn main() -> String {
     return salida
 }
 "#;
-    assert_parity_str(
+    common::assert_parity_str_with_args(
         src_typed_http,
+        vec![common::host_net_cap(&["127.0.0.1:*"])],
         "200:[{\"codigo\":\"A1\",\"stock\":5},{\"codigo\":\"B2\",\"stock\":12}]",
     );
 }

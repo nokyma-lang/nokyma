@@ -1,6 +1,6 @@
 > 🇬🇧 **English** | [🇪🇸 Español](roadmap_and_contributing.es.md)
 
-# Strategic Roadmap & Contributing Guide (`v0.9.0-alpha.1`)
+# Strategic Roadmap & Contributing Guide (`v0.9.0-alpha.2`)
 
 Nokyma has completed **Phases 1–23 and 25** across `nokyma-lang/nokyma`, `nokyma-lang/nokyma-examples`, and `nokyma-lang/nokyma-playground` (full historical traceability in [`ROADMAP.md`](../../ROADMAP.md) and [GitHub Milestones](https://github.com/nokyma-lang/nokyma/milestones?state=closed)).
 

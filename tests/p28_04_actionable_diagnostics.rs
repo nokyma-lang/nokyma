@@ -134,8 +134,7 @@ fn uncoded_driver_and_task_errors_classify_with_category_and_redact_secrets() {
 fn cli_human_and_json_runtime_errors_include_code_category_help_and_redact() {
     let tmp = std::env::temp_dir().join(format!("nokyma_p28_04_{}.nk", std::process::id()));
     let src = r#"
-fn main() -> Int {
-    let fs = fs_sandbox("/tmp/nokyma_p28_04_missing_dir_xyz")
+fn main(fs: FsCap) -> Int {
     let _ = fs_read_text(fs, "secret_token=ULTRA_SECRET_XYZ")
     return 0
 }
@@ -143,7 +142,15 @@ fn main() -> Int {
     std::fs::write(&tmp, src).unwrap();
 
     let json_out = Command::new(env!("CARGO_BIN_EXE_nokymac"))
-        .args(["run", "--json", "--lang", "en", tmp.to_str().unwrap()])
+        .args([
+            "run",
+            "--allow-fs",
+            "/tmp",
+            "--json",
+            "--lang",
+            "en",
+            tmp.to_str().unwrap(),
+        ])
         .output()
         .expect("run --json");
     assert!(!json_out.status.success());
@@ -159,7 +166,14 @@ fn main() -> Int {
     );
 
     let human_out = Command::new(env!("CARGO_BIN_EXE_nokymac"))
-        .args(["run", "--lang", "es", tmp.to_str().unwrap()])
+        .args([
+            "run",
+            "--allow-fs",
+            "/tmp",
+            "--lang",
+            "es",
+            tmp.to_str().unwrap(),
+        ])
         .output()
         .expect("run human");
     assert!(!human_out.status.success());

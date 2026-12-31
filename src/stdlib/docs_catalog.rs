@@ -415,12 +415,6 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
     },
     // --- Capacidades Zero-Trust: FsCap, NetCap, EnvCap (9) ---
     PrimitiveDocMeta {
-        name: "fs_sandbox",
-        param_names: &["ruta_raiz"],
-        summary: "Instancia una capacidad `FsCap` confinada al directorio canónico `ruta_raiz` bloqueando escapes `..` y symlinks externos.",
-        example: "fn demo_fs() -> FsCap {\n    return fs_sandbox(\"./sandbox_datos\")\n}",
-    },
-    PrimitiveDocMeta {
         name: "fs_narrow",
         param_names: &["cap_padre", "subdirectorio"],
         summary: "Deriva una capacidad `FsCap` aún más restringida confinada a un subdirectorio dentro de `cap_padre` (atenuación monótona).",
@@ -439,12 +433,6 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         example: "fn demo_is_ro(cap: FsCap) -> Bool {\n    return fs_is_readonly(cap)\n}",
     },
     PrimitiveDocMeta {
-        name: "net_sandbox",
-        param_names: &["endpoints_permitidos"],
-        summary: "Crea una capacidad de red `NetCap` que autoriza únicamente conexiones o escuchas hacia los `host:puerto` o `host:*` indicados.",
-        example: "fn demo_net() -> NetCap {\n    return net_sandbox([\"127.0.0.1:5432\", \"127.0.0.1:8080\"])\n}",
-    },
-    PrimitiveDocMeta {
         name: "net_narrow",
         param_names: &["cap_padre", "subconjunto_endpoints"],
         summary: "Restringe un `NetCap` a un subconjunto estricto de sus endpoints; aborta si se intenta escalar privilegios hacia un host nuevo.",
@@ -457,10 +445,10 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         example: "fn demo_net_allows(net: NetCap) -> Bool {\n    return net_allows(net, \"127.0.0.1:5432\")\n}",
     },
     PrimitiveDocMeta {
-        name: "env_sandbox",
-        param_names: &["variables_permitidas"],
-        summary: "Crea una capacidad `EnvCap` que impide exfiltrar variables de entorno del sistema salvo las declaradas en `variables_permitidas`.",
-        example: "fn demo_env() -> EnvCap {\n    return env_sandbox([\"NOKYMA_STAGE\", \"API_SECRET\"])\n}",
+        name: "env_narrow",
+        param_names: &["env_cap", "subconjunto_variables"],
+        summary: "Atenúa una capacidad `EnvCap` a un subconjunto estricto de variables ya autorizadas por la capacidad padre (falla en ejecución si intenta escalar).",
+        example: "fn demo_env_narrow(env: EnvCap) -> EnvCap {\n    return env_narrow(env, [\"NOKYMA_STAGE\"])\n}",
     },
     PrimitiveDocMeta {
         name: "env_get_or",
@@ -1255,12 +1243,6 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
     },
     // --- Internacionalización, Reloj Determinista (ClockCap) y Dinero Exacto ISO 4217 (27) ---
     PrimitiveDocMeta {
-        name: "clock_system",
-        param_names: &[],
-        summary: "Mints a `ClockCap` backed by the host wall clock (UTC epoch milliseconds).",
-        example: "fn demo_clock_sys() -> Int {\n    let clk = clock_system()\n    return clock_now_ms(clk)\n}",
-    },
-    PrimitiveDocMeta {
         name: "clock_fixed",
         param_names: &["epoch_ms"],
         summary: "Creates a pure deterministic `ClockCap` pinned to `epoch_ms` for reproducible tests.",
@@ -1899,12 +1881,6 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         example: "test \"list_range\" {\n    let xs = list_range(0, 4)\n    assert(xs.length == 4 and xs[3] == 3, \"range 0..4\")\n}",
     },
     PrimitiveDocMeta {
-        name: "rand_system",
-        param_names: &[],
-        summary: "Mints a `RandCap` backed by OS CSPRNG entropy.",
-        example: "test \"rand_system\" {\n    let r = rand_system()\n    let id = uuid_v4(r)\n    assert(str_is_uuid(id), \"valid uuid\")\n}",
-    },
-    PrimitiveDocMeta {
         name: "rand_seeded",
         param_names: &["seed"],
         summary: "Mints a deterministic `RandCap` seeded with `seed` for reproducible tests.",
@@ -1927,12 +1903,6 @@ pub const ALL_PRIMITIVE_DOCS: &[PrimitiveDocMeta] = &[
         param_names: &["rand"],
         summary: "Generates an RFC 4122 version-4 UUID string using `RandCap`.",
         example: "test \"uuid_v4\" {\n    let r = rand_seeded(1)\n    assert(str_is_uuid(uuid_v4(r)), \"uuid v4\")\n}",
-    },
-    PrimitiveDocMeta {
-        name: "stdio_cap",
-        param_names: &[],
-        summary: "Mints a `StdioCap` authorizing bounded line reading from standard input.",
-        example: "fn demo_stdio() -> StdioCap {\n    return stdio_cap()\n}",
     },
     PrimitiveDocMeta {
         name: "stdio_read_line_opt",

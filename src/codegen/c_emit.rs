@@ -1988,15 +1988,62 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
     code.push_str(&trampolines);
     code.push_str(&fn_bodies);
 
-    // 3. Punto de entrada nativo C11 `int main(void)`
+    // 3. Punto de entrada nativo C11 `int main(void)` (con inyección fail-closed de capacidades raíz)
+    let main_params: Vec<String> = module
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .map(|f| {
+            f.params
+                .iter()
+                .map(|p| match &p.ty {
+                    IrType::Named(n) => n.clone(),
+                    _ => String::new(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
     code.push_str(
         r#"int main(void) {
     nk_track_live_mats = getenv("NOKYMA_AOT_STATS") != NULL;
     NkCancelContext* root_cancel = (NkCancelContext*)nk_xmalloc(sizeof(NkCancelContext));
     nk_cancel_context_init(root_cancel, NULL);
     nk_current_cancel_context = root_cancel;
-    NkVal res = nk_fn_main();
-    nk_current_cancel_context = NULL;
+"#,
+    );
+
+    let mut main_call_args: Vec<String> = Vec::new();
+    for (idx, pty) in main_params.iter().enumerate() {
+        let var_name = format!("_host_cap_{}", idx);
+        match pty.as_str() {
+            "FsCap" => {
+                code.push_str(&format!(
+                    "    const char* _env_fs_{idx} = getenv(\"NOKYMA_ALLOW_FS\");\n    if (!_env_fs_{idx} || !_env_fs_{idx}[0]) nk_trap_rt(\"Host policy denied FsCap: set NOKYMA_ALLOW_FS\");\n    NkVal {var_name} = nk_int(nk_cabi_fs_sandbox(_env_fs_{idx}));\n    if ({var_name}.u.i < 0) nk_trap_rt(\"Invalid NOKYMA_ALLOW_FS\");\n"
+                ));
+                main_call_args.push(var_name);
+            }
+            "NetCap" => {
+                code.push_str(&format!(
+                    "    const char* _env_net_{idx} = getenv(\"NOKYMA_ALLOW_NET\");\n    if (!_env_net_{idx} || !_env_net_{idx}[0]) nk_trap_rt(\"Host policy denied NetCap: set NOKYMA_ALLOW_NET\");\n    NkVal {var_name} = nk_int(nk_cabi_net_sandbox(_env_net_{idx}));\n    if ({var_name}.u.i < 0) nk_trap_rt(\"Invalid NOKYMA_ALLOW_NET\");\n"
+                ));
+                main_call_args.push(var_name);
+            }
+            _ => {
+                code.push_str(&format!(
+                    "    nk_trap_rt(\"Unsupported host capability parameter in AOT main\");\n    NkVal {var_name} = nk_unit();\n"
+                ));
+                main_call_args.push(var_name);
+            }
+        }
+    }
+
+    code.push_str(&format!(
+        "    NkVal res = nk_fn_main({});\n",
+        main_call_args.join(", ")
+    ));
+    code.push_str(
+        r#"    nk_current_cancel_context = NULL;
     nk_cancel_context_destroy(root_cancel);
     if (getenv("NOKYMA_AOT_STATS") != NULL) {
         fprintf(stderr, "[AOT-PERCEUS] in_place_reuses=%llu\n", (unsigned long long)nk_in_place_reuses);

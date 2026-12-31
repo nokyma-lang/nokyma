@@ -1094,6 +1094,7 @@ impl TypeChecker {
                 } = &**right
                     && let Expr::Variable(func_name) = &**callee
                 {
+                    self.reject_ambient_capability_constructor(func_name, env, span)?;
                     let mut full_args = Vec::with_capacity(args.len() + 1);
                     full_args.push((**left).clone());
                     full_args.extend(args.iter().cloned());
@@ -1379,6 +1380,7 @@ impl TypeChecker {
 
                 // 2. Llamadas directas `funcion(...)` (newtype, variantes predeclaradas, polimórficas, stdlib, genéricas o closures)
                 if let Expr::Variable(func_name) = &**callee {
+                    self.reject_ambient_capability_constructor(func_name, env, span)?;
                     if !env.contains_key(func_name)
                         && !self.functions.contains_key(func_name)
                         && matches!(func_name.as_str(), "Ok" | "Err" | "Some")

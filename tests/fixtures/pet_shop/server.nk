@@ -4,21 +4,9 @@
 
 import "handlers.nk"
 
-fn main() -> String {
-    let env = env_sandbox([
-        "NOKYMA_STAGE",
-        "NOKYMA_CONFIG_DIR",
-        "PG_PASS",
-        "API_SECRET",
-        "NOKYMA_CFG__postgres__endpoint",
-        "NOKYMA_CFG__mongodb__endpoint",
-        "NOKYMA_CFG__http__bind_addr",
-        "NOKYMA_CFG__outbox__auto_relay"
-    ])
-
+fn main(fs: FsCap, env: EnvCap, net: NetCap) -> String {
     let stage = env_get_or(env, "NOKYMA_STAGE", "dev")
-    let cfg_dir = env_get_or(env, "NOKYMA_CONFIG_DIR", "tests/fixtures/pet_shop/config")
-    let fs_cfg = fs_readonly(fs_sandbox(cfg_dir))
+    let fs_cfg = fs_readonly(fs)
     let cfg = config_load(fs_cfg, env, stage)
 
     let pg_ep = config_str(cfg, "postgres.endpoint")
@@ -33,8 +21,8 @@ fn main() -> String {
     let pg_pass = env_get_or(env, "PG_PASS", "nokyma_secret_pg_password")
     let secreto = env_get_or(env, "API_SECRET", "nokyma-petshop-hmac-secret-2026")
 
-    // Cero autoridad ambiental: NetCap autoriza únicamente los 3 sockets exactos del stage activo
-    let net = net_sandbox([pg_ep, mongo_ep, bind_addr])
+    // Cero autoridad ambiental: NetCap atenúa el handle raíz a los 3 sockets exactos del stage activo
+    let net = net_narrow(net, [pg_ep, mongo_ep, bind_addr])
     let pg = pg_connect(net, pg_ep, pg_user, pg_pass, pg_db)
     let mongo = mongo_connect(net, mongo_ep, mongo_db)
     let _ = init_pg_schema(pg)

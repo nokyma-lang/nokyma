@@ -113,6 +113,17 @@ pub(crate) fn resolve_call_args(
 }
 
 /// Analizador semántico principal del lenguaje Nokyma.
+/// Root ambient capability constructors forbidden in user code (P0-1).
+/// Root capabilities must be injected into `main` by host policy and narrowed via `*_narrow`.
+pub const AMBIENT_CAP_CONSTRUCTORS: &[&str] = &[
+    "fs_sandbox",
+    "net_sandbox",
+    "env_sandbox",
+    "clock_system",
+    "rand_system",
+    "stdio_cap",
+];
+
 pub struct TypeChecker {
     pub(super) functions: HashMap<String, FnSignature>,
     pub(super) structs: HashMap<String, Vec<FieldDecl>>,
@@ -127,6 +138,7 @@ pub struct TypeChecker {
     pub(super) fn_param_meta: HashMap<String, Vec<(String, Option<Expr>)>>,
     return_provenance: HashMap<String, ReturnProvenance>,
     next_binding_id: AtomicU64,
+    pub(super) allow_ambient_caps: bool,
 }
 
 #[derive(Clone)]
@@ -421,7 +433,29 @@ impl TypeChecker {
             fn_param_meta: HashMap::new(),
             return_provenance: HashMap::new(),
             next_binding_id: AtomicU64::new(1),
+            allow_ambient_caps: false,
         }
+    }
+
+    /// Rejects calls to root ambient capability constructors (P0-1).
+    /// Root capabilities must be passed explicitly as parameters to `main` by host policy
+    /// and attenuated via `fs_narrow`/`net_narrow`/`env_narrow`.
+    pub(super) fn reject_ambient_capability_constructor(
+        &self,
+        func_name: &str,
+        _env: &HashMap<String, VarBinding>,
+        span: &Span,
+    ) -> Result<(), TypeError> {
+        if !self.allow_ambient_caps && AMBIENT_CAP_CONSTRUCTORS.contains(&func_name) {
+            return Err(TypeError {
+                message: format!(
+                    "Security error (P0-1): ambient capability constructor '{}' is forbidden. Root capabilities must be passed explicitly as parameters to 'main' (granted by host policy) and narrowed via 'fs_narrow'/'net_narrow'/'env_narrow'.",
+                    func_name
+                ),
+                span: span.clone(),
+            });
+        }
+        Ok(())
     }
 
     pub(super) fn simple_type(name: &str) -> TypeExpr {
@@ -1038,7 +1072,30 @@ impl TypeChecker {
         let res = self
             .check_contract_clauses(&f.contracts, &local_env, &expected_ret, fn_span)
             .and_then(|()| self.check_block(&f.body, &mut local_env, &expected_ret, 0))
-            .map(|_| ());
+            .and_then(|body_ty| {
+                let resolved_expected = self.resolve_base_type(&expected_ret);
+                let expects_unit =
+                    matches!(resolved_expected, TypeExpr::Simple { ref name, .. } if name == "Unit");
+                if !expects_unit && !Self::block_definitely_returns(&f.body) {
+                    let resolved_body = self.resolve_base_type(&body_ty);
+                    let body_is_unit = matches!(
+                        resolved_body,
+                        TypeExpr::Simple { ref name, .. } if name == "Unit"
+                    );
+                    if body_is_unit {
+                        return Err(TypeError {
+                            message: format!(
+                                "Not all control-flow paths in function '{}' return a value of type '{}' (implicit fallthrough returns 'Unit').",
+                                f.name,
+                                crate::i18n::type_to_string(&expected_ret)
+                            ),
+                            span: fn_span.clone(),
+                        });
+                    }
+                    self.expect_type(&expected_ret, &body_ty, fn_span)?;
+                }
+                Ok(())
+            });
         *self.active_generic_bounds.borrow_mut() = prev_bounds;
         res
     }

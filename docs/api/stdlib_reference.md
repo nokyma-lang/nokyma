@@ -579,6 +579,17 @@ fn demo_slice() -> String {
 }
 ```
 
+#### `fn env_narrow(env_cap: borrow EnvCap, subconjunto_variables: List[String]) -> EnvCap`
+
+- **Descripción:** Atenúa una capacidad `EnvCap` a un subconjunto estricto de variables ya autorizadas por la capacidad padre (falla en ejecución si intenta escalar).
+- **Memoria / Perceus:** Borrowed (`borrow` — no ownership transfer)
+
+```nokyma
+fn demo_env_narrow(env: EnvCap) -> EnvCap {
+    return env_narrow(env, ["NOKYMA_STAGE"])
+}
+```
+
 #### `fn sign_cap_from_seed(seed_hex: String) -> SignCap`
 
 - **Descripción:** Mints an opaque `SignCap` Ed25519 signing capability from a 32-byte hex seed without exposing private key bytes to user code.
@@ -1030,19 +1041,6 @@ test "list_range" {
 }
 ```
 
-#### `fn rand_system() -> RandCap`
-
-- **Descripción:** Mints a `RandCap` backed by OS CSPRNG entropy.
-- **Memoria / Perceus:** Pure / immutable value
-
-```nokyma
-test "rand_system" {
-    let r = rand_system()
-    let id = uuid_v4(r)
-    assert(str_is_uuid(id), "valid uuid")
-}
-```
-
 #### `fn rand_seeded(seed: Int) -> RandCap`
 
 - **Descripción:** Mints a deterministic `RandCap` seeded with `seed` for reproducible tests.
@@ -1090,17 +1088,6 @@ test "random_hex" {
 test "uuid_v4" {
     let r = rand_seeded(1)
     assert(str_is_uuid(uuid_v4(r)), "uuid v4")
-}
-```
-
-#### `fn stdio_cap() -> StdioCap`
-
-- **Descripción:** Mints a `StdioCap` authorizing bounded line reading from standard input.
-- **Memoria / Perceus:** Pure / immutable value
-
-```nokyma
-fn demo_stdio() -> StdioCap {
-    return stdio_cap()
 }
 ```
 
@@ -3267,17 +3254,6 @@ fn demo_email_send_try(mail: borrow EmailCap) -> Result[Bool, DriverError] {
 
 Object-capability security with zero ambient authority: no module can access files, sockets, or environment variables without an explicit capability token.
 
-#### `fn fs_sandbox(ruta_raiz: String) -> FsCap`
-
-- **Descripción:** Instancia una capacidad `FsCap` confinada al directorio canónico `ruta_raiz` bloqueando escapes `..` y symlinks externos.
-- **Memoria / Perceus:** Pure / immutable value
-
-```nokyma
-fn demo_fs() -> FsCap {
-    return fs_sandbox("./sandbox_datos")
-}
-```
-
 #### `fn fs_narrow(cap_padre: borrow FsCap, subdirectorio: String) -> FsCap`
 
 - **Descripción:** Deriva una capacidad `FsCap` aún más restringida confinada a un subdirectorio dentro de `cap_padre` (atenuación monótona).
@@ -3311,17 +3287,6 @@ fn demo_is_ro(cap: FsCap) -> Bool {
 }
 ```
 
-#### `fn net_sandbox(endpoints_permitidos: List[String]) -> NetCap`
-
-- **Descripción:** Crea una capacidad de red `NetCap` que autoriza únicamente conexiones o escuchas hacia los `host:puerto` o `host:*` indicados.
-- **Memoria / Perceus:** Pure / immutable value
-
-```nokyma
-fn demo_net() -> NetCap {
-    return net_sandbox(["127.0.0.1:5432", "127.0.0.1:8080"])
-}
-```
-
 #### `fn net_narrow(cap_padre: borrow NetCap, subconjunto_endpoints: List[String]) -> NetCap`
 
 - **Descripción:** Restringe un `NetCap` a un subconjunto estricto de sus endpoints; aborta si se intenta escalar privilegios hacia un host nuevo.
@@ -3341,17 +3306,6 @@ fn demo_net_narrow(net: NetCap) -> NetCap {
 ```nokyma
 fn demo_net_allows(net: NetCap) -> Bool {
     return net_allows(net, "127.0.0.1:5432")
-}
-```
-
-#### `fn env_sandbox(variables_permitidas: List[String]) -> EnvCap`
-
-- **Descripción:** Crea una capacidad `EnvCap` que impide exfiltrar variables de entorno del sistema salvo las declaradas en `variables_permitidas`.
-- **Memoria / Perceus:** Pure / immutable value
-
-```nokyma
-fn demo_env() -> EnvCap {
-    return env_sandbox(["NOKYMA_STAGE", "API_SECRET"])
 }
 ```
 
@@ -3736,18 +3690,6 @@ test "metric_histogram_observe" {
 ### Global i18n, Exact ISO 4217 Money & ClockCap
 
 CLDR locales, exact integer minor-unit ISO 4217 Money (zero Float drift), 22 IANA time zones with DST, deterministic ClockCap, CLDR plurals, ICU messages, and RFC 4647 Accept-Language negotiation.
-
-#### `fn clock_system() -> ClockCap`
-
-- **Descripción:** Mints a `ClockCap` backed by the host wall clock (UTC epoch milliseconds).
-- **Memoria / Perceus:** Pure / immutable value
-
-```nokyma
-fn demo_clock_sys() -> Int {
-    let clk = clock_system()
-    return clock_now_ms(clk)
-}
-```
 
 #### `fn clock_fixed(epoch_ms: Int) -> ClockCap`
 

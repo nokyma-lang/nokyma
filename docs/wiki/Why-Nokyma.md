@@ -1,4 +1,4 @@
-# Why Nokyma? (`v0.9.0-alpha.1` — Honest Positioning)
+# Why Nokyma? (`v0.9.0-alpha.2` — Honest Positioning)
 
 > **Target Niche:** The language in which an AI agent writes code that orchestrates MCP tools, with **verifiable permissions before execution**.
 
@@ -16,12 +16,12 @@ The catch: TypeScript and Python have **ambient authority** by default. Once a p
 
 ## When to Use Nokyma Today — and When NOT To
 
-### Reasonable Fit Today (`v0.9.0-alpha.1`)
-- **Prototypes and small local `stdio` MCP tools** written or reviewed line-by-line by a human.
-- **Experimenting with boundary refinement validation** (`type Age = Int where value >= 13`) and fast single-binary agent feedback (`check --json`, `fmt`, `test --json`, `inspect --json`).
+### Reasonable Fit Today (`v0.9.0-alpha.2`)
+- **Prototypes and small local `stdio` MCP tools** with root-only capability enforcement (`--allow-*`) and static pre-execution permission manifests (`nokymac perms <file.nk> --json --fail-on-escalation baseline.json`).
+- **Experimenting with boundary refinement validation** (`type Age = Int where value >= 13`), sound return-path checking, and fast single-binary agent feedback (`check --json`, `fmt`, `test --json`, `inspect --json`).
 
 ### Do NOT Use Nokyma Today For
-- **Production workloads or executing untrusted agent-generated code** — **P0-1 ([#253](https://github.com/nokyma-lang/nokyma/issues/253))** currently allows ambient capability minting, and **P0-2 ([#254](https://github.com/nokyma-lang/nokyma/issues/254))** leaves a return-path soundness hole in the typechecker. Both are top priority in **Gate 1 (`v0.9.0`)**.
+- **Production workloads** — remaining Gate 1 protocol/HTTP hardening (**P0-3** [#257](https://github.com/nokyma-lang/nokyma/issues/257), **P0-4** [#258](https://github.com/nokyma-lang/nokyma/issues/258), **P1-5** [#259](https://github.com/nokyma-lang/nokyma/issues/259)) is in progress for Phase 62.
 - **Standard A2A 1.0 / MCP 2026-07-28 interoperability** — currently being upgraded in **P0-3 ([#257](https://github.com/nokyma-lang/nokyma/issues/257))** and **P0-4 ([#258](https://github.com/nokyma-lang/nokyma/issues/258))**.
 - **Regulated deployments requiring an independent external security audit** — planned for **Gate 2 ([#268](https://github.com/nokyma-lang/nokyma/issues/268))**.
 

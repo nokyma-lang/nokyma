@@ -443,11 +443,6 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
         },
         // Capacidades sin autoridad ambiental (Hito 2.2 + EnvCap Hito 2.7)
         StdlibSignature {
-            name: "fs_sandbox",
-            params: vec![t_simple("String")],
-            return_type: t_simple("FsCap"),
-        },
-        StdlibSignature {
             name: "fs_narrow",
             params: vec![t_borrow("FsCap"), t_simple("String")],
             return_type: t_simple("FsCap"),
@@ -463,11 +458,6 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             return_type: t_simple("Bool"),
         },
         StdlibSignature {
-            name: "net_sandbox",
-            params: vec![t_list(t_simple("String"))],
-            return_type: t_simple("NetCap"),
-        },
-        StdlibSignature {
             name: "net_narrow",
             params: vec![t_borrow("NetCap"), t_list(t_simple("String"))],
             return_type: t_simple("NetCap"),
@@ -478,8 +468,8 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             return_type: t_simple("Bool"),
         },
         StdlibSignature {
-            name: "env_sandbox",
-            params: vec![t_list(t_simple("String"))],
+            name: "env_narrow",
+            params: vec![t_borrow("EnvCap"), t_list(t_simple("String"))],
             return_type: t_simple("EnvCap"),
         },
         StdlibSignature {
@@ -1211,11 +1201,6 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             return_type: t_simple("String"),
         },
         // Internacionalización, Reloj Determinista (ClockCap) y Dinero Exacto ISO 4217 (Hito 6.2)
-        StdlibSignature {
-            name: "clock_system",
-            params: vec![],
-            return_type: t_simple("ClockCap"),
-        },
         StdlibSignature {
             name: "clock_fixed",
             params: vec![t_simple("Int")],
@@ -1982,11 +1967,6 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             return_type: t_list(t_simple("Int")),
         },
         StdlibSignature {
-            name: "rand_system",
-            params: vec![],
-            return_type: t_simple("RandCap"),
-        },
-        StdlibSignature {
             name: "rand_seeded",
             params: vec![t_simple("Int")],
             return_type: t_simple("RandCap"),
@@ -2005,11 +1985,6 @@ pub fn fixed_signatures() -> Vec<StdlibSignature> {
             name: "uuid_v4",
             params: vec![t_borrow("RandCap")],
             return_type: t_simple("String"),
-        },
-        StdlibSignature {
-            name: "stdio_cap",
-            params: vec![],
-            return_type: t_simple("StdioCap"),
         },
         StdlibSignature {
             name: "stdio_read_line_opt",

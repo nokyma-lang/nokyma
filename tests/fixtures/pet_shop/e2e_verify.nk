@@ -21,8 +21,7 @@ fn extraer_http(res: HttpResult) -> String {
     }
 }
 
-fn main() -> String {
-    let env = env_sandbox(["PG_ENDPOINT", "PG_USER", "PG_PASS", "PG_DB", "MONGO_ENDPOINT", "MONGO_DB"])
+fn main(env: EnvCap, net: NetCap) -> String {
     let pg_ep = env_get_or(env, "PG_ENDPOINT", "127.0.0.1:5432")
     let pg_user = env_get_or(env, "PG_USER", "nokyma")
     let pg_pass = env_get_or(env, "PG_PASS", "nokyma_secret_pg_password")
@@ -30,7 +29,7 @@ fn main() -> String {
     let mongo_ep = env_get_or(env, "MONGO_ENDPOINT", "127.0.0.1:27017")
     let mongo_db = env_get_or(env, "MONGO_DB", "petshop_cqrs_e2e")
 
-    let net = net_sandbox([pg_ep, mongo_ep, "127.0.0.1:*"])
+    let net = net_narrow(net, [pg_ep, mongo_ep, "127.0.0.1:*"])
     let pg = pg_connect(net, pg_ep, pg_user, pg_pass, pg_db)
     let mongo = mongo_connect(net, mongo_ep, mongo_db)
     let _ = init_pg_schema(pg)

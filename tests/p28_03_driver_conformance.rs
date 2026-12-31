@@ -24,7 +24,27 @@ use std::time::{Duration, Instant};
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
+fn host_fs(root: &str) -> Value {
+    let cap = nokymac::stdlib::caps::FsCapData::new_sandbox(root).expect("host_fs");
+    Value::handle(nokymac::stdlib::caps::NativeHandle::FsCap(
+        std::sync::Arc::new(cap),
+    ))
+}
+
+fn host_net(eps: &[&str]) -> Value {
+    let set: std::collections::HashSet<String> = eps.iter().map(|s| s.to_string()).collect();
+    Value::handle(nokymac::stdlib::caps::NativeHandle::NetCap(
+        std::sync::Arc::new(nokymac::stdlib::caps::NetCapData {
+            allowed_endpoints: set,
+        }),
+    ))
+}
+
 fn run_contract(src: &str) -> (String, String) {
+    run_contract_with_args(src, vec![])
+}
+
+fn run_contract_with_args(src: &str, args: Vec<Value>) -> (String, String) {
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let path = std::env::temp_dir().join(format!(
         "nokyma_p28_conf_run_{}_{}.nk",
@@ -46,11 +66,11 @@ fn run_contract(src: &str) -> (String, String) {
         .find(|f| f.name == "main")
         .expect("main fn");
     let vm_val = VirtualMachine::new(&ir)
-        .execute_function(main_fn, vec![])
+        .execute_function(main_fn, args.clone())
         .expect("ref VM conformance run");
     let bc = BytecodeCompiler::compile_module(&ir).expect("bytecode compile");
     let bc_val = BytecodeVm::new(bc)
-        .execute_function("main", vec![])
+        .execute_function("main", args)
         .expect("bytecode VM conformance run");
 
     let s_vm = format_val(&vm_val);
@@ -184,8 +204,7 @@ fn conformance_01_success_and_negative_domain_results() {
         r#"
 import "std/result"
 
-fn main() -> String {{
-    let fs = fs_sandbox("{dir}")
+fn main(fs: FsCap, net: NetCap) -> String {{
     let exists_missing = match fs_exists_try(fs, "ghost.txt") {{
         Result::Ok(b) => if b {{ "true" }} else {{ "false" }},
         Result::Err(e) => error_kind_code(driver_error_kind(e))
@@ -202,7 +221,6 @@ fn main() -> String {{
         }},
         Result::Err(e) => error_kind_code(driver_error_kind(e))
     }}
-    let net = net_sandbox(["{mongo_addr}"])
     let mc = match mongo_connect_try(net, "{mongo_addr}", "shop") {{
         Result::Ok(c) => c,
         Result::Err(e) => {{ return "mongo_conn:" + error_kind_code(driver_error_kind(e)) }}
@@ -217,11 +235,13 @@ fn main() -> String {{
     return exists_missing + "|" + read_missing + "|" + empty_lease + "|" + mongo_missing
 }}
 "#,
-        dir = dir.display(),
         mongo_addr = mongo_addr
     );
 
-    let (out, _) = run_contract(&src);
+    let (out, _) = run_contract_with_args(
+        &src,
+        vec![host_fs(&dir.to_string_lossy()), host_net(&[&mongo_addr])],
+    );
     mongo_srv.join().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(out, "false|not_found|none|none");
@@ -270,8 +290,7 @@ fn conformance_02_credentials_and_permissions() {
         r#"
 import "std/result"
 
-fn main() -> String {{
-    let rw = fs_sandbox("{dir}")
+fn main(rw: FsCap, net_deny: NetCap, email_net: NetCap, pg_net: NetCap, m_net: NetCap) -> String {{
     let ro = fs_readonly(rw)
     let ro_err = match fs_write_text_try(ro, "x.txt", "data") {{
         Result::Ok(_) => "ok",
@@ -281,12 +300,10 @@ fn main() -> String {{
         Result::Ok(_) => "ok",
         Result::Err(e) => error_kind_code(driver_error_kind(e))
     }}
-    let net_deny = net_sandbox(["127.0.0.1:1"])
     let net_err = match tcp_connect_try(net_deny, "127.0.0.1:2") {{
         Result::Ok(_) => "ok",
         Result::Err(e) => error_kind_code(driver_error_kind(e))
     }}
-    let email_net = net_sandbox(["smtp.local:25"])
     let email_cap = match email_sandbox_try(email_net, "smtp.local:25", ["allowed.example"], rw) {{
         Result::Ok(c) => c,
         Result::Err(e) => {{ return "email_init:" + error_kind_code(driver_error_kind(e)) }}
@@ -295,12 +312,10 @@ fn main() -> String {{
         Result::Ok(_) => "ok",
         Result::Err(e) => error_kind_code(driver_error_kind(e))
     }}
-    let pg_net = net_sandbox(["{pg_addr}"])
     let pg_auth = match pg_connect_try(pg_net, "{pg_addr}", "app", "s3cr3t_pw_val", "db") {{
         Result::Ok(_) => "ok",
         Result::Err(e) => error_kind_code(driver_error_kind(e))
     }}
-    let m_net = net_sandbox(["{mongo_addr}"])
     let m_auth = match mongo_connect_try(m_net, "{mongo_addr}", "db") {{
         Result::Ok(_) => "ok",
         Result::Err(e) => error_kind_code(driver_error_kind(e))
@@ -308,12 +323,20 @@ fn main() -> String {{
     return ro_err + "|" + trav_err + "|" + net_err + "|" + email_err + "|" + pg_auth + "|" + m_auth
 }}
 "#,
-        dir = dir.display(),
         pg_addr = pg_addr,
         mongo_addr = mongo_addr
     );
 
-    let (out, _) = run_contract(&src);
+    let (out, _) = run_contract_with_args(
+        &src,
+        vec![
+            host_fs(&dir.to_string_lossy()),
+            host_net(&["127.0.0.1:1"]),
+            host_net(&["smtp.local:25"]),
+            host_net(&[&pg_addr]),
+            host_net(&[&mongo_addr]),
+        ],
+    );
     pg_srv.join().unwrap();
     mongo_srv.join().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
@@ -340,8 +363,7 @@ fn conformance_03_unavailable_and_timeout() {
         r#"
 import "std/result"
 
-fn main() -> String {{
-    let net = net_sandbox(["{closed}", "{stall}"])
+fn main(net: NetCap) -> String {{
     let tcp_refused = match tcp_connect_try(net, "{closed}") {{
         Result::Ok(_) => "ok",
         Result::Err(e) => error_kind_code(driver_error_kind(e))
@@ -361,11 +383,10 @@ fn main() -> String {{
     return tcp_refused + "|" + pg_refused + "|" + mongo_refused + "|" + http_refused
 }}
 "#,
-        closed = closed_addr,
-        stall = stall_addr
+        closed = closed_addr
     );
 
-    let (out, _) = run_contract(&src);
+    let (out, _) = run_contract_with_args(&src, vec![host_net(&[&closed_addr, &stall_addr])]);
     assert_eq!(out, "unavailable|unavailable|unavailable|unavailable");
 
     // Verify timeout path directly via DriverFailure::from_io on a real stalled socket.
@@ -388,33 +409,34 @@ fn conformance_04_invalid_parameters_and_limits() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
-    let src = format!(
-        r#"
+    let src = r#"
 import "std/result"
 
-fn main() -> String {{
-    let q_bad = match queue_open_try(0) {{
+fn main(net: NetCap, fs: FsCap) -> String {
+    let q_bad = match queue_open_try(0) {
         Result::Ok(_) => "ok",
         Result::Err(e) => error_kind_code(driver_error_kind(e))
-    }}
-    let net = net_sandbox(["127.0.0.1:8080"])
-    let http_bad = match http_get_try(net, "ftp://127.0.0.1:8080/x") {{
+    }
+    let http_bad = match http_get_try(net, "ftp://127.0.0.1:8080/x") {
         Result::Ok(_) => "ok",
         Result::Err(e) => error_kind_code(driver_error_kind(e))
-    }}
-    let fs = fs_sandbox("{dir}")
+    }
     let _ = fs_write_text_try(fs, "ok.txt", "1234")
-    let ok_val = match fs_read_text_try(fs, "ok.txt") {{
+    let ok_val = match fs_read_text_try(fs, "ok.txt") {
         Result::Ok(s) => s,
         Result::Err(e) => error_kind_code(driver_error_kind(e))
-    }}
+    }
     return q_bad + "|" + http_bad + "|" + ok_val
-}}
-"#,
-        dir = dir.display()
-    );
+}
+"#;
 
-    let (out, _) = run_contract(&src);
+    let (out, _) = run_contract_with_args(
+        src,
+        vec![
+            host_net(&["127.0.0.1:8080"]),
+            host_fs(&dir.to_string_lossy()),
+        ],
+    );
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(out, "invalid_input|invalid_input|1234");
 }
@@ -525,8 +547,7 @@ fn run_ambiguous_commit(pg: borrow PgCap) -> Result[Bool, DriverError] {{
     return pg_commit_try(tx)
 }}
 
-fn main() -> String {{
-    let net = net_sandbox(["{pg_addr}"])
+fn main(net: NetCap) -> String {{
     let pg = match pg_connect_try(net, "{pg_addr}", "app", "pw", "db") {{
         Result::Ok(c) => c,
         Result::Err(e) => {{ return "conn:" + error_kind_code(driver_error_kind(e)) }}
@@ -545,7 +566,7 @@ fn main() -> String {{
         pg_addr = pg_addr
     );
 
-    let (pg_out, _) = run_contract(&pg_src);
+    let (pg_out, _) = run_contract_with_args(&pg_src, vec![host_net(&[&pg_addr])]);
     pg_srv.join().unwrap();
     assert_eq!(pg_out, "conflict|ambiguous_write");
 }
@@ -606,8 +627,7 @@ fn conformance_07_driver_errors_never_leak_secrets() {
         r#"
 import "std/result"
 
-fn main() -> String {{
-    let net = net_sandbox(["{closed}", "user:{secret_pw}@{closed}"])
+fn main(net: NetCap) -> String {{
     let pg_detail = match pg_connect_try(net, "{closed}", "admin", "{secret_pw}", "app") {{
         Result::Ok(_) => "ok",
         Result::Err(e) => driver_error_detail(e)
@@ -623,7 +643,8 @@ fn main() -> String {{
         closed = closed_addr,
         secret_pw = secret_pw
     );
-    let (out, _) = run_contract(&src);
+    let auth_ep = format!("user:{secret_pw}@{closed_addr}");
+    let (out, _) = run_contract_with_args(&src, vec![host_net(&[&closed_addr, &auth_ep])]);
     assert!(!out.contains(secret_pw), "secret password leaked: {out}");
 
     let f = nokymac::stdlib::failure::DriverFailure::new(

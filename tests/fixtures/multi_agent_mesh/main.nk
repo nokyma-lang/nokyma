@@ -28,8 +28,7 @@ fn consumir_cola_en_db(cola: QueueCap, store: KvStore) -> String {
     }
 }
 
-fn main() -> String {
-    let net = net_sandbox(["127.0.0.1:*", "sftp.malla.local:22", "smtp.malla.local:587"])
+fn main(net: NetCap) -> String {
     let srv = http_listen(net, "127.0.0.1:0")
     let addr = http_listener_addr(srv)
     let cola = queue_open(3)

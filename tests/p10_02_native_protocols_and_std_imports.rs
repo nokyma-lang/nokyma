@@ -48,8 +48,7 @@ fn test_native_http_and_resp_protocols_over_real_tcp_with_std_imports() {
 import "std/http_client"
 import "std/resp"
 
-fn main() -> Int {{
-    let net = net_sandbox(["{http_addr}", "{resp_addr}"])
+fn main(net: NetCap) -> Int {{
 
     let http_res = http_native_get(net, "{http_addr}", "/status")
     assert(http_res.status == 200, "native HTTP/1.1 status")
@@ -70,8 +69,9 @@ fn main() -> Int {{
     );
     fs::write(&tmp, src).unwrap();
 
+    let allow_net = format!("{},{}", http_addr, resp_addr);
     let out = Command::new(env!("CARGO_BIN_EXE_nokymac"))
-        .args(["run", tmp.to_str().unwrap()])
+        .args(["run", "--allow-net", &allow_net, tmp.to_str().unwrap()])
         .output()
         .expect("Failed to execute nokymac run");
     let _ = fs::remove_file(&tmp);

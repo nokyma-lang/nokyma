@@ -790,10 +790,28 @@ fn handle_nokyma_repro(
 }
 
 fn execute_sandboxed(args: &BTreeMap<String, JsonVal>, lang: crate::i18n::Lang) -> (bool, String) {
-    let (_label, prog) = match load_and_check(args, lang) {
+    let (label, prog) = match load_and_check(args, lang) {
         Ok(pair) => pair,
         Err(diag_json) => return (true, diag_json),
     };
+
+    // P0-1 defense-in-depth: `nokyma_run` only executes pure computation (0 capabilities).
+    let manifest = crate::mcp::introspect::inspect_program(&label, &prog);
+    if !manifest.pure_computation
+        || !manifest.capabilities_required.is_empty()
+        || !manifest.capabilities_minted.is_empty()
+    {
+        return (
+            true,
+            format!(
+                "{{\"ok\":false,\"phase\":\"security\",\"code\":\"NK1207\",\"message\":{}}}",
+                escape_json_str(&format!(
+                    "'nokyma_run' only executes pure computation (0 capabilities); denied required={:?}, minted={:?}",
+                    manifest.capabilities_required, manifest.capabilities_minted
+                ))
+            ),
+        );
+    }
 
     let limits = parse_vm_limits(args);
 

@@ -15,11 +15,11 @@ flowchart LR
 Feature freeze on non-core surface. Close all reproduced P0/P1 defects:
 
 1. **Phase 60 (Done — `v0.9.0-alpha.1`)**: Publish P0 security advisory in READMEs, reset versioning to `0.9.0-alpha.1`, retire premature LTS, and deploy auto-synced Docs-as-Code Wikis across all 3 repos.
-2. **Phase 61 ([Milestone #57](https://github.com/nokyma-lang/nokyma/milestone/57))**:
-   - **P0-1 ([#253](https://github.com/nokyma-lang/nokyma/issues/253))**: Eliminate ambient capability constructors; root capabilities enter only via `main`.
-   - **P0-2 ([#254](https://github.com/nokyma-lang/nokyma/issues/254))**: Definite-return analysis across all paths + typechecker fuzzing.
-   - **[#255](https://github.com/nokyma-lang/nokyma/issues/255)**: `nokymac perms <file> --json` static permission manifest & CI escalation check.
-   - **[#256](https://github.com/nokyma-lang/nokyma/issues/256)**: Permanent adversarial `tests/redteam_soundness.rs` suite in `cargo test`.
+2. **Phase 61 (Done — `v0.9.0-alpha.2`, [Milestone #57](https://github.com/nokyma-lang/nokyma/milestone/57))**:
+   - ✅ **P0-1 ([#253](https://github.com/nokyma-lang/nokyma/issues/253))**: Eliminated ambient capability constructors; root capabilities enter only via `main`.
+   - ✅ **P0-2 ([#254](https://github.com/nokyma-lang/nokyma/issues/254))**: Definite-return analysis across all paths + typechecker fuzzing.
+   - ✅ **[#255](https://github.com/nokyma-lang/nokyma/issues/255)**: `nokymac perms <file> --json` static permission manifest & CI escalation check.
+   - ✅ **[#256](https://github.com/nokyma-lang/nokyma/issues/256)**: Permanent adversarial `tests/redteam_soundness.rs` suite in `cargo test`.
 3. **Phase 62 ([Milestone #58](https://github.com/nokyma-lang/nokyma/milestone/58))**:
    - **P0-3 ([#257](https://github.com/nokyma-lang/nokyma/issues/257))**: Emit `$defs` for MCP struct schemas and treat defaulted parameters as optional.
    - **P0-4 ([#258](https://github.com/nokyma-lang/nokyma/issues/258))**: Unify `mcp` + `mcp-serve` to MCP `2026-07-28` and upgrade A2A to `1.0`.

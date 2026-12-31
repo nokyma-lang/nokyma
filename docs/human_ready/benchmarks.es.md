@@ -5,7 +5,7 @@
 Todos los benchmarks de este documento son **100% reproducibles** con [`benchmarks/run_benchmarks.py`](../../benchmarks/run_benchmarks.py) y comparan **Nokyma AOT (`-O3`)** y **Nokyma Bytecode VM** frente a implementaciones equivalentes en **C (`gcc -O3`)**, **Rust (`rustc -O`)**, **Go (`go build`)** y **Python 3.12** en el mismo hardware.
 
 > **Frontera Honesta AOT vs. VM (`v3.0.0` / `ADR-001`):**
-> - **Nokyma Bytecode VM (`nokymac run`)** es el runtime por defecto en producción para las 349 primitivas de E/S (HTTP/TLS, PostgreSQL 16, MongoDB 7, KV, MCP, A2A) mediante drivers Rust seguros en memoria — alcanzando **`0.79x Go` en p50** (`819.4 req/s`) en HTTP/1.1 + `json_decode` + TX ACID, y superando a Python 3.12 en bucles puros de CPU.
+> - **Nokyma Bytecode VM (`nokymac run`)** es el runtime por defecto en producción para las 344 primitivas de E/S (HTTP/TLS, PostgreSQL 16, MongoDB 7, KV, MCP, A2A) mediante drivers Rust seguros en memoria — alcanzando **`0.79x Go` en p50** (`819.4 req/s`) en HTTP/1.1 + `json_decode` + TX ACID, y superando a Python 3.12 en bucles puros de CPU.
 > - **Nokyma C11 AOT (`nokymac build --native`)** compila cómputo, `Map`, JSON RFC 8259 zero-copy (`0.19x Go`), `Matrix` SIMD, closures de primera clase y concurrencia `pthreads` a binarios ELF `-O3` de `~52–80 KB` (`1.01x Go` en Collatz).
 > - **WASM Determinista (`nokymac build --target wasm`)** ejecuta plugins generados por agentes bajo `nokyma.wasm_policy.v1` con límites unificados de `max_steps` y `max_memory_bytes`.
 

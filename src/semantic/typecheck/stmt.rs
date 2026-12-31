@@ -443,15 +443,59 @@ impl TypeChecker {
         Ok(last_type)
     }
 
+    pub(super) fn expr_diverges(expr: &Expr) -> bool {
+        match expr {
+            Expr::Block(b) => Self::block_diverges(b),
+            Expr::If {
+                then_branch,
+                else_branch: Some(else_b),
+                ..
+            } => Self::block_diverges(then_branch) && Self::block_diverges(else_b),
+            Expr::Match { arms, .. } => {
+                !arms.is_empty() && arms.iter().all(|arm| Self::expr_diverges(&arm.body))
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn block_diverges(block: &Block) -> bool {
         block.statements.iter().any(|stmt| match &stmt.node {
             Statement::Return(_) | Statement::Break | Statement::Continue => true,
             Statement::Sync(inner) => Self::block_diverges(inner),
-            Statement::Expr(Expr::If {
+            Statement::Expr(expr) => Self::expr_diverges(expr),
+            _ => false,
+        })
+    }
+
+    /// True iff every control-flow path through `expr` exits the enclosing function via `return`.
+    /// Unlike `expr_diverges`, `break`/`continue` do NOT count as returning from the function.
+    pub(super) fn expr_definitely_returns(expr: &Expr) -> bool {
+        match expr {
+            Expr::Block(b) => Self::block_definitely_returns(b),
+            Expr::If {
                 then_branch,
                 else_branch: Some(else_b),
                 ..
-            }) => Self::block_diverges(then_branch) && Self::block_diverges(else_b),
+            } => {
+                Self::block_definitely_returns(then_branch)
+                    && Self::block_definitely_returns(else_b)
+            }
+            Expr::Match { arms, .. } => {
+                !arms.is_empty()
+                    && arms
+                        .iter()
+                        .all(|arm| Self::expr_definitely_returns(&arm.body))
+            }
+            _ => false,
+        }
+    }
+
+    /// True iff every control-flow path through `block` exits the enclosing function via `return`.
+    pub(super) fn block_definitely_returns(block: &Block) -> bool {
+        block.statements.iter().any(|stmt| match &stmt.node {
+            Statement::Return(_) => true,
+            Statement::Sync(inner) => Self::block_definitely_returns(inner),
+            Statement::Expr(expr) => Self::expr_definitely_returns(expr),
             _ => false,
         })
     }

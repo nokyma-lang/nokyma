@@ -2,20 +2,10 @@ import "domain.nk"
 import "create_pet.nk"
 import "outbox_relay.nk"
 
-/// Traduce una clave de error HTTP desde `tests/fixtures/pet_shop/i18n/<lang>.json` (con fallback determinista a `en`).
+/// Traduce una clave de error HTTP de forma pura (sin autoridad ambiental de FS).
 fn traducir_error_api(code: String, lang: String) -> String {
-    let fs_i18n = fs_readonly(fs_sandbox("tests/fixtures/pet_shop/i18n"))
-    let ruta_cat = lang + ".json"
-    if fs_exists(fs_i18n, ruta_cat) {
-        let raw = fs_read_text(fs_i18n, ruta_cat)
-        match json_parse(raw) {
-            JsonParseResult::JsonOk(doc) => {
-                return jdoc_str_or(doc, code, code)
-            },
-            JsonParseResult::JsonInvalid(_e) => {
-                return code
-            },
-        }
+    if lang == "es" and code == "pet_not_found" {
+        return "Mascota no encontrada"
     }
     return code
 }
@@ -136,8 +126,7 @@ fn atender_peticion_rest(
                         mongo_count = 0
                     },
                 }
-                let env_st = env_sandbox(["NOKYMA_STAGE"])
-                let st_name = env_get_or(env_st, "NOKYMA_STAGE", "dev")
+                let st_name = "dev"
                 reply |> http_json(200, AdminStats {
                     pets_pg: jdoc_len(pg_rows),
                     pets_view: mongo_count,

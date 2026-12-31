@@ -19,34 +19,30 @@ fn s4_durable_queue_six_concurrent_processes_zero_lost_messages() {
     let dir_str = dir.to_str().unwrap().replace('\\', "/");
     let check_nk = dir.join("check.nk");
 
-    let check_src = format!(
-        r#"
-fn main() -> Int {{
-    let fs = fs_sandbox("{dir}")
+    let check_src = r#"
+fn main(fs: FsCap) -> Int {
     let q = queue_open_durable(fs, "shared_queue.json", 3)
     let n = queue_len(q)
     print("READY_LEN=" + to_string(n))
     assert(n == 30, "expected exactly 30 messages from 6x5 concurrent processes, got " + to_string(n))
     let mut leased = 0
-    while leased < 30 {{
+    while leased < 30 {
         let lease = queue_lease(q)
-        match lease {{
-            QueueLease::QueueItem(msg) => {{
+        match lease {
+            QueueLease::QueueItem(msg) => {
                 let _body = queue_msg_body(msg)
                 let _acked = queue_ack(msg)
-            }},
-            QueueLease::QueueEmpty => {{
+            },
+            QueueLease::QueueEmpty => {
                 assert(false, "unexpected empty queue before 30 messages")
-            }}
-        }}
+            }
+        }
         leased = leased + 1
-    }}
+    }
     assert(queue_len(q) == 0, "queue must be empty after acking all 30")
     return 0
-}}
-"#,
-        dir = dir_str
-    );
+}
+"#;
     fs::write(&check_nk, check_src).unwrap();
 
     // Spawn 6 concurrent OS processes simultaneously
@@ -55,8 +51,7 @@ fn main() -> Int {{
         let worker_nk = dir.join(format!("worker_{}.nk", w));
         let worker_src = format!(
             r#"
-fn main() -> Int {{
-    let fs = fs_sandbox("{dir}")
+fn main(fs: FsCap) -> Int {{
     let q = queue_open_durable(fs, "shared_queue.json", 3)
     let mut i = 0
     while i < 5 {{
@@ -71,12 +66,11 @@ fn main() -> Int {{
     return 0
 }}
 "#,
-            dir = dir_str,
             w = w
         );
         fs::write(&worker_nk, worker_src).unwrap();
         let child = Command::new(nokymac_bin())
-            .arg("run")
+            .args(["run", "--allow-fs", &dir_str])
             .arg(&worker_nk)
             .spawn()
             .expect("spawn worker");
@@ -90,7 +84,7 @@ fn main() -> Int {{
 
     // Verify all 30 messages survived and can be leased & acked cleanly
     let out = Command::new(nokymac_bin())
-        .arg("run")
+        .args(["run", "--allow-fs", &dir_str])
         .arg(&check_nk)
         .output()
         .expect("run checker");

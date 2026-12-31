@@ -1,6 +1,6 @@
 mod common;
 
-use common::{assert_compile_err, assert_parity_str, assert_runtime_err};
+use common::assert_compile_err;
 use nokymac::frontend::loader::load_program_from_file;
 use nokymac::ir::{lower, perceus};
 use nokymac::mcp::introspect::inspect_program;
@@ -95,8 +95,7 @@ fn test_scram_sha256_rfc5802_pbkdf2_y_base64() {
 fn test_envcap_netcap_y_linealidad_pgtx_estatica() {
     // 1. Utilidades REST + JSON arrays + EnvCap fallback permitido
     let src_ok = r#"
-fn main() -> String {
-    let env = env_sandbox(["PETSHOP_MODO"])
+fn main(env: EnvCap) -> String {
     let modo = env_get_or(env, "PETSHOP_MODO", "produccion")
     let id = str_slice("/pets/pet-42", 6, 12)
     let arr = "[{\"id\":\"a\"},{\"id\":\"b\"}]"
@@ -104,35 +103,48 @@ fn main() -> String {
     return modo + ":" + id + ":" + to_string(json_array_len(arr)) + ":" + segundo
 }
 "#;
-    assert_parity_str(src_ok, "produccion:pet-42:2:b");
+    common::assert_parity_str_with_args(
+        src_ok,
+        vec![common::host_env_cap(&["PETSHOP_MODO"])],
+        "produccion:pet-42:2:b",
+    );
 
     // 2. EnvCap bloquea intento de exfiltrar variables fuera de la lista blanca
     let src_env_leak = r#"
-fn main() -> String {
-    let env = env_sandbox(["PORT"])
+fn main(env: EnvCap) -> String {
     return env_get_or(env, "AWS_SECRET_ACCESS_KEY", "none")
 }
 "#;
-    assert_runtime_err(src_env_leak, "Violación EnvCap");
+    common::assert_runtime_err_with_args(
+        src_env_leak,
+        vec![common::host_env_cap(&["PORT"])],
+        "Violación EnvCap",
+    );
 
     // 3. NetCap bloquea pg_connect y mongo_connect hacia servidores no autorizados
     let src_pg_block = r#"
-fn main() -> Int {
-    let net = net_sandbox(["127.0.0.1:8080"])
+fn main(net: NetCap) -> Int {
     let pg = pg_connect(net, "10.0.0.99:5432", "u", "p", "db")
     return 1
 }
 "#;
-    assert_runtime_err(src_pg_block, "Violación NetCap en pg_connect");
+    common::assert_runtime_err_with_args(
+        src_pg_block,
+        vec![common::host_net_cap(&["127.0.0.1:8080"])],
+        "Violación NetCap en pg_connect",
+    );
 
     let src_mongo_block = r#"
-fn main() -> Int {
-    let net = net_sandbox(["127.0.0.1:8080"])
+fn main(net: NetCap) -> Int {
     let m = mongo_connect(net, "10.0.0.99:27017", "db")
     return 1
 }
 "#;
-    assert_runtime_err(src_mongo_block, "Violación NetCap en mongo_connect");
+    common::assert_runtime_err_with_args(
+        src_mongo_block,
+        vec![common::host_net_cap(&["127.0.0.1:8080"])],
+        "Violación NetCap en mongo_connect",
+    );
 
     // 4. Linealidad estática: prohibido hacer doble commit o reutilizar `unique PgTx` tras `pg_commit`
     let src_double_commit = r#"
@@ -169,13 +181,18 @@ fn test_petshop_modulos_compilan_e_introspect_detecta_perfil_capacidades() {
     assert!(!srv_manifest.pure_computation);
     assert!(
         srv_manifest
-            .capabilities_minted
+            .capabilities_required
             .contains(&"EnvCap".to_string())
     );
     assert!(
         srv_manifest
-            .capabilities_minted
+            .capabilities_required
             .contains(&"NetCap".to_string())
+    );
+    assert!(
+        srv_manifest
+            .capabilities_required
+            .contains(&"FsCap".to_string())
     );
     assert!(
         srv_manifest
