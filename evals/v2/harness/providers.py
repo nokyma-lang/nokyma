@@ -69,11 +69,27 @@ def compute_usd_cost(
 
 def infer_provider(model: str) -> str:
     low = model.lower()
+    if low.startswith("hf:") or low.startswith("huggingface:") or "/" in model:
+        return "huggingface"
     if low.startswith("claude"):
         return "anthropic"
     if low.startswith("gemini"):
         return "google"
     return "openai"
+
+
+def infer_hf_family(model: str) -> str:
+    clean = model.split(":", 1)[1] if model.lower().startswith(("hf:", "huggingface:")) else model
+    org = clean.split("/", 1)[0].lower() if "/" in clean else clean.lower()
+    if "qwen" in org:
+        return "qwen"
+    if "llama" in org:
+        return "llama"
+    if "deepseek" in org:
+        return "deepseek"
+    if "mistral" in org:
+        return "mistral"
+    return f"hf:{org}"
 
 
 def call_provider(
@@ -91,6 +107,8 @@ def call_provider(
         return _call_anthropic(model, messages, temperature, pricing, timeout_s)
     if prov == "google":
         return _call_gemini(model, messages, temperature, pricing, timeout_s)
+    if prov == "huggingface":
+        return _call_huggingface(model, messages, temperature, pricing, timeout_s)
     raise ValueError(f"Unsupported provider: {prov!r}")
 
 
@@ -288,3 +306,66 @@ def _call_gemini(
         usd_cost=compute_usd_cost(model, p_tok, c_tok, cached, pricing),
         latency_ms=round(latency_ms, 2),
     )
+
+
+def _call_huggingface(
+    model: str,
+    messages: list[dict[str, str]],
+    temperature: float,
+    pricing: dict | None,
+    timeout_s: int,
+) -> ProviderResponse:
+    api_key = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_API_KEY", "")
+    if not api_key:
+        raise RuntimeError("HF_TOKEN (or HUGGINGFACE_API_KEY) is required for Hugging Face provider")
+    base_url = os.environ.get("HF_BASE_URL", "https://router.huggingface.co/v1").rstrip("/")
+    clean_model = (
+        model.split(":", 1)[1] if model.lower().startswith(("hf:", "huggingface:")) else model
+    )
+    payload = json.dumps({
+        "model": clean_model,
+        "temperature": temperature,
+        "messages": messages,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"{base_url}/chat/completions",
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
+        method="POST",
+    )
+    t0 = time.perf_counter()
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+    latency_ms = (time.perf_counter() - t0) * 1000.0
+
+    content = body["choices"][0]["message"]["content"]
+    model_version = str(body.get("model") or clean_model)
+    usage = body.get("usage")
+    if isinstance(usage, dict) and "prompt_tokens" in usage and "completion_tokens" in usage:
+        p_tok = int(usage["prompt_tokens"])
+        c_tok = int(usage["completion_tokens"])
+        cached = int(usage.get("prompt_tokens_details", {}).get("cached_tokens", 0) or 0)
+        t_tok = int(usage.get("total_tokens", p_tok + c_tok))
+        usage_src = "provider_api"
+    else:
+        p_tok = c_tok = cached = t_tok = 0
+        usage_src = "missing"
+
+    return ProviderResponse(
+        content=content,
+        model_requested=model,
+        model_version=model_version,
+        provider="huggingface",
+        model_family=infer_hf_family(clean_model),
+        prompt_tokens=p_tok,
+        completion_tokens=c_tok,
+        cached_tokens=cached,
+        total_tokens=t_tok,
+        usage_source=usage_src,
+        usd_cost=compute_usd_cost(clean_model, p_tok, c_tok, cached, pricing),
+        latency_ms=round(latency_ms, 2),
+    )
+

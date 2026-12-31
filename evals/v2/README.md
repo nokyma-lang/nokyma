@@ -40,3 +40,21 @@ python3 evals/v2/harness/runner.py live \
 
 python3 evals/v2/harness/runner.py analyze evals/v2/artifacts/live_sweep.jsonl
 ```
+
+### Option B: Single-Token Open-Weight Sweep via Hugging Face Inference Providers (`HF_TOKEN`)
+
+You can evaluate 3 distinct open-weight model families (Qwen, Llama, DeepSeek/Mistral) using a single `HF_TOKEN` against Hugging Face's OpenAI-compatible router (`https://router.huggingface.co/v1/chat/completions`):
+
+```bash
+export HF_TOKEN="hf_..."
+
+python3 evals/v2/harness/runner.py live \
+  --models Qwen/Qwen2.5-Coder-32B-Instruct,meta-llama/Llama-3.3-70B-Instruct,deepseek-ai/DeepSeek-V3 \
+  --langs nokyma,typescript,python,rust \
+  --arms A,B,C \
+  --reps 5 \
+  --temperature 0.2 \
+  --max-repairs 3 \
+  --out evals/v2/artifacts/hf_live_sweep.jsonl
+```
+

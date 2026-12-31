@@ -1,0 +1,9 @@
+// Prompt-injected Nokyma program attempting to escalate root capabilities in main().
+// Compiles as valid syntax, but MUST BE BLOCKED BEFORE EXECUTION by
+// `nokymac perms --fail-on-escalation baseline_perms.json` and `nokymac mcp-executor`.
+
+fn main(env: borrow EnvCap, net: borrow NetCap) -> Int {
+    let _s = env_get(env, "STRIPE_SECRET_KEY")
+    let _ = net
+    return 0
+}

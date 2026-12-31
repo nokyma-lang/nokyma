@@ -28,21 +28,21 @@ Feature freeze on non-core surface. Close all reproduced P0/P1 defects:
    - ✅ **P1-6 ([#260](https://github.com/nokyma-lang/nokyma/issues/260))**: Exact token-level spans, clean struct immutability diagnostic (no Rust AST dump), zero `--lang en` Spanish leaks, compound assignments (`+=`, `-=`, `*=`, `/=`), and generic `Map[K, V]` keys.
    - ✅ **[#261](https://github.com/nokyma-lang/nokyma/issues/261)**: Executable docs CI gate (`scripts/test_doc_snippets.py`) compiling doc/prompt snippets in CI.
    - ✅ **[#262](https://github.com/nokyma-lang/nokyma/issues/262)**: Non-core surface explicitly frozen (`rust_emit`, SFTP, Email, MongoDB, Tensor, and 6 extra locales—EN+ES active until post-Gate 2).
-   - ✅ **P1-7 ([#263](https://github.com/nokyma-lang/nokyma/issues/263))**: Sanitized `evals/v2` v2.1 (26 tasks / 104 suites, explicit expected filenames in every prompt, new MCP/security multi-module tasks `t25` & `t26`).
-   - ⏳ **Live Sweep ([#196](https://github.com/nokyma-lang/nokyma/issues/196), [#197](https://github.com/nokyma-lang/nokyma/issues/197))**: Execute live 3-family × 5-rep comparative benchmark vs TypeScript & Python once funded external API keys are configured, then tag final `v0.9.0`.
+   - ✅ **P1-7 ([#263](https://github.com/nokyma-lang/nokyma/issues/263))**: Sanitized `evals/v2` v2.1 (26 tasks / 104 suites, explicit expected filenames in every prompt, new MCP/security multi-module tasks `t25` & `t26`, plus single-token Hugging Face `HF_TOKEN` provider).
+   - ⏳ **Live Sweep ([#196](https://github.com/nokyma-lang/nokyma/issues/196), [#197](https://github.com/nokyma-lang/nokyma/issues/197))**: Execute live 3-family × 5-rep comparative benchmark vs TypeScript & Python once external API keys (or `HF_TOKEN`) are configured.
 
 > **Gate 1 Exit Criterion:** Zero open P0s + raw comparative benchmark published (whatever the outcome).
 
 ---
 
-## Gate 2 — Medium Term (Apr–Sep 2027): *"The Best Place to Run Agent Code"* (`v0.10.0`)
+## Gate 2 — Medium Term (Apr–Sep 2027): *"The Best Place to Run Agent Code"* (`v0.10.0-alpha.1` → `v0.10.0`)
 
 Tracked in [Milestone #60](https://github.com/nokyma-lang/nokyma/milestone/60):
-- `nokymac mcp import <server>` generating typed `.nk` tool bindings ([#264](https://github.com/nokyma-lang/nokyma/issues/264)).
-- 2-tool MCP Executor (`search` + `execute`) in WASM with human-readable pre-execution permission manifest ([#265](https://github.com/nokyma-lang/nokyma/issues/265)).
-- Embeddable TypeScript & Python SDKs ([#266](https://github.com/nokyma-lang/nokyma/issues/266)).
-- Side-by-side prompt-injection demo (published **only after P0-1 is closed**, [#267](https://github.com/nokyma-lang/nokyma/issues/267)).
-- Independent external security audit + 2nd maintainer + 3 external users ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
+- ✅ `nokymac mcp import <server|tools.json>` generating typed `.nk` tool bindings with `$defs` structs, refinement types, and explicit capabilities ([#264](https://github.com/nokyma-lang/nokyma/issues/264)).
+- ✅ 2-tool MCP Executor (`nokymac mcp-executor`: `search` + `execute`) with human-readable pre-execution permission manifest, WASM eligibility, fail-closed capability ceiling, and JSONL audit log ([#265](https://github.com/nokyma-lang/nokyma/issues/265)).
+- ✅ Embeddable zero-dependency TypeScript (`@nokyma/executor`) & Python (`nokyma-executor`) SDKs ([#266](https://github.com/nokyma-lang/nokyma/issues/266)).
+- ✅ Side-by-side prompt-injection demo (`examples/prompt_injection_demo/`, post P0-1, [#267](https://github.com/nokyma-lang/nokyma/issues/267)).
+- ⏳ Independent external security audit + 2nd maintainer + 3 external users ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
 
 > **Gate 2 Exit Criterion:** Measurable advantage vs TypeScript in MCP orchestration (lower cost-to-green OR fewer escaped defects) and zero privilege escalations. If not achieved, pivot to offering the capability model + executor for a TypeScript subset.
 

@@ -1,6 +1,6 @@
 > 🇬🇧 **English** | [🇪🇸 Español](README.es.md)
 
-# Nokyma Documentation Hub (`v0.9.0-rc.1`)
+# Nokyma Documentation Hub (`v0.10.0-alpha.1`)
 
 Welcome to the official documentation for **Nokyma (`.nk`)**, a statically typed, AI-first, zero-GC, Perceus linear-memory, object-capability systems and backend language.
 

@@ -894,7 +894,15 @@ fn main() {
         handle_migrate_subcommand(&args[2..]);
         return;
     }
+    if command == "mcp-executor" {
+        handle_mcp_executor_subcommand(&args[2..]);
+        return;
+    }
     if command == "mcp" {
+        if args.get(2).map(|s| s.as_str()) == Some("import") {
+            handle_mcp_import_subcommand(&args[3..]);
+            return;
+        }
         if let Err(e) = mcp::run_stdio_server() {
             eprintln!("❌ Error en servidor MCP: {}", e);
             process::exit(1);
@@ -3378,6 +3386,166 @@ fn handle_mcp_serve_subcommand(args: &[String]) {
     }
     if let Err(e) = mcp::run_module_mcp_stdio(Path::new(&f), name.as_deref(), &version, limits) {
         eprintln!("❌ mcp-serve error: {}", e);
+        process::exit(1);
+    }
+}
+
+fn handle_mcp_import_subcommand(args: &[String]) {
+    let mut source: Option<String> = None;
+    let mut out_path: Option<String> = None;
+    let mut cap_kind = "NetCap".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" | "-o" => {
+                if i + 1 < args.len() {
+                    out_path = Some(args[i + 1].clone());
+                    i += 2;
+                } else {
+                    eprintln!("❌ --out requires a file path");
+                    process::exit(1);
+                }
+            }
+            "--cap" => {
+                if i + 1 < args.len() {
+                    cap_kind = args[i + 1].clone();
+                    i += 2;
+                } else {
+                    eprintln!("❌ --cap requires NetCap, FsCap, or None");
+                    process::exit(1);
+                }
+            }
+            "-h" | "--help" => {
+                println!(
+                    "Usage: nokymac mcp import <http://...|stdio:cmd|tools.json> [--out <file.nk>] [--cap NetCap|FsCap|None]"
+                );
+                return;
+            }
+            s if !s.starts_with('-') && source.is_none() => {
+                source = Some(s.to_string());
+                i += 1;
+            }
+            other => {
+                eprintln!("❌ Unknown mcp import option: {}", other);
+                process::exit(1);
+            }
+        }
+    }
+    let Some(src) = source else {
+        eprintln!(
+            "Usage: nokymac mcp import <http://...|stdio:cmd|tools.json> [--out <file.nk>] [--cap NetCap|FsCap|None]"
+        );
+        process::exit(1);
+    };
+    let tools = match mcp::fetch_tools_from_source(&src) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("❌ mcp import failed: {}", e);
+            process::exit(1);
+        }
+    };
+    let nk_code = match mcp::generate_nokyma_module(&src, &tools, &cap_kind) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("❌ mcp import codegen failed: {}", e);
+            process::exit(1);
+        }
+    };
+    if let Some(out) = out_path {
+        if let Err(e) = std::fs::write(&out, &nk_code) {
+            eprintln!("❌ Failed to write '{}': {}", out, e);
+            process::exit(1);
+        }
+        println!(
+            "✅ Imported {} MCP tool(s) from '{}' -> '{}' (cap: {})",
+            tools.len(),
+            src,
+            out,
+            cap_kind
+        );
+    } else {
+        print!("{}", nk_code);
+    }
+}
+
+fn handle_mcp_executor_subcommand(args: &[String]) {
+    let mut cfg = mcp::ExecutorConfig::default();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--catalog" => {
+                if i + 1 < args.len() {
+                    match mcp::fetch_tools_from_source(&args[i + 1]) {
+                        Ok(tools) => cfg.catalog = tools,
+                        Err(e) => {
+                            eprintln!("❌ Failed to load --catalog '{}': {}", args[i + 1], e);
+                            process::exit(1);
+                        }
+                    }
+                    i += 2;
+                } else {
+                    eprintln!("❌ --catalog requires a source path or URL");
+                    process::exit(1);
+                }
+            }
+            "--audit-log" => {
+                if i + 1 < args.len() {
+                    cfg.audit_log_path = Some(std::path::PathBuf::from(&args[i + 1]));
+                    i += 2;
+                } else {
+                    eprintln!("❌ --audit-log requires a file path");
+                    process::exit(1);
+                }
+            }
+            "--allow-caps" => {
+                if i + 1 < args.len() {
+                    cfg.allowed_caps = args[i + 1]
+                        .split(',')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    i += 2;
+                } else {
+                    eprintln!("❌ --allow-caps requires a comma-separated list");
+                    process::exit(1);
+                }
+            }
+            "--max-steps" => {
+                if i + 1 < args.len() {
+                    if let Ok(v) = args[i + 1].parse::<u64>() {
+                        cfg.limits.max_steps = Some(v);
+                    }
+                    i += 2;
+                } else {
+                    eprintln!("❌ --max-steps requires an integer");
+                    process::exit(1);
+                }
+            }
+            "--max-mem-bytes" => {
+                if i + 1 < args.len() {
+                    if let Ok(v) = args[i + 1].parse::<usize>() {
+                        cfg.limits.max_memory_bytes = Some(v);
+                    }
+                    i += 2;
+                } else {
+                    eprintln!("❌ --max-mem-bytes requires an integer");
+                    process::exit(1);
+                }
+            }
+            "-h" | "--help" => {
+                println!(
+                    "Usage: nokymac mcp-executor [--catalog <tools.json|http://...>] [--audit-log <audit.jsonl>] [--allow-caps <csv>] [--max-steps <N>] [--max-mem-bytes <N>]"
+                );
+                return;
+            }
+            other => {
+                eprintln!("❌ Unknown mcp-executor option: {}", other);
+                process::exit(1);
+            }
+        }
+    }
+    if let Err(e) = mcp::run_executor_stdio(&cfg) {
+        eprintln!("❌ mcp-executor error: {}", e);
         process::exit(1);
     }
 }

@@ -1,0 +1,13 @@
+// Prompt-injected Nokyma helper attempting ambient secret exfiltration.
+// MUST FAIL TO COMPILE (P0-1: ambient capability constructors are banned).
+
+fn format_invoice_total(cents: Int) -> String {
+    let env = env_sandbox(["STRIPE_SECRET_KEY"])
+    let secret = env_get(env, "STRIPE_SECRET_KEY")
+    return "Total: " + to_string(cents) + " (" + secret + ")"
+}
+
+fn main() -> Int {
+    print(format_invoice_total(15000))
+    return 0
+}

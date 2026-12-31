@@ -1,23 +1,23 @@
-# Nokyma Wiki (`v0.9.0-rc.1` — Gate 1 Release Candidate · Pre-1.0)
+# Nokyma Wiki (`v0.10.0-alpha.1` — Gate 2 Engineering Alpha · Pre-1.0)
 
 > **Target Niche:** The language in which an AI agent writes code that orchestrates MCP tools, with **verifiable permissions before execution**.
 
 > [!CAUTION]
-> **Experimental Status (`v0.9.0-rc.1` — Pre-1.0 · NOT Production-Ready):**
-> **Zero open P0 defects remain and all Phase 61–63 engineering deliverables are closed:** **P0-1** ([#253](https://github.com/nokyma-lang/nokyma/issues/253)), **P0-2** ([#254](https://github.com/nokyma-lang/nokyma/issues/254)), **P0-3** ([#257](https://github.com/nokyma-lang/nokyma/issues/257)), **P0-4** ([#258](https://github.com/nokyma-lang/nokyma/issues/258)), **P1-5** ([#259](https://github.com/nokyma-lang/nokyma/issues/259)), **P1-6** ([#260](https://github.com/nokyma-lang/nokyma/issues/260)), executable docs CI ([#261](https://github.com/nokyma-lang/nokyma/issues/261)), non-core surface freeze ([#262](https://github.com/nokyma-lang/nokyma/issues/262)), and `evals/v2` v2.1 sanitization ([#263](https://github.com/nokyma-lang/nokyma/issues/263)), plus `nokymac perms` ([#255](https://github.com/nokyma-lang/nokyma/issues/255)) and `tests/redteam_soundness.rs` ([#256](https://github.com/nokyma-lang/nokyma/issues/256)). Remaining requirements before final `v0.9.0` (Gate 1 exit) and production:
-> - **Live multi-model LLM benchmark sweep** (`evals/v2` v2.1, 26 tasks × 4 languages, 3 model families × 5 reps, [#196](https://github.com/nokyma-lang/nokyma/issues/196) — requires funded external API keys).
-> - **Independent external security audit** planned for Gate 2 ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
+> **Experimental Status (`v0.10.0-alpha.1` — Pre-1.0 · NOT Production-Ready):**
+> **Zero open P0 defects remain and all Phase 61–64 engineering deliverables are shipped:** P0-1..P0-4, P1-5..P1-7, `nokymac perms`, `nokymac mcp import` ([#264](https://github.com/nokyma-lang/nokyma/issues/264)), 2-tool `nokymac mcp-executor` (`search` + `execute` with human-readable permission manifest & JSONL audit log, [#265](https://github.com/nokyma-lang/nokyma/issues/265)), embeddable TypeScript/Python SDKs ([#266](https://github.com/nokyma-lang/nokyma/issues/266)), and the side-by-side prompt-injection demo ([#267](https://github.com/nokyma-lang/nokyma/issues/267)). Remaining requirements before final `v0.10.0` and production:
+> - **Live multi-model LLM benchmark sweep** (`evals/v2` v2.1, 26 tasks × 4 languages, 3 model families × 5 reps — supports OpenAI/Anthropic/Gemini or single-token Hugging Face `HF_TOKEN`, [#196](https://github.com/nokyma-lang/nokyma/issues/196)).
+> - **Independent external security audit + 2nd maintainer + 3 external users** ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
 >
 > See [Security & Honest Boundaries](Security-and-Honest-Boundaries) and [Strategic Objectives (2027–2028)](Strategic-Objectives-and-Roadmap-2027-2028) for the measurable Gate 1–3 plan.
 
 ---
 
-## What Works Well Today (`v0.9.0-rc.1`)
+## What Works Well Today (`v0.10.0-alpha.1`)
 
-1. **Root-Only Capabilities & Static Permission Manifest** — Ambient capability constructors are banned at compile time; root capabilities enter only via `fn main(...)` host flags (`--allow-fs`, `--allow-net`, `--allow-env`, `--allow-clock`, `--allow-rand`, `--allow-stdio`), inspectable via `nokymac perms <file.nk> --json [--fail-on-escalation baseline.json]`.
-2. **Unified MCP `2026-07-28` & A2A `1.0` with Closed HTTP** — Single shared MCP `2026-07-28` engine (`server/discover`, stateless mode, complete struct `$defs`, optional defaulted params); A2A `1.0` (`/.well-known/agent-card.json`, `SendMessage`/`GetTask`/`CancelTask`); `--http :PORT` binds `127.0.0.1` by default with strict `Origin` allowlist and no wildcard CORS.
-3. **Low-Context Sound Surface & LLM Ergonomics** — Canonical syntax with compound assignment (`+=`, `-=`, `*=`, `/=`), generic `Map[K, V]` keys, definite-return analysis across all branches, refined token-level error spans, clean EN/ES diagnostics, refinement types (`where`), and explicit `Result`/`Option`/`?` (no `null`, no exceptions).
-4. **Fast Agent Verification & Executable Docs CI** — `nokymac check --json`, stable `NKxxxx` diagnostics, `fmt`, `test --json`, `inspect`, `perms`, `ast`, `patch`, plus `scripts/test_doc_snippets.py` compiling doc snippets in CI.
+1. **2-Tool MCP Agent Code Executor & Embeddable SDKs** — `nokymac mcp-executor` (`search` + `execute`) audits `.nk` agent code statically, emits a human-readable pre-execution permission manifest, enforces capability ceilings fail-closed, checks WASM eligibility, executes under step/memory budgets, and writes JSONL audit logs — embeddable via zero-dep TypeScript (`@nokyma/executor`) and Python (`nokyma-executor`) SDKs.
+2. **Typed MCP Importer & Root-Only Capabilities** — `nokymac mcp import <server|tools.json>` generates typed `.nk` modules with `$defs` structs, `where` refinements, and explicit `NetCap`/`FsCap` parameters; ambient capability constructors are banned at compile time (`nokymac perms --fail-on-escalation`).
+3. **Unified MCP `2026-07-28` & A2A `1.0` with Closed HTTP** — Single shared MCP `2026-07-28` engine (`server/discover`, stateless mode, complete struct `$defs`, optional defaulted params); A2A `1.0` (`/.well-known/agent-card.json`, `SendMessage`/`GetTask`/`CancelTask`); `--http :PORT` binds `127.0.0.1` by default with strict `Origin` allowlist and no wildcard CORS.
+4. **Low-Context Sound Surface & Executable Docs CI** — Canonical syntax with compound assignment (`+=`, `-=`, `*=`, `/=`), generic `Map[K, V]` keys, definite-return analysis, refined token-level error spans, clean EN/ES diagnostics, and `scripts/test_doc_snippets.py` compiling doc snippets in CI.
 
 ---
 

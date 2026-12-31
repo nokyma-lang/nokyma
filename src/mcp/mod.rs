@@ -17,8 +17,10 @@
 pub mod ast_patch;
 pub mod ast_v3;
 pub mod codegen;
+pub mod executor;
 pub mod http_server;
 pub mod impact;
+pub mod importer;
 pub mod introspect;
 pub mod protocol;
 pub mod server;
@@ -36,11 +38,19 @@ pub use codegen::{
     generate_agent_card_from_file, generate_agent_card_from_program, generate_mcp_wrapper_nk,
     run_module_mcp_stdio,
 };
+pub use executor::{
+    ExecutionPermissionManifest, ExecutorConfig, build_permission_manifest,
+    dispatch_executor_jsonrpc, run_executor_stdio,
+};
 pub use http_server::{
     HttpMcpConfig, build_signed_agent_card, normalize_bind_addr, run_module_mcp_http,
 };
 pub use impact::{
     AtomicEditReport, AtomicEditSpec, ImpactReport, analyze_symbol_impact, apply_atomic_edit,
+};
+pub use importer::{
+    ImportedTool, McpImportOptions, fetch_tools_from_source, generate_nokyma_module,
+    parse_tools_from_json,
 };
 pub use introspect::{ModuleManifest, inspect_program};
 pub use protocol::{

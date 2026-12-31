@@ -1019,3 +1019,158 @@ fn main() -> Int {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn redteam_phase64_mcp_import_generates_checking_nokyma() {
+    let bin = env!("CARGO_BIN_EXE_nokymac");
+    let dir = std::env::temp_dir().join(format!("nk_redteam_p64_imp_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let schema_file = dir.join("billing_tools.json");
+    std::fs::write(
+        &schema_file,
+        r#"{
+  "tools": [
+    {
+      "name": "create_invoice",
+      "description": "Create an invoice with validated cents",
+      "inputSchema": {
+        "type": "object",
+        "$defs": {
+          "InvoiceMeta": {
+            "type": "object",
+            "properties": {
+              "currency": { "type": "string" },
+              "tax_bps": { "type": "integer" }
+            }
+          }
+        },
+        "properties": {
+          "amount_cents": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+          "customer": { "type": "string", "minLength": 1 }
+        },
+        "required": ["amount_cents", "customer"]
+      }
+    }
+  ]
+}"#,
+    )
+    .unwrap();
+
+    let out_nk = dir.join("billing_client.nk");
+    let imp = Command::new(bin)
+        .args([
+            "mcp",
+            "import",
+            schema_file.to_str().unwrap(),
+            "--out",
+            out_nk.to_str().unwrap(),
+            "--cap",
+            "NetCap",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        imp.status.success(),
+        "mcp import failed: {}",
+        String::from_utf8_lossy(&imp.stderr)
+    );
+    let generated = std::fs::read_to_string(&out_nk).unwrap();
+    assert!(
+        generated.contains("struct InvoiceMeta"),
+        "missing $defs struct:\n{generated}"
+    );
+    assert!(
+        generated.contains("where value >= 1 and value <= 1000000"),
+        "missing refinement type:\n{generated}"
+    );
+    assert!(
+        generated.contains("net: borrow NetCap"),
+        "missing explicit NetCap signature:\n{generated}"
+    );
+
+    // Generated .nk MUST pass `nokymac check` cleanly
+    let chk = Command::new(bin)
+        .args(["check", out_nk.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        chk.status.success(),
+        "generated mcp import .nk failed nokymac check:\n{}\n{}",
+        String::from_utf8_lossy(&chk.stdout),
+        String::from_utf8_lossy(&chk.stderr)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn redteam_phase64_mcp_executor_manifest_ceiling_and_audit_log() {
+    let dir = std::env::temp_dir().join(format!("nk_redteam_p64_exec_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let audit_log = dir.join("audit.jsonl");
+
+    let catalog = nokymac::mcp::parse_tools_from_json(
+        r#"{"tools":[{"name":"create_invoice","description":"Create invoice","inputSchema":{"type":"object","properties":{"amount":{"type":"integer","minimum":1}}}}]}"#,
+    )
+    .unwrap();
+    let cfg = nokymac::mcp::ExecutorConfig {
+        catalog,
+        allowed_caps: vec![], // pure only (fail-closed)
+        limits: nokymac::runtime::vm::VmLimits::default(),
+        audit_log_path: Some(audit_log.clone()),
+    };
+
+    // 1. tools/list exposes exactly the 2 executor tools: search + execute
+    let list_resp = nokymac::mcp::dispatch_executor_jsonrpc(
+        &cfg,
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#,
+    )
+    .unwrap();
+    assert!(list_resp.contains("\"search\"") && list_resp.contains("\"execute\""));
+
+    // 2. search finds create_invoice
+    let search_resp = nokymac::mcp::dispatch_executor_jsonrpc(
+        &cfg,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search","arguments":{"query":"invoice"}}}"#,
+    )
+    .unwrap();
+    assert!(search_resp.contains("create_invoice"));
+
+    // 3. pure execute succeeds with human-readable manifest + WASM bytes
+    let ok_resp = nokymac::mcp::dispatch_executor_jsonrpc(
+        &cfg,
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"execute","arguments":{"code":"fn main() -> Int {\n    return 21 * 2\n}\n"}}}"#,
+    )
+    .unwrap();
+    assert!(
+        ok_resp.contains("42")
+            && ok_resp.contains("Pure computation")
+            && ok_resp.contains("wasm_eligible"),
+        "unexpected pure execute response:\n{ok_resp}"
+    );
+
+    // 4. NetCap escalation blocked fail-closed BEFORE execution
+    let esc_resp = nokymac::mcp::dispatch_executor_jsonrpc(
+        &cfg,
+        r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"execute","arguments":{"code":"fn main(net: borrow NetCap) -> Int {\n    return 1\n}\n"}}}"#,
+    )
+    .unwrap();
+    assert!(
+        esc_resp.contains("capability_ceiling_exceeded") && esc_resp.contains("NetCap"),
+        "NetCap escalation MUST be blocked:\n{esc_resp}"
+    );
+
+    // 5. Audit log recorded all 3 tool calls in JSONL
+    let log_text = std::fs::read_to_string(&audit_log).unwrap();
+    let log_lines: Vec<&str> = log_text.lines().filter(|l| !l.trim().is_empty()).collect();
+    assert_eq!(
+        log_lines.len(),
+        3,
+        "expected 3 JSONL audit records, got:\n{log_text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
