@@ -193,7 +193,7 @@ impl TypeChecker {
                 Some(Ok(TypeExpr::Simple {
                     qualifier: None,
                     name: "Map".into(),
-                    generics: vec![Self::simple_type("String"), Self::simple_type("Unknown")],
+                    generics: vec![Self::simple_type("Unknown"), Self::simple_type("Unknown")],
                 }))
             }
             "map_set" => {
@@ -206,7 +206,8 @@ impl TypeChecker {
                         span: span.clone(),
                     }));
                 }
-                let _ = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                let map_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)
+                {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
@@ -215,9 +216,18 @@ impl TypeChecker {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
-                if let Err(e) = self.expect_type(&Self::simple_type("String"), &key_ty, span) {
-                    return Some(Err(e));
-                }
+                let resolved_k = if let TypeExpr::Simple { name, generics, .. } = &map_ty
+                    && name == "Map"
+                    && let Some(k) = generics.first()
+                    && !matches!(k, TypeExpr::Simple { name: kn, .. } if kn == "Unknown")
+                {
+                    if let Err(e) = self.expect_type(k, &key_ty, span) {
+                        return Some(Err(e));
+                    }
+                    k.clone()
+                } else {
+                    key_ty.clone()
+                };
                 let val_ty = match self.infer_expr(&args[2], env, fn_return_type, loop_depth, span)
                 {
                     Ok(t) => t,
@@ -226,7 +236,7 @@ impl TypeChecker {
                 Some(Ok(TypeExpr::Simple {
                     qualifier: None,
                     name: "Map".into(),
-                    generics: vec![Self::simple_type("String"), val_ty],
+                    generics: vec![resolved_k, val_ty],
                 }))
             }
             "map_get" | "map_get_or" => {
@@ -239,7 +249,8 @@ impl TypeChecker {
                         span: span.clone(),
                     }));
                 }
-                let _ = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
+                let map_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)
+                {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
@@ -248,7 +259,12 @@ impl TypeChecker {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
-                if let Err(e) = self.expect_type(&Self::simple_type("String"), &key_ty, span) {
+                if let TypeExpr::Simple { name, generics, .. } = &map_ty
+                    && name == "Map"
+                    && let Some(k) = generics.first()
+                    && !matches!(k, TypeExpr::Simple { name: kn, .. } if kn == "Unknown")
+                    && let Err(e) = self.expect_type(k, &key_ty, span)
+                {
                     return Some(Err(e));
                 }
                 Some(self.infer_expr(&args[2], env, fn_return_type, loop_depth, span))
@@ -263,15 +279,22 @@ impl TypeChecker {
                         span: span.clone(),
                     }));
                 }
-                if let Err(e) = self.infer_expr(&args[0], env, fn_return_type, loop_depth, span) {
-                    return Some(Err(e));
-                }
+                let map_ty = match self.infer_expr(&args[0], env, fn_return_type, loop_depth, span)
+                {
+                    Ok(t) => t,
+                    Err(e) => return Some(Err(e)),
+                };
                 let key_ty = match self.infer_expr(&args[1], env, fn_return_type, loop_depth, span)
                 {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
-                if let Err(e) = self.expect_type(&Self::simple_type("String"), &key_ty, span) {
+                if let TypeExpr::Simple { name, generics, .. } = &map_ty
+                    && name == "Map"
+                    && let Some(k) = generics.first()
+                    && !matches!(k, TypeExpr::Simple { name: kn, .. } if kn == "Unknown")
+                    && let Err(e) = self.expect_type(k, &key_ty, span)
+                {
                     return Some(Err(e));
                 }
                 Some(Ok(Self::simple_type("Bool")))
@@ -296,7 +319,12 @@ impl TypeChecker {
                     Ok(t) => t,
                     Err(e) => return Some(Err(e)),
                 };
-                if let Err(e) = self.expect_type(&Self::simple_type("String"), &key_ty, span) {
+                if let TypeExpr::Simple { name, generics, .. } = &map_ty
+                    && name == "Map"
+                    && let Some(k) = generics.first()
+                    && !matches!(k, TypeExpr::Simple { name: kn, .. } if kn == "Unknown")
+                    && let Err(e) = self.expect_type(k, &key_ty, span)
+                {
                     return Some(Err(e));
                 }
                 Some(Ok(map_ty))

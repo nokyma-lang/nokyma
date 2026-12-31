@@ -1,24 +1,24 @@
 # Nokyma Neutral LLM Benchmark v2 — Methodology, Blind Rubric & Results (`evals/v2/`)
 
 > [!IMPORTANT]
-> **Radical Honesty & Gate C Verdict: `INFRASTRUCTURE VERIFIED / LIVE MULTI-MODEL SWEEP PENDING`.**
-> All 24 multi-stage tasks, 96 hidden external oracle suites (24 × 4 languages), strict real verifiers, 3 fair experimental arms, exact provider API token/USD telemetry, and blind quality review tooling are implemented and CI-verified (`96 / 96` reference pass). However, **no live multi-model LLM API sweep (`3+ model families × 5 repetitions`) has been executed in this repository yet** because external provider API keys are not stored in CI. Therefore, **Nokyma does NOT claim empirical LLM superiority over TypeScript, Python, or Rust yet.** Once a live sweep is executed with real API keys, raw JSONL logs and blind review scores will populate Section 4 below and emit the final empirical Go/No-Go verdict.
+> **Radical Honesty & Gate 1 Verdict (`v0.9.0-rc.1`): `INFRASTRUCTURE SANITIZED (v2.1) / LIVE MULTI-MODEL SWEEP PENDING (#196)`.**
+> All **26 multi-stage tasks** (**104 hidden external oracle suites**, 26 × 4 languages, 33 oracle test cases per language), explicit `## Expected Output Files` in every `prompt.md` (closing P1-7 / `#263`), strict real verifiers, 3 fair experimental arms (within ±5% token parity), exact provider API token/USD telemetry, and blind quality review tooling are implemented and verified. However, **no live multi-model LLM API sweep (`3+ model families × 5 repetitions`, issue `#196`) has been executed in this repository yet** because funded external provider API keys are not stored in CI. Therefore, **Nokyma does NOT claim empirical LLM superiority over TypeScript, Python, or Rust yet.** Cutting final `v0.9.0` waits solely on executing `#196` and publishing raw JSONL logs + blind review scores in Section 4 below.
 
 ---
 
-## 1. Benchmark Suite Coverage (`evals/v2/tasks/manifest.json` — 24 Realistic Tasks)
+## 1. Benchmark Suite Coverage (`evals/v2/tasks/manifest.json` — v2.1.0, 26 Realistic Tasks)
 
-Every task has a **language-neutral prompt** (`prompt.md`), **hidden external oracle tests** (`oracles/<lang>/`, never shown to the model), and **compiler-verified reference implementations** (`reference/<lang>/`) across **Nokyma, TypeScript, Python, and Rust**:
+Every task has a **language-neutral prompt** (`prompt.md`, with explicit `## Expected Output Files` per language), **hidden external oracle tests** (`oracles/<lang>/`, never shown to the model), and **compiler-verified reference implementations** (`reference/<lang>/`) across **Nokyma, TypeScript, Python, and Rust**:
 
 | Category | Tasks | Scope & Engineering Realism | Starter Code Included | Reference Verified (4 Langs) |
 | :--- | :---: | :--- | :---: | :---: |
-| `multifile` | 4 | Multi-module invoice (cents + bps + VAT), double-entry ledger, HTTP route matcher + query parser, hierarchical config merger | No | 16 / 16 (100%) |
+| `multifile` | 5 | Multi-module invoice (cents + bps + VAT), double-entry ledger, HTTP route matcher + query parser, hierarchical config merger, **MCP tool capability & budget orchestrator (`t25`)** | No | 20 / 20 (100%) |
 | `bugfix` | 4 | Penny-safe split remainder loss, token-bucket refill clamping, unsorted/touching interval merge, RFC 4180 quoted CSV unescaping | Yes (buggy starter verified to fail oracle) | 16 / 16 (100%) |
 | `refactor` | 4 | Order lifecycle state machine, composable integer pricing pipeline, redacting JSON log formatter, clamped pagination calculator | Yes (fragile starter) | 16 / 16 (100%) |
 | `error_handling` | 4 | Line-numbered `KEY=VALUE` parser with duplicate rejection, strict SemVer comparator, atomic transfer rollback, capped exponential backoff | No | 16 / 16 (100%) |
 | `validation` | 4 | Cumulative multi-field user registration, RFC 4647 `Accept-Language` negotiation, Luhn checksum, cron field expander | No | 16 / 16 (100%) |
-| `concurrency_security` | 4 | Bounded concurrent worker pool, 2-stage filter-map pipeline with clean shutdown, fail-closed RBAC + deterministic clock expiry, path traversal & anti-SSRF allowlist guard | No | 16 / 16 (100%) |
-| **Total** | **24** | **Full realistic backend & systems surface** | **8 / 24 with starter** | **96 / 96 (100%)** |
+| `concurrency_security` | 5 | Bounded concurrent worker pool, 2-stage filter-map pipeline with clean shutdown, fail-closed RBAC + deterministic clock expiry, path traversal & anti-SSRF allowlist guard, **multi-module HTTP Origin & public-bind policy gate (`t26`)** | No | 20 / 20 (100%) |
+| **Total** | **26** | **Full realistic backend, MCP & security surface** | **8 / 26 with starter** | **104 / 104 (100%)** |
 
 ---
 

@@ -95,7 +95,7 @@ fn test_operaciones_float_completas() {
         }
     "#;
     let err = compile_and_run_main(div_zero).expect_err("división por cero Float debe fallar");
-    assert!(err.contains("División por cero"));
+    assert!(err.contains("Division by zero"));
 }
 
 #[test]

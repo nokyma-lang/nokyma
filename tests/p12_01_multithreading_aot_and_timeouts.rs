@@ -714,7 +714,7 @@ fn main() -> Int {
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("División por cero"),
+        stderr.contains("Division by zero"),
         "AOT lost the original runtime trap: stderr={stderr}"
     );
     assert!(

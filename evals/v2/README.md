@@ -1,13 +1,13 @@
-# Nokyma Neutral LLM Benchmark v2 (`evals/v2/` — Phase 25 / Gate C)
+# Nokyma Neutral LLM Benchmark v2 (`evals/v2/` — v2.1.0 / Phase 63 Gate 1)
 
-Neutral, multi-language LLM evaluation harness comparing **Nokyma, TypeScript, Python, and Rust** across **24 realistic multi-stage tasks** with:
+Neutral, multi-language LLM evaluation harness comparing **Nokyma, TypeScript, Python, and Rust** across **26 realistic multi-stage tasks** (including multi-module MCP tool orchestration and HTTP Origin/bind security gates, with explicit `Expected Output Files` in every prompt):
 - **Hidden external oracles** completely outside the model's context ([`tasks/manifest.json`](tasks/manifest.json)).
 - **Real strict verifiers**: `nokymac check --json` + `nokymac test`, `tsc --strict` + `node --test`, `mypy --strict` + `pytest`, and separate `cargo test`.
 - **3 fair experimental arms**: Arm A (zero language prompt), Arm B (token-budget-matched docs within ±5%), Arm C (comparable tool/repair loop).
 - **Exact provider API token/USD telemetry** separating `pass@1`, `pass@3`, `repair-success@3`, `Cost-to-Green`, `Time-to-Green`, and `Context Overhead` ([`artifacts/schema.jsonl.md`](artifacts/schema.jsonl.md)).
 - **Blind quality review rubric & Defect Escape Rate (DER)** ([`RUBRIC.md`](RUBRIC.md)).
 
-See **[`RESULTS.md`](RESULTS.md)** for verified reference results, methodology summary, and the honest Gate C status verdict, and **[`METHODOLOGY.md`](METHODOLOGY.md)** for the full experimental protocol.
+See **[`RESULTS.md`](RESULTS.md)** for verified reference results, methodology summary, and the honest Gate 1 status verdict, and **[`METHODOLOGY.md`](METHODOLOGY.md)** for the full experimental protocol.
 
 ## Quick Commands (Offline CI Gate — Zero API Keys)
 
@@ -15,7 +15,7 @@ See **[`RESULTS.md`](RESULTS.md)** for verified reference results, methodology s
 # 1. Verify Arm B token-budget parity across all 4 languages (+/-5%)
 python3 evals/v2/harness/runner.py verify-arm-budgets
 
-# 2. Verify all 24 tasks x 4 languages (96 suites) against hidden external oracles
+# 2. Verify all 26 tasks x 4 languages (104 suites) against hidden external oracles
 python3 evals/v2/harness/runner.py verify-reference --langs nokyma,typescript,python,rust
 
 # 3. Run harness unit & integration tests (metrics, unbiased pass@k, telemetry, blind review)

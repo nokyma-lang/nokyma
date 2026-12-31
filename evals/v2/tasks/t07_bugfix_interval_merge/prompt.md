@@ -7,3 +7,11 @@ Fix `merge_intervals(intervals)`:
 - Sort by `start` ascending (tie-break by `end` ascending).
 - Merge overlapping OR touching intervals (`next.start <= current.end`).
 - Return the merged sorted list.
+
+## Expected Output Files
+
+Create the exact file path(s) for your target language:
+- **Nokyma**: `intervals.nk`
+- **TypeScript**: `intervals.ts`
+- **Python**: `intervals.py`
+- **Rust**: `src/lib.rs`

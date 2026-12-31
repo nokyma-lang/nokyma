@@ -1,6 +1,6 @@
 {
-  "version": "0.9.0-alpha.3",
-  "version_tag": "v0.9.0-alpha.3",
+  "version": "0.9.0-rc.1",
+  "version_tag": "v0.9.0-rc.1",
   "workspace_crates": 13,
   "stdlib_primitives_total": 344,
   "stdlib_primitives_fixed": 303,
@@ -24,5 +24,7 @@
   ],
   "diagnostic_codes_count": 56,
   "diagnostic_languages_count": 8,
-  "diagnostic_languages": ["en", "es", "fr", "de", "pt", "it", "ja", "zh"]
+  "diagnostic_languages": ["en", "es", "fr", "de", "pt", "it", "ja", "zh"],
+  "active_diagnostic_languages": ["en", "es"],
+  "frozen_surface": ["rust_emit", "nokyma-sftp", "nokyma-email", "nokyma-mongodb", "nokyma-tensor", "locales:fr,de,pt,it,ja,zh"]
 }

@@ -122,6 +122,9 @@ jobs:
       - name: Verify single-source-of-truth manifest & docs drift check (Gate A)
         run: python3 scripts/check_docs_drift.py --nokymac target/debug/nokymac
 
+      - name: Verify executable documentation & prompt snippets (Phase 63 / #261)
+        run: python3 scripts/test_doc_snippets.py --nokymac target/debug/nokymac
+
       - name: Assemble Versioned GitHub Pages API Portal + Compiler Rustdoc
         run: |
           set -euo pipefail

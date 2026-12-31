@@ -874,3 +874,148 @@ fn double_it(n: Int = 21) -> Int {
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn redteam_p1_6_diagnostics_ergonomics_compound_assign_and_generic_map() {
+    let bin = env!("CARGO_BIN_EXE_nokymac");
+    let dir = std::env::temp_dir().join(format!("nk_redteam_p63_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // 1. Exact offending token/column span (not coarse statement column)
+    let span_file = dir.join("bad_span.nk");
+    std::fs::write(
+        &span_file,
+        "fn main() -> Int {\n    let y = missing_var + 1\n    return y\n}\n",
+    )
+    .unwrap();
+    let span_out = Command::new(bin)
+        .args([
+            "check",
+            "--json",
+            "--lang",
+            "en",
+            span_file.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!span_out.status.success());
+    let span_json = String::from_utf8_lossy(&span_out.stdout);
+    let span_err = String::from_utf8_lossy(&span_out.stderr);
+    let combined = format!("{span_json}\n{span_err}");
+    assert!(
+        combined.contains("missing_var") && combined.contains("\"column\": 13")
+            || combined.contains("\"column\":13"),
+        "expected refined column 13 for `missing_var`, got:\n{combined}"
+    );
+
+    // 2. Mutating indexed struct field `ps[0].age = 5` MUST emit clean error, zero Rust AST debug dump
+    let field_file = dir.join("field_mut.nk");
+    std::fs::write(
+        &field_file,
+        "struct Person { age: Int }\nfn main() -> Int {\n    let mut ps: List[Person] = [Person { age: 10 }]\n    ps[0].age = 5\n    return 0\n}\n",
+    )
+    .unwrap();
+    let field_out = Command::new(bin)
+        .args(["check", "--lang", "en", field_file.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!field_out.status.success());
+    let field_combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&field_out.stdout),
+        String::from_utf8_lossy(&field_out.stderr)
+    );
+    assert!(
+        !field_combined.contains("FieldAccess {"),
+        "must not leak raw Rust AST debug output:\n{field_combined}"
+    );
+    assert!(
+        field_combined.contains("immutable"),
+        "expected clean immutability diagnostic, got:\n{field_combined}"
+    );
+
+    // 3. Runtime division by zero under --lang en MUST NOT leak Spanish ("División")
+    let div_file = dir.join("div_zero.nk");
+    std::fs::write(&div_file, "fn main() -> Int {\n    return 10 / 0\n}\n").unwrap();
+    let div_out = Command::new(bin)
+        .args(["run", "--lang", "en", div_file.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!div_out.status.success());
+    let div_combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&div_out.stdout),
+        String::from_utf8_lossy(&div_out.stderr)
+    );
+    assert!(
+        !div_combined.contains("División") && !div_combined.contains("Ejecutando"),
+        "Spanish leaked under --lang en:\n{div_combined}"
+    );
+    assert!(
+        div_combined.contains("Division or modulo by zero"),
+        "expected English Division or modulo by zero, got:\n{div_combined}"
+    );
+
+    // 4. Compound assignment (+=, -=, *=, /=) and generic Map[Int, Person]
+    let ergo_file = dir.join("ergo.nk");
+    std::fs::write(
+        &ergo_file,
+        r#"
+struct Person {
+    id: Int,
+    score: Int
+}
+
+fn main() -> Int {
+    let mut x: Int = 10
+    x += 5
+    x -= 3
+    x *= 4
+    x /= 6
+    let mut xs: List[Int] = [1, 2, 3]
+    xs[1] += 10
+    let mut people: Map[Int, Person] = map_new()
+    people[7] = Person { id: 7, score: 42 }
+    let has7 = map_has(people, 7)
+    let p7 = people[7]
+    if has7 {
+        print(x + xs[1] + p7.score)
+    }
+    return 0
+}
+"#,
+    )
+    .unwrap();
+    let ergo_out = Command::new(bin)
+        .args(["run", ergo_file.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        ergo_out.status.success(),
+        "compound assign + Map[Int, Person] failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&ergo_out.stdout),
+        String::from_utf8_lossy(&ergo_out.stderr)
+    );
+    // x = ((10+5-3)*4)/6 = 8; xs[1] = 12; p7.score = 42 => 8 + 12 + 42 = 62
+    let ergo_stdout = String::from_utf8_lossy(&ergo_out.stdout);
+    assert!(
+        ergo_stdout.lines().any(|l| l.trim() == "62"),
+        "unexpected output from compound assign + Map[Int, Person]: {ergo_stdout}"
+    );
+
+    // 5. #262 Surface Freeze & EN/ES Focus in manifest
+    let manifest_out = Command::new(bin).args(["manifest"]).output().unwrap();
+    assert!(manifest_out.status.success());
+    let manifest_str = String::from_utf8_lossy(&manifest_out.stdout);
+    assert!(
+        manifest_str.contains("\"active_diagnostic_languages\""),
+        "manifest missing active_diagnostic_languages"
+    );
+    assert!(
+        manifest_str.contains("\"frozen_surface\"") && manifest_str.contains("\"rust_emit\""),
+        "manifest missing frozen_surface entries"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

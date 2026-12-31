@@ -4,7 +4,7 @@
   <img src="assets/logo.jpeg" alt="Nokyma — Experimental Verifiable Language for AI Agents" width="220" />
 </p>
 
-<h1 align="center">Nokyma (<code>nokymac</code> v0.9.0-alpha.3 — Experimental · Pre-1.0)</h1>
+<h1 align="center">Nokyma (<code>nokymac</code> v0.9.0-rc.1 — Experimental · Pre-1.0)</h1>
 
 <p align="center">
   <strong>Low-Ambiguity Canonical Syntax · Root-Only Capabilities · Definite-Return Soundness · Unified MCP 2026-07-28 &amp; A2A 1.0 · C11 AOT &amp; WASM</strong>
@@ -18,12 +18,12 @@
 </p>
 
 > [!CAUTION]
-> **Experimental Status (`v0.9.0-alpha.3` — Pre-1.0 · NOT Production-Ready):**
-> **Zero open P0 defects remain.** Phases 61–62 closed all reproduced critical defects (**P0-1** [#253](https://github.com/nokyma-lang/nokyma/issues/253) ambient caps, **P0-2** [#254](https://github.com/nokyma-lang/nokyma/issues/254) return-path soundness, **P0-3** [#257](https://github.com/nokyma-lang/nokyma/issues/257) MCP `$defs` & default params, **P0-4** [#258](https://github.com/nokyma-lang/nokyma/issues/258) unified MCP `2026-07-28` + A2A `1.0`) and **P1-5** ([#259](https://github.com/nokyma-lang/nokyma/issues/259) loopback-only HTTP + `Origin` guard). Remaining requirements before `v0.9.0` (Gate 1 exit) and production:
-> - **Phase 63 (Gate 1 Exit)**: LLM ergonomics (`#260`), executable docs CI (`#261`), non-core surface freeze (`#262`), and **live multi-model comparative benchmarks (`evals/v2`, [#196](https://github.com/nokyma-lang/nokyma/issues/196), [#263](https://github.com/nokyma-lang/nokyma/issues/263))**.
+> **Experimental Status (`v0.9.0-rc.1` — Gate 1 Release Candidate · Pre-1.0 · NOT Production-Ready):**
+> **Zero open P0 defects remain and all Phase 61–63 engineering deliverables are closed:** **P0-1** ([#253](https://github.com/nokyma-lang/nokyma/issues/253) ambient caps), **P0-2** ([#254](https://github.com/nokyma-lang/nokyma/issues/254) return-path soundness), **P0-3** ([#257](https://github.com/nokyma-lang/nokyma/issues/257) MCP `$defs` & default params), **P0-4** ([#258](https://github.com/nokyma-lang/nokyma/issues/258) unified MCP `2026-07-28` + A2A `1.0`), **P1-5** ([#259](https://github.com/nokyma-lang/nokyma/issues/259) loopback-only HTTP + `Origin` guard), **P1-6** ([#260](https://github.com/nokyma-lang/nokyma/issues/260) refined spans + `+=` + `Map[K, V]` + clean EN/ES diagnostics), executable docs CI ([#261](https://github.com/nokyma-lang/nokyma/issues/261)), non-core surface freeze ([#262](https://github.com/nokyma-lang/nokyma/issues/262)), and `evals/v2` v2.1 sanitization ([#263](https://github.com/nokyma-lang/nokyma/issues/263)). Remaining requirements before final `v0.9.0` (Gate 1 exit) and production:
+> - **Live multi-model comparative benchmark sweep** (`evals/v2` v2.1, 26 tasks × 4 languages, 3 model families × 5 reps, [#196](https://github.com/nokyma-lang/nokyma/issues/196) — requires funded external API keys).
 > - **No independent external security audit** has been completed yet (scheduled for Gate 2, [#268](https://github.com/nokyma-lang/nokyma/issues/268)).
 >
-> **Versioning Note:** Nokyma uses honest pre-1.0 SemVer (`0.9.0-alpha.x`) with no premature LTS claims. True `1.0.0` is reserved for Gate 3 (after independent audits and real external production deployments). See [`GOVERNANCE.md`](GOVERNANCE.md) and [`docs/manifest.json`](docs/manifest.json).
+> **Versioning Note:** Nokyma uses honest pre-1.0 SemVer (`0.9.0-rc.x`) with no premature LTS claims. True `1.0.0` is reserved for Gate 3 (after independent audits and real external production deployments). See [`GOVERNANCE.md`](GOVERNANCE.md) and [`docs/manifest.json`](docs/manifest.json).
 
 ---
 
@@ -31,7 +31,7 @@
 
 **Target Niche:** The language in which an AI agent writes code that orchestrates MCP tools, with **verifiable permissions before execution**.
 
-### Works Well Today (`v0.9.0-alpha.3` — Prototypes, MCP `2026-07-28` / A2A `1.0` Servers & Static Permission Audits)
+### Works Well Today (`v0.9.0-rc.1` — Prototypes, MCP `2026-07-28` / A2A `1.0` Servers & Static Permission Audits)
 - **Root-only capabilities & static permission manifest**: Ambient capability constructors are banned at compile time; root capabilities enter only via `fn main(...)` host flags (`--allow-fs`, `--allow-net`, `--allow-env`, `--allow-clock`, `--allow-rand`, `--allow-stdio`), inspectable via `nokymac perms <file.nk> --json [--fail-on-escalation baseline.json]`.
 - **Unified MCP `2026-07-28` & A2A `1.0` with closed-by-default HTTP**: Both `nokymac mcp` and `nokymac mcp-serve` share one MCP `2026-07-28` engine (`server/discover`, stateless mode, complete struct `$defs`, optional defaulted params); A2A `1.0` serves `/.well-known/agent-card.json` + `SendMessage`/`GetTask`/`CancelTask`; `--http :PORT` binds `127.0.0.1` by default with strict `Origin` validation and no wildcard CORS.
 - **Sound return-path checking & compact context surface**: Low-ambiguity syntax, static types, definite-return analysis across all branches, refinement types (`type Age = Int where value >= 13`), and explicit `Result`/`Option`/`?` (no `null`, no exceptions).
@@ -67,7 +67,7 @@ cargo build --release --bin nokymac
 
 | Repository | Role |
 | :--- | :--- |
-| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(this repo)* | Core compiler (`nokymac v0.9.0-alpha.3`), 13 workspace crates, 14 self-hosted `std/*.nk` modules, CLI (`check`/`fmt`/`test`/`inspect`/`perms`/`ast`/`patch`/`wasm-policy`/`mcp-serve`), and Docs-as-Code [Wiki](https://github.com/nokyma-lang/nokyma/wiki). |
+| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(this repo)* | Core compiler (`nokymac v0.9.0-rc.1`), 13 workspace crates, 14 self-hosted `std/*.nk` modules, CLI (`check`/`fmt`/`test`/`inspect`/`perms`/`ast`/`patch`/`wasm-policy`/`mcp-serve`), and Docs-as-Code [Wiki](https://github.com/nokyma-lang/nokyma/wiki). |
 | [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) | Experimental Web Playground with Linux OS kernel isolation (`seccomp-bpf` + namespaces + Landlock, see `THREAT_MODEL.md`), browser WASM runner, AST/Patch inspector, and [Wiki](https://github.com/nokyma-lang/nokyma-playground/wiki). |
 | [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) | Experimental reference showcases (PetShop CQRS, WASM plugin sandbox, polyglot MCP/A2A, golden paths) and [Wiki](https://github.com/nokyma-lang/nokyma-examples/wiki). |
 

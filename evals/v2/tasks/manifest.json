@@ -1,6 +1,6 @@
 {
   "suite": "nokyma-neutral-llm-benchmark-v2",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "phase": "Phase 25 \u2014 Gate C",
   "languages": [
     "nokyma",
@@ -511,6 +511,56 @@
         ],
         "rust": [
           "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "id": "t25_mcp_tool_orchestration",
+      "category": "multifile",
+      "difficulty": "hard",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "tool_registry.nk",
+          "orchestrator.nk"
+        ],
+        "typescript": [
+          "tool_registry.ts",
+          "orchestrator.ts"
+        ],
+        "python": [
+          "tool_registry.py",
+          "orchestrator.py"
+        ],
+        "rust": [
+          "src/lib.rs",
+          "src/tool_registry.rs",
+          "src/orchestrator.rs"
+        ]
+      }
+    },
+    {
+      "id": "t26_multimodule_policy_gate",
+      "category": "concurrency_security",
+      "difficulty": "hard",
+      "has_starter": false,
+      "expected_files": {
+        "nokyma": [
+          "policy_rules.nk",
+          "gate.nk"
+        ],
+        "typescript": [
+          "policy_rules.ts",
+          "gate.ts"
+        ],
+        "python": [
+          "policy_rules.py",
+          "gate.py"
+        ],
+        "rust": [
+          "src/lib.rs",
+          "src/policy_rules.rs",
+          "src/gate.rs"
         ]
       }
     }

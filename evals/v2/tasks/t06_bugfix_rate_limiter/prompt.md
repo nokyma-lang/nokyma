@@ -10,3 +10,11 @@ Fix `consume_bucket(...) -> BucketStep { allowed: Bool, remaining: Int }`:
 - If `cost <= 0`, return `{ allowed: false, remaining: available }`.
 - If `available >= cost`, return `{ allowed: true, remaining: available - cost }`.
 - Otherwise return `{ allowed: false, remaining: available }`.
+
+## Expected Output Files
+
+Create the exact file path(s) for your target language:
+- **Nokyma**: `bucket.nk`
+- **TypeScript**: `bucket.ts`
+- **Python**: `bucket.py`
+- **Rust**: `src/lib.rs`

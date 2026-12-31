@@ -24,11 +24,12 @@ Feature freeze on non-core surface. Close all reproduced P0/P1 defects:
    - ✅ **P0-3 ([#257](https://github.com/nokyma-lang/nokyma/issues/257))**: Complete `$defs` for MCP struct schemas and optional defaulted parameters.
    - ✅ **P0-4 ([#258](https://github.com/nokyma-lang/nokyma/issues/258))**: Unified `mcp` + `mcp-serve` onto MCP `2026-07-28` (`server/discover` + stateless) and upgraded A2A to `1.0` (`/.well-known/agent-card.json`, `SendMessage`/`GetTask`/`CancelTask`).
    - ✅ **P1-5 ([#259](https://github.com/nokyma-lang/nokyma/issues/259))**: HTTP bound to `127.0.0.1` by default, strict `Origin` allowlist validation, wildcard CORS removed.
-4. **Phase 63 ([Milestone #59](https://github.com/nokyma-lang/nokyma/milestone/59) + [Milestone #35](https://github.com/nokyma-lang/nokyma/milestone/35))**:
-   - **P1-6 ([#260](https://github.com/nokyma-lang/nokyma/issues/260))**: Fix duplicate diagnostics, exact spans, AST dump leaks, `--lang en` leaks, `+=`, and `Map[K, V]` parity.
-   - **[#261](https://github.com/nokyma-lang/nokyma/issues/261)**: Executable docs gate (`scripts/test_doc_snippets.py`) compiling all doc/prompt snippets in CI.
-   - **[#262](https://github.com/nokyma-lang/nokyma/issues/262)**: Freeze non-core surface (`rust_emit`, SFTP, Email, MongoDB, Tensor, and 6 extra locales—keep EN+ES only until post-Gate 2).
-   - **P1-7 ([#263](https://github.com/nokyma-lang/nokyma/issues/263), [#196](https://github.com/nokyma-lang/nokyma/issues/196), [#197](https://github.com/nokyma-lang/nokyma/issues/197))**: Sanitize `evals/v2` and publish live 3-family × 5-rep comparative benchmark vs TypeScript & Python.
+4. **Phase 63 (Engineering Done — `v0.9.0-rc.1`, [Milestone #59](https://github.com/nokyma-lang/nokyma/milestone/59) closed; live `#196` pending for final `v0.9.0`)**:
+   - ✅ **P1-6 ([#260](https://github.com/nokyma-lang/nokyma/issues/260))**: Exact token-level spans, clean struct immutability diagnostic (no Rust AST dump), zero `--lang en` Spanish leaks, compound assignments (`+=`, `-=`, `*=`, `/=`), and generic `Map[K, V]` keys.
+   - ✅ **[#261](https://github.com/nokyma-lang/nokyma/issues/261)**: Executable docs CI gate (`scripts/test_doc_snippets.py`) compiling doc/prompt snippets in CI.
+   - ✅ **[#262](https://github.com/nokyma-lang/nokyma/issues/262)**: Non-core surface explicitly frozen (`rust_emit`, SFTP, Email, MongoDB, Tensor, and 6 extra locales—EN+ES active until post-Gate 2).
+   - ✅ **P1-7 ([#263](https://github.com/nokyma-lang/nokyma/issues/263))**: Sanitized `evals/v2` v2.1 (26 tasks / 104 suites, explicit expected filenames in every prompt, new MCP/security multi-module tasks `t25` & `t26`).
+   - ⏳ **Live Sweep ([#196](https://github.com/nokyma-lang/nokyma/issues/196), [#197](https://github.com/nokyma-lang/nokyma/issues/197))**: Execute live 3-family × 5-rep comparative benchmark vs TypeScript & Python once funded external API keys are configured, then tag final `v0.9.0`.
 
 > **Gate 1 Exit Criterion:** Zero open P0s + raw comparative benchmark published (whatever the outcome).
 

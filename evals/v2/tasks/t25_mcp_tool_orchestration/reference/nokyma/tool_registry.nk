@@ -1,0 +1,42 @@
+fn tool_cost(tool_name: String) -> Int {
+    if tool_name == "read_file" {
+        return 2
+    }
+    if tool_name == "write_file" {
+        return 5
+    }
+    if tool_name == "http_get" {
+        return 10
+    }
+    if tool_name == "calc" {
+        return 1
+    }
+    return -1
+}
+
+fn list_has_str(items: List[String], target: String) -> Bool {
+    let mut i = 0
+    while i < items.length {
+        if items[i] == target {
+            return true
+        }
+        i += 1
+    }
+    return false
+}
+
+fn is_tool_allowed(tool_name: String, granted_caps: List[String]) -> Bool {
+    if tool_name == "calc" {
+        return true
+    }
+    if tool_name == "read_file" {
+        return list_has_str(granted_caps, "fs:read")
+    }
+    if tool_name == "write_file" {
+        return list_has_str(granted_caps, "fs:write")
+    }
+    if tool_name == "http_get" {
+        return list_has_str(granted_caps, "net:http")
+    }
+    return false
+}

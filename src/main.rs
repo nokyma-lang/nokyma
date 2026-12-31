@@ -333,13 +333,17 @@ fn render_compiler_manifest_json() -> String {
         .iter()
         .map(|l| format!("\"{}\"", l.tag()))
         .collect();
+    let active_langs: Vec<String> = Lang::ACTIVE_GATE1_LANGS
+        .iter()
+        .map(|l| format!("\"{}\"", l.tag()))
+        .collect();
     let std_mod_json: Vec<String> = std_modules
         .iter()
         .map(|m| format!("    \"{}\"", m))
         .collect();
 
     format!(
-        "{{\n  \"version\": \"{}\",\n  \"version_tag\": \"v{}\",\n  \"workspace_crates\": {},\n  \"stdlib_primitives_total\": {},\n  \"stdlib_primitives_fixed\": {},\n  \"stdlib_primitives_polymorphic\": {},\n  \"std_modules_count\": {},\n  \"std_modules\": [\n{}\n  ],\n  \"diagnostic_codes_count\": {},\n  \"diagnostic_languages_count\": {},\n  \"diagnostic_languages\": [{}]\n}}",
+        "{{\n  \"version\": \"{}\",\n  \"version_tag\": \"v{}\",\n  \"workspace_crates\": {},\n  \"stdlib_primitives_total\": {},\n  \"stdlib_primitives_fixed\": {},\n  \"stdlib_primitives_polymorphic\": {},\n  \"std_modules_count\": {},\n  \"std_modules\": [\n{}\n  ],\n  \"diagnostic_codes_count\": {},\n  \"diagnostic_languages_count\": {},\n  \"diagnostic_languages\": [{}],\n  \"active_diagnostic_languages\": [{}],\n  \"frozen_surface\": [\"rust_emit\", \"nokyma-sftp\", \"nokyma-email\", \"nokyma-mongodb\", \"nokyma-tensor\", \"locales:fr,de,pt,it,ja,zh\"]\n}}",
         ver,
         ver,
         workspace_crates,
@@ -350,7 +354,8 @@ fn render_compiler_manifest_json() -> String {
         std_mod_json.join(",\n"),
         diag_codes.len(),
         Lang::ALL.len(),
-        langs.join(", ")
+        langs.join(", "),
+        active_langs.join(", ")
     )
 }
 
@@ -2853,23 +2858,47 @@ fn main() {
         return;
     }
 
+    let is_es = matches!(lang, i18n::Lang::Es);
     if use_ir_vm {
-        eprintln!(
-            "ℹ️  Nota: '--ir' está deprecado desde v1.4 y unificado en la Bytecode VM rápida."
-        );
+        if is_es {
+            eprintln!("ℹ️  Nota: '--ir' está deprecado y unificado en la Bytecode VM rápida.");
+        } else {
+            eprintln!("ℹ️  Note: '--ir' is deprecated and unified into the fast Bytecode VM.");
+        }
     }
     let compiled = bytecode::BytecodeCompiler::compile_module(&ir_module).unwrap_or_else(|e| {
-        eprintln!("❌ Error compilando a bytecode: {}", e);
+        if is_es {
+            eprintln!("❌ Error compilando a bytecode: {}", e);
+        } else {
+            eprintln!("❌ Error compiling to bytecode: {}", e);
+        }
         process::exit(1);
     });
-    println!("⚡ Nokyma Bytecode VM v1.4: Ejecutando '{}'...\n", filename);
+    if is_es {
+        println!(
+            "⚡ Nokyma Bytecode VM v{}: Ejecutando '{}'...\n",
+            env!("CARGO_PKG_VERSION"),
+            filename
+        );
+    } else {
+        println!(
+            "⚡ Nokyma Bytecode VM v{}: Running '{}'...\n",
+            env!("CARGO_PKG_VERSION"),
+            filename
+        );
+    }
     let mut runtime = bytecode::BytecodeVm::new(compiled)
         .with_limits(limits)
         .with_profiling(profile_mode);
     match runtime.execute_function("main", input_args) {
         Ok(result) => {
-            println!("\n✅ Proceso completado.");
-            println!(">> RESULTADO FINAL: {:?}", result);
+            if is_es {
+                println!("\n✅ Proceso completado.");
+                println!(">> RESULTADO FINAL: {:?}", result);
+            } else {
+                println!("\n✅ Process completed.");
+                println!(">> FINAL RESULT: {:?}", result);
+            }
             if profile_mode {
                 let st = runtime.memory_stats();
                 println!("\n📊 Profile Report:");

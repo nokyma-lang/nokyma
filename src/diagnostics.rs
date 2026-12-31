@@ -580,7 +580,11 @@ impl Diagnostic {
         source: Option<&str>,
         span: Option<&Span>,
     ) -> Self {
-        let (line, column, snippet) = match (source, span) {
+        let refined_span = match (source, span) {
+            (Some(src), Some(sp)) => Some(refine_error_span(src, sp, args, &fallback_message)),
+            _ => span.cloned(),
+        };
+        let (line, column, snippet) = match (source, refined_span.as_ref()) {
             (Some(src), Some(sp)) => {
                 let (l, c, snip) = span_to_location(src, sp);
                 (Some(l), Some(c), Some(snip))
@@ -691,6 +695,61 @@ impl Diagnostic {
             fix_json,
         )
     }
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// Refines a coarse statement span to the exact offending identifier/token when possible.
+fn refine_error_span(source: &str, sp: &Span, args: &[String], fallback_message: &str) -> Span {
+    let start = sp.start.min(source.len());
+    let end = sp.end.min(source.len());
+    if start >= end {
+        return sp.clone();
+    }
+    let Some(slice) = source.get(start..end) else {
+        return sp.clone();
+    };
+    let needle = args
+        .first()
+        .map(|s| s.as_str())
+        .filter(|s| !s.is_empty() && s.len() <= 64 && !s.contains(' '))
+        .or_else(|| {
+            extract_first_quoted(fallback_message)
+                .filter(|s| !s.is_empty() && s.len() <= 64 && !s.contains(' '))
+        });
+    let Some(needle) = needle else {
+        return sp.clone();
+    };
+
+    // For `let x = ...` or `let mut x = ...`, prefer searching after `=` when the error is not about the LHS binding itself.
+    let search_offset = if (slice.trim_start().starts_with("let ")
+        || slice.trim_start().starts_with("let\t"))
+        && let Some(eq_idx) = slice.find('=')
+        && !fallback_message.contains("redefin")
+        && !fallback_message.contains("inmutab")
+    {
+        eq_idx + 1
+    } else {
+        0
+    };
+
+    let bytes = slice.as_bytes();
+    let needle_bytes = needle.as_bytes();
+    let mut pos = search_offset;
+    while pos + needle_bytes.len() <= bytes.len() {
+        if &bytes[pos..pos + needle_bytes.len()] == needle_bytes {
+            let left_ok = pos == 0 || !is_ident_byte(bytes[pos - 1]);
+            let right_ok = pos + needle_bytes.len() == bytes.len()
+                || !is_ident_byte(bytes[pos + needle_bytes.len()]);
+            if left_ok && right_ok {
+                return (start + pos)..(start + pos + needle_bytes.len());
+            }
+        }
+        pos += 1;
+    }
+    sp.clone()
 }
 
 /// Convierte un rango de bytes (`Span`) a `(línea 1-based, columna 1-based, línea de texto)`.

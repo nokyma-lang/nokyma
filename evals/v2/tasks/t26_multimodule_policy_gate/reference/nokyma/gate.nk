@@ -1,0 +1,15 @@
+import "policy_rules.nk"
+
+fn evaluate_http_request(bind_host: String, has_auth_key: Bool, origin: String, allowlist: List[String]) -> String {
+    if (bind_host == "0.0.0.0" or bind_host == "::") and not has_auth_key {
+        return "BLOCK:PUBLIC_NO_AUTH"
+    }
+    let cls = classify_origin(origin, allowlist)
+    if cls == "CLI" {
+        return "ALLOW:CLI"
+    }
+    if cls == "ALLOWED" {
+        return "ALLOW:CORS:" + origin
+    }
+    return "BLOCK:ORIGIN"
+}

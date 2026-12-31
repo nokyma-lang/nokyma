@@ -9,3 +9,11 @@ Refactor the fragile starter `apply_order_event(state, event)` into a clean, exp
   - `"Confirmed"` + `"cancel"` -> `"OK:Cancelled"`
   - `"Paid"` + `"ship"` -> `"OK:Shipped"`
 - Any other state/event pair MUST return `"ERR:INVALID_TRANSITION:" + state + ":" + event`.
+
+## Expected Output Files
+
+Create the exact file path(s) for your target language:
+- **Nokyma**: `order_fsm.nk`
+- **TypeScript**: `order_fsm.ts`
+- **Python**: `order_fsm.py`
+- **Rust**: `src/lib.rs`

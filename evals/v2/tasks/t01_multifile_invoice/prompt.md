@@ -10,3 +10,11 @@ Implement a two-module invoice calculator using exact integer minor units (cents
      - Sums all `line_totals_cents` using `add_cents`.
      - Subtracts `apply_bps(subtotal, discount_bps)` (clamped at 0 if discount exceeds subtotal).
      - Adds `apply_bps(discounted, vat_bps)` and returns the final total in cents.
+
+## Expected Output Files
+
+Create the exact file path(s) for your target language:
+- **Nokyma**: `money.nk`, `invoice.nk`
+- **TypeScript**: `money.ts`, `invoice.ts`
+- **Python**: `money.py`, `invoice.py`
+- **Rust**: `src/money.rs`, `src/invoice.rs`, `src/lib.rs`

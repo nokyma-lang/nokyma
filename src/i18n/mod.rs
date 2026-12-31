@@ -37,7 +37,7 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// All supported languages, English first (the canonical/default language).
+    /// All embedded language catalogs (`en` default + `es` active; 6 extra locales frozen during Gate 1–2, #262).
     pub const ALL: [Lang; 8] = [
         Lang::En,
         Lang::Es,
@@ -48,6 +48,14 @@ impl Lang {
         Lang::Ja,
         Lang::Zh,
     ];
+
+    /// Active maintained diagnostic/UI languages until post-Gate 2 (#262): English (primary) & Spanish (secondary).
+    pub const ACTIVE_GATE1_LANGS: [Lang; 2] = [Lang::En, Lang::Es];
+
+    /// Returns `true` for the 6 extra locales temporarily frozen until post-Gate 2 (#262).
+    pub fn is_frozen_surface(self) -> bool {
+        !matches!(self, Lang::En | Lang::Es)
+    }
 
     /// BCP 47 primary language subtag (`"en"`, `"es"`, ...).
     pub fn tag(self) -> &'static str {

@@ -181,10 +181,31 @@ impl Parser {
         }
 
         let expr = self.parse_expr()?;
-        if self.match_token(Token::Assign) {
-            let value = self.parse_expr()?;
+        let compound_op = if self.match_token(Token::Assign) {
+            Some(None)
+        } else if self.match_token(Token::PlusEq) {
+            Some(Some(crate::frontend::ast::BinaryOp::Add))
+        } else if self.match_token(Token::MinusEq) {
+            Some(Some(crate::frontend::ast::BinaryOp::Sub))
+        } else if self.match_token(Token::StarEq) {
+            Some(Some(crate::frontend::ast::BinaryOp::Mul))
+        } else if self.match_token(Token::SlashEq) {
+            Some(Some(crate::frontend::ast::BinaryOp::Div))
+        } else {
+            None
+        };
+        if let Some(op_opt) = compound_op {
+            let rhs = self.parse_expr()?;
             match expr {
                 Expr::Variable(target) => {
+                    let value = match op_opt {
+                        None => rhs,
+                        Some(op) => Expr::Binary {
+                            op,
+                            left: Box::new(Expr::Variable(target.clone())),
+                            right: Box::new(rhs),
+                        },
+                    };
                     return Ok(Spanned {
                         node: Statement::Assignment { target, value },
                         span: start..self.previous_span().end,
@@ -192,6 +213,17 @@ impl Parser {
                 }
                 Expr::Index { base, index } => {
                     if let Expr::Variable(target) = *base {
+                        let value = match op_opt {
+                            None => rhs,
+                            Some(op) => Expr::Binary {
+                                op,
+                                left: Box::new(Expr::Index {
+                                    base: Box::new(Expr::Variable(target.clone())),
+                                    index: index.clone(),
+                                }),
+                                right: Box::new(rhs),
+                            },
+                        };
                         return Ok(Spanned {
                             node: Statement::IndexAssignment {
                                 target,
@@ -206,18 +238,18 @@ impl Parser {
                         span: start..self.previous_span().end,
                     });
                 }
-                Expr::FieldAccess { .. } => {
-                    return Ok(Spanned {
-                        node: Statement::Assignment {
-                            target: format!("{:?}", expr),
-                            value,
-                        },
+                Expr::FieldAccess { field, .. } => {
+                    return Err(ParseError {
+                        message: format!(
+                            "Cannot assign directly to struct field '.{}': Nokyma structs are immutable value types. Construct an updated struct value and reassign the variable or collection element instead.",
+                            field
+                        ),
                         span: start..self.previous_span().end,
                     });
                 }
                 _ => {
                     return Err(ParseError {
-                        message: "LValue inválido".into(),
+                        message: "Invalid assignment target (expected mutable variable or index expression)".into(),
                         span: start..self.previous_span().end,
                     });
                 }

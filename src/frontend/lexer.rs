@@ -115,6 +115,14 @@ pub enum Token {
     RBracket,
 
     // Matemáticas y Lógica
+    #[token("+=")]
+    PlusEq,
+    #[token("-=")]
+    MinusEq,
+    #[token("*=")]
+    StarEq,
+    #[token("/=")]
+    SlashEq,
     #[token("+")]
     Plus,
     #[token("-")]

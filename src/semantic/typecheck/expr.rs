@@ -576,7 +576,11 @@ impl TypeChecker {
                             .unwrap_or_else(|| Self::simple_type("Unknown")))
                     }
                     TypeExpr::Simple { name, generics, .. } if name == "Map" => {
-                        self.expect_type(&Self::simple_type("String"), &index_ty, span)?;
+                        let expected_k = generics
+                            .first()
+                            .cloned()
+                            .unwrap_or_else(|| Self::simple_type("String"));
+                        self.expect_type(&expected_k, &index_ty, span)?;
                         Ok(generics
                             .into_iter()
                             .nth(1)
@@ -584,8 +588,8 @@ impl TypeChecker {
                     }
                     other => Err(TypeError {
                         message: format!(
-                            "Indexing is only supported on List[T] or Map[String, V], found {:?}",
-                            other
+                            "Indexing is only supported on List[T] or Map[K, V], found '{}'",
+                            crate::mcp::introspect::format_type_expr(&other)
                         ),
                         span: span.clone(),
                     }),

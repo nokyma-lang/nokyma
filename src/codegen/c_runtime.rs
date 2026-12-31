@@ -1249,7 +1249,7 @@ static inline int64_t nk_i64_mul(int64_t a, int64_t b) {
     return r;
 }
 static inline int64_t nk_i64_div(int64_t a, int64_t b) {
-    if (__builtin_expect(b == 0, 0)) nk_trap_rt("División por cero");
+    if (__builtin_expect(b == 0, 0)) nk_trap_rt("Division by zero");
     if (__builtin_expect(a == INT64_MIN && b == -1, 0)) nk_trap_rt("Desbordamiento de entero (INT64_MIN / -1)");
     return a / b;
 }
@@ -1310,7 +1310,7 @@ static inline NkVal nk_mul(NkVal a, NkVal b) {
 static inline NkVal nk_div(NkVal a, NkVal b) {
     if (a.tag == NK_FLOAT && b.tag == NK_FLOAT) return nk_float(a.u.f / b.u.f);
     if (a.tag != NK_INT || b.tag != NK_INT) nk_trap_rt("Error de tipos en nk_div");
-    if (b.u.i == 0) nk_trap_rt("División por cero");
+    if (b.u.i == 0) nk_trap_rt("Division by zero");
     if (a.u.i == INT64_MIN && b.u.i == -1) nk_trap_rt("Desbordamiento de entero (INT64_MIN / -1)");
     return nk_int(a.u.i / b.u.i);
 }

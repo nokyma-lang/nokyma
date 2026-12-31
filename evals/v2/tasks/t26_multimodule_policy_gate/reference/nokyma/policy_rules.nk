@@ -1,0 +1,17 @@
+fn classify_origin(origin: String, allowlist: List[String]) -> String {
+    if origin == "" {
+        return "CLI"
+    }
+    if origin == "*" {
+        return "DENIED"
+    }
+    let mut i = 0
+    while i < allowlist.length {
+        let entry = allowlist[i]
+        if entry != "*" and entry == origin {
+            return "ALLOWED"
+        }
+        i += 1
+    }
+    return "DENIED"
+}

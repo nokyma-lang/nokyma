@@ -54,7 +54,7 @@ fn main() -> Int {
         "nested child was not observed as cancelled: {stderr}"
     );
     assert!(
-        stderr.contains("División por cero")
+        stderr.contains("Division by zero")
             && stderr.contains("Error propagado desde tarea AOT en sync"),
         "expected original parent failure after descendant cancellation, got: {}",
         stderr

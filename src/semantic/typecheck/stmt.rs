@@ -198,8 +198,8 @@ impl TypeChecker {
                         other => {
                             return Err(TypeError {
                                 message: format!(
-                                    "Index assignment is only supported on List[T] or Map[String, V], found {:?}",
-                                    other
+                                    "Index assignment is only supported on List[T] or Map[K, V], found '{}'",
+                                    crate::mcp::introspect::format_type_expr(other)
                                 ),
                                 span: stmt.span.clone(),
                             });

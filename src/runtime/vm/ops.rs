@@ -21,7 +21,7 @@ pub(crate) fn eval_binary(op: &BinaryOp, l_val: Value, r_val: Value) -> Result<V
         (BinaryOp::Mul, Value::Int(l), Value::Int(r)) => Ok(Value::Int(l * r)),
         (BinaryOp::Div, Value::Int(l), Value::Int(r)) => {
             if r == 0 {
-                return Err("División por cero".into());
+                return Err("Division by zero".into());
             }
             Ok(Value::Int(l / r))
         }
@@ -44,7 +44,7 @@ pub(crate) fn eval_binary(op: &BinaryOp, l_val: Value, r_val: Value) -> Result<V
         (BinaryOp::Mul, Value::Float(l), Value::Float(r)) => Ok(Value::Float(l * r)),
         (BinaryOp::Div, Value::Float(l), Value::Float(r)) => {
             if r == 0.0 {
-                return Err("División por cero (Float)".into());
+                return Err("Division by zero (Float)".into());
             }
             Ok(Value::Float(l / r))
         }

@@ -38,6 +38,9 @@ jobs:
       - name: Build release compiler
         run: cargo build --release --locked -p nokymac
 
+      - name: Verify executable documentation & prompt snippets (Phase 63 / #261)
+        run: python3 scripts/test_doc_snippets.py --nokymac target/release/nokymac
+
       - name: Enforce Phase 27, 32 & 36d (Gate E) Benchmark SLOs
         run: python3 benchmarks/run_benchmarks.py --nokyma-only --workloads compute_collatz,map_100k,json_parse,workers_pool,fullstack_http_pg --runs 5 --warmup 1 --nokymac target/release/nokymac --out /tmp/ci_bench_results.json --check-slo benchmarks/slos.json
 

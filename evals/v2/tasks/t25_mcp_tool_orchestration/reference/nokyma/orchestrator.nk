@@ -1,0 +1,22 @@
+import "tool_registry.nk"
+
+fn plan_mcp_batch(tools: List[String], granted_caps: List[String], max_budget: Int) -> String {
+    let mut spent = 0
+    let mut i = 0
+    while i < tools.length {
+        let tool = tools[i]
+        let cost = tool_cost(tool)
+        if cost < 0 {
+            return "ERR:UNKNOWN:" + tool
+        }
+        if not is_tool_allowed(tool, granted_caps) {
+            return "ERR:DENIED:" + tool
+        }
+        spent += cost
+        if spent > max_budget {
+            return "ERR:BUDGET:" + tool
+        }
+        i += 1
+    }
+    return "OK:" + to_string(tools.length) + ":" + to_string(spent)
+}

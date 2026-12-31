@@ -325,7 +325,7 @@ impl BytecodeVm {
                 }
                 OpCode::DivLocalInt(slot, k) => {
                     if *k == 0 {
-                        return Err("División por cero".into());
+                        return Err("Division by zero".into());
                     }
                     if let Value::Int(n) = &mut locals[*slot] {
                         *n = n.checked_div(*k).ok_or("Overflow entero en '/'")?;
@@ -499,7 +499,7 @@ impl BytecodeVm {
                                 }
                                 Div => {
                                     if *b == 0 {
-                                        return Err("División por cero".into());
+                                        return Err("Division by zero".into());
                                     }
                                     Value::Int(a.checked_div(*b).ok_or("Overflow entero en '/'")?)
                                 }
@@ -625,7 +625,8 @@ impl BytecodeVm {
                             }
                             stack.push(items[idx as usize].clone());
                         }
-                        (Value::Map(map), Value::String(key)) => {
+                        (Value::Map(map), key_val) => {
+                            let key = crate::stdlib::core::map_key_to_string(&key_val)?;
                             let v = map
                                 .get(key.as_str())
                                 .cloned()
@@ -634,7 +635,7 @@ impl BytecodeVm {
                         }
                         _ => {
                             return Err(
-                                "Indexing is only supported for List[Int] or Map[String]".into()
+                                "Indexing is only supported for List[Int] or Map[K, V]".into()
                             );
                         }
                     }
@@ -947,7 +948,8 @@ impl BytecodeVm {
                             let key_v = it.next().unwrap();
                             let val_v = it.next().unwrap();
                             match (map_v, key_v) {
-                                (Value::Map(mut arc_m), Value::String(k)) => {
+                                (Value::Map(mut arc_m), kv) => {
+                                    let k = crate::stdlib::core::map_key_to_string(&kv)?;
                                     // Perceus COW in-place reuse: if the very next op overwrites the same local slot/var holding this Arc, release it first so strong_count == 1!
                                     match code.get(ip + 1) {
                                         Some(OpCode::StoreLocal(slot)) => {
@@ -972,15 +974,12 @@ impl BytecodeVm {
                                     if Arc::strong_count(&arc_m) == 1 {
                                         self.stats.in_place_reuses += 1;
                                     }
-                                    Arc::make_mut(&mut arc_m).insert(
-                                        Arc::try_unwrap(k).unwrap_or_else(|a| (*a).clone()),
-                                        val_v,
-                                    );
+                                    Arc::make_mut(&mut arc_m).insert(k, val_v);
                                     stack.push(Value::Map(arc_m));
                                 }
                                 _ => {
                                     return Err(
-                                        "map_set(map, key, value) requires (Map, String, T)".into(),
+                                        "map_set(map, key, value) requires (Map, K, V)".into()
                                     );
                                 }
                             }
@@ -990,7 +989,8 @@ impl BytecodeVm {
                             let key_v = it.next().unwrap();
                             let val_v = it.next().unwrap();
                             match (coll_v, key_v) {
-                                (Value::Map(mut arc_m), Value::String(k)) => {
+                                (Value::Map(mut arc_m), kv) => {
+                                    let k = crate::stdlib::core::map_key_to_string(&kv)?;
                                     match code.get(ip + 1) {
                                         Some(OpCode::StoreLocal(slot)) => {
                                             if let Value::Map(existing) = &locals[*slot]
@@ -1014,10 +1014,7 @@ impl BytecodeVm {
                                     if Arc::strong_count(&arc_m) == 1 {
                                         self.stats.in_place_reuses += 1;
                                     }
-                                    Arc::make_mut(&mut arc_m).insert(
-                                        Arc::try_unwrap(k).unwrap_or_else(|a| (*a).clone()),
-                                        val_v,
-                                    );
+                                    Arc::make_mut(&mut arc_m).insert(k, val_v);
                                     stack.push(Value::Map(arc_m));
                                 }
                                 (Value::List(mut list_l), Value::Int(idx)) => {
@@ -1034,8 +1031,7 @@ impl BytecodeVm {
                                 }
                                 _ => {
                                     return Err(
-                                        "Index assignment requires Map[String, V] or List[T]"
-                                            .into(),
+                                        "Index assignment requires Map[K, V] or List[T]".into()
                                     );
                                 }
                             }
@@ -1044,7 +1040,8 @@ impl BytecodeVm {
                             let map_v = it.next().unwrap();
                             let key_v = it.next().unwrap();
                             match (map_v, key_v) {
-                                (Value::Map(mut arc_m), Value::String(k)) => {
+                                (Value::Map(mut arc_m), kv) => {
+                                    let k = crate::stdlib::core::map_key_to_string(&kv)?;
                                     if let Some(OpCode::StoreLocal(slot)) = code.get(ip + 1)
                                         && let Value::Map(existing) = &locals[*slot]
                                         && Arc::ptr_eq(existing, &arc_m)
@@ -1058,9 +1055,7 @@ impl BytecodeVm {
                                     stack.push(Value::Map(arc_m));
                                 }
                                 _ => {
-                                    return Err(
-                                        "map_remove(map, key) requires (Map, String)".into()
-                                    );
+                                    return Err("map_remove(map, key) requires (Map, K)".into());
                                 }
                             }
                         } else if (name == "map_get" || name == "map_get_or")
@@ -1071,14 +1066,14 @@ impl BytecodeVm {
                             let key_v = it.next().unwrap();
                             let default_v = it.next().unwrap();
                             match (map_v, key_v) {
-                                (Value::Map(arc_m), Value::String(k)) => {
+                                (Value::Map(arc_m), kv) => {
+                                    let k = crate::stdlib::core::map_key_to_string(&kv)?;
                                     let found = arc_m.get(k.as_str()).cloned().unwrap_or(default_v);
                                     stack.push(found);
                                 }
                                 _ => {
                                     return Err(
-                                        "map_get(map, key, default) requires (Map, String, T)"
-                                            .into(),
+                                        "map_get(map, key, default) requires (Map, K, V)".into()
                                     );
                                 }
                             }

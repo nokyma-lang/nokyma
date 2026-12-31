@@ -1,6 +1,17 @@
 use crate::runtime::vm::{ChannelHandle, Value};
 use std::sync::{Mutex, OnceLock};
 
+/// Converts any supported scalar `Map[K, V]` key (`String`, `Int`, `Bool`, `Float`) to its canonical key string.
+pub fn map_key_to_string(v: &Value) -> Result<String, String> {
+    match v {
+        Value::String(s) => Ok(s.as_ref().clone()),
+        Value::Int(n) => Ok(n.to_string()),
+        Value::Bool(b) => Ok(b.to_string()),
+        Value::Float(f) => Ok(f.to_string()),
+        _ => Err("Map key must be a scalar value (String, Int, Bool, or Float)".into()),
+    }
+}
+
 fn fnv1a_bytes(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for &b in bytes {
@@ -240,36 +251,46 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
         "map_new" => Some(Ok(Value::map(crate::runtime::vm::new_fast_map()))),
         "map_set" => Some(
             match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
-                (Some(Value::Map(m)), Some(Value::String(k)), Some(v)) => {
-                    let mut next = (**m).clone();
-                    next.insert(k.as_ref().clone(), v.clone());
-                    Ok(Value::map(next))
-                }
-                _ => Err("map_set(map, key, value) requires (Map, String, T)".into()),
+                (Some(Value::Map(m)), Some(kv), Some(v)) => match map_key_to_string(kv) {
+                    Ok(k) => {
+                        let mut next = (**m).clone();
+                        next.insert(k, v.clone());
+                        Ok(Value::map(next))
+                    }
+                    Err(e) => Err(e),
+                },
+                _ => Err("map_set(map, key, value) requires (Map, K, V)".into()),
             },
         ),
         "map_get" | "map_get_or" => Some(
             match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
-                (Some(Value::Map(m)), Some(Value::String(k)), Some(default)) => Ok(m
-                    .get(k.as_str())
-                    .cloned()
-                    .unwrap_or_else(|| default.clone())),
-                _ => Err("map_get(map, key, default) requires (Map, String, T)".into()),
+                (Some(Value::Map(m)), Some(kv), Some(default)) => match map_key_to_string(kv) {
+                    Ok(k) => Ok(m
+                        .get(k.as_str())
+                        .cloned()
+                        .unwrap_or_else(|| default.clone())),
+                    Err(e) => Err(e),
+                },
+                _ => Err("map_get(map, key, default) requires (Map, K, V)".into()),
             },
         ),
         "map_has" => Some(match (eval_args.first(), eval_args.get(1)) {
-            (Some(Value::Map(m)), Some(Value::String(k))) => {
-                Ok(Value::Bool(m.contains_key(k.as_str())))
-            }
-            _ => Err("map_has(map, key) requires (Map, String)".into()),
+            (Some(Value::Map(m)), Some(kv)) => match map_key_to_string(kv) {
+                Ok(k) => Ok(Value::Bool(m.contains_key(k.as_str()))),
+                Err(e) => Err(e),
+            },
+            _ => Err("map_has(map, key) requires (Map, K)".into()),
         }),
         "map_remove" => Some(match (eval_args.first(), eval_args.get(1)) {
-            (Some(Value::Map(m)), Some(Value::String(k))) => {
-                let mut next = (**m).clone();
-                next.remove(k.as_str());
-                Ok(Value::map(next))
-            }
-            _ => Err("map_remove(map, key) requires (Map, String)".into()),
+            (Some(Value::Map(m)), Some(kv)) => match map_key_to_string(kv) {
+                Ok(k) => {
+                    let mut next = (**m).clone();
+                    next.remove(k.as_str());
+                    Ok(Value::map(next))
+                }
+                Err(e) => Err(e),
+            },
+            _ => Err("map_remove(map, key) requires (Map, K)".into()),
         }),
         "map_keys" => Some(match eval_args.first() {
             Some(Value::Map(m)) => {

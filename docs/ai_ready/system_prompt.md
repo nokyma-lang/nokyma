@@ -1,10 +1,10 @@
-# Nokyma System Prompt & Stdlib Reference (`v0.9.0-alpha.3` — AI-Ready)
+# Nokyma System Prompt & Stdlib Reference (`v0.9.0-rc.1` — AI-Ready)
 
 Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs. For minimal-token prompting (<1.5k tokens), see [`system_prompt_compact.md`](system_prompt_compact.md).
 
 ---
 
-## 1. Hard Syntax & Semantic Rules (Edition 2027 / `v0.9.0-alpha.3`)
+## 1. Hard Syntax & Semantic Rules (Edition 2027 / `v0.9.0-rc.1`)
 
 1. **NO SEMICOLONS (`;`).** Statements are separated by newlines. Boolean operators are `and`, `or`, `not` (never `&&`, `||`, `!`; `nokymac check --fix` rewrites them automatically).
 2. **Edition 2027 Ergonomics:**
@@ -80,8 +80,8 @@ Always available via `import "std/<name>.nk"` (embedded directly in the `nokymac
 - `channel() -> Channel[T]`, `channel_bounded(Int) -> Channel[T]`, `send(Channel[T], T) -> Unit`, `recv(Channel[T]) -> T`, `recv_timeout_or(Channel[T], Int, T) -> T`, `sleep_ms(Int) -> Unit`
 
 ### Capabilities, Config, Clock, Auth (JWT/PBKDF2/Ed25519) & Observability
-- `fs_sandbox`, `fs_narrow`, `fs_readonly`, `net_sandbox`, `net_narrow`, `env_sandbox`, `env_get_or`, `config_load`, `config_str`, `config_int`, `config_bool`
-- `clock_system() -> ClockCap`, `clock_fixed(Int) -> ClockCap`, `clock_now_ms(borrow ClockCap) -> Int`
+- Root capabilities enter **only** as `fn main(...)` parameters granted by host flags (`--allow-fs`, `--allow-net`, `--allow-env`, `--allow-clock`, `--allow-rand`, `--allow-stdio`); attenuate via `fs_narrow`, `fs_readonly`, `net_narrow`, `env_narrow`.
+- `env_get_or`, `config_load`, `config_str`, `config_int`, `config_bool`, `clock_fixed(Int) -> ClockCap`, `clock_now_ms(borrow ClockCap) -> Int`
 - `sha256`, `hmac_sha256`, `constant_time_eq`, `ed25519_public_key`, `ed25519_sign`, `ed25519_verify`, `sign_cap_create`
 - `jwt_sign_hs256`, `jwt_verify_hs256`, `jwt_sign_eddsa`, `jwt_verify_eddsa`, `pbkdf2_sha256_hash`, `pbkdf2_sha256_verify`
 - `log_json`, `metrics_inc`, `metrics_export_prometheus`

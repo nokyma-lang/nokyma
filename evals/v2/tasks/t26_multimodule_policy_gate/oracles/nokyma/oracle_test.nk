@@ -1,0 +1,17 @@
+import "gate.nk"
+
+test "t26 blocks public bind without auth key" {
+    assert(evaluate_http_request("0.0.0.0", false, "", []) == "BLOCK:PUBLIC_NO_AUTH", "0.0.0.0 requires auth")
+    assert(evaluate_http_request("::", false, "https://app.example", ["https://app.example"]) == "BLOCK:PUBLIC_NO_AUTH", ":: requires auth")
+    assert(evaluate_http_request("0.0.0.0", true, "", []) == "ALLOW:CLI", "0.0.0.0 with auth allows CLI")
+}
+
+test "t26 rejects cross-origin and wildcard allowlist" {
+    assert(evaluate_http_request("127.0.0.1", false, "http://evil.example", ["*"]) == "BLOCK:ORIGIN", "wildcard ignored")
+    assert(evaluate_http_request("127.0.0.1", false, "*", ["*"]) == "BLOCK:ORIGIN", "star origin denied")
+}
+
+test "t26 allows exact allowlisted origin and CLI" {
+    assert(evaluate_http_request("127.0.0.1", false, "", []) == "ALLOW:CLI", "empty origin is CLI")
+    assert(evaluate_http_request("127.0.0.1", false, "https://trusted.example", ["https://trusted.example"]) == "ALLOW:CORS:https://trusted.example", "exact origin allowed")
+}

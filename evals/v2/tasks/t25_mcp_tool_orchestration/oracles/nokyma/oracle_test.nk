@@ -1,0 +1,18 @@
+import "orchestrator.nk"
+
+test "t25 valid mcp batch within capabilities and budget" {
+    let res = plan_mcp_batch(["calc", "read_file", "http_get"], ["fs:read", "net:http"], 15)
+    assert(res == "OK:3:13", "expected OK:3:13")
+    let empty = plan_mcp_batch([], [], 0)
+    assert(empty == "OK:0:0", "empty batch succeeds")
+}
+
+test "t25 fail-closed on missing capability or unknown tool" {
+    assert(plan_mcp_batch(["calc", "write_file"], ["fs:read"], 20) == "ERR:DENIED:write_file", "missing fs:write")
+    assert(plan_mcp_batch(["shell_exec"], ["fs:read", "fs:write", "net:http"], 100) == "ERR:UNKNOWN:shell_exec", "unknown tool")
+}
+
+test "t25 enforces execution budget boundary" {
+    assert(plan_mcp_batch(["read_file", "http_get"], ["fs:read", "net:http"], 12) == "OK:2:12", "exact budget allowed")
+    assert(plan_mcp_batch(["read_file", "http_get", "calc"], ["fs:read", "net:http"], 12) == "ERR:BUDGET:calc", "over budget rejected")
+}
