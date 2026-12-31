@@ -256,8 +256,23 @@ fn test_live_postgres_perceus_drop_rollback_y_petshop_cqrs_outbox_e2e() {
     let compiled = BytecodeCompiler::compile_module(&ir).expect("bytecode válido");
     let mut vm = BytecodeVm::new(compiled);
 
+    let pg_ep = std::env::var("PG_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:5432".into());
+    let mongo_ep = std::env::var("MONGO_ENDPOINT").unwrap_or_else(|_| "127.0.0.1:27017".into());
     let res = vm
-        .execute_function("main", vec![])
+        .execute_function(
+            "main",
+            vec![
+                common::host_env_cap(&[
+                    "PG_ENDPOINT",
+                    "PG_USER",
+                    "PG_PASS",
+                    "PG_DB",
+                    "MONGO_ENDPOINT",
+                    "MONGO_DB",
+                ]),
+                common::host_net_cap(&[&pg_ep, &mongo_ep, "127.0.0.1:*"]),
+            ],
+        )
         .expect("Ejecución E2E contra PostgreSQL 16 + MongoDB 7 reales debe triunfar");
 
     let out = match res {
