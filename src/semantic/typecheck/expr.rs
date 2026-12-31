@@ -823,15 +823,23 @@ impl TypeChecker {
                 if self.enums.contains_key(type_name) {
                     Err(TypeError {
                         message: format!(
-                            "La variante o método '{}' no existe en el tipo '{}'",
+                            "Variant or associated method '{}' does not exist on type '{}'",
                             member, type_name
+                        ),
+                        span: span.clone(),
+                    })
+                } else if self.functions.contains_key(member) {
+                    Err(TypeError {
+                        message: format!(
+                            "Undeclared type or namespace '{}::{}': imported functions in Nokyma are called directly as '{}(...)' without a module prefix",
+                            type_name, member, member
                         ),
                         span: span.clone(),
                     })
                 } else {
                     Err(TypeError {
                         message: format!(
-                            "Tipo suma o método asociado '{}::{}' no declarado",
+                            "Undeclared enum type or associated method '{}::{}'",
                             type_name, member
                         ),
                         span: span.clone(),

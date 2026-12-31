@@ -308,7 +308,7 @@ fn load_with_optional_policy(
     let entry_canonical = fs::canonicalize(entry_path).map_err(|err| LoadError {
         file: entry_path.to_path_buf(),
         phase: "io",
-        message: format!("No se pudo abrir '{}': {}", entry_path.display(), err),
+        message: format!("Could not open '{}': {}", entry_path.display(), err),
         source: None,
         span: None,
     })?;
@@ -349,12 +349,24 @@ fn load_recursive(
     in_progress: &mut HashSet<PathBuf>,
     merged_decls: &mut Vec<Spanned<TopLevelDecl>>,
 ) -> Result<String, LoadError> {
-    let canonical = fs::canonicalize(path).map_err(|err| LoadError {
-        file: path.to_path_buf(),
-        phase: "io",
-        message: format!("No se pudo abrir '{}': {}", path.display(), err),
-        source: None,
-        span: None,
+    let canonical = fs::canonicalize(path).map_err(|err| {
+        let p_str = path.to_string_lossy();
+        let hint = if p_str.ends_with("std/map.nk")
+            || p_str.ends_with("std/list.nk")
+            || p_str.ends_with("std/string.nk")
+            || p_str.ends_with("std/math.nk")
+        {
+            " (Hint: Map, List, String, and Math operations such as map_new, map_set, map_get, len are built-in primitives and do not require an import.)"
+        } else {
+            ""
+        };
+        LoadError {
+            file: path.to_path_buf(),
+            phase: "io",
+            message: format!("Could not open '{}': {}{}", path.display(), err, hint),
+            source: None,
+            span: None,
+        }
     })?;
 
     if !is_root {

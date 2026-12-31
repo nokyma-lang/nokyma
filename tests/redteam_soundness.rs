@@ -1174,3 +1174,71 @@ fn redteam_phase64_mcp_executor_manifest_ceiling_and_audit_log() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn redteam_empirical_pilot_module_prefix_and_builtin_import_hints() {
+    let bin = env!("CARGO_BIN_EXE_nokymac");
+    let dir = std::env::temp_dir().join(format!("nk_redteam_pilot_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // 1. Rust-style `money::add_cents(...)` after `import "money.nk"` emits English fix-it, zero Spanish
+    let money = dir.join("money.nk");
+    let invoice = dir.join("invoice.nk");
+    std::fs::write(
+        &money,
+        "fn add_cents(a: Int, b: Int) -> Int {\n    return a + b\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &invoice,
+        "import \"money.nk\"\nfn main() -> Int {\n    return money::add_cents(1, 2)\n}\n",
+    )
+    .unwrap();
+    let out = Command::new(bin)
+        .args(["check", "--lang", "en", invoice.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !combined.contains("Tipo suma"),
+        "Spanish leaked on module::fn call:\n{combined}"
+    );
+    assert!(
+        combined.contains("add_cents(...)"),
+        "expected direct call fix-it hint, got:\n{combined}"
+    );
+
+    // 2. Hallucinated `import "std/map.nk"` emits English builtin hint, zero Spanish "No se pudo abrir"
+    let bad_imp = dir.join("bad_imp.nk");
+    std::fs::write(
+        &bad_imp,
+        "import \"std/map.nk\"\nfn main() -> Int {\n    return 0\n}\n",
+    )
+    .unwrap();
+    let imp_out = Command::new(bin)
+        .args(["check", "--lang", "en", bad_imp.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!imp_out.status.success());
+    let imp_combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&imp_out.stdout),
+        String::from_utf8_lossy(&imp_out.stderr)
+    );
+    assert!(
+        !imp_combined.contains("No se pudo abrir"),
+        "Spanish leaked on missing import:\n{imp_combined}"
+    );
+    assert!(
+        imp_combined.contains("built-in primitives"),
+        "expected builtin hint for std/map.nk, got:\n{imp_combined}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -69,6 +69,10 @@ def compute_usd_cost(
 
 def infer_provider(model: str) -> str:
     low = model.lower()
+    if low.startswith("groq:"):
+        return "groq"
+    if low.startswith("openrouter:") or low.endswith(":free"):
+        return "openrouter"
     if low.startswith("hf:") or low.startswith("huggingface:") or "/" in model:
         return "huggingface"
     if low.startswith("claude"):
@@ -79,17 +83,26 @@ def infer_provider(model: str) -> str:
 
 
 def infer_hf_family(model: str) -> str:
-    clean = model.split(":", 1)[1] if model.lower().startswith(("hf:", "huggingface:")) else model
-    org = clean.split("/", 1)[0].lower() if "/" in clean else clean.lower()
-    if "qwen" in org:
+    clean = (
+        model.split(":", 1)[1]
+        if model.lower().startswith(("hf:", "huggingface:", "openrouter:", "groq:"))
+        else model
+    )
+    low = clean.lower()
+    org = clean.split("/", 1)[0].lower() if "/" in clean else low
+    if "qwen" in low:
         return "qwen"
-    if "llama" in org:
+    if "llama" in low or "meta" in org:
         return "llama"
-    if "deepseek" in org:
+    if "deepseek" in low:
         return "deepseek"
-    if "mistral" in org:
+    if "mistral" in low or "mixtral" in low:
         return "mistral"
-    return f"hf:{org}"
+    if "google" in org or "gemma" in low:
+        return "google"
+    if "nvidia" in org or "nemotron" in low:
+        return "nvidia"
+    return f"open:{org}"
 
 
 def call_provider(
@@ -109,6 +122,10 @@ def call_provider(
         return _call_gemini(model, messages, temperature, pricing, timeout_s)
     if prov == "huggingface":
         return _call_huggingface(model, messages, temperature, pricing, timeout_s)
+    if prov == "openrouter":
+        return _call_openrouter(model, messages, temperature, pricing, timeout_s)
+    if prov == "groq":
+        return _call_groq(model, messages, temperature, pricing, timeout_s)
     raise ValueError(f"Unsupported provider: {prov!r}")
 
 
@@ -368,4 +385,163 @@ def _call_huggingface(
         usd_cost=compute_usd_cost(clean_model, p_tok, c_tok, cached, pricing),
         latency_ms=round(latency_ms, 2),
     )
+
+
+def _call_openrouter(
+    model: str,
+    messages: list[dict[str, str]],
+    temperature: float,
+    pricing: dict | None,
+    timeout_s: int,
+) -> ProviderResponse:
+    api_key = os.environ.get("OPENROUTER_API_KEY", "")
+    if not api_key:
+        raise RuntimeError("OPENROUTER_API_KEY is required for OpenRouter provider")
+    base_url = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+    clean_model = model.split(":", 1)[1] if model.lower().startswith("openrouter:") else model
+    payload = json.dumps({
+        "model": clean_model,
+        "temperature": temperature,
+        "messages": messages,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"{base_url}/chat/completions",
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+            "HTTP-Referer": "https://github.com/nokyma-lang/nokyma",
+            "X-Title": "Nokyma evals/v2",
+        },
+        method="POST",
+    )
+    t0 = time.perf_counter()
+    last_err: Exception | None = None
+    body: dict | None = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as e:
+            last_err = e
+            if e.code in (429, 502, 503, 504) and attempt < 2:
+                time.sleep(3.0 * (attempt + 1))
+                continue
+            raise
+    if body is None:
+        assert last_err is not None
+        raise last_err
+    latency_ms = (time.perf_counter() - t0) * 1000.0
+
+    content = body["choices"][0]["message"].get("content") or ""
+    model_version = str(body.get("model") or clean_model)
+    usage = body.get("usage")
+    if isinstance(usage, dict) and "prompt_tokens" in usage and "completion_tokens" in usage:
+        p_tok = int(usage["prompt_tokens"])
+        c_tok = int(usage["completion_tokens"])
+        cached = int(usage.get("prompt_tokens_details", {}).get("cached_tokens", 0) or 0)
+        t_tok = int(usage.get("total_tokens", p_tok + c_tok))
+        usage_src = "provider_api"
+    else:
+        p_tok = c_tok = cached = t_tok = 0
+        usage_src = "missing"
+
+    cost = 0.0 if clean_model.endswith(":free") else compute_usd_cost(clean_model, p_tok, c_tok, cached, pricing)
+    return ProviderResponse(
+        content=content,
+        model_requested=model,
+        model_version=model_version,
+        provider="openrouter",
+        model_family=infer_hf_family(clean_model),
+        prompt_tokens=p_tok,
+        completion_tokens=c_tok,
+        cached_tokens=cached,
+        total_tokens=t_tok,
+        usage_source=usage_src,
+        usd_cost=cost,
+        latency_ms=round(latency_ms, 2),
+    )
+
+
+def _call_groq(
+    model: str,
+    messages: list[dict[str, str]],
+    temperature: float,
+    pricing: dict | None,
+    timeout_s: int,
+) -> ProviderResponse:
+    api_key = os.environ.get("GROQ_API_KEY", "")
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is required for Groq provider")
+    base_url = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
+    clean_model = model.split(":", 1)[1] if model.lower().startswith("groq:") else model
+    payload = json.dumps({
+        "model": clean_model,
+        "temperature": temperature,
+        "messages": messages,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"{base_url}/chat/completions",
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+            "User-Agent": "nokyma-evals-v2/0.10.0",
+        },
+        method="POST",
+    )
+    t0 = time.perf_counter()
+    last_err: Exception | None = None
+    body: dict | None = None
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as e:
+            last_err = e
+            if e.code in (429, 502, 503, 504) and attempt < 4:
+                ra = e.headers.get("Retry-After") if e.headers else None
+                try:
+                    wait_s = min(65.0, max(5.0, float(ra) + 1.0)) if ra else 12.0 * (attempt + 1)
+                except ValueError:
+                    wait_s = 12.0 * (attempt + 1)
+                time.sleep(wait_s)
+                continue
+            raise
+    if body is None:
+        assert last_err is not None
+        raise last_err
+    latency_ms = (time.perf_counter() - t0) * 1000.0
+
+    content = body["choices"][0]["message"].get("content") or ""
+    model_version = str(body.get("model") or clean_model)
+    usage = body.get("usage")
+    if isinstance(usage, dict) and "prompt_tokens" in usage and "completion_tokens" in usage:
+        p_tok = int(usage["prompt_tokens"])
+        c_tok = int(usage["completion_tokens"])
+        cached = int(usage.get("prompt_tokens_details", {}).get("cached_tokens", 0) or 0)
+        t_tok = int(usage.get("total_tokens", p_tok + c_tok))
+        usage_src = "provider_api"
+    else:
+        p_tok = c_tok = cached = t_tok = 0
+        usage_src = "missing"
+
+    return ProviderResponse(
+        content=content,
+        model_requested=model,
+        model_version=model_version,
+        provider="groq",
+        model_family=infer_hf_family(clean_model),
+        prompt_tokens=p_tok,
+        completion_tokens=c_tok,
+        cached_tokens=cached,
+        total_tokens=t_tok,
+        usage_source=usage_src,
+        usd_cost=compute_usd_cost(clean_model, p_tok, c_tok, cached, pricing),
+        latency_ms=round(latency_ms, 2),
+    )
+
+
 

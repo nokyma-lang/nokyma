@@ -118,7 +118,7 @@
   "NK1203": {
     "t": "Linear resource discarded",
     "m": "Linearity error: cannot discard linear resource ({0}) with 'let _ ='",
-    "h": "Consume the unique resource explicitly (e.g. pg_commit, pg_rollback, http_json)."
+    "h": "Consume the unique resource explicitly (e.g. pg_commit, pg_rollback, http_json), or for Map updates use index assignment 'm[k] = v' or rebind 'm = map_set(m, k, v)'."
   },
   "NK1204": {
     "t": "Unique consumed inside loop",
