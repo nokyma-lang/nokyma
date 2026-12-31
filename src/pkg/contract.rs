@@ -210,19 +210,29 @@ fn expr_to_num(expr: &Expr) -> Option<f64> {
 
 /// Maps Nokyma `where` refinement predicates onto standard JSON Schema 2020-12 keywords
 /// (`minimum`, `exclusiveMinimum`, `maximum`, `exclusiveMaximum`, `minLength`, `maxLength`).
-fn apply_refinement_to_schema(expr: &Expr, obj: &mut BTreeMap<String, JsonVal>) {
+pub fn apply_refinement_to_schema(expr: &Expr, obj: &mut BTreeMap<String, JsonVal>) {
+    apply_refinement_to_schema_for_var(expr, None, obj);
+}
+
+pub fn apply_refinement_to_schema_for_var(
+    expr: &Expr,
+    var_name: Option<&str>,
+    obj: &mut BTreeMap<String, JsonVal>,
+) {
     if let Expr::Binary { op, left, right } = expr {
         if *op == BinaryOp::And {
-            apply_refinement_to_schema(left, obj);
-            apply_refinement_to_schema(right, obj);
+            apply_refinement_to_schema_for_var(left, var_name, obj);
+            apply_refinement_to_schema_for_var(right, var_name, obj);
             return;
         }
-        let is_value_var =
-            matches!(left.as_ref(), Expr::Variable(v) if v == "value" || v == "it" || v == "self");
+        let matches_var = |v: &str| {
+            v == "value" || v == "it" || v == "self" || var_name.is_some_and(|vn| vn == v)
+        };
+        let is_value_var = matches!(left.as_ref(), Expr::Variable(v) if matches_var(v));
         let is_value_len = matches!(
             left.as_ref(),
             Expr::FieldAccess { base, field }
-            if field == "length" && matches!(base.as_ref(), Expr::Variable(v) if v == "value" || v == "it" || v == "self")
+            if field == "length" && matches!(base.as_ref(), Expr::Variable(v) if matches_var(v))
         );
         if is_value_var && let Some(n) = expr_to_num(right) {
             match op {
@@ -371,6 +381,91 @@ pub fn type_expr_to_json_schema_with_aliases(
         }
     }
     JsonVal::Obj(obj)
+}
+
+/// Pre-collects refined type aliases from a `Program` into JSON Schema 2020-12 objects.
+pub fn collect_refined_type_aliases(
+    prog: &Program,
+    known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+) -> BTreeMap<String, JsonVal> {
+    let mut known_aliases: BTreeMap<String, JsonVal> = BTreeMap::new();
+    for decl in &prog.declarations {
+        if let TopLevelDecl::Type(td) = &decl.node {
+            let mut schema = type_expr_to_json_schema(&td.type_expr, known_structs);
+            if let Some(ref ref_expr) = td.refinement
+                && let JsonVal::Obj(ref mut obj) = schema
+            {
+                apply_refinement_to_schema(ref_expr, obj);
+            }
+            known_aliases.insert(td.name.clone(), schema);
+        }
+    }
+    known_aliases
+}
+
+fn collect_defs_refs(val: &JsonVal, out: &mut Vec<String>) {
+    match val {
+        JsonVal::Obj(map) => {
+            if let Some(JsonVal::Str(r)) = map.get("$ref")
+                && let Some(name) = r.strip_prefix("#/$defs/")
+            {
+                out.push(name.to_string());
+            }
+            for v in map.values() {
+                collect_defs_refs(v, out);
+            }
+        }
+        JsonVal::Arr(items) => {
+            for item in items {
+                collect_defs_refs(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Resolves all transitive `#/$defs/<StructName>` references in `root_schema` into a complete
+/// JSON Schema `$defs` map (including nested structs and field-level `where` refinements).
+pub fn build_struct_defs_for_schema(
+    root_schema: &JsonVal,
+    known_structs: &BTreeMap<String, Vec<FieldDecl>>,
+    known_aliases: &BTreeMap<String, JsonVal>,
+) -> BTreeMap<String, JsonVal> {
+    let mut defs: BTreeMap<String, JsonVal> = BTreeMap::new();
+    let mut worklist: Vec<String> = Vec::new();
+    collect_defs_refs(root_schema, &mut worklist);
+
+    while let Some(struct_name) = worklist.pop() {
+        if defs.contains_key(&struct_name) {
+            continue;
+        }
+        let Some(fields) = known_structs.get(&struct_name) else {
+            continue;
+        };
+        let mut props = BTreeMap::new();
+        let mut req = Vec::new();
+        for f in fields {
+            let mut fschema =
+                type_expr_to_json_schema_with_aliases(&f.type_expr, known_structs, known_aliases);
+            if let Some(ref constraint) = f.constraint
+                && let JsonVal::Obj(ref mut fobj) = fschema
+            {
+                apply_refinement_to_schema_for_var(constraint, Some(&f.name), fobj);
+            }
+            collect_defs_refs(&fschema, &mut worklist);
+            props.insert(f.name.clone(), fschema);
+            if !matches!(&f.type_expr, TypeExpr::Simple { name, .. } if name == "Option") {
+                req.push(JsonVal::Str(f.name.clone()));
+            }
+        }
+        let mut sobj = BTreeMap::new();
+        sobj.insert("type".into(), JsonVal::Str("object".into()));
+        sobj.insert("properties".into(), JsonVal::Obj(props));
+        sobj.insert("required".into(), JsonVal::Arr(req));
+        sobj.insert("additionalProperties".into(), JsonVal::Bool(false));
+        defs.insert(struct_name, JsonVal::Obj(sobj));
+    }
+    defs
 }
 
 pub fn is_capability_type(ty: &TypeExpr) -> bool {

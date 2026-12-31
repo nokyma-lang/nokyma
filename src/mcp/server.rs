@@ -1,4 +1,5 @@
 use super::introspect::inspect_program;
+use super::protocol::{McpServerInfo, McpToolBackend, dispatch_mcp_jsonrpc_line};
 use crate::diagnostics::Diagnostic;
 use crate::frontend::ast::Program;
 use crate::frontend::loader;
@@ -9,7 +10,7 @@ use crate::semantic::typecheck::TypeChecker;
 use crate::stdlib::core::{begin_stdout_capture, finish_stdout_capture, format_value};
 use crate::stdlib::docs_catalog::lookup_primitive_doc;
 use crate::stdlib::fixed_signatures;
-use crate::stdlib::json::{JsonVal, escape_json_str, parse_json_str};
+use crate::stdlib::json::{JsonVal, escape_json_str};
 use crate::test_runner::{run_tests_from_source, run_tests_with_limits};
 use std::collections::BTreeMap;
 use std::fs;
@@ -37,69 +38,30 @@ pub fn run_stdio_server() -> io::Result<()> {
     Ok(())
 }
 
-/// Procesa una línea JSON-RPC 2.0 MCP y devuelve `Some(json_response)` para peticiones con `id`,
-/// o `None` para notificaciones (`notifications/initialized`, etc.).
+struct CompilerMcpBackend;
+
+impl McpToolBackend for CompilerMcpBackend {
+    fn tools_array_json(&self) -> String {
+        let full = tools_list_json();
+        full.strip_prefix("{\"tools\":")
+            .and_then(|s| s.strip_suffix('}'))
+            .unwrap_or("[]")
+            .to_string()
+    }
+
+    fn call_tool(&self, id_json: &str, params: &BTreeMap<String, JsonVal>) -> String {
+        dispatch_tool_call(id_json, params)
+    }
+}
+
+/// Procesa una línea JSON-RPC 2.0 MCP usando el motor unificado MCP `2026-07-28` y devuelve
+/// `Some(json_response)` para peticiones con `id`, o `None` para notificaciones.
 pub fn handle_mcp_request_line(line: &str) -> Option<String> {
-    let parsed = match parse_json_str(line) {
-        Ok(JsonVal::Obj(map)) => map,
-        _ => {
-            return Some(jsonrpc_error(
-                "null",
-                -32700,
-                "Parse error: se esperaba objeto JSON-RPC 2.0",
-            ));
-        }
+    let info = McpServerInfo {
+        name: "nokymac-mcp",
+        version: env!("CARGO_PKG_VERSION"),
     };
-
-    let has_id = parsed.contains_key("id");
-    let id_json = parsed
-        .get("id")
-        .map(|v| v.to_canonical_string())
-        .unwrap_or_else(|| "null".into());
-
-    let method = match parsed.get("method") {
-        Some(JsonVal::Str(m)) => m.as_str(),
-        _ => {
-            return if has_id {
-                Some(jsonrpc_error(
-                    &id_json,
-                    -32600,
-                    "Invalid Request: falta 'method'",
-                ))
-            } else {
-                None
-            };
-        }
-    };
-
-    // Las notificaciones sin `id` (ej. `notifications/initialized`) no emiten respuesta
-    if !has_id {
-        return None;
-    }
-
-    let params = match parsed.get("params") {
-        Some(JsonVal::Obj(m)) => m.clone(),
-        _ => BTreeMap::new(),
-    };
-
-    match method {
-        "initialize" => {
-            let result = concat!(
-                "{\"capabilities\":{\"tools\":{\"listChanged\":false}},",
-                "\"protocolVersion\":\"2024-11-05\",",
-                "\"serverInfo\":{\"name\":\"nokymac-mcp\",\"version\":\"2.0.0\"}}"
-            );
-            Some(jsonrpc_ok(&id_json, result))
-        }
-        "ping" => Some(jsonrpc_ok(&id_json, "{}")),
-        "tools/list" => Some(jsonrpc_ok(&id_json, tools_list_json())),
-        "tools/call" => Some(dispatch_tool_call(&id_json, &params)),
-        other => Some(jsonrpc_error(
-            &id_json,
-            -32601,
-            &format!("Method not found: {}", other),
-        )),
-    }
+    dispatch_mcp_jsonrpc_line(&info, &CompilerMcpBackend, line)
 }
 
 fn resolve_mcp_lang(args: &BTreeMap<String, JsonVal>) -> crate::i18n::Lang {

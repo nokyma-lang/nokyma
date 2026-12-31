@@ -390,19 +390,30 @@ fn a2a_verify_agent_card(card_json: String, expected_pubkey_hex: String) -> Resu
     return Result::Ok(DiscoveredAgent { name: name, version: version, url: url, contract_sha256: contract_sha, pubkey_hex: pubkey_hex, raw_card_json: card_json })
 }
 
-/// Discovers a remote A2A agent by fetching `<base_url>/.well-known/agent.json` over `NetCap`
+/// Discovers a remote A2A 1.0 agent by fetching `<base_url>/.well-known/agent-card.json`
+/// (with backward-compatible fallback to `/.well-known/agent.json`) over `NetCap`
 /// and cryptographically verifying its Ed25519 Agent Card signature.
 fn a2a_discover(net: borrow NetCap, base_url: String, expected_pubkey_hex: String) -> Result[DiscoveredAgent, String] {
     let card_url = if str_ends_with(base_url, "/") {
-        base_url + ".well-known/agent.json"
+        base_url + ".well-known/agent-card.json"
     } else {
-        base_url + "/.well-known/agent.json"
+        base_url + "/.well-known/agent-card.json"
     }
     let resp = http_get_try(net, card_url)
     let raw = match resp {
         Result::Ok(body) => body,
-        Result::Err(err) => {
-            return Result::Err("a2a_discover_http_error: " + to_string(err))
+        Result::Err(_) => {
+            let legacy_url = if str_ends_with(base_url, "/") {
+                base_url + ".well-known/agent.json"
+            } else {
+                base_url + "/.well-known/agent.json"
+            }
+            match http_get_try(net, legacy_url) {
+                Result::Ok(body) => body,
+                Result::Err(err) => {
+                    return Result::Err("a2a_discover_http_error: " + to_string(err))
+                }
+            }
         }
     }
     return a2a_verify_agent_card(raw, expected_pubkey_hex)

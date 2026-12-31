@@ -20,10 +20,10 @@ Feature freeze on non-core surface. Close all reproduced P0/P1 defects:
    - ✅ **P0-2 ([#254](https://github.com/nokyma-lang/nokyma/issues/254))**: Definite-return analysis across all paths + typechecker fuzzing.
    - ✅ **[#255](https://github.com/nokyma-lang/nokyma/issues/255)**: `nokymac perms <file> --json` static permission manifest & CI escalation check.
    - ✅ **[#256](https://github.com/nokyma-lang/nokyma/issues/256)**: Permanent adversarial `tests/redteam_soundness.rs` suite in `cargo test`.
-3. **Phase 62 ([Milestone #58](https://github.com/nokyma-lang/nokyma/milestone/58))**:
-   - **P0-3 ([#257](https://github.com/nokyma-lang/nokyma/issues/257))**: Emit `$defs` for MCP struct schemas and treat defaulted parameters as optional.
-   - **P0-4 ([#258](https://github.com/nokyma-lang/nokyma/issues/258))**: Unify `mcp` + `mcp-serve` to MCP `2026-07-28` and upgrade A2A to `1.0`.
-   - **P1-5 ([#259](https://github.com/nokyma-lang/nokyma/issues/259))**: Bind HTTP to `127.0.0.1` by default, validate `Origin`, remove wildcard CORS.
+3. **Phase 62 (Done — `v0.9.0-alpha.3`, [Milestone #58](https://github.com/nokyma-lang/nokyma/milestone/58))**:
+   - ✅ **P0-3 ([#257](https://github.com/nokyma-lang/nokyma/issues/257))**: Complete `$defs` for MCP struct schemas and optional defaulted parameters.
+   - ✅ **P0-4 ([#258](https://github.com/nokyma-lang/nokyma/issues/258))**: Unified `mcp` + `mcp-serve` onto MCP `2026-07-28` (`server/discover` + stateless) and upgraded A2A to `1.0` (`/.well-known/agent-card.json`, `SendMessage`/`GetTask`/`CancelTask`).
+   - ✅ **P1-5 ([#259](https://github.com/nokyma-lang/nokyma/issues/259))**: HTTP bound to `127.0.0.1` by default, strict `Origin` allowlist validation, wildcard CORS removed.
 4. **Phase 63 ([Milestone #59](https://github.com/nokyma-lang/nokyma/milestone/59) + [Milestone #35](https://github.com/nokyma-lang/nokyma/milestone/35))**:
    - **P1-6 ([#260](https://github.com/nokyma-lang/nokyma/issues/260))**: Fix duplicate diagnostics, exact spans, AST dump leaks, `--lang en` leaks, `+=`, and `Map[K, V]` parity.
    - **[#261](https://github.com/nokyma-lang/nokyma/issues/261)**: Executable docs gate (`scripts/test_doc_snippets.py`) compiling all doc/prompt snippets in CI.

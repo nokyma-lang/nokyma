@@ -79,7 +79,8 @@ fn a2a_replay_check_pg(pg: borrow PgCap, clock: borrow ClockCap, msg_id: String,
 /// Ed25519 public key (if non-empty) and validates the Ed25519 signature over
 /// `nokyma-agent-card-v1|<name>|<version>|<url>|<nokyma_contract_sha256>`.
 fn a2a_verify_agent_card(card_json: String, expected_pubkey_hex: String) -> Result[DiscoveredAgent, String]
-/// Discovers a remote A2A agent by fetching `<base_url>/.well-known/agent.json` over `NetCap`
+/// Discovers a remote A2A 1.0 agent by fetching `<base_url>/.well-known/agent-card.json`
+/// (with backward-compatible fallback to `/.well-known/agent.json`) over `NetCap`
 /// and cryptographically verifying its Ed25519 Agent Card signature.
 fn a2a_discover(net: borrow NetCap, base_url: String, expected_pubkey_hex: String) -> Result[DiscoveredAgent, String]
 /// Negotiates a fail-closed attenuated `MacaroonToken` scoped to a discovered A2A agent's

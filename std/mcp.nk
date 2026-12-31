@@ -115,7 +115,12 @@ fn mcp_dispatch_jsonrpc(server_name: String, server_version: String, tools: List
         }
     }
     if method == "initialize" {
-        let res = "{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":" + json_encode(server_name) + ",\"version\":" + json_encode(server_version) + "}}"
+        let res = "{\"protocolVersion\":\"2026-07-28\",\"stateless\":true,\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":" + json_encode(server_name) + ",\"version\":" + json_encode(server_version) + "}}"
+        return mcp_jsonrpc_ok(id_json, res)
+    }
+    if method == "server/discover" {
+        let tools_obj = mcp_render_tools_list(tools)
+        let res = "{\"protocolVersion\":\"2026-07-28\",\"supportedProtocolVersions\":[\"2026-07-28\",\"2025-03-26\",\"2024-11-05\"],\"stateless\":true,\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":" + json_encode(server_name) + ",\"version\":" + json_encode(server_version) + "}," + str_slice(tools_obj, 1, tools_obj.length)
         return mcp_jsonrpc_ok(id_json, res)
     }
     if method == "notifications/initialized" {
@@ -204,8 +209,12 @@ test "std/mcp jsonrpc initialize tools_list tools_call and errors" {
         return Result::Err("unknown tool: " + name)
     }
     let init_resp = mcp_dispatch_jsonrpc("demo-mcp", "1.2.0", tools, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", handler)
-    assert(str_contains(init_resp, "\"protocolVersion\":\"2025-03-26\""), "initialize protocolVersion")
+    assert(str_contains(init_resp, "\"protocolVersion\":\"2026-07-28\""), "initialize protocolVersion")
     assert(str_contains(init_resp, "\"name\":\"demo-mcp\""), "initialize serverInfo")
+    let disc_resp = mcp_dispatch_jsonrpc("demo-mcp", "1.2.0", tools, "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"server/discover\",\"params\":{}}", handler)
+    assert(str_contains(disc_resp, "\"protocolVersion\":\"2026-07-28\""), "discover protocolVersion")
+    assert(str_contains(disc_resp, "\"stateless\":true"), "discover stateless")
+    assert(str_contains(disc_resp, "\"name\":\"echo\""), "discover tools")
     let notif = mcp_dispatch_jsonrpc("demo-mcp", "1.2.0", tools, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", handler)
     assert(notif == "", "notification produces empty response")
     let list_resp = mcp_dispatch_jsonrpc("demo-mcp", "1.2.0", tools, "{\"jsonrpc\":\"2.0\",\"id\":\"req-2\",\"method\":\"tools/list\"}", handler)

@@ -102,7 +102,7 @@ fn test_servidor_mcp_jsonrpc_stdio_end_to_end_y_resiliencia_ante_bucle_infinito(
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
     );
     assert!(init_resp.contains("\"nokymac-mcp\""), "init: {}", init_resp);
-    assert!(init_resp.contains("\"2024-11-05\""), "init: {}", init_resp);
+    assert!(init_resp.contains("\"2026-07-28\""), "init: {}", init_resp);
 
     writeln!(
         stdin,

@@ -1,10 +1,10 @@
-# Wiki de Nokyma — Inicio en Español (`v0.9.0-alpha.2`)
+# Wiki de Nokyma — Inicio en Español (`v0.9.0-alpha.3`)
 
 > **Nicho objetivo:** El lenguaje en el que un agente de IA escribe código que orquesta herramientas MCP, con **permisos verificables antes de ejecutarlo**.
 
 > [!CAUTION]
-> **Aviso de Seguridad (`v0.9.0-alpha.2` — Experimental · Pre-1.0 · NO apto para producción):**
-> La Fase 61 cerró **P0-1** ([#253](https://github.com/nokyma-lang/nokyma/issues/253) capacidades ambientales) y **P0-2** ([#254](https://github.com/nokyma-lang/nokyma/issues/254) análisis de retorno) e incorporó `nokymac perms` ([#255](https://github.com/nokyma-lang/nokyma/issues/255)) y `tests/redteam_soundness.rs` ([#256](https://github.com/nokyma-lang/nokyma/issues/256)). Siguen abiertos **P0-3** ([#257](https://github.com/nokyma-lang/nokyma/issues/257)), **P0-4** ([#258](https://github.com/nokyma-lang/nokyma/issues/258)) y **P1-5** ([#259](https://github.com/nokyma-lang/nokyma/issues/259)) antes de cerrar la **Puerta 1 (`v0.9.0`)**.
+> **Estado Experimental (`v0.9.0-alpha.3` — Pre-1.0 · NO apto para producción):**
+> **Cero defectos P0 abiertos.** Las Fases 61–62 cerraron **P0-1** ([#253](https://github.com/nokyma-lang/nokyma/issues/253)), **P0-2** ([#254](https://github.com/nokyma-lang/nokyma/issues/254)), **P0-3** ([#257](https://github.com/nokyma-lang/nokyma/issues/257)), **P0-4** ([#258](https://github.com/nokyma-lang/nokyma/issues/258)) y **P1-5** ([#259](https://github.com/nokyma-lang/nokyma/issues/259)), e incorporaron `nokymac perms` ([#255](https://github.com/nokyma-lang/nokyma/issues/255)) y `tests/redteam_soundness.rs` ([#256](https://github.com/nokyma-lang/nokyma/issues/256)). Queda pendiente la **Fase 63** (ergonomía LLM, docs ejecutables, congelación de superficie y benchmark multi-modelo) para cerrar la **Puerta 1 (`v0.9.0`)** y la auditoría externa de Puerta 2.
 
 ---
 
@@ -20,7 +20,7 @@
 
 | Recurso | Descripción |
 | :--- | :--- |
-| [**README en Español**](https://github.com/nokyma-lang/nokyma/blob/main/README.es.md) | Estado real `v0.9.0-alpha.2`, aviso de seguridad y comandos rápidos (`check`, `perms`, `test`). |
+| [**README en Español**](https://github.com/nokyma-lang/nokyma/blob/main/README.es.md) | Estado real `v0.9.0-alpha.3` (cero P0 abiertos) y comandos rápidos (`check`, `perms`, `mcp-serve`, `test`). |
 | [**Roadmap Puertas 1–3**](https://github.com/nokyma-lang/nokyma/blob/main/ROADMAP.es.md) | Fases 60–65 con criterios medibles de salida por puerta. |
 | [**Filosofía y Diseño**](https://github.com/nokyma-lang/nokyma/blob/main/docs/human_ready/philosophy.es.md) | Principios de diseño orientado a agentes. |
 | [**Tutorial Rápido (10 min)**](https://github.com/nokyma-lang/nokyma/blob/main/docs/human_ready/tutorial.es.md) | Primeros pasos con tipos, refinamientos y pruebas nativas. |

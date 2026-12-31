@@ -1,24 +1,23 @@
-# Nokyma Wiki (`v0.9.0-alpha.2` — Experimental · Pre-1.0)
+# Nokyma Wiki (`v0.9.0-alpha.3` — Experimental · Pre-1.0)
 
 > **Target Niche:** The language in which an AI agent writes code that orchestrates MCP tools, with **verifiable permissions before execution**.
 
 > [!CAUTION]
-> **Security Advisory (`v0.9.0-alpha.2` — NOT Production-Ready):**
-> **Do NOT use Nokyma in production yet.** Phase 61 closed **P0-1** ([#253](https://github.com/nokyma-lang/nokyma/issues/253) ambient capability minting) and **P0-2** ([#254](https://github.com/nokyma-lang/nokyma/issues/254) return-path soundness) and shipped `nokymac perms` ([#255](https://github.com/nokyma-lang/nokyma/issues/255)) + `tests/redteam_soundness.rs` ([#256](https://github.com/nokyma-lang/nokyma/issues/256)). Remaining **Gate 1** blockers before `v0.9.0`:
-> - **P0-3 ([#257](https://github.com/nokyma-lang/nokyma/issues/257)) & P0-4 ([#258](https://github.com/nokyma-lang/nokyma/issues/258))**: MCP struct `$defs`/default params and upgrades to MCP `2026-07-28` + A2A `1.0` (Phase 62).
-> - **P1-5 ([#259](https://github.com/nokyma-lang/nokyma/issues/259))**: Default-closed HTTP listener (`127.0.0.1` + `Origin` validation, Phase 62).
-> - **No external security audit** yet and **live multi-model LLM benchmarks (`evals/v2`, [#196](https://github.com/nokyma-lang/nokyma/issues/196))** pending.
+> **Experimental Status (`v0.9.0-alpha.3` — Pre-1.0 · NOT Production-Ready):**
+> **Zero open P0 defects remain.** Phases 61–62 closed **P0-1** ([#253](https://github.com/nokyma-lang/nokyma/issues/253)), **P0-2** ([#254](https://github.com/nokyma-lang/nokyma/issues/254)), **P0-3** ([#257](https://github.com/nokyma-lang/nokyma/issues/257)), **P0-4** ([#258](https://github.com/nokyma-lang/nokyma/issues/258)), and **P1-5** ([#259](https://github.com/nokyma-lang/nokyma/issues/259)), and shipped `nokymac perms` ([#255](https://github.com/nokyma-lang/nokyma/issues/255)) + `tests/redteam_soundness.rs` ([#256](https://github.com/nokyma-lang/nokyma/issues/256)). Remaining requirements before `v0.9.0` (Gate 1 exit) and production:
+> - **Phase 63 (Gate 1 Exit)**: LLM friction fixes (`#260`), executable docs CI (`#261`), non-core surface freeze (`#262`), and **live multi-model LLM benchmarks (`evals/v2`, [#196](https://github.com/nokyma-lang/nokyma/issues/196), [#263](https://github.com/nokyma-lang/nokyma/issues/263))**.
+> - **Independent external security audit** planned for Gate 2 ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
 >
 > See [Security & Honest Boundaries](Security-and-Honest-Boundaries) and [Strategic Objectives (2027–2028)](Strategic-Objectives-and-Roadmap-2027-2028) for the measurable Gate 1–3 plan.
 
 ---
 
-## What Works Well Today (Prototypes, Local Stdio MCP Tools & Static Permission Audits)
+## What Works Well Today (`v0.9.0-alpha.3`)
 
 1. **Root-Only Capabilities & Static Permission Manifest** — Ambient capability constructors are banned at compile time; root capabilities enter only via `fn main(...)` host flags (`--allow-fs`, `--allow-net`, `--allow-env`, `--allow-clock`, `--allow-rand`, `--allow-stdio`), inspectable via `nokymac perms <file.nk> --json [--fail-on-escalation baseline.json]`.
-2. **Low-Context Sound Surface** — Canonical syntax, static types, definite-return analysis across all branches, refinement types (`where`) for boundary validation, and explicit `Result`/`Option`/`?` (no `null`, no exceptions).
-3. **Fast Agent Verification Loop** — `nokymac check --json`, stable `NKxxxx` diagnostics, `fmt`, `test --json`, `inspect`, `perms`, `ast`, and `patch` in a single binary.
-4. **Radical Honesty & Gated Engineering** — Pre-1.0 SemVer (`0.9.0-alpha.2`, no premature LTS), permanent red-team soundness tests (`tests/redteam_soundness.rs`), and automated Docs-as-Code Wikis across all 3 repositories.
+2. **Unified MCP `2026-07-28` & A2A `1.0` with Closed HTTP** — Single shared MCP `2026-07-28` engine (`server/discover`, stateless mode, complete struct `$defs`, optional defaulted params); A2A `1.0` (`/.well-known/agent-card.json`, `SendMessage`/`GetTask`/`CancelTask`); `--http :PORT` binds `127.0.0.1` by default with strict `Origin` allowlist and no wildcard CORS.
+3. **Low-Context Sound Surface** — Canonical syntax, static types, definite-return analysis across all branches, refinement types (`where`) for boundary validation, and explicit `Result`/`Option`/`?` (no `null`, no exceptions).
+4. **Fast Agent Verification Loop** — `nokymac check --json`, stable `NKxxxx` diagnostics, `fmt`, `test --json`, `inspect`, `perms`, `ast`, and `patch` in a single binary.
 
 ---
 

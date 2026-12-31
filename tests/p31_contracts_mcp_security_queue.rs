@@ -203,7 +203,7 @@ fn _helper(x: Int) -> Int {
         "1.3.0",
         "https://agent.nokyma.dev",
     );
-    assert!(card.contains("\"protocolVersion\":\"0.2.1\""));
+    assert!(card.contains("\"protocolVersion\":\"1.0\""));
     assert!(card.contains("\"mcpEndpoint\":\"https://agent.nokyma.dev/mcp\""));
     assert!(card.contains("\"name\":\"add_cents\""));
 

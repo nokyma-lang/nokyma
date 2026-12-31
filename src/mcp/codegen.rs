@@ -6,6 +6,7 @@
 //! - Si ninguna función del módulo tiene anotación explícita, todas las funciones top-level
 //!   (excepto `main` y las que empiezan por `_`) se exponen automáticamente.
 
+use super::protocol::{McpServerInfo, McpToolBackend, dispatch_mcp_jsonrpc_line};
 use crate::docgen::openapi::collect_structs_from_program;
 use crate::frontend::ast::{
     BinaryOp, Expr, FieldDecl, FnDecl, Literal, Program, TopLevelDecl, TypeExpr, UnaryOp,
@@ -14,12 +15,15 @@ use crate::frontend::loader::load_program_raw_no_policy;
 use crate::ir::{lower, perceus};
 use crate::mcp::introspect::format_type_expr;
 use crate::pkg::ast_hash::canonical_ast_sha256;
-use crate::pkg::contract::{is_capability_type, type_expr_to_json_schema};
+use crate::pkg::contract::{
+    build_struct_defs_for_schema, collect_refined_type_aliases, is_capability_type,
+    type_expr_to_json_schema_with_aliases,
+};
 use crate::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
 use crate::runtime::vm::{Value, VmLimits};
 use crate::semantic::typecheck::TypeChecker;
 use crate::stdlib::json::escape_json_str;
-use nokyma_json::{JsonVal, parse_json_str};
+use nokyma_json::JsonVal;
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -29,6 +33,7 @@ pub struct ExportedToolSpec {
     pub name: String,
     pub description: String,
     pub params: Vec<(String, TypeExpr)>,
+    pub param_defaults: BTreeMap<String, Expr>,
     pub return_type: TypeExpr,
     pub required_capabilities: Vec<String>,
     pub input_schema: JsonVal,
@@ -56,10 +61,42 @@ fn clean_doc_description(docs: &[String], fallback_name: &str) -> String {
     }
 }
 
+fn default_expr_to_json(expr: &Expr) -> Option<JsonVal> {
+    match expr {
+        Expr::Literal(Literal::Int(n)) => Some(JsonVal::Num(*n as f64)),
+        Expr::Literal(Literal::Float(f)) => Some(JsonVal::Num(*f)),
+        Expr::Literal(Literal::Bool(b)) => Some(JsonVal::Bool(*b)),
+        Expr::Literal(Literal::String(s)) => Some(JsonVal::Str(s.clone())),
+        Expr::Unary {
+            op: UnaryOp::Neg,
+            operand,
+        } => match default_expr_to_json(operand) {
+            Some(JsonVal::Num(n)) => Some(JsonVal::Num(-n)),
+            _ => None,
+        },
+        Expr::ListLiteral(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(default_expr_to_json(item)?);
+            }
+            Some(JsonVal::Arr(out))
+        }
+        Expr::StructInit { fields, .. } => {
+            let mut map = BTreeMap::new();
+            for (k, v) in fields {
+                map.insert(k.clone(), default_expr_to_json(v)?);
+            }
+            Some(JsonVal::Obj(map))
+        }
+        _ => None,
+    }
+}
+
 /// Descubre las funciones exportables como herramientas MCP / skills A2A en un `Program`.
 pub fn discover_exported_tools(prog: &Program) -> Vec<ExportedToolSpec> {
     let mut known_structs: BTreeMap<String, Vec<FieldDecl>> = BTreeMap::new();
     collect_structs_from_program(prog, &mut known_structs);
+    let known_aliases = collect_refined_type_aliases(prog, &known_structs);
 
     let fns: Vec<&FnDecl> = prog
         .declarations
@@ -83,6 +120,7 @@ pub fn discover_exported_tools(prog: &Program) -> Vec<ExportedToolSpec> {
         }
 
         let mut data_params = Vec::new();
+        let mut param_defaults = BTreeMap::new();
         let mut caps = Vec::new();
         let mut props = BTreeMap::new();
         let mut required = Vec::new();
@@ -93,13 +131,19 @@ pub fn discover_exported_tools(prog: &Program) -> Vec<ExportedToolSpec> {
                 continue;
             }
             data_params.push((p.name.clone(), p.type_expr.clone()));
-            props.insert(
-                p.name.clone(),
-                type_expr_to_json_schema(&p.type_expr, &known_structs),
-            );
-            if !matches!(&p.type_expr, TypeExpr::Simple { name, .. } if name == "Option") {
+            let mut prop_schema =
+                type_expr_to_json_schema_with_aliases(&p.type_expr, &known_structs, &known_aliases);
+            if let Some(ref def_expr) = p.default_value {
+                param_defaults.insert(p.name.clone(), def_expr.clone());
+                if let Some(def_json) = default_expr_to_json(def_expr)
+                    && let JsonVal::Obj(ref mut pobj) = prop_schema
+                {
+                    pobj.insert("default".into(), def_json);
+                }
+            } else if !matches!(&p.type_expr, TypeExpr::Simple { name, .. } if name == "Option") {
                 required.push(JsonVal::Str(p.name.clone()));
             }
+            props.insert(p.name.clone(), prop_schema);
         }
 
         let mut input_obj = BTreeMap::new();
@@ -107,18 +151,32 @@ pub fn discover_exported_tools(prog: &Program) -> Vec<ExportedToolSpec> {
         input_obj.insert("properties".into(), JsonVal::Obj(props));
         input_obj.insert("required".into(), JsonVal::Arr(required));
         input_obj.insert("additionalProperties".into(), JsonVal::Bool(false));
+        let input_probe = JsonVal::Obj(input_obj.clone());
+        let input_defs = build_struct_defs_for_schema(&input_probe, &known_structs, &known_aliases);
+        if !input_defs.is_empty() {
+            input_obj.insert("$defs".into(), JsonVal::Obj(input_defs));
+        }
 
         let ret_ty = f.return_type.clone().unwrap_or(TypeExpr::Simple {
             qualifier: None,
             name: "Unit".into(),
             generics: Vec::new(),
         });
-        let output_schema = type_expr_to_json_schema(&ret_ty, &known_structs);
+        let mut output_schema =
+            type_expr_to_json_schema_with_aliases(&ret_ty, &known_structs, &known_aliases);
+        let output_defs =
+            build_struct_defs_for_schema(&output_schema, &known_structs, &known_aliases);
+        if !output_defs.is_empty()
+            && let JsonVal::Obj(ref mut oobj) = output_schema
+        {
+            oobj.insert("$defs".into(), JsonVal::Obj(output_defs));
+        }
 
         out.push(ExportedToolSpec {
             name: f.name.clone(),
             description: clean_doc_description(&f.docs, &f.name),
             params: data_params,
+            param_defaults,
             return_type: ret_ty,
             required_capabilities: caps,
             input_schema: JsonVal::Obj(input_obj),
@@ -128,7 +186,7 @@ pub fn discover_exported_tools(prog: &Program) -> Vec<ExportedToolSpec> {
     out
 }
 
-/// Genera un A2A Agent Card (`/.well-known/agent.json`) conforme a la especificación A2A.
+/// Genera un A2A 1.0 Agent Card (`/.well-known/agent-card.json`) conforme a la especificación A2A 1.0.
 pub fn generate_agent_card_from_program(
     prog: &Program,
     agent_name: &str,
@@ -171,9 +229,14 @@ pub fn generate_agent_card_from_program(
     let mut caps_obj = BTreeMap::new();
     caps_obj.insert("pushNotifications".into(), JsonVal::Bool(false));
     caps_obj.insert("stateTransitionHistory".into(), JsonVal::Bool(true));
-    caps_obj.insert("streaming".into(), JsonVal::Bool(false));
+    caps_obj.insert("streaming".into(), JsonVal::Bool(true));
 
     let clean_url = base_url.trim_end_matches('/');
+    let mut iface = BTreeMap::new();
+    iface.insert("protocolBinding".into(), JsonVal::Str("JSONRPC".into()));
+    iface.insert("protocolVersion".into(), JsonVal::Str("1.0".into()));
+    iface.insert("url".into(), JsonVal::Str(format!("{}/a2a", clean_url)));
+
     let mut root = BTreeMap::new();
     root.insert("astSha256".into(), JsonVal::Str(ast_sha256));
     root.insert("capabilities".into(), JsonVal::Obj(caps_obj));
@@ -194,7 +257,7 @@ pub fn generate_agent_card_from_program(
     root.insert(
         "description".into(),
         JsonVal::Str(format!(
-            "Auto-generated Nokyma A2A Agent Card for '{}' ({} skills)",
+            "Auto-generated Nokyma A2A 1.0 Agent Card for '{}' ({} skills)",
             agent_name,
             skills.len()
         )),
@@ -204,8 +267,12 @@ pub fn generate_agent_card_from_program(
         JsonVal::Str(format!("{}/mcp", clean_url)),
     );
     root.insert("name".into(), JsonVal::Str(agent_name.to_string()));
-    root.insert("protocolVersion".into(), JsonVal::Str("0.2.1".into()));
+    root.insert("protocolVersion".into(), JsonVal::Str("1.0".into()));
     root.insert("skills".into(), JsonVal::Arr(skills));
+    root.insert(
+        "supportedInterfaces".into(),
+        JsonVal::Arr(vec![JsonVal::Obj(iface)]),
+    );
     root.insert("url".into(), JsonVal::Str(clean_url.to_string()));
     root.insert("version".into(), JsonVal::Str(version.to_string()));
     JsonVal::Obj(root).to_canonical_string()
@@ -356,7 +423,185 @@ pub fn generate_mcp_wrapper_nk(
     out
 }
 
-/// Despacha una petición JSON-RPC 2.0 MCP directamente contra un `Program` Nokyma compilado.
+fn eval_default_expr(expr: &Expr) -> Result<Value, String> {
+    match expr {
+        Expr::Literal(Literal::Int(n)) => Ok(Value::Int(*n)),
+        Expr::Literal(Literal::Float(f)) => Ok(Value::Float(*f)),
+        Expr::Literal(Literal::Bool(b)) => Ok(Value::Bool(*b)),
+        Expr::Literal(Literal::String(s)) => Ok(Value::str(s)),
+        Expr::Unary { op, operand } => {
+            let v = eval_default_expr(operand)?;
+            match (op, v) {
+                (UnaryOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
+                (UnaryOp::Neg, Value::Int(n)) => Ok(Value::Int(-n)),
+                (UnaryOp::Neg, Value::Float(f)) => Ok(Value::Float(-f)),
+                _ => Err("unsupported unary op in default parameter expression".into()),
+            }
+        }
+        Expr::Binary { op, left, right } => {
+            let lv = eval_default_expr(left)?;
+            let rv = eval_default_expr(right)?;
+            match (op, lv, rv) {
+                (BinaryOp::Add, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a + b)),
+                (BinaryOp::Sub, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a - b)),
+                (BinaryOp::Mul, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a * b)),
+                (BinaryOp::Div, Value::Int(a), Value::Int(b)) if b != 0 => Ok(Value::Int(a / b)),
+                (BinaryOp::Add, Value::Float(a), Value::Float(b)) => Ok(Value::Float(a + b)),
+                (BinaryOp::Add, Value::String(a), Value::String(b)) => {
+                    Ok(Value::str(format!("{}{}", a, b)))
+                }
+                _ => Err("unsupported binary op in default parameter expression".into()),
+            }
+        }
+        Expr::ListLiteral(items) => {
+            let mut vals = Vec::with_capacity(items.len());
+            for item in items {
+                vals.push(eval_default_expr(item)?);
+            }
+            Ok(Value::list(vals))
+        }
+        Expr::StructInit { name, fields } => {
+            let mut map = crate::runtime::vm::NkFastMap::default();
+            for (k, v) in fields {
+                map.insert(k.clone(), eval_default_expr(v)?);
+            }
+            Ok(Value::struct_val(name.clone(), map))
+        }
+        Expr::Path {
+            type_name,
+            member,
+            args,
+        } => {
+            let mut vals = Vec::new();
+            if let Some(arg_exprs) = args {
+                for a in arg_exprs {
+                    vals.push(eval_default_expr(a)?);
+                }
+            }
+            Ok(Value::enum_val(type_name, member, vals))
+        }
+        _ => Err("unsupported default parameter expression in MCP tool".into()),
+    }
+}
+
+struct ModuleMcpBackend<'a> {
+    prog: &'a Program,
+    tools: Vec<ExportedToolSpec>,
+    limits: VmLimits,
+}
+
+impl McpToolBackend for ModuleMcpBackend<'_> {
+    fn tools_array_json(&self) -> String {
+        let items: Vec<JsonVal> = self
+            .tools
+            .iter()
+            .map(|t| {
+                let mut m = BTreeMap::new();
+                m.insert("description".into(), JsonVal::Str(t.description.clone()));
+                m.insert("inputSchema".into(), t.input_schema.clone());
+                m.insert("name".into(), JsonVal::Str(t.name.clone()));
+                JsonVal::Obj(m)
+            })
+            .collect();
+        JsonVal::Arr(items).to_canonical_string()
+    }
+
+    fn call_tool(&self, id_json: &str, params: &BTreeMap<String, JsonVal>) -> String {
+        let tool_name = match params.get("name") {
+            Some(JsonVal::Str(s)) => s.as_str(),
+            _ => {
+                return format!(
+                    r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32602,"message":"Missing tool name"}}}}"#,
+                    id_json
+                );
+            }
+        };
+        let Some(spec) = self.tools.iter().find(|t| t.name == tool_name) else {
+            let msg = format!("Unknown tool: {}", tool_name);
+            return format!(
+                r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
+                id_json,
+                escape_json_str(&msg)
+            );
+        };
+        if !spec.required_capabilities.is_empty() {
+            let msg = format!(
+                "Tool '{}' requires explicit capabilities: {}",
+                tool_name,
+                spec.required_capabilities.join(", ")
+            );
+            return format!(
+                r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
+                id_json,
+                escape_json_str(&msg)
+            );
+        }
+        let args_map = match params.get("arguments") {
+            Some(JsonVal::Obj(m)) => m.clone(),
+            _ => BTreeMap::new(),
+        };
+        let mut vm_args = Vec::with_capacity(spec.params.len());
+        for (pname, pty) in &spec.params {
+            let resolved = match args_map.get(pname) {
+                Some(provided) => json_to_vm_value(self.prog, Some(provided), pty),
+                None => {
+                    if let Some(def_expr) = spec.param_defaults.get(pname) {
+                        eval_default_expr(def_expr)
+                    } else {
+                        json_to_vm_value(self.prog, None, pty)
+                    }
+                }
+            };
+            match resolved {
+                Ok(v) => vm_args.push(v),
+                Err(e) => {
+                    let msg = format!("Invalid argument '{}': {}", pname, e);
+                    return format!(
+                        r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
+                        id_json,
+                        escape_json_str(&msg)
+                    );
+                }
+            }
+        }
+        let mut lowerer = lower::LoweringContext::new();
+        let mut ir = lowerer.lower_program(self.prog);
+        perceus::PerceusPass::transform_module(&mut ir);
+        let compiled = match BytecodeCompiler::compile_module(&ir) {
+            Ok(c) => c,
+            Err(e) => {
+                let msg = format!("Compile error: {}", e);
+                return format!(
+                    r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
+                    id_json,
+                    escape_json_str(&msg)
+                );
+            }
+        };
+        let mut vm = BytecodeVm::new(compiled).with_limits(self.limits);
+        match vm.execute_function(&spec.name, vm_args) {
+            Ok(val) => {
+                let text = vm_value_to_json(&val).to_canonical_string();
+                format!(
+                    r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":false}}}}"#,
+                    id_json,
+                    escape_json_str(&text)
+                )
+            }
+            Err(e) => {
+                let msg = format!("Runtime error: {}", e);
+                format!(
+                    r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
+                    id_json,
+                    escape_json_str(&msg)
+                )
+            }
+        }
+    }
+}
+
+/// Despacha una petición JSON-RPC 2.0 MCP directamente contra un `Program` Nokyma compilado
+/// usando el motor unificado MCP `2026-07-28`.
 pub fn dispatch_module_mcp_jsonrpc(
     prog: &Program,
     server_name: &str,
@@ -364,163 +609,16 @@ pub fn dispatch_module_mcp_jsonrpc(
     raw_line: &str,
     limits: VmLimits,
 ) -> Option<String> {
-    let parsed = match parse_json_str(raw_line) {
-        Ok(JsonVal::Obj(map)) => map,
-        _ => {
-            return Some(
-                r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}"#
-                    .to_string(),
-            );
-        }
+    let backend = ModuleMcpBackend {
+        prog,
+        tools: discover_exported_tools(prog),
+        limits,
     };
-
-    let id_json = parsed
-        .get("id")
-        .map(|v| v.to_canonical_string())
-        .unwrap_or_else(|| "null".into());
-    let method = match parsed.get("method") {
-        Some(JsonVal::Str(m)) => m.as_str(),
-        _ => {
-            return Some(format!(
-                r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32600,"message":"Invalid Request"}}}}"#,
-                id_json
-            ));
-        }
+    let info = McpServerInfo {
+        name: server_name,
+        version: server_version,
     };
-
-    let tools = discover_exported_tools(prog);
-
-    match method {
-        "notifications/initialized" => None,
-        "ping" => Some(format!(
-            r#"{{"jsonrpc":"2.0","id":{},"result":{{}}}}"#,
-            id_json
-        )),
-        "initialize" => Some(format!(
-            r#"{{"jsonrpc":"2.0","id":{},"result":{{"protocolVersion":"2025-03-26","capabilities":{{"tools":{{"listChanged":false}}}},"serverInfo":{{"name":{},"version":{}}}}}}}"#,
-            id_json,
-            escape_json_str(server_name),
-            escape_json_str(server_version)
-        )),
-        "tools/list" => {
-            let items: Vec<JsonVal> = tools
-                .iter()
-                .map(|t| {
-                    let mut m = BTreeMap::new();
-                    m.insert("description".into(), JsonVal::Str(t.description.clone()));
-                    m.insert("inputSchema".into(), t.input_schema.clone());
-                    m.insert("name".into(), JsonVal::Str(t.name.clone()));
-                    JsonVal::Obj(m)
-                })
-                .collect();
-            let mut res = BTreeMap::new();
-            res.insert("tools".into(), JsonVal::Arr(items));
-            Some(format!(
-                r#"{{"jsonrpc":"2.0","id":{},"result":{}}}"#,
-                id_json,
-                JsonVal::Obj(res).to_canonical_string()
-            ))
-        }
-        "tools/call" => {
-            let params = match parsed.get("params") {
-                Some(JsonVal::Obj(p)) => p,
-                _ => {
-                    return Some(format!(
-                        r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32602,"message":"Missing params"}}}}"#,
-                        id_json
-                    ));
-                }
-            };
-            let tool_name = match params.get("name") {
-                Some(JsonVal::Str(s)) => s.as_str(),
-                _ => {
-                    return Some(format!(
-                        r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32602,"message":"Missing tool name"}}}}"#,
-                        id_json
-                    ));
-                }
-            };
-            let Some(spec) = tools.iter().find(|t| t.name == tool_name) else {
-                let msg = format!("Unknown tool: {}", tool_name);
-                return Some(format!(
-                    r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
-                    id_json,
-                    escape_json_str(&msg)
-                ));
-            };
-            if !spec.required_capabilities.is_empty() {
-                let msg = format!(
-                    "Tool '{}' requires explicit capabilities: {}",
-                    tool_name,
-                    spec.required_capabilities.join(", ")
-                );
-                return Some(format!(
-                    r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
-                    id_json,
-                    escape_json_str(&msg)
-                ));
-            }
-            let args_map = match params.get("arguments") {
-                Some(JsonVal::Obj(m)) => m.clone(),
-                _ => BTreeMap::new(),
-            };
-            let mut vm_args = Vec::with_capacity(spec.params.len());
-            for (pname, pty) in &spec.params {
-                match json_to_vm_value(prog, args_map.get(pname), pty) {
-                    Ok(v) => vm_args.push(v),
-                    Err(e) => {
-                        let msg = format!("Invalid argument '{}': {}", pname, e);
-                        return Some(format!(
-                            r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
-                            id_json,
-                            escape_json_str(&msg)
-                        ));
-                    }
-                }
-            }
-            let mut lowerer = lower::LoweringContext::new();
-            let mut ir = lowerer.lower_program(prog);
-            perceus::PerceusPass::transform_module(&mut ir);
-            let compiled = match BytecodeCompiler::compile_module(&ir) {
-                Ok(c) => c,
-                Err(e) => {
-                    let msg = format!("Compile error: {}", e);
-                    return Some(format!(
-                        r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
-                        id_json,
-                        escape_json_str(&msg)
-                    ));
-                }
-            };
-            let mut vm = BytecodeVm::new(compiled).with_limits(limits);
-            match vm.execute_function(&spec.name, vm_args) {
-                Ok(val) => {
-                    let text = vm_value_to_json(&val).to_canonical_string();
-                    Some(format!(
-                        r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":false}}}}"#,
-                        id_json,
-                        escape_json_str(&text)
-                    ))
-                }
-                Err(e) => {
-                    let msg = format!("Runtime error: {}", e);
-                    Some(format!(
-                        r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":{}}}],"isError":true}}}}"#,
-                        id_json,
-                        escape_json_str(&msg)
-                    ))
-                }
-            }
-        }
-        _ => {
-            let msg = format!("Method not found: {}", method);
-            Some(format!(
-                r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32601,"message":{}}}}}"#,
-                id_json,
-                escape_json_str(&msg)
-            ))
-        }
-    }
+    dispatch_mcp_jsonrpc_line(&info, &backend, raw_line)
 }
 
 fn json_to_vm_value(prog: &Program, val: Option<&JsonVal>, ty: &TypeExpr) -> Result<Value, String> {

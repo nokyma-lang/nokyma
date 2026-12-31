@@ -3253,6 +3253,8 @@ fn handle_mcp_serve_subcommand(args: &[String]) {
     let mut sign_seed_hex: Option<String> = None;
     let mut auth_key: Option<String> = None;
     let mut require_macaroon = false;
+    let mut allow_public_bind = false;
+    let mut allowed_origins: Vec<String> = Vec::new();
     let mut limits = nokymac::runtime::vm::VmLimits::default();
     let mut i = 0;
     while i < args.len() {
@@ -3281,6 +3283,14 @@ fn handle_mcp_serve_subcommand(args: &[String]) {
                 require_macaroon = true;
                 i += 1;
             }
+            "--allow-public-bind" => {
+                allow_public_bind = true;
+                i += 1;
+            }
+            "--allow-origin" if i + 1 < args.len() => {
+                allowed_origins.push(args[i + 1].clone());
+                i += 2;
+            }
             "--max-steps" if i + 1 < args.len() => {
                 limits.max_steps = args[i + 1].parse().ok();
                 i += 2;
@@ -3301,7 +3311,7 @@ fn handle_mcp_serve_subcommand(args: &[String]) {
     }
     let Some(f) = file else {
         eprintln!(
-            "Usage: nokymac mcp-serve <f.nk> [--http :PORT] [--name N] [--version V] [--sign-seed HEX] [--auth-key SECRET] [--require-macaroon] [--max-steps N] [--max-alloc N]"
+            "Usage: nokymac mcp-serve <f.nk> [--http :PORT] [--name N] [--version V] [--sign-seed HEX] [--auth-key SECRET] [--require-macaroon] [--allow-public-bind] [--allow-origin ORIGIN] [--max-steps N] [--max-alloc N]"
         );
         process::exit(1);
     };
@@ -3328,6 +3338,8 @@ fn handle_mcp_serve_subcommand(args: &[String]) {
             sign_seed,
             auth_key,
             require_macaroon,
+            allow_public_bind,
+            allowed_origins,
         };
         if let Err(e) = mcp::run_module_mcp_http(Path::new(&f), cfg) {
             eprintln!("❌ mcp-serve --http error: {}", e);

@@ -472,3 +472,405 @@ fn redteam_perms_cli_manifest_and_escalation_gate() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ============================================================================
+// P0-3 (#257): MCP `$defs` Struct Schemas & Optional Default Parameters
+// ============================================================================
+
+#[test]
+fn redteam_p0_3_mcp_struct_defs_and_default_params() {
+    let src = r#"
+struct Address {
+    city: String
+}
+
+struct User {
+    name: String,
+    age: Int where age >= 13,
+    addr: Address
+}
+
+/// @mcp
+/// Greets a validated user with optional prefix and repeat count.
+fn greet_user(u: User, prefix: String = "Hello", times: Int = 1) -> String {
+    if times > 1 {
+        return prefix + ", " + u.name + " (" + u.addr.city + ") x" + to_string(times)
+    }
+    return prefix + ", " + u.name + " (" + u.addr.city + ")"
+}
+"#;
+    let prog = parse_and_check(src).expect("valid module must typecheck");
+
+    // 1. tools/list must emit $defs for User & Address and omit defaulted params from required
+    let list_req = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#;
+    let list_resp = nokymac::mcp::dispatch_module_mcp_jsonrpc(
+        &prog,
+        "p03-test",
+        "0.9.0",
+        list_req,
+        nokymac::runtime::vm::VmLimits::default(),
+    )
+    .expect("tools/list response");
+
+    let py_check = r##"
+import json, sys
+resp = json.loads(sys.stdin.read())
+tools = resp["result"]["tools"]
+assert len(tools) == 1, tools
+schema = tools[0]["inputSchema"]
+assert "required" in schema and schema["required"] == ["u"], schema["required"]
+assert schema["properties"]["prefix"]["default"] == "Hello", schema["properties"]["prefix"]
+assert schema["properties"]["times"]["default"] == 1, schema["properties"]["times"]
+defs = schema.get("$defs")
+assert defs is not None, "missing $defs in inputSchema"
+assert "User" in defs and "Address" in defs, defs
+assert defs["User"]["properties"]["age"]["minimum"] == 13, defs["User"]
+
+def check_refs(node):
+    if isinstance(node, dict):
+        if "$ref" in node:
+            ref = node["$ref"]
+            assert ref.startswith("#/$defs/"), ref
+            target = ref.split("/")[-1]
+            assert target in defs, f"unresolved $ref {ref}"
+        for v in node.values():
+            check_refs(v)
+    elif isinstance(node, list):
+        for item in node:
+            check_refs(item)
+
+check_refs(schema)
+print("P0_3_SCHEMA_OK")
+"##;
+    let mut py = Command::new("python3")
+        .args(["-c", py_check])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn python3");
+    {
+        use std::io::Write;
+        py.stdin
+            .as_mut()
+            .unwrap()
+            .write_all(list_resp.as_bytes())
+            .unwrap();
+    }
+    let py_out = py.wait_with_output().unwrap();
+    assert!(
+        py_out.status.success(),
+        "Python schema check failed:\nstdout: {}\nstderr: {}\nresp: {}",
+        String::from_utf8_lossy(&py_out.stdout),
+        String::from_utf8_lossy(&py_out.stderr),
+        list_resp
+    );
+
+    // 2. tools/call omitting defaulted `prefix` and `times` must succeed using defaults
+    let call_default = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"greet_user","arguments":{"u":{"name":"Ada","age":30,"addr":{"city":"London"}}}}}"#;
+    let resp_default = nokymac::mcp::dispatch_module_mcp_jsonrpc(
+        &prog,
+        "p03-test",
+        "0.9.0",
+        call_default,
+        nokymac::runtime::vm::VmLimits::default(),
+    )
+    .expect("tools/call default response");
+    assert!(
+        resp_default.contains("\"isError\":false") && resp_default.contains("Hello, Ada (London)"),
+        "default params were not applied at runtime: {}",
+        resp_default
+    );
+
+    // 3. tools/call overriding one default param must work
+    let call_override = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"greet_user","arguments":{"u":{"name":"Ada","age":30,"addr":{"city":"Madrid"}},"prefix":"Hola","times":2}}}"#;
+    let resp_override = nokymac::mcp::dispatch_module_mcp_jsonrpc(
+        &prog,
+        "p03-test",
+        "0.9.0",
+        call_override,
+        nokymac::runtime::vm::VmLimits::default(),
+    )
+    .expect("tools/call override response");
+    assert!(
+        resp_override.contains("\"isError\":false")
+            && resp_override.contains("Hola, Ada (Madrid) x2"),
+        "override params failed: {}",
+        resp_override
+    );
+}
+
+// ============================================================================
+// P0-4 (#258): Unified MCP 2026-07-28 (`server/discover`, stateless) & A2A 1.0
+// ============================================================================
+
+#[test]
+fn redteam_p0_4_unified_mcp_2026_07_28_and_server_discover() {
+    let prog = parse_and_check("fn ping_num(x: Int) -> Int { return x + 1 }\n").unwrap();
+
+    // Both `nokymac mcp` and `nokymac mcp-serve` MUST agree on 2026-07-28 & server/discover
+    let discover_req = r#"{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}"#;
+    let compiler_disc =
+        nokymac::mcp::handle_mcp_request_line(discover_req).expect("compiler discover");
+    let module_disc = nokymac::mcp::dispatch_module_mcp_jsonrpc(
+        &prog,
+        "mod-srv",
+        "0.9.0",
+        discover_req,
+        nokymac::runtime::vm::VmLimits::default(),
+    )
+    .expect("module discover");
+
+    for (label, resp) in [("mcp", &compiler_disc), ("mcp-serve", &module_disc)] {
+        assert!(
+            resp.contains("\"protocolVersion\":\"2026-07-28\""),
+            "{} discover missing 2026-07-28: {}",
+            label,
+            resp
+        );
+        assert!(
+            resp.contains("\"stateless\":true"),
+            "{} discover missing stateless=true: {}",
+            label,
+            resp
+        );
+        assert!(
+            resp.contains("\"tools\":["),
+            "{} discover missing tools array: {}",
+            label,
+            resp
+        );
+    }
+
+    // Protocol version negotiation: default -> 2026-07-28; backward-compat echo for 2025-03-26 & 2024-11-05
+    let init_default = r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{}}"#;
+    let init_2025 = r#"{"jsonrpc":"2.0","id":3,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#;
+    let init_2024 = r#"{"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}"#;
+
+    assert!(
+        nokymac::mcp::handle_mcp_request_line(init_default)
+            .unwrap()
+            .contains("\"protocolVersion\":\"2026-07-28\"")
+    );
+    assert!(
+        nokymac::mcp::handle_mcp_request_line(init_2025)
+            .unwrap()
+            .contains("\"protocolVersion\":\"2025-03-26\"")
+    );
+    assert!(
+        nokymac::mcp::handle_mcp_request_line(init_2024)
+            .unwrap()
+            .contains("\"protocolVersion\":\"2024-11-05\"")
+    );
+    assert!(
+        nokymac::mcp::dispatch_module_mcp_jsonrpc(
+            &prog,
+            "mod-srv",
+            "0.9.0",
+            init_default,
+            nokymac::runtime::vm::VmLimits::default()
+        )
+        .unwrap()
+        .contains("\"protocolVersion\":\"2026-07-28\"")
+    );
+}
+
+#[test]
+fn redteam_p0_4_and_p1_5_a2a_1_0_and_closed_http_origin_guard() {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::Duration;
+
+    // 1. Shorthand `:PORT` MUST normalize to 127.0.0.1:PORT (never 0.0.0.0)
+    assert_eq!(nokymac::mcp::normalize_bind_addr(":8088"), "127.0.0.1:8088");
+
+    let bin = env!("CARGO_BIN_EXE_nokymac");
+    let dir = std::env::temp_dir().join(format!("nk_redteam_p62_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let agent_file = dir.join("agent.nk");
+    std::fs::write(
+        &agent_file,
+        r#"
+/// @mcp
+/// @a2a
+fn double_it(n: Int = 21) -> Int {
+    return n * 2
+}
+"#,
+    )
+    .unwrap();
+
+    // 2. Binding 0.0.0.0 without --allow-public-bind and --auth-key MUST fail closed
+    let bad_bind = Command::new(bin)
+        .args([
+            "mcp-serve",
+            agent_file.to_str().unwrap(),
+            "--http",
+            "0.0.0.0:19999",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        !bad_bind.status.success(),
+        "0.0.0.0 bind without --allow-public-bind + --auth-key MUST fail closed"
+    );
+    let bad_stderr = String::from_utf8_lossy(&bad_bind.stderr);
+    assert!(
+        bad_stderr.contains("allow-public-bind") && bad_stderr.contains("auth-key"),
+        "expected P1-5 error message, got: {}",
+        bad_stderr
+    );
+
+    // 3. Start server with shorthand `:PORT` + explicit `--allow-origin https://trusted.example`
+    let port = {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let mut child = Command::new(bin)
+        .args([
+            "mcp-serve",
+            agent_file.to_str().unwrap(),
+            "--http",
+            &format!(":{}", port),
+            "--allow-origin",
+            "https://trusted.example",
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn mcp-serve");
+
+    let mut ready = false;
+    for _ in 0..40 {
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            ready = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(ready, "server failed to bind 127.0.0.1:{}", port);
+
+    let send_raw = |method: &str, path: &str, extra_hdrs: &str, body: &str| -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+        let req = format!(
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {len}\r\n{extra_hdrs}Connection: close\r\n\r\n{body}",
+            len = body.len()
+        );
+        s.write_all(req.as_bytes()).unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        resp
+    };
+
+    // 4. P1-5: Evil cross-origin request MUST be rejected with 403 BEFORE executing tool
+    let evil_resp = send_raw(
+        "POST",
+        "/mcp",
+        "Origin: http://evil.example\r\n",
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"double_it","arguments":{}}}"#,
+    );
+    assert!(
+        evil_resp.contains("403 Forbidden") && evil_resp.contains("origin_not_allowed"),
+        "Origin: http://evil.example MUST be rejected with 403, got:\n{}",
+        evil_resp
+    );
+    assert!(
+        !evil_resp.contains("Access-Control-Allow-Origin: *"),
+        "wildcard CORS must never be emitted:\n{}",
+        evil_resp
+    );
+
+    // 5. P1-5: Non-browser request (no Origin) succeeds and has NO wildcard CORS
+    let cli_resp = send_raw(
+        "POST",
+        "/mcp",
+        "",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"double_it","arguments":{}}}"#,
+    );
+    assert!(
+        cli_resp.contains("200 OK") && cli_resp.contains("42"),
+        "expected default arg 21*2=42, got:\n{}",
+        cli_resp
+    );
+    assert!(
+        !cli_resp.contains("Access-Control-Allow-Origin"),
+        "no CORS header should be emitted when Origin is absent:\n{}",
+        cli_resp
+    );
+
+    // 6. P1-5: Explicitly allowed origin gets exact echoed Access-Control-Allow-Origin + Vary: Origin
+    let trusted_resp = send_raw(
+        "POST",
+        "/mcp",
+        "Origin: https://trusted.example\r\n",
+        r#"{"jsonrpc":"2.0","id":3,"method":"server/discover","params":{}}"#,
+    );
+    assert!(
+        trusted_resp.contains("200 OK")
+            && trusted_resp.contains("Access-Control-Allow-Origin: https://trusted.example")
+            && trusted_resp.contains("Vary: Origin")
+            && trusted_resp.contains("\"protocolVersion\":\"2026-07-28\""),
+        "trusted origin response invalid:\n{}",
+        trusted_resp
+    );
+
+    // 7. P0-4: A2A 1.0 `/.well-known/agent-card.json` + JSON-RPC `SendMessage` / `GetTask` / `CancelTask`
+    let card_resp = send_raw("GET", "/.well-known/agent-card.json", "", "");
+    assert!(
+        card_resp.contains("200 OK")
+            && card_resp.contains("\"protocolVersion\":\"1.0\"")
+            && card_resp.contains("\"supportedInterfaces\""),
+        "A2A 1.0 agent-card.json invalid:\n{}",
+        card_resp
+    );
+
+    let send_msg_resp = send_raw(
+        "POST",
+        "/a2a",
+        "",
+        r#"{"jsonrpc":"2.0","id":"a2a-1","method":"SendMessage","params":{"id":"t-100","message":{"role":"user","parts":[{"type":"data","data":{"skill":"double_it","arguments":{"n":15}}}]}}}"#,
+    );
+    assert!(
+        send_msg_resp.contains("200 OK")
+            && send_msg_resp.contains("\"id\":\"t-100\"")
+            && send_msg_resp.contains("\"state\":\"completed\"")
+            && send_msg_resp.contains("30"),
+        "A2A 1.0 SendMessage failed:\n{}",
+        send_msg_resp
+    );
+
+    let get_task_resp = send_raw(
+        "POST",
+        "/a2a",
+        "",
+        r#"{"jsonrpc":"2.0","id":"a2a-2","method":"GetTask","params":{"id":"t-100"}}"#,
+    );
+    assert!(
+        get_task_resp.contains("200 OK")
+            && get_task_resp.contains("\"id\":\"t-100\"")
+            && get_task_resp.contains("\"state\":\"completed\""),
+        "A2A 1.0 GetTask failed:\n{}",
+        get_task_resp
+    );
+
+    let cancel_task_resp = send_raw(
+        "POST",
+        "/a2a",
+        "",
+        r#"{"jsonrpc":"2.0","id":"a2a-3","method":"CancelTask","params":{"id":"t-100"}}"#,
+    );
+    assert!(
+        cancel_task_resp.contains("200 OK")
+            && cancel_task_resp.contains("\"id\":\"t-100\"")
+            && cancel_task_resp.contains("\"state\":\"canceled\""),
+        "A2A 1.0 CancelTask failed:\n{}",
+        cancel_task_resp
+    );
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+}

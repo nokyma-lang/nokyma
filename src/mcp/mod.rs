@@ -20,6 +20,7 @@ pub mod codegen;
 pub mod http_server;
 pub mod impact;
 pub mod introspect;
+pub mod protocol;
 pub mod server;
 
 pub use ast_patch::{
@@ -42,4 +43,8 @@ pub use impact::{
     AtomicEditReport, AtomicEditSpec, ImpactReport, analyze_symbol_impact, apply_atomic_edit,
 };
 pub use introspect::{ModuleManifest, inspect_program};
+pub use protocol::{
+    MCP_LATEST_PROTOCOL_VERSION, MCP_SUPPORTED_PROTOCOL_VERSIONS, McpServerInfo, McpToolBackend,
+    dispatch_mcp_jsonrpc_line, negotiate_protocol_version,
+};
 pub use server::{handle_mcp_request_line, run_stdio_server};

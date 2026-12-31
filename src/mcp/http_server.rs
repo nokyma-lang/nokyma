@@ -41,17 +41,22 @@ pub struct HttpMcpConfig {
     pub server_name: Option<String>,
     pub server_version: String,
     pub limits: VmLimits,
-    /// Optional 32-byte Ed25519 signing seed for signing `/.well-known/agent.json`.
+    /// Optional 32-byte Ed25519 signing seed for signing `/.well-known/agent-card.json`.
     pub sign_seed: Option<[u8; 32]>,
-    /// Optional shared secret for Bearer / Macaroon authentication on `/mcp` and `/a2a/tasks/*`.
+    /// Optional shared secret for Bearer / Macaroon authentication on `/mcp`, `/a2a`, and `/a2a/tasks/*`.
     pub auth_key: Option<String>,
     /// When true, requires an attenuated `MacaroonToken` (rejecting raw static Bearer tokens).
     pub require_macaroon: bool,
+    /// Explicit opt-in required (together with `auth_key`) to bind non-loopback interfaces (P1-5).
+    pub allow_public_bind: bool,
+    /// Explicit CORS / Origin allowlist (empty by default; wildcard `*` is never emitted).
+    pub allowed_origins: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
 struct A2aTaskRecord {
     id: String,
+    context_id: String,
     state: String,
     output: Option<String>,
 }
@@ -62,6 +67,7 @@ impl A2aTaskRecord {
         status_obj.insert("state".into(), JsonVal::Str(self.state.clone()));
 
         let mut task_obj = BTreeMap::new();
+        task_obj.insert("contextId".into(), JsonVal::Str(self.context_id.clone()));
         task_obj.insert("id".into(), JsonVal::Str(self.id.clone()));
         task_obj.insert("status".into(), JsonVal::Obj(status_obj));
 
@@ -88,20 +94,33 @@ struct SharedHttpState {
     limits: VmLimits,
     auth_key: Option<String>,
     require_macaroon: bool,
+    local_port: u16,
+    allowed_origins: Vec<String>,
     tasks: Mutex<BTreeMap<String, A2aTaskRecord>>,
 }
 
-/// Normalizes shorthand bind addresses (`:8085` -> `0.0.0.0:8085`).
+/// Normalizes shorthand bind addresses (`:8085` -> `127.0.0.1:8085`, loopback-only by default).
 pub fn normalize_bind_addr(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.starts_with(':') {
-        format!("0.0.0.0{}", trimmed)
+        format!("127.0.0.1{}", trimmed)
     } else {
         trimmed.to_string()
     }
 }
 
-/// Builds an Ed25519-signed A2A Agent Card JSON document for `/.well-known/agent.json`.
+fn is_loopback_bind_addr(bind: &str) -> bool {
+    if let Ok(sock) = bind.parse::<std::net::SocketAddr>() {
+        return sock.ip().is_loopback();
+    }
+    let host = bind
+        .rsplit_once(':')
+        .map(|(h, _)| h.trim_matches(|c| c == '[' || c == ']'))
+        .unwrap_or(bind);
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
+}
+
+/// Builds an Ed25519-signed A2A 1.0 Agent Card JSON document for `/.well-known/agent-card.json`.
 pub fn build_signed_agent_card(
     prog: &Program,
     server_name: &str,
@@ -127,7 +146,7 @@ pub fn build_signed_agent_card(
     base_card
 }
 
-/// Starts a blocking HTTP/1.1 Streamable MCP + A2A server for `<file.nk>`.
+/// Starts a blocking HTTP/1.1 Streamable MCP `2026-07-28` + A2A `1.0` server for `<file.nk>`.
 pub fn run_module_mcp_http(path: &Path, cfg: HttpMcpConfig) -> Result<(), String> {
     let (prog, _) = loader::load_program_from_file(path).map_err(|e| e.message)?;
     TypeChecker::new()
@@ -142,6 +161,13 @@ pub fn run_module_mcp_http(path: &Path, cfg: HttpMcpConfig) -> Result<(), String
     });
 
     let bind = normalize_bind_addr(&cfg.bind_addr);
+    if !is_loopback_bind_addr(&bind) && (!cfg.allow_public_bind || cfg.auth_key.is_none()) {
+        return Err(format!(
+            "Refusing to bind non-loopback address '{}' without both --allow-public-bind and --auth-key <secret> (fail-closed P1-5 policy). Use 127.0.0.1:PORT or :PORT for loopback.",
+            bind
+        ));
+    }
+
     let listener = TcpListener::bind(&bind)
         .map_err(|e| format!("Failed to bind MCP/A2A HTTP listener on '{}': {}", bind, e))?;
     let local_addr = listener
@@ -171,12 +197,14 @@ pub fn run_module_mcp_http(path: &Path, cfg: HttpMcpConfig) -> Result<(), String
         limits: cfg.limits,
         auth_key: cfg.auth_key,
         require_macaroon: cfg.require_macaroon,
+        local_port: local_addr.port(),
+        allowed_origins: cfg.allowed_origins,
         tasks: Mutex::new(BTreeMap::new()),
     });
 
     eprintln!(
-        "🚀 Nokyma MCP + A2A HTTP server '{}' v{} listening on {} (MCP: POST {}/mcp | A2A Card: GET {}/.well-known/agent.json | A2A Tasks: POST {}/a2a/tasks/send | SSE: POST {}/a2a/tasks/sendSubscribe)",
-        srv_name, cfg.server_version, local_addr, base_url, base_url, base_url, base_url
+        "🚀 Nokyma MCP 2026-07-28 + A2A 1.0 HTTP server '{}' v{} listening on {} (MCP: POST {}/mcp | A2A Card: GET {}/.well-known/agent-card.json | A2A JSON-RPC: POST {}/a2a)",
+        srv_name, cfg.server_version, local_addr, base_url, base_url, base_url
     );
 
     for stream in listener.incoming() {
@@ -352,6 +380,30 @@ fn check_http_auth(
     ))
 }
 
+fn validate_origin(
+    headers: &BTreeMap<String, String>,
+    state: &SharedHttpState,
+) -> Result<Option<String>, ()> {
+    let Some(raw_origin) = headers.get("origin") else {
+        return Ok(None);
+    };
+    let origin = raw_origin.trim();
+    if origin.is_empty() {
+        return Err(());
+    }
+    let same_loopback_1 = format!("http://127.0.0.1:{}", state.local_port);
+    let same_loopback_2 = format!("http://localhost:{}", state.local_port);
+    let same_loopback_3 = format!("http://[::1]:{}", state.local_port);
+    if origin == same_loopback_1
+        || origin == same_loopback_2
+        || origin == same_loopback_3
+        || state.allowed_origins.iter().any(|a| a == origin)
+    {
+        return Ok(Some(origin.to_string()));
+    }
+    Err(())
+}
+
 fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(), String> {
     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(15)));
     let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(15)));
@@ -371,6 +423,7 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
             400,
             "Bad Request",
             r#"{"error":"malformed_request_line"}"#,
+            None,
             None,
         );
     }
@@ -404,13 +457,34 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
     }
     let body = String::from_utf8_lossy(&body_bytes).into_owned();
 
+    // P1-5: Fail-closed Origin validation on every request (rejects DNS rebinding & cross-origin browser attacks).
+    let allowed_origin = match validate_origin(&headers, state) {
+        Ok(o) => o,
+        Err(()) => {
+            return write_http_response(
+                &mut stream,
+                403,
+                "Forbidden",
+                r#"{"error":"origin_not_allowed","hint":"Pass --allow-origin <origin> to explicitly allow this cross-origin caller"}"#,
+                None,
+                None,
+            );
+        }
+    };
+    let cors_origin = allowed_origin.as_deref();
+
     // Public routes
     match (method, path) {
-        ("OPTIONS", _) => return write_http_response(&mut stream, 204, "No Content", "", None),
+        ("OPTIONS", _) => {
+            return write_http_response(&mut stream, 204, "No Content", "", None, cors_origin);
+        }
         ("GET", "/health") => {
             let mut m = BTreeMap::new();
             m.insert("status".into(), JsonVal::Str("ok".into()));
-            m.insert("protocol".into(), JsonVal::Str("mcp+a2a+sse".into()));
+            m.insert(
+                "protocol".into(),
+                JsonVal::Str("mcp-2026-07-28+a2a-1.0+sse".into()),
+            );
             m.insert("name".into(), JsonVal::Str(state.server_name.clone()));
             m.insert("version".into(), JsonVal::Str(state.server_version.clone()));
             m.insert(
@@ -423,10 +497,18 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
                 "OK",
                 &JsonVal::Obj(m).to_canonical_string(),
                 None,
+                cors_origin,
             );
         }
-        ("GET", "/.well-known/agent.json") => {
-            return write_http_response(&mut stream, 200, "OK", &state.agent_card_json, None);
+        ("GET", "/.well-known/agent-card.json") | ("GET", "/.well-known/agent.json") => {
+            return write_http_response(
+                &mut stream,
+                200,
+                "OK",
+                &state.agent_card_json,
+                None,
+                cors_origin,
+            );
         }
         _ => {}
     }
@@ -438,7 +520,7 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
         } else {
             "Forbidden"
         };
-        return write_http_response(&mut stream, status, reason, &err_body, None);
+        return write_http_response(&mut stream, status, reason, &err_body, None, cors_origin);
     }
 
     let wants_sse = headers
@@ -462,63 +544,48 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
                 )];
                 let msg_data = resp.unwrap_or_else(|| r#"{"accepted":true}"#.to_string());
                 events.push(("message", msg_data));
-                return write_sse_response(&mut stream, &events, Some("nokyma-mcp-http-v1"));
+                return write_sse_response(
+                    &mut stream,
+                    &events,
+                    Some("nokyma-mcp-http-v1"),
+                    cors_origin,
+                );
             }
             match resp {
-                Some(r) => {
-                    write_http_response(&mut stream, 200, "OK", &r, Some("nokyma-mcp-http-v1"))
-                }
+                Some(r) => write_http_response(
+                    &mut stream,
+                    200,
+                    "OK",
+                    &r,
+                    Some("nokyma-mcp-http-v1"),
+                    cors_origin,
+                ),
                 None => write_http_response(
                     &mut stream,
                     202,
                     "Accepted",
                     r#"{"accepted":true}"#,
                     Some("nokyma-mcp-http-v1"),
+                    cors_origin,
                 ),
             }
         }
-        ("POST", "/a2a/tasks/send") => {
+        ("POST", "/a2a") | ("POST", "/") => {
+            handle_a2a_jsonrpc(&mut stream, &body, state, wants_sse, cors_origin)
+        }
+        ("POST", "/v1/message:send") | ("POST", "/a2a/tasks/send") => {
             let (status, resp_json, _) = execute_a2a_task(&body, state);
             let reason = if status == 200 { "OK" } else { "Bad Request" };
-            write_http_response(&mut stream, status, reason, &resp_json, None)
+            write_http_response(&mut stream, status, reason, &resp_json, None, cors_origin)
         }
-        ("POST", "/a2a/tasks/sendSubscribe") => {
-            let (status, resp_json, task_opt) = execute_a2a_task(&body, state);
-            if status != 200 {
-                return write_http_response(&mut stream, status, "Bad Request", &resp_json, None);
-            }
-            let Some(task) = task_opt else {
-                return write_http_response(
-                    &mut stream,
-                    500,
-                    "Internal Server Error",
-                    &resp_json,
-                    None,
-                );
-            };
-            let submitted_evt = format!(
-                "{{\"id\":{},\"status\":{{\"state\":\"submitted\"}}}}",
-                nokyma_json::escape_json_str(&task.id)
-            );
-            let working_evt = format!(
-                "{{\"id\":{},\"status\":{{\"state\":\"working\"}}}}",
-                nokyma_json::escape_json_str(&task.id)
-            );
-            let final_evt = format!(
-                "{{\"final\":true,\"id\":{},\"status\":{{\"state\":{}}}}}",
-                nokyma_json::escape_json_str(&task.id),
-                nokyma_json::escape_json_str(&task.state)
-            );
-            let events = vec![
-                ("status", submitted_evt),
-                ("status", working_evt),
-                ("artifact", task.to_json_val().to_canonical_string()),
-                ("status", final_evt),
-            ];
-            write_sse_response(&mut stream, &events, None)
+        ("POST", "/v1/message:stream") | ("POST", "/a2a/tasks/sendSubscribe") => {
+            write_a2a_sse_task(&mut stream, &body, state, cors_origin)
         }
-        ("GET", p) if p.starts_with("/a2a/tasks/") => {
-            let tid = p.trim_start_matches("/a2a/tasks/");
+        ("GET", p) if p.starts_with("/a2a/tasks/") || p.starts_with("/v1/tasks/") => {
+            let tid = p
+                .strip_prefix("/a2a/tasks/")
+                .or_else(|| p.strip_prefix("/v1/tasks/"))
+                .unwrap_or("");
             let guard = state.tasks.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(rec) = guard.get(tid) {
                 write_http_response(
@@ -527,6 +594,7 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
                     "OK",
                     &rec.to_json_val().to_canonical_string(),
                     None,
+                    cors_origin,
                 )
             } else {
                 write_http_response(
@@ -535,18 +603,27 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
                     "Not Found",
                     r#"{"error":"task_not_found"}"#,
                     None,
+                    cors_origin,
                 )
             }
         }
-        ("POST", p) if p.starts_with("/a2a/tasks/") && p.ends_with("/cancel") => {
+        ("POST", p)
+            if (p.starts_with("/a2a/tasks/") && p.ends_with("/cancel"))
+                || (p.starts_with("/v1/tasks/") && p.ends_with(":cancel")) =>
+        {
             let tid = p
-                .trim_start_matches("/a2a/tasks/")
-                .trim_end_matches("/cancel");
+                .strip_prefix("/a2a/tasks/")
+                .and_then(|s| s.strip_suffix("/cancel"))
+                .or_else(|| {
+                    p.strip_prefix("/v1/tasks/")
+                        .and_then(|s| s.strip_suffix(":cancel"))
+                })
+                .unwrap_or("");
             let mut guard = state.tasks.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(rec) = guard.get_mut(tid) {
                 rec.state = "canceled".to_string();
                 let payload = rec.to_json_val().to_canonical_string();
-                write_http_response(&mut stream, 200, "OK", &payload, None)
+                write_http_response(&mut stream, 200, "OK", &payload, None, cors_origin)
             } else {
                 write_http_response(
                     &mut stream,
@@ -554,6 +631,7 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
                     "Not Found",
                     r#"{"error":"task_not_found"}"#,
                     None,
+                    cors_origin,
                 )
             }
         }
@@ -561,10 +639,211 @@ fn handle_connection(mut stream: TcpStream, state: &SharedHttpState) -> Result<(
             &mut stream,
             404,
             "Not Found",
-            r#"{"error":"not_found","endpoints":["GET /health","GET /.well-known/agent.json","POST /mcp","POST /a2a/tasks/send","POST /a2a/tasks/sendSubscribe","GET /a2a/tasks/<id>","POST /a2a/tasks/<id>/cancel"]}"#,
+            r#"{"error":"not_found","endpoints":["GET /health","GET /.well-known/agent-card.json","GET /.well-known/agent.json","POST /mcp","POST /a2a","POST /v1/message:send","POST /v1/message:stream","GET /v1/tasks/<id>","POST /v1/tasks/<id>:cancel","POST /a2a/tasks/send","POST /a2a/tasks/sendSubscribe","GET /a2a/tasks/<id>","POST /a2a/tasks/<id>/cancel"]}"#,
             None,
+            cors_origin,
         ),
     }
+}
+
+fn handle_a2a_jsonrpc(
+    stream: &mut TcpStream,
+    body: &str,
+    state: &SharedHttpState,
+    wants_sse: bool,
+    cors_origin: Option<&str>,
+) -> Result<(), String> {
+    let Ok(JsonVal::Obj(root)) = parse_json_str(body) else {
+        return write_http_response(
+            stream,
+            400,
+            "Bad Request",
+            r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}"#,
+            None,
+            cors_origin,
+        );
+    };
+    let rpc_id = root.get("id").cloned().unwrap_or(JsonVal::Null);
+    let id_json = rpc_id.to_canonical_string();
+    let method = match root.get("method") {
+        Some(JsonVal::Str(m)) => m.as_str(),
+        _ => {
+            return write_http_response(
+                stream,
+                400,
+                "Bad Request",
+                &format!(
+                    r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32600,"message":"Invalid Request: missing method"}}}}"#,
+                    id_json
+                ),
+                None,
+                cors_origin,
+            );
+        }
+    };
+    let params_obj = match root.get("params") {
+        Some(JsonVal::Obj(p)) => p,
+        _ => &root,
+    };
+
+    match method {
+        "SendMessage" | "message/send" | "tasks/send" => {
+            if wants_sse {
+                return write_a2a_sse_task(stream, body, state, cors_origin);
+            }
+            let (status, resp_json, _) = execute_a2a_task(body, state);
+            let reason = if status == 200 { "OK" } else { "Bad Request" };
+            write_http_response(stream, status, reason, &resp_json, None, cors_origin)
+        }
+        "SendStreamingMessage" | "message/stream" | "tasks/sendSubscribe" => {
+            write_a2a_sse_task(stream, body, state, cors_origin)
+        }
+        "GetTask" | "tasks/get" => {
+            let tid = match params_obj.get("id").or_else(|| params_obj.get("taskId")) {
+                Some(JsonVal::Str(s)) => s.as_str(),
+                _ => {
+                    return write_http_response(
+                        stream,
+                        200,
+                        "OK",
+                        &format!(
+                            r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32602,"message":"Missing task id"}}}}"#,
+                            id_json
+                        ),
+                        None,
+                        cors_origin,
+                    );
+                }
+            };
+            let guard = state.tasks.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(rec) = guard.get(tid) {
+                let mut env = BTreeMap::new();
+                env.insert("jsonrpc".into(), JsonVal::Str("2.0".into()));
+                env.insert("id".into(), rpc_id);
+                env.insert("result".into(), rec.to_json_val());
+                write_http_response(
+                    stream,
+                    200,
+                    "OK",
+                    &JsonVal::Obj(env).to_canonical_string(),
+                    None,
+                    cors_origin,
+                )
+            } else {
+                write_http_response(
+                    stream,
+                    200,
+                    "OK",
+                    &format!(
+                        r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32001,"message":"Task not found"}}}}"#,
+                        id_json
+                    ),
+                    None,
+                    cors_origin,
+                )
+            }
+        }
+        "CancelTask" | "tasks/cancel" => {
+            let tid = match params_obj.get("id").or_else(|| params_obj.get("taskId")) {
+                Some(JsonVal::Str(s)) => s.as_str(),
+                _ => {
+                    return write_http_response(
+                        stream,
+                        200,
+                        "OK",
+                        &format!(
+                            r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32602,"message":"Missing task id"}}}}"#,
+                            id_json
+                        ),
+                        None,
+                        cors_origin,
+                    );
+                }
+            };
+            let mut guard = state.tasks.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(rec) = guard.get_mut(tid) {
+                rec.state = "canceled".to_string();
+                let mut env = BTreeMap::new();
+                env.insert("jsonrpc".into(), JsonVal::Str("2.0".into()));
+                env.insert("id".into(), rpc_id);
+                env.insert("result".into(), rec.to_json_val());
+                write_http_response(
+                    stream,
+                    200,
+                    "OK",
+                    &JsonVal::Obj(env).to_canonical_string(),
+                    None,
+                    cors_origin,
+                )
+            } else {
+                write_http_response(
+                    stream,
+                    200,
+                    "OK",
+                    &format!(
+                        r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32001,"message":"Task not found"}}}}"#,
+                        id_json
+                    ),
+                    None,
+                    cors_origin,
+                )
+            }
+        }
+        other => write_http_response(
+            stream,
+            200,
+            "OK",
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32601,"message":{}}}}}"#,
+                id_json,
+                nokyma_json::escape_json_str(&format!("Method not found: {}", other))
+            ),
+            None,
+            cors_origin,
+        ),
+    }
+}
+
+fn write_a2a_sse_task(
+    stream: &mut TcpStream,
+    body: &str,
+    state: &SharedHttpState,
+    cors_origin: Option<&str>,
+) -> Result<(), String> {
+    let (status, resp_json, task_opt) = execute_a2a_task(body, state);
+    if status != 200 {
+        return write_http_response(stream, status, "Bad Request", &resp_json, None, cors_origin);
+    }
+    let Some(task) = task_opt else {
+        return write_http_response(
+            stream,
+            500,
+            "Internal Server Error",
+            &resp_json,
+            None,
+            cors_origin,
+        );
+    };
+    let submitted_evt = format!(
+        "{{\"id\":{},\"status\":{{\"state\":\"submitted\"}}}}",
+        nokyma_json::escape_json_str(&task.id)
+    );
+    let working_evt = format!(
+        "{{\"id\":{},\"status\":{{\"state\":\"working\"}}}}",
+        nokyma_json::escape_json_str(&task.id)
+    );
+    let final_evt = format!(
+        "{{\"final\":true,\"id\":{},\"status\":{{\"state\":{}}}}}",
+        nokyma_json::escape_json_str(&task.id),
+        nokyma_json::escape_json_str(&task.state)
+    );
+    let events = vec![
+        ("status", submitted_evt),
+        ("status", working_evt),
+        ("artifact", task.to_json_val().to_canonical_string()),
+        ("status", final_evt),
+    ];
+    write_sse_response(stream, &events, None, cors_origin)
 }
 
 fn execute_a2a_task(body: &str, state: &SharedHttpState) -> (u16, String, Option<A2aTaskRecord>) {
@@ -579,12 +858,29 @@ fn execute_a2a_task(body: &str, state: &SharedHttpState) -> (u16, String, Option
         _ => &root,
     };
 
-    let task_id = match params_obj.get("id") {
-        Some(JsonVal::Str(s)) => s.clone(),
-        _ => "task-1".to_string(),
+    let msg_obj = match params_obj.get("message") {
+        Some(JsonVal::Obj(m)) => Some(m),
+        _ => None,
     };
 
-    // Extract skill name & arguments from either direct `{skill, arguments}` or A2A `message.parts[0].data`
+    let task_id = match params_obj
+        .get("id")
+        .or_else(|| params_obj.get("taskId"))
+        .or_else(|| msg_obj.and_then(|m| m.get("taskId")))
+        .or_else(|| msg_obj.and_then(|m| m.get("messageId")))
+    {
+        Some(JsonVal::Str(s)) => s.clone(),
+        _ => format!("task-{}", now_epoch_ms()),
+    };
+    let context_id = match params_obj
+        .get("contextId")
+        .or_else(|| msg_obj.and_then(|m| m.get("contextId")))
+    {
+        Some(JsonVal::Str(s)) => s.clone(),
+        _ => format!("ctx-{}", task_id),
+    };
+
+    // Extract skill name & arguments from either direct `{skill, arguments}` or A2A `message.parts[*].data` / `.text`
     let mut skill_name = match params_obj.get("skill").or_else(|| params_obj.get("tool")) {
         Some(JsonVal::Str(s)) => Some(s.clone()),
         _ => None,
@@ -595,20 +891,30 @@ fn execute_a2a_task(body: &str, state: &SharedHttpState) -> (u16, String, Option
         .unwrap_or_else(|| JsonVal::Obj(BTreeMap::new()));
 
     if skill_name.is_none()
-        && let Some(JsonVal::Obj(msg)) = params_obj.get("message")
+        && let Some(msg) = msg_obj
         && let Some(JsonVal::Arr(parts)) = msg.get("parts")
     {
         for part in parts {
-            if let JsonVal::Obj(pobj) = part
-                && let Some(JsonVal::Obj(data)) = pobj.get("data")
-            {
-                if let Some(JsonVal::Str(s)) = data.get("skill").or_else(|| data.get("tool")) {
+            if let JsonVal::Obj(pobj) = part {
+                if let Some(JsonVal::Obj(data)) = pobj.get("data") {
+                    if let Some(JsonVal::Str(s)) = data.get("skill").or_else(|| data.get("tool")) {
+                        skill_name = Some(s.clone());
+                    }
+                    if let Some(args) = data.get("arguments") {
+                        arguments = args.clone();
+                    }
+                    break;
+                }
+                if let Some(JsonVal::Str(txt)) = pobj.get("text")
+                    && let Ok(JsonVal::Obj(data)) = parse_json_str(txt)
+                    && let Some(JsonVal::Str(s)) = data.get("skill").or_else(|| data.get("tool"))
+                {
                     skill_name = Some(s.clone());
+                    if let Some(args) = data.get("arguments") {
+                        arguments = args.clone();
+                    }
+                    break;
                 }
-                if let Some(args) = data.get("arguments") {
-                    arguments = args.clone();
-                }
-                break;
             }
         }
     }
@@ -629,6 +935,7 @@ fn execute_a2a_task(body: &str, state: &SharedHttpState) -> (u16, String, Option
             task_id.clone(),
             A2aTaskRecord {
                 id: task_id.clone(),
+                context_id: context_id.clone(),
                 state: "working".into(),
                 output: None,
             },
@@ -688,6 +995,7 @@ fn execute_a2a_task(body: &str, state: &SharedHttpState) -> (u16, String, Option
 
     let record = A2aTaskRecord {
         id: task_id.clone(),
+        context_id,
         state: task_state.to_string(),
         output: Some(text_out),
     };
@@ -712,19 +1020,30 @@ fn execute_a2a_task(body: &str, state: &SharedHttpState) -> (u16, String, Option
     }
 }
 
+fn append_cors_headers(headers: &mut String, allowed_origin: Option<&str>) {
+    if let Some(origin) = allowed_origin {
+        headers.push_str(&format!(
+            "Access-Control-Allow-Origin: {}\r\nVary: Origin\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, X-Nokyma-Macaroon, Mcp-Session-Id\r\n",
+            origin
+        ));
+    }
+}
+
 fn write_sse_response(
     stream: &mut TcpStream,
     events: &[(&str, String)],
     session_id: Option<&str>,
+    allowed_origin: Option<&str>,
 ) -> Result<(), String> {
     let mut payload = String::new();
     for (ev, data) in events {
         payload.push_str(&format!("event: {}\ndata: {}\n\n", ev, data));
     }
     let mut headers = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, X-Nokyma-Macaroon, Mcp-Session-Id\r\nConnection: close\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nContent-Length: {}\r\nConnection: close\r\n",
         payload.len()
     );
+    append_cors_headers(&mut headers, allowed_origin);
     if let Some(sid) = session_id {
         headers.push_str(&format!("Mcp-Session-Id: {}\r\n", sid));
     }
@@ -745,13 +1064,15 @@ fn write_http_response(
     reason: &str,
     body: &str,
     session_id: Option<&str>,
+    allowed_origin: Option<&str>,
 ) -> Result<(), String> {
     let mut headers = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, X-Nokyma-Macaroon, Mcp-Session-Id\r\nConnection: close\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n",
         status,
         reason,
         body.len()
     );
+    append_cors_headers(&mut headers, allowed_origin);
     if let Some(sid) = session_id {
         headers.push_str(&format!("Mcp-Session-Id: {}\r\n", sid));
     }
