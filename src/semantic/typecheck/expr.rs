@@ -828,7 +828,9 @@ impl TypeChecker {
                         ),
                         span: span.clone(),
                     })
-                } else if self.functions.contains_key(member) {
+                } else if self.functions.contains_key(member)
+                    || crate::stdlib::all_builtin_names().contains(&member.as_str())
+                {
                     Err(TypeError {
                         message: format!(
                             "Undeclared type or namespace '{}::{}': imported functions in Nokyma are called directly as '{}(...)' without a module prefix",
@@ -1096,6 +1098,94 @@ impl TypeChecker {
                 }
 
                 Ok(Self::simple_type(name))
+            }
+
+            Expr::StructUpdate { base, updates } => {
+                let base_ty = self.infer_expr(base, env, fn_return_type, loop_depth, span)?;
+                let resolved_base = self.resolve_base_type(&base_ty);
+                let (struct_name, base_generics) = match &resolved_base {
+                    TypeExpr::Simple { name, generics, .. } => (name.clone(), generics.clone()),
+                    _ => {
+                        return Err(TypeError {
+                            message:
+                                "Functional struct update (`with { ... }`) requires a struct value"
+                                    .into(),
+                            span: span.clone(),
+                        });
+                    }
+                };
+                let expected_fields = self
+                    .structs
+                    .get(&struct_name)
+                    .cloned()
+                    .ok_or_else(|| TypeError {
+                        message: format!(
+                            "Functional struct update (`with {{ ... }}`) requires a declared struct type, found '{}'",
+                            struct_name
+                        ),
+                        span: span.clone(),
+                    })?;
+                let gparams = self
+                    .struct_generics
+                    .get(&struct_name)
+                    .cloned()
+                    .unwrap_or_default();
+                let mut subst: HashMap<String, TypeExpr> = HashMap::new();
+                for (gp, concrete) in gparams.iter().zip(base_generics.iter()) {
+                    subst.insert(gp.clone(), concrete.clone());
+                }
+
+                let mut seen_fields = HashMap::new();
+                for (field_name, field_expr) in updates {
+                    let expected_field = expected_fields
+                        .iter()
+                        .find(|f| &f.name == field_name)
+                        .ok_or_else(|| TypeError {
+                            message: format!(
+                                "El campo '{}' no existe en el struct '{}'",
+                                field_name, struct_name
+                            ),
+                            span: span.clone(),
+                        })?;
+
+                    if seen_fields.contains_key(field_name) {
+                        return Err(TypeError {
+                            message: format!(
+                                "Campo duplicado '{}' en actualización de '{}'",
+                                field_name, struct_name
+                            ),
+                            span: span.clone(),
+                        });
+                    }
+
+                    let actual_field_type =
+                        self.infer_expr(field_expr, env, fn_return_type, loop_depth, span)?;
+                    if self.expression_is_borrowed_identity(field_expr, &actual_field_type, env) {
+                        return Err(TypeError {
+                            message: "Error de ownership: no se puede almacenar en un struct un recurso derivado de un préstamo.".into(),
+                            span: span.clone(),
+                        });
+                    }
+                    let resolved_field_ty =
+                        Self::substitute_type(&expected_field.type_expr, &subst);
+                    self.expect_type(&resolved_field_ty, &actual_field_type, span)?;
+                    if Self::is_unique_type(&resolved_field_ty) {
+                        self.consume_expr_if_unique_typed(
+                            field_expr,
+                            &actual_field_type,
+                            env,
+                            span,
+                        )?;
+                    }
+                    seen_fields.insert(field_name.clone(), true);
+                }
+
+                // Consume base if it is unique (moving remaining fields into the new struct)
+                if Self::is_unique_type(&base_ty) {
+                    self.consume_expr_if_unique_typed(base, &base_ty, env, span)?;
+                }
+
+                Ok(base_ty)
             }
 
             Expr::Pipeline { left, right } => {

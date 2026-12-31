@@ -202,7 +202,20 @@ impl Parser {
             None
         };
 
+        let name_span = self.current_span();
         let name = self.expect_identifier()?;
+
+        if self.match_token(Token::DoubleColon) {
+            let type_name = self.expect_identifier()?;
+            let end = self.previous_span().end;
+            return Err(ParseError {
+                message: format!(
+                    "Qualified type '{}::{}' is not valid in Nokyma: imported types are in flat scope, use '{}' directly without a module prefix",
+                    name, type_name, type_name
+                ),
+                span: name_span.start..end,
+            });
+        }
 
         // Tipo función tipado `Fn(T1, T2) -> R`
         if qualifier.is_none() && name == "Fn" && self.match_token(Token::LParen) {

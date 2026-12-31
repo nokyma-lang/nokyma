@@ -9,6 +9,7 @@ pub(super) struct MethodResolver {
     enum_defs: HashMap<String, Vec<Variant>>,
     enum_generics: HashMap<String, Vec<String>>,
     struct_fields: HashMap<String, HashMap<String, String>>,
+    struct_field_order: HashMap<String, Vec<String>>,
     type_aliases: HashMap<String, String>,
     fn_return_types: HashMap<String, String>,
     fn_return_type_exprs: HashMap<String, TypeExpr>,
@@ -47,6 +48,11 @@ impl MethodResolver {
         res
     }
 
+    pub(super) fn struct_field_names(&self, struct_name: &str) -> Option<&[String]> {
+        let resolved = self.resolve_alias(struct_name);
+        self.struct_field_order.get(&resolved).map(|v| v.as_slice())
+    }
+
     pub(super) fn index_program(&mut self, prog: &Program) {
         for decl in &prog.declarations {
             match &decl.node {
@@ -55,12 +61,15 @@ impl MethodResolver {
                 }
                 TopLevelDecl::Struct(s) => {
                     let mut fmap = HashMap::new();
+                    let mut order = Vec::with_capacity(s.fields.len());
                     for f in &s.fields {
+                        order.push(f.name.clone());
                         if let Some(tn) = extract_type_name(&f.type_expr) {
                             fmap.insert(f.name.clone(), tn);
                         }
                     }
                     self.struct_fields.insert(s.name.clone(), fmap);
+                    self.struct_field_order.insert(s.name.clone(), order);
                 }
                 TopLevelDecl::Type(t) => match &t.type_expr {
                     TypeExpr::Sum(variants) => {
@@ -235,7 +244,7 @@ impl MethodResolver {
         "Unknown".into()
     }
 
-    fn resolve_alias(&self, name: &str) -> String {
+    pub(super) fn resolve_alias(&self, name: &str) -> String {
         let mut curr = name.to_string();
         let mut depth = 0;
         while depth < 16 {
@@ -408,6 +417,7 @@ impl MethodResolver {
                 name: name.clone(),
                 generics: vec![],
             }),
+            Expr::StructUpdate { base, .. } => self.infer_expr_type_expr(base),
             _ => self
                 .infer_expr_type_name(expr)
                 .map(|name| TypeExpr::Simple {
@@ -436,6 +446,7 @@ impl MethodResolver {
             Expr::ListLiteral(_) => Some("List".into()),
             Expr::Variable(name) => self.var_types.get(name).cloned(),
             Expr::StructInit { name, .. } => Some(name.clone()),
+            Expr::StructUpdate { base, .. } => self.infer_expr_type_name(base),
             Expr::Path {
                 type_name, member, ..
             } => {

@@ -844,6 +844,72 @@ impl LoweringContext {
                     .map(|(k, v)| (k.clone(), self.lower_expr(v)))
                     .collect(),
             },
+            Expr::StructUpdate { base, updates } => {
+                let raw_name = self.resolver.infer_expr_type_name(base).unwrap_or_default();
+                let struct_name = self.resolver.resolve_alias(&raw_name);
+                let ordered_fields: Vec<String> = self
+                    .resolver
+                    .struct_field_names(&struct_name)
+                    .map(|s| s.to_vec())
+                    .unwrap_or_else(|| updates.iter().map(|(k, _)| k.clone()).collect());
+                let mut update_map: HashMap<String, IrExpr> = HashMap::with_capacity(updates.len());
+                for (k, v) in updates {
+                    update_map.insert(k.clone(), self.lower_expr(v));
+                }
+                if let Expr::Variable(var_name) = base.as_ref() {
+                    let fields = ordered_fields
+                        .into_iter()
+                        .map(|fname| {
+                            if let Some(val) = update_map.remove(&fname) {
+                                (fname, val)
+                            } else {
+                                (
+                                    fname.clone(),
+                                    IrExpr::FieldAccess {
+                                        base: Box::new(IrExpr::Var(var_name.clone())),
+                                        field: fname,
+                                    },
+                                )
+                            }
+                        })
+                        .collect();
+                    IrExpr::StructInit {
+                        name: struct_name,
+                        fields,
+                    }
+                } else {
+                    let id = self.for_counter;
+                    self.for_counter += 1;
+                    let tmp = format!("__nk_with_base_{}", id);
+                    let lowered_base = self.lower_expr(base);
+                    let fields = ordered_fields
+                        .into_iter()
+                        .map(|fname| {
+                            if let Some(val) = update_map.remove(&fname) {
+                                (fname, val)
+                            } else {
+                                (
+                                    fname.clone(),
+                                    IrExpr::FieldAccess {
+                                        base: Box::new(IrExpr::Var(tmp.clone())),
+                                        field: fname,
+                                    },
+                                )
+                            }
+                        })
+                        .collect();
+                    IrExpr::Block(vec![
+                        IrStmt::Let {
+                            name: tmp,
+                            value: lowered_base,
+                        },
+                        IrStmt::Expr(IrExpr::StructInit {
+                            name: struct_name,
+                            fields,
+                        }),
+                    ])
+                }
+            }
             Expr::Tuple(elements) | Expr::ListLiteral(elements) => {
                 IrExpr::ListLiteral(elements.iter().map(|e| self.lower_expr(e)).collect())
             }
@@ -1036,6 +1102,12 @@ impl LoweringContext {
             }
             Expr::StructInit { fields, .. } => {
                 for (_, v) in fields {
+                    self.collect_free_vars_expr(v, bound, free);
+                }
+            }
+            Expr::StructUpdate { base, updates } => {
+                self.collect_free_vars_expr(base, bound, free);
+                for (_, v) in updates {
                     self.collect_free_vars_expr(v, bound, free);
                 }
             }

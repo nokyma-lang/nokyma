@@ -245,6 +245,142 @@ fn infer_suggested_fix(
         });
     }
 
+    // 0b2. Exact lexer '!' -> `not` (canonical Decision A: keep `not` strictly, fix `!` deterministically)
+    if src.get(sp.start..sp.end) == Some("!") && src.as_bytes().get(sp.end) != Some(&b'=') {
+        let replacement = if matches!(src.as_bytes().get(sp.end), Some(b' ' | b'\t')) {
+            "not"
+        } else {
+            "not "
+        };
+        return Some(SuggestedFix {
+            title: "Use Nokyma canonical logical operator `not` instead of `!`".into(),
+            applicability: "machine_applicable",
+            span: sp.start..sp.end,
+            replacement: replacement.into(),
+        });
+    }
+
+    // 0b3. Single-quoted string literal `'...'` -> double-quoted `"..."`
+    if src.get(sp.start..sp.end) == Some("'") {
+        let bytes = src.as_bytes();
+        let mut i = sp.end;
+        let mut escaped = false;
+        let mut close_pos = None;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b == b'\n' || b == b'\r' {
+                break;
+            }
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'\'' {
+                close_pos = Some(i);
+                break;
+            }
+            i += 1;
+        }
+        if let Some(close) = close_pos
+            && let Some(inner) = src.get(sp.end..close)
+        {
+            let mut converted = String::with_capacity(inner.len() + 2);
+            let mut chars = inner.chars().peekable();
+            while let Some(c) = chars.next() {
+                if c == '\\' {
+                    match chars.peek() {
+                        Some('\'') => {
+                            chars.next();
+                            converted.push('\'');
+                        }
+                        Some(next_c) => {
+                            converted.push('\\');
+                            converted.push(*next_c);
+                            chars.next();
+                        }
+                        None => converted.push('\\'),
+                    }
+                } else if c == '"' {
+                    converted.push_str("\\\"");
+                } else {
+                    converted.push(c);
+                }
+            }
+            return Some(SuggestedFix {
+                title:
+                    "Use double-quoted string literal `\"...\"` instead of single quotes `'...'`"
+                        .into(),
+                applicability: "machine_applicable",
+                span: sp.start..close + 1,
+                replacement: format!("\"{}\"", converted),
+            });
+        }
+    }
+
+    // 0b4. Qualified `module::Type`, `module::Struct`, `module::fn` -> flat-scope `Type`/`Struct`/`fn`
+    if fallback_message.contains("without a module prefix")
+        && let Some(qual) = extract_first_quoted(fallback_message)
+        && let Some((_prefix, member)) = qual.split_once("::")
+        && !member.is_empty()
+        && let Some(slice) = src.get(sp.start..sp.end)
+        && let Some(rel) = slice.find(qual)
+    {
+        let start = sp.start + rel;
+        return Some(SuggestedFix {
+            title: format!(
+                "Remove module prefix `{}` (Nokyma imports symbols flatly into scope)",
+                qual
+            ),
+            applicability: "machine_applicable",
+            span: start..start + qual.len(),
+            replacement: member.to_string(),
+        });
+    }
+
+    // 0b5. Direct struct field assignment (`s.field = val` / `xs[i].field = val`) -> `with { field: val }`
+    if fallback_message.contains("Cannot assign directly to struct field")
+        && let Some(raw) = src.get(sp.start..sp.end)
+    {
+        let lead_ws = raw.len() - raw.trim_start().len();
+        let trimmed = raw.trim();
+        if !trimmed.contains('\n')
+            && let Some(eq_idx) = trimmed.find('=')
+        {
+            let prev = trimmed.as_bytes().get(eq_idx.wrapping_sub(1)).copied();
+            let next = trimmed.as_bytes().get(eq_idx + 1).copied();
+            let is_plain_assign = !matches!(
+                prev,
+                Some(b'+' | b'-' | b'*' | b'/' | b'!' | b'<' | b'>' | b'=')
+            ) && next != Some(b'=');
+            if is_plain_assign {
+                let lhs = trimmed[..eq_idx].trim();
+                let rhs = trimmed[eq_idx + 1..].trim();
+                if let Some(dot) = lhs.rfind('.') {
+                    let base = lhs[..dot].trim();
+                    let field = lhs[dot + 1..].trim();
+                    let valid_field = !field.is_empty()
+                        && field
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'_');
+                    let simple_base = !base.is_empty() && !base.contains('.');
+                    if valid_field && simple_base && !rhs.is_empty() {
+                        let trim_start = sp.start + lead_ws;
+                        let trim_end = trim_start + trimmed.len();
+                        return Some(SuggestedFix {
+                            title: format!(
+                                "Rewrite immutable struct field assignment using `with {{ {}: ... }}`",
+                                field
+                            ),
+                            applicability: "machine_applicable",
+                            span: trim_start..trim_end,
+                            replacement: format!("{base} = {base} with {{ {field}: {rhs} }}"),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
     // 0c. Lexer/Parser foreign-language habit fix-its around the error span
     let window_start = sp.start.saturating_sub(2);
     let window_end = (sp.end + 4).min(src.len());
@@ -271,11 +407,16 @@ fn infer_suggested_fix(
             let p = window_start + rel;
             let next_is_eq = src.as_bytes().get(p + 1) == Some(&b'=');
             if !next_is_eq {
+                let replacement = if matches!(src.as_bytes().get(p + 1), Some(b' ' | b'\t')) {
+                    "not"
+                } else {
+                    "not "
+                };
                 return Some(SuggestedFix {
-                    title: "Use Nokyma logical operator `not` instead of `!`".into(),
+                    title: "Use Nokyma canonical logical operator `not` instead of `!`".into(),
                     applicability: "machine_applicable",
                     span: p..p + 1,
-                    replacement: "not ".into(),
+                    replacement: replacement.into(),
                 });
             }
         }

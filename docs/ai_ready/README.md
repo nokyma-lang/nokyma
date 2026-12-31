@@ -1,4 +1,4 @@
-# Nokyma AI-Ready Documentation Index (`llms.txt` Protocol — `v0.10.0-alpha.2`)
+# Nokyma AI-Ready Documentation Index (`llms.txt` Protocol — `v0.10.0-alpha.3`)
 
 > **Audience:** Autonomous AI coding agents and LLMs generating `.nk` code, fine-tuning/RAG pipelines, or extending the `nokymac` compiler.
 > **Language Policy:** AI-ready specifications are maintained in **English** for minimal token overhead and maximum cross-model accuracy. Human guides are available in **English (primary)** and **Spanish (secondary)** under [`../human_ready/`](../human_ready/).

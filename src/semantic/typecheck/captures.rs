@@ -104,6 +104,12 @@ impl TypeChecker {
                     self.verify_spawn_captures(val_expr, env, span)?;
                 }
             }
+            Expr::StructUpdate { base, updates } => {
+                self.verify_spawn_captures(base, env, span)?;
+                for (_, val_expr) in updates {
+                    self.verify_spawn_captures(val_expr, env, span)?;
+                }
+            }
             Expr::ListLiteral(elements) => {
                 for elem in elements {
                     self.verify_spawn_captures(elem, env, span)?;

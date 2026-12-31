@@ -278,6 +278,11 @@ pub enum Expr {
         name: String,
         fields: Vec<(String, Expr)>,
     },
+    /// Functional immutable struct update (`base with { field: value, ... }`)
+    StructUpdate {
+        base: Box<Expr>,
+        updates: Vec<(String, Expr)>,
+    },
 
     // 3. Colecciones (List[T]) e indexación (Hito 5)
     ListLiteral(Vec<Expr>),

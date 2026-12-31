@@ -303,10 +303,29 @@ impl Parser {
         }
 
         if let Some(Token::Ident(name)) = self.peek_token() {
+            let name_span = self.current_span();
             self.advance();
 
             if self.match_token(Token::DoubleColon) {
                 let member = self.expect_identifier()?;
+                let member_end = self.previous_span().end;
+                let is_qualified_struct_init = self.check(Token::LBrace)
+                    && matches!(
+                        (
+                            self.tokens.get(self.cursor + 1).map(|t| &t.token),
+                            self.tokens.get(self.cursor + 2).map(|t| &t.token)
+                        ),
+                        (Some(Token::Ident(_)), Some(Token::Colon)) | (Some(Token::RBrace), _)
+                    );
+                if is_qualified_struct_init {
+                    return Err(ParseError {
+                        message: format!(
+                            "Qualified struct constructor '{}::{}' is not valid in Nokyma: imported structs are in flat scope, use '{}' directly without a module prefix",
+                            name, member, member
+                        ),
+                        span: name_span.start..member_end,
+                    });
+                }
                 let args = if self.match_token(Token::LParen) {
                     Some(self.parse_arg_list()?)
                 } else {
@@ -341,7 +360,7 @@ impl Parser {
                     }
                 }
                 self.expect(Token::RBrace)?;
-                return Ok(Expr::StructInit { name, fields });
+                return self.parse_postfix(Expr::StructInit { name, fields });
             }
 
             return self.parse_postfix(Expr::Variable(name));
@@ -396,6 +415,29 @@ impl Parser {
                 }
             } else if self.match_token(Token::Question) {
                 expr = Expr::Try(Box::new(expr));
+            } else if matches!(self.peek_token(), Some(Token::Ident(ref kw)) if kw == "with")
+                && matches!(
+                    self.tokens.get(self.cursor + 1).map(|t| &t.token),
+                    Some(Token::LBrace)
+                )
+            {
+                self.advance(); // consume contextual 'with'
+                self.expect(Token::LBrace)?;
+                let mut updates = Vec::new();
+                while !self.check(Token::RBrace) && !self.is_at_end() {
+                    let field_name = self.expect_identifier()?;
+                    self.expect(Token::Colon)?;
+                    let field_val = self.parse_expr()?;
+                    updates.push((field_name, field_val));
+                    if !self.match_token(Token::Comma) {
+                        break;
+                    }
+                }
+                self.expect(Token::RBrace)?;
+                expr = Expr::StructUpdate {
+                    base: Box::new(expr),
+                    updates,
+                };
             } else {
                 break;
             }

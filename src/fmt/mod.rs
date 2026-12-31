@@ -759,6 +759,23 @@ impl Formatter {
                     self.out.push_str(" }");
                 }
             }
+            Expr::StructUpdate { base, updates } => {
+                self.fmt_expr(base, 8);
+                if updates.is_empty() {
+                    self.out.push_str(" with {}");
+                } else {
+                    self.out.push_str(" with { ");
+                    for (i, (k, v)) in updates.iter().enumerate() {
+                        if i > 0 {
+                            self.out.push_str(", ");
+                        }
+                        self.out.push_str(k);
+                        self.out.push_str(": ");
+                        self.fmt_expr(v, 0);
+                    }
+                    self.out.push_str(" }");
+                }
+            }
             Expr::ListLiteral(items) => {
                 self.out.push('[');
                 for (i, it) in items.iter().enumerate() {

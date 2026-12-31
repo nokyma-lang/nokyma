@@ -238,11 +238,22 @@ impl Parser {
                         span: start..self.previous_span().end,
                     });
                 }
-                Expr::FieldAccess { field, .. } => {
+                Expr::FieldAccess { base, field } => {
+                    let example = match base.as_ref() {
+                        Expr::Variable(v) => format!("`{v} = {v} with {{ {field}: <value> }}`"),
+                        Expr::Index { base: idx_base, .. } => {
+                            if let Expr::Variable(v) = idx_base.as_ref() {
+                                format!("`{v}[i] = {v}[i] with {{ {field}: <value> }}`")
+                            } else {
+                                format!("`s = s with {{ {field}: <value> }}`")
+                            }
+                        }
+                        _ => format!("`s = s with {{ {field}: <value> }}`"),
+                    };
                     return Err(ParseError {
                         message: format!(
-                            "Cannot assign directly to struct field '.{}': Nokyma structs are immutable value types. Construct an updated struct value and reassign the variable or collection element instead.",
-                            field
+                            "Cannot assign directly to struct field '.{}': Nokyma structs are immutable value types. Use functional struct update instead: {}",
+                            field, example
                         ),
                         span: start..self.previous_span().end,
                     });

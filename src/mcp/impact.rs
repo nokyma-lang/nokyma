@@ -138,6 +138,12 @@ fn collect_expr_refs(expr: &Expr, out: &mut BTreeSet<String>) {
                 collect_expr_refs(v, out);
             }
         }
+        Expr::StructUpdate { base, updates } => {
+            collect_expr_refs(base, out);
+            for (_, v) in updates {
+                collect_expr_refs(v, out);
+            }
+        }
         Expr::Path {
             type_name, args, ..
         } => {

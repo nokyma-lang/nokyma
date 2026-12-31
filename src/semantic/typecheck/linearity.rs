@@ -148,6 +148,12 @@ impl TypeChecker {
                     self.consume_spawn_captures(val, env, span)?;
                 }
             }
+            Expr::StructUpdate { base, updates } => {
+                self.consume_spawn_captures(base, env, span)?;
+                for (_, val) in updates {
+                    self.consume_spawn_captures(val, env, span)?;
+                }
+            }
             Expr::ListLiteral(elems) => {
                 for e in elems {
                     self.consume_spawn_captures(e, env, span)?;
@@ -209,6 +215,12 @@ impl TypeChecker {
             }
             Expr::StructInit { fields, .. } => {
                 for (_, val) in fields {
+                    self.consume_spawn_captures_excluding(val, env, bound, span)?;
+                }
+            }
+            Expr::StructUpdate { base, updates } => {
+                self.consume_spawn_captures_excluding(base, env, bound, span)?;
+                for (_, val) in updates {
                     self.consume_spawn_captures_excluding(val, env, bound, span)?;
                 }
             }
@@ -309,6 +321,12 @@ impl TypeChecker {
             Expr::StructInit { fields, .. } => fields
                 .iter()
                 .any(|(_, value)| self.expr_uses_borrowed_binding_inner(value, env, bound)),
+            Expr::StructUpdate { base, updates } => {
+                self.expr_uses_borrowed_binding_inner(base, env, bound)
+                    || updates
+                        .iter()
+                        .any(|(_, value)| self.expr_uses_borrowed_binding_inner(value, env, bound))
+            }
             Expr::ListLiteral(elements) => elements
                 .iter()
                 .any(|element| self.expr_uses_borrowed_binding_inner(element, env, bound)),
@@ -423,7 +441,10 @@ impl TypeChecker {
         // These constructors validate each stored field/element before producing the container.
         if matches!(
             expr,
-            Expr::StructInit { .. } | Expr::ListLiteral(_) | Expr::Path { args: Some(_), .. }
+            Expr::StructInit { .. }
+                | Expr::StructUpdate { .. }
+                | Expr::ListLiteral(_)
+                | Expr::Path { args: Some(_), .. }
         ) {
             return false;
         }
@@ -511,6 +532,12 @@ impl TypeChecker {
             }
             Expr::StructInit { fields, .. } => {
                 for (_, v) in fields {
+                    self.forbid_unique_captures_in_lambda(v, outer_env, bound, span)?;
+                }
+            }
+            Expr::StructUpdate { base, updates } => {
+                self.forbid_unique_captures_in_lambda(base, outer_env, bound, span)?;
+                for (_, v) in updates {
                     self.forbid_unique_captures_in_lambda(v, outer_env, bound, span)?;
                 }
             }

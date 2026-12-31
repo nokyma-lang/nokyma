@@ -480,6 +480,19 @@ fn write_expr(out: &mut String, expr: &Expr) {
             }
             out.push_str("})");
         }
+        Expr::StructUpdate { base, updates } => {
+            out.push_str("WITH(");
+            write_expr(out, base);
+            out.push('{');
+            for (i, (k, v)) in updates.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                let _ = write!(out, "{}:", k);
+                write_expr(out, v);
+            }
+            out.push_str("})");
+        }
         Expr::Path {
             type_name,
             member,

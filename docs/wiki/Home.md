@@ -1,9 +1,9 @@
-# Nokyma Wiki (`v0.10.0-alpha.2` — Gate 2 Engineering Alpha · Pre-1.0)
+# Nokyma Wiki (`v0.10.0-alpha.3` — Gate 2 Engineering Alpha · Pre-1.0)
 
 > **Target Niche:** The language in which an AI agent writes code that orchestrates MCP tools, with **verifiable permissions before execution**.
 
 > [!CAUTION]
-> **Experimental Status (`v0.10.0-alpha.2` — Pre-1.0 · NOT Production-Ready):**
+> **Experimental Status (`v0.10.0-alpha.3` — Pre-1.0 · NOT Production-Ready):**
 > **Zero open P0 defects remain and all Phase 61–64 engineering deliverables are shipped:** P0-1..P0-4, P1-5..P1-7, `nokymac perms`, `nokymac mcp import` ([#264](https://github.com/nokyma-lang/nokyma/issues/264)), 2-tool `nokymac mcp-executor` (`search` + `execute` with human-readable permission manifest & JSONL audit log, [#265](https://github.com/nokyma-lang/nokyma/issues/265)), embeddable TypeScript/Python SDKs ([#266](https://github.com/nokyma-lang/nokyma/issues/266)), and the side-by-side prompt-injection demo ([#267](https://github.com/nokyma-lang/nokyma/issues/267)). Remaining requirements before final `v0.10.0` and production:
 > - **Live multi-model LLM benchmark sweep** (`evals/v2` v2.1, 26 tasks × 4 languages, 3 model families × 5 reps — supports OpenAI/Anthropic/Gemini or single-token Hugging Face `HF_TOKEN`, [#196](https://github.com/nokyma-lang/nokyma/issues/196)).
 > - **Independent external security audit + 2nd maintainer + 3 external users** ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
@@ -12,7 +12,7 @@
 
 ---
 
-## What Works Well Today (`v0.10.0-alpha.2`)
+## What Works Well Today (`v0.10.0-alpha.3`)
 
 1. **2-Tool MCP Agent Code Executor & Embeddable SDKs** — `nokymac mcp-executor` (`search` + `execute`) audits `.nk` agent code statically, emits a human-readable pre-execution permission manifest, enforces capability ceilings fail-closed, checks WASM eligibility, executes under step/memory budgets, and writes JSONL audit logs — embeddable via zero-dep TypeScript (`@nokyma/executor`) and Python (`nokyma-executor`) SDKs.
 2. **Typed MCP Importer & Root-Only Capabilities** — `nokymac mcp import <server|tools.json>` generates typed `.nk` modules with `$defs` structs, `where` refinements, and explicit `NetCap`/`FsCap` parameters; ambient capability constructors are banned at compile time (`nokymac perms --fail-on-escalation`).

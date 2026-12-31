@@ -30,7 +30,7 @@ Full details & reproduction commands:
 > [!IMPORTANT]
 > **Radical Honesty:** We have now published our **first live 3-family open-weight pilot** (6 tasks × 1 rep, 112 trajectories, raw JSONL in [`evals/v2/artifacts/live_3family_v0_10_6tasks.jsonl`](https://github.com/nokyma-lang/nokyma/blob/main/evals/v2/artifacts/live_3family_v0_10_6tasks.jsonl)). Until the **full 26-task × 5-rep × 4-language** sweep + blind DER review (`#196`) is completed, **we do not claim statistically proven superiority over TypeScript, Python, or Rust.**
 
-### First Live 3-Family Pilot (`v0.10.0-alpha.2` / Commit `fc264fe`, Arm B & C, `t01`–`t06`)
+### First Live 3-Family Pilot (`v0.10.0-alpha.3` / Commit `fc264fe`, Arm B & C, `t01`–`t06`)
 
 | Model (Groq / OpenRouter `$0.00`) | Nokyma Arm B `pass@1` (p50) | Python Arm B `pass@1` (p50) | Rust Arm B `pass@1` (p50) | Nokyma Arm C `repair@3` |
 | :--- | :---: | :---: | :---: | :---: |

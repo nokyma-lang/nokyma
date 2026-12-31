@@ -2318,67 +2318,96 @@ fn main() {
         }
     };
 
-    // 2. Type Checker, Interfaces, Linealidad y Share-Nothing Guard
-    let mut checker = typecheck::TypeChecker::new();
-    if let Err(e) = checker.check_program(&ast) {
-        let (code, cargs) = match i18n::classify_static_error("typecheck", &e.message) {
-            Some((c, a)) => (Some(c), a),
-            None => (None, vec![]),
-        };
-        let diag = Diagnostic::error_localized(
-            "typecheck",
-            &filename,
-            code,
-            &cargs,
-            e.message,
-            None,
-            lang,
-            Some(&entry_source),
-            Some(&e.span),
-        );
-        if command == "check"
-            && fix_mode
-            && let Some(ref fix) = diag.suggested_fix
-            && let Some(patched) = nokymac::diagnostics::apply_suggested_fix(&entry_source, fix)
-            && std::fs::write(&filename, &patched).is_ok()
-            && let Ok((patched_ast, patched_src)) =
-                loader::load_program_from_file(Path::new(&filename))
-        {
-            let mut rechecker = typecheck::TypeChecker::new();
-            if rechecker.check_program(&patched_ast).is_ok() {
-                let ok_diag =
-                    Diagnostic::ok_with_lang(&filename, i18n::check_ok_message(lang), lang);
-                if json_mode {
-                    println!(
-                        "{{\"ok\":true,\"fixed\":true,\"file\":{},\"fix\":{{\"span\":[{},{}],\"replacement\":{},\"title\":{},\"applicability\":{}}},\"check\":{}}}",
-                        nokyma_json::escape_json_str(&filename),
-                        fix.span.start,
-                        fix.span.end,
-                        nokyma_json::escape_json_str(&fix.replacement),
-                        nokyma_json::escape_json_str(&fix.title),
-                        nokyma_json::escape_json_str(fix.applicability),
-                        ok_diag.to_json()
-                    );
-                } else {
-                    println!("✅ Applied fix ({}): {}", fix.title, filename);
+    // 2. Type Checker, Interfaces, Linealidad y Share-Nothing Guard (con autofix iterativo en `check --fix`)
+    let mut current_ast = ast;
+    let mut current_source = entry_source;
+    let mut applied_typecheck_fixes = 0usize;
+    let mut last_applied_fix: Option<nokymac::diagnostics::SuggestedFix> = None;
+    loop {
+        let mut checker = typecheck::TypeChecker::new();
+        match checker.check_program(&current_ast) {
+            Ok(()) => {
+                if command == "check" && fix_mode && applied_typecheck_fixes > 0 {
+                    let ok_diag =
+                        Diagnostic::ok_with_lang(&filename, i18n::check_ok_message(lang), lang);
+                    if json_mode {
+                        if let Some(ref fix) = last_applied_fix {
+                            println!(
+                                "{{\"ok\":true,\"fixed\":true,\"fixes_applied\":{},\"file\":{},\"fix\":{{\"span\":[{},{}],\"replacement\":{},\"title\":{},\"applicability\":{}}},\"check\":{}}}",
+                                applied_typecheck_fixes,
+                                nokyma_json::escape_json_str(&filename),
+                                fix.span.start,
+                                fix.span.end,
+                                nokyma_json::escape_json_str(&fix.replacement),
+                                nokyma_json::escape_json_str(&fix.title),
+                                nokyma_json::escape_json_str(fix.applicability),
+                                ok_diag.to_json()
+                            );
+                        } else {
+                            println!("{}", ok_diag.to_json());
+                        }
+                    } else if let Some(ref fix) = last_applied_fix {
+                        println!(
+                            "✅ Applied {} fix(es) ({}): {}",
+                            applied_typecheck_fixes, fix.title, filename
+                        );
+                    }
+                    return;
                 }
-                let _ = patched_src;
-                return;
+                break;
+            }
+            Err(e) => {
+                let (code, cargs) = match i18n::classify_static_error("typecheck", &e.message) {
+                    Some((c, a)) => (Some(c), a),
+                    None => (None, vec![]),
+                };
+                let diag = Diagnostic::error_localized(
+                    "typecheck",
+                    &filename,
+                    code,
+                    &cargs,
+                    e.message,
+                    None,
+                    lang,
+                    Some(&current_source),
+                    Some(&e.span),
+                );
+                if command == "check"
+                    && fix_mode
+                    && applied_typecheck_fixes < 16
+                    && let Some(ref fix) = diag.suggested_fix
+                    && fix.applicability == "machine_applicable"
+                    && let Some(patched) =
+                        nokymac::diagnostics::apply_suggested_fix(&current_source, fix)
+                    && patched != current_source
+                    && std::fs::write(&filename, &patched).is_ok()
+                    && let Ok((patched_ast, patched_src)) =
+                        loader::load_program_from_file(Path::new(&filename))
+                {
+                    applied_typecheck_fixes += 1;
+                    last_applied_fix = Some(fix.clone());
+                    current_ast = patched_ast;
+                    current_source = patched_src;
+                    continue;
+                }
+                emit_diagnostic(&diag, json_mode);
+                if let Some(ref rdir) = repro_dir {
+                    let _ = nokymac::repro::write_repro_bundle(
+                        Path::new(rdir),
+                        "check",
+                        &filename,
+                        &current_source,
+                        &diag.to_json(),
+                        None,
+                    );
+                }
+                process::exit(1);
             }
         }
-        emit_diagnostic(&diag, json_mode);
-        if let Some(ref rdir) = repro_dir {
-            let _ = nokymac::repro::write_repro_bundle(
-                Path::new(rdir),
-                "check",
-                &filename,
-                &entry_source,
-                &diag.to_json(),
-                None,
-            );
-        }
-        process::exit(1);
     }
+    let ast = current_ast;
+    let entry_source = current_source;
+    let _ = &entry_source;
 
     if command == "check" {
         if let Some(target) = target_backend {

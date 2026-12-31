@@ -33,16 +33,14 @@ pub fn render_llms_full_txt(
     let mut out = String::with_capacity(65536);
     out.push_str("# NOKYMA (nokymac) — COMPLETE LLM REFERENCE & VERIFIED CODEBOOK\n\n");
     out.push_str("## 1. Invariant Rules for Error-Free Nokyma (.nk) Code Generation\n");
-    out.push_str("1. ZERO semicolons (`;`): statements are separated by newlines.\n");
-    out.push_str("2. Immutable by default (`let x = 1`); use `let mut` for reassignment or `.push(...)`, and `let _ = expr` only for non-unique values (`NK1203` forbids discarding `unique` handles).\n");
-    out.push_str(
-        "3. Refined types bind `value`: `type PositivePrice = Float where value > 0.0`.\n",
-    );
+    out.push_str("1. ZERO semicolons (`;`): statements are separated by newlines; booleans use `and`/`or`/`not` (never `&&`/`||`/`!`); strings use double quotes `\"...\"` only (never `'...'`).\n");
+    out.push_str("2. Immutable by default (`let x = 1`); use `let mut` for reassignment or `.push(...)`, `s = s with { field: val }` for immutable struct updates (never `s.field = val`), and `let _ = expr` only for non-unique values (`NK1203` forbids discarding `unique` handles).\n");
+    out.push_str("3. Flat imports & refined types: `import \"mod.nk\"` brings `Type`/`fn` directly into scope (never `mod::Type` or `mod::fn(...)`; use `::` only for ADT variants `Type::Variant(...)`). Refined types bind `value`: `type PositivePrice = Float where value > 0.0`.\n");
     out.push_str("4. Perceus linear handles (`unique PgTx`, `unique KvTx`, `unique HttpReply`, `unique QueueMsg`, `unique Matrix`): early `return` without `commit`/`respond`/`ack` triggers `PERCEUS_DROP` for automatic SQL/KV `ROLLBACK`, HTTP 500, or requeue.\n");
     out.push_str("5. Typed HTTP/JSON replies: always use `reply |> http_json(status, MyStruct { ... })` (never hand-escaped JSON strings).\n");
-    out.push_str("6. Multi-stage CI/CD config: use `ConfigCap` (`default.json` + `<stage>.json`) for stage parameters and `EnvCap` strictly for secrets.\n");
+    out.push_str("6. Multi-stage CI/CD config & root capabilities: receive `EnvCap`/`NetCap`/`FsCap`/`ConfigCap` as `fn main(...)` parameters (never ambient constructors).\n");
     out.push_str("7. Global i18n & exact money: never use `Float` for currency arithmetic; use `money_parse`/`money_mul`/`money_convert`/`money_format`, `ClockCap` (`clock_fixed` in tests), `i18n_format_date`, `i18n_format_message`, and `i18n_negotiate_lang`.\n");
-    out.push_str("8. Localized diagnostics: run `nokymac --lang <en|es|fr|de|pt|it|ja|zh> check --json <file.nk>` or `nokymac explain <NKxxxx>`.\n\n");
+    out.push_str("8. Deterministic diagnostics & 0-turn autofix: run `nokymac --lang <en|es> check --json --fix <file.nk>` or `nokymac explain <NKxxxx>`.\n\n");
 
     out.push_str(
         "## 2. Complete Stdlib Primitives Catalog (Named Signatures + Verified Examples)\n\n",

@@ -1,14 +1,15 @@
-# Nokyma System Prompt & Stdlib Reference (`v0.10.0-alpha.2` — AI-Ready)
+# Nokyma System Prompt & Stdlib Reference (`v0.10.0-alpha.3` — AI-Ready)
 
 Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs. For minimal-token prompting (<1.5k tokens), see [`system_prompt_compact.md`](system_prompt_compact.md).
 
 ---
 
-## 1. Hard Syntax & Semantic Rules (Edition 2027 / `v0.10.0-alpha.2`)
+## 1. Hard Syntax & Semantic Rules (Edition 2027 / `v0.10.0-alpha.3`)
 
-1. **NO SEMICOLONS (`;`).** Statements are separated by newlines. Boolean operators are `and`, `or`, `not` (never `&&`, `||`, `!`; `nokymac check --fix` rewrites them automatically).
+1. **NO SEMICOLONS (`;`).** Statements are separated by newlines. Boolean operators are `and`, `or`, `not` (never `&&`, `||`, `!`). Strings use **double quotes `"..."` only** (never `'...'`). `nokymac check --fix` deterministically rewrites `!`, `'...'`, `&&`/`||`, `;`, `module::X`, and `s.field = v` in 0 LLM turns.
 2. **Edition 2027 Ergonomics:**
-   - **Canonical `for` loops:** `for i in 0..n { ... }`, `for i in 1..=n { ... }`, `for x in xs { ... }`, `for (k, v) in m { ... }`.
+   - **Canonical `for` loops & compound assignment:** `for i in 0..n { ... }`, `for i in 1..=n { ... }`, `for x in xs { ... }`, `for (k, v) in m { ... }`; `+=`, `-=`, `*=`, `/=`.
+   - **Functional Struct Update (`with`):** Structs are immutable value types (never `s.field = val`). Use `s = s with { field: val }` or `xs[i] = xs[i] with { field: val }`.
    - **Typed String Interpolation:** `"{user.name} ({count})"` (never `${...}`; escape literal braces with `{{}}`).
    - **Nominal Newtypes:** `newtype UserId = String` -> construct `UserId("u1")`, unwrap `.value`.
    - **Type-Prefixed UFCS:** `s.trim().to_upper()`, `s.len()`, `xs.reverse()`, `m.set("k", 1)`, `m.get_or("k", 0)`, `m.has("k")`, `m.len()`.
@@ -17,10 +18,10 @@ Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs.
 3. **String Escapes & Doc-Comments (`///`):** Standard `\"`, `\\`, `\n`, `\r`, `\t`, `\/` are unescaped by the lexer. Attach `///` doc-comments (and `/// @mcp` / `/// @a2a` annotations) above declarations.
 4. **Immutability & Wildcard Discard (`let _ =`):** `let x = 1` is immutable; reassignment and `xs.push(v)` require `let mut`. Pure calls (`map_set`, `str_trim`, etc.) enforce `must_use`. Discarding a `unique` linear resource (`PgTx`, `KvTx`, `HttpReply`, `QueueMsg`) is a compile-time error (`NK1203`).
 5. **Refined Types Use Implicit `value`:** `type PositiveInt = Int where value > 0`.
-6. **User-Defined Generic Structs, ADTs & First-Class Closures:**
+6. **User-Defined Generic Structs, ADTs, Closures & Flat Imports:**
    - Generic structs & sum types: `struct Page[T] { items: List[T], total: Int }`, `type Res[T] = Ok(T) | Err(String)` (matched exhaustively with `match`).
    - Closures: `(x: Int) => x + 1` with typed function signatures `Fn(Int) -> Int`.
-   - Namespaced imports & visibility: `import "std/http_router.nk" as router` (`router::route_match(...)`) and `pub fn ...`.
+   - Flat imports by default: `import "models.nk"` puts `Type` and `fn` directly into scope (never `models::Type` or `models::fn(...)`; use `::` only for ADT variants `Type::Variant(...)`, or explicit `import "std/http_router.nk" as router`).
 7. **Interfaces & Implementations (`interface` / `impl`):**
    - Declare contracts with `Self`; every `impl` inherits all `requires` and `ensures` contracts from its `interface`.
 8. **Zero Ambient Authority (Capabilities):** Disk, network, environment, multi-stage config, databases, queues, SFTP, and email require explicit capability handles (`FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `PgCap`, `MongoCap`, `QueueCap`, `SftpCap`, `EmailCap`, `ClockCap`, `SignCap`).

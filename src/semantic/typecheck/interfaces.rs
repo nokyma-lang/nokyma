@@ -128,6 +128,13 @@ fn substitute_vars_in_expr(expr: &Expr, map: &HashMap<String, String>) -> Expr {
                 .map(|(k, v)| (k.clone(), substitute_vars_in_expr(v, map)))
                 .collect(),
         },
+        Expr::StructUpdate { base, updates } => Expr::StructUpdate {
+            base: Box::new(substitute_vars_in_expr(base, map)),
+            updates: updates
+                .iter()
+                .map(|(k, v)| (k.clone(), substitute_vars_in_expr(v, map)))
+                .collect(),
+        },
         Expr::ListLiteral(items) => Expr::ListLiteral(
             items
                 .iter()

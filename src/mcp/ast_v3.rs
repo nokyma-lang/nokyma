@@ -108,6 +108,7 @@ impl AstTypeIndex {
                 format!("List[{}]", inner)
             }
             Expr::StructInit { name, .. } => name.clone(),
+            Expr::StructUpdate { base, .. } => self.infer_expr_type(base, env),
             Expr::Unary { op, operand } => match op {
                 UnaryOp::Not => "Bool".into(),
                 UnaryOp::Neg => self.infer_expr_type(operand, env),
@@ -450,6 +451,20 @@ pub fn expr_to_v3_json(
                 })
                 .collect();
             m.insert("fields".into(), JsonVal::Arr(fs));
+        }
+        Expr::StructUpdate { base, updates } => {
+            m.insert("kind".into(), JsonVal::Str("struct_update".into()));
+            m.insert("base".into(), expr_to_v3_json(base, env, index));
+            let fs: Vec<JsonVal> = updates
+                .iter()
+                .map(|(fnm, fv)| {
+                    let mut fm = BTreeMap::new();
+                    fm.insert("name".into(), JsonVal::Str(fnm.clone()));
+                    fm.insert("value".into(), expr_to_v3_json(fv, env, index));
+                    JsonVal::Obj(fm)
+                })
+                .collect();
+            m.insert("updates".into(), JsonVal::Arr(fs));
         }
         Expr::Path {
             type_name,

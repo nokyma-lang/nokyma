@@ -262,6 +262,32 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
                 _ => Err("map_set(map, key, value) requires (Map, K, V)".into()),
             },
         ),
+        "__index_set" => Some(
+            match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
+                (Some(Value::Map(m)), Some(kv), Some(v)) => match map_key_to_string(kv) {
+                    Ok(k) => {
+                        let mut next = (**m).clone();
+                        next.insert(k, v.clone());
+                        Ok(Value::map(next))
+                    }
+                    Err(e) => Err(e),
+                },
+                (Some(Value::List(xs)), Some(Value::Int(idx)), Some(v)) => {
+                    if *idx < 0 || (*idx as usize) >= xs.len() {
+                        Err(format!(
+                            "Index out of bounds: index {} for list of length {}",
+                            idx,
+                            xs.len()
+                        ))
+                    } else {
+                        let mut next = (**xs).clone();
+                        next[*idx as usize] = v.clone();
+                        Ok(Value::list(next))
+                    }
+                }
+                _ => Err("__index_set requires (Map, K, V) or (List, Int, V)".into()),
+            },
+        ),
         "map_get" | "map_get_or" => Some(
             match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
                 (Some(Value::Map(m)), Some(kv), Some(default)) => match map_key_to_string(kv) {
