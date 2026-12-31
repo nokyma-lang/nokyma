@@ -1,74 +1,55 @@
-# Strategic Objectives & Roadmap (2027–2028)
+# Strategic Objectives & Gated Roadmap (2027–2028)
 
-Nokyma `v3.0.0` (Edition 2027 LTS) completes the core compiler, runtime, and protocol foundation. **Our next leap is not adding dozens of new language features—it is empirical validation, frictionless developer experience, external security trust, and real-world adoption.**
-
----
-
-## Core Strategic Focus
-
-Our target market is intentionally sharp:
-> **AI agents, MCP/A2A tool servers, untrusted plugin sandboxes, and security-sensitive backend services built and maintained with LLMs.**
-
-Our North Star metric is not raw microbenchmark speed—it is:
-> **Total Cost-to-Green and Total Cost of Maintaining Correct, Secure Software with AI Agents** (tokens, repair loops, verification time, escaped defects, and operational safety).
-
----
-
-## Three-Horizon Roadmap
+Nokyma reset its versioning to **`v0.9.0-alpha.1`** (retiring premature LTS claims) and organized all upcoming work behind **three measurable Gates**. We do not advance to the next Gate until the current Gate's exit criterion is met.
 
 ```mermaid
 flowchart LR
-    H1["Horizon 1 (0–3m)<br/>Validation & DX"] --> H2["Horizon 2 (3–9m)<br/>Ecosystem & Adoption"]
-    H2 --> H3["Horizon 3 (9–24m)<br/>Leadership & Standards"]
+    G1["Gate 1 · v0.9.0 (Jan–Mar 2027)<br/>Make Promises True<br/>0 P0s + Benchmark"] --> G2["Gate 2 · v0.10.0 (Apr–Sep 2027)<br/>Agent MCP Executor<br/>Measured Win or Pivot"]
+    G2 --> G3["Gate 3 · v1.0.0 (Oct 2027–Dec 2028)<br/>Enterprise & True 1.0<br/>3 Prod Users + 2 Audits"]
 ```
 
-### Horizon 1 — Short Term (0–3 Months): Validation & Consolidation
-*Goal: Prove where Nokyma genuinely helps LLMs and establish external trust.*
+---
 
-1. **Complete live multi-model `evals/v2` benchmarks** across OpenAI, Anthropic, and Google Gemini (Nokyma vs. TypeScript, Python, Rust) and publish full raw results.
-2. **Close the LLM error-learning loop**: classify the top 5 real model failure modes from live runs and fix them in syntax, diagnostics, tooling, or `llms.txt`—then re-measure.
-3. **Initiate the first independent external security audit** scoped to capabilities, Perceus memory safety, cryptography, WASM isolation, MCP/A2A, and Ed25519 supply chain.
-4. **Keep `v3.0.0` LTS rock-solid**: zero breaking churn, streamlined 5-minute onboarding for MCP/A2A/WASM, and reproducible CI-verified docs.
+## Gate 1 — Short Term (Jan–Mar 2027): *"Make What We Promise True"* (`v0.9.0`)
 
-### Horizon 2 — Medium Term (3–9 Months): Ecosystem & External Adoption
-*Goal: Enable third-party teams to build and operate Nokyma services independently.*
+Feature freeze on non-core surface. Close all reproduced P0/P1 defects:
 
-1. **Integrated Agent Platform Experience**: cohesive workflow for MCP tools, A2A discovery, identity/Macaroons, capabilities, persistence, observability, and deployment.
-2. **High-Value Enterprise Integrations**: stable capability-typed interfaces for PostgreSQL, MongoDB, Redis, messaging/queues, identity providers, and cloud observability.
-3. **Trusted Package Registry**: public registry with semantic versioning, Ed25519 signatures, provenance checks, capability policies, and vulnerability scanning.
-4. **3–5 Open-Source Reference Applications**: complete, deployed showcases (MCP/A2A agent platform, transactional business app, workflow automation, untrusted plugin host) beyond PetShop.
-5. **Independent External Adoption**: external projects, third-party integrations, and documented production case studies.
+1. **Phase 60 (Done — `v0.9.0-alpha.1`)**: Publish P0 security advisory in READMEs, reset versioning to `0.9.0-alpha.1`, retire premature LTS, and deploy auto-synced Docs-as-Code Wikis across all 3 repos.
+2. **Phase 61 ([Milestone #57](https://github.com/nokyma-lang/nokyma/milestone/57))**:
+   - **P0-1 ([#253](https://github.com/nokyma-lang/nokyma/issues/253))**: Eliminate ambient capability constructors; root capabilities enter only via `main`.
+   - **P0-2 ([#254](https://github.com/nokyma-lang/nokyma/issues/254))**: Definite-return analysis across all paths + typechecker fuzzing.
+   - **[#255](https://github.com/nokyma-lang/nokyma/issues/255)**: `nokymac perms <file> --json` static permission manifest & CI escalation check.
+   - **[#256](https://github.com/nokyma-lang/nokyma/issues/256)**: Permanent adversarial `tests/redteam_soundness.rs` suite in `cargo test`.
+3. **Phase 62 ([Milestone #58](https://github.com/nokyma-lang/nokyma/milestone/58))**:
+   - **P0-3 ([#257](https://github.com/nokyma-lang/nokyma/issues/257))**: Emit `$defs` for MCP struct schemas and treat defaulted parameters as optional.
+   - **P0-4 ([#258](https://github.com/nokyma-lang/nokyma/issues/258))**: Unify `mcp` + `mcp-serve` to MCP `2026-07-28` and upgrade A2A to `1.0`.
+   - **P1-5 ([#259](https://github.com/nokyma-lang/nokyma/issues/259))**: Bind HTTP to `127.0.0.1` by default, validate `Origin`, remove wildcard CORS.
+4. **Phase 63 ([Milestone #59](https://github.com/nokyma-lang/nokyma/milestone/59) + [Milestone #35](https://github.com/nokyma-lang/nokyma/milestone/35))**:
+   - **P1-6 ([#260](https://github.com/nokyma-lang/nokyma/issues/260))**: Fix duplicate diagnostics, exact spans, AST dump leaks, `--lang en` leaks, `+=`, and `Map[K, V]` parity.
+   - **[#261](https://github.com/nokyma-lang/nokyma/issues/261)**: Executable docs gate (`scripts/test_doc_snippets.py`) compiling all doc/prompt snippets in CI.
+   - **[#262](https://github.com/nokyma-lang/nokyma/issues/262)**: Freeze non-core surface (`rust_emit`, SFTP, Email, MongoDB, Tensor, and 6 extra locales—keep EN+ES only until post-Gate 2).
+   - **P1-7 ([#263](https://github.com/nokyma-lang/nokyma/issues/263), [#196](https://github.com/nokyma-lang/nokyma/issues/196), [#197](https://github.com/nokyma-lang/nokyma/issues/197))**: Sanitize `evals/v2` and publish live 3-family × 5-rep comparative benchmark vs TypeScript & Python.
 
-### Horizon 3 — Long Term (9–24 Months): Leadership & Semantic Collaboration
-*Goal: Make Nokyma a first-choice language for agent-authored enterprise software.*
-
-1. **Semantic Multi-Agent Collaboration**: exchange contracts, types, capability requirements, AST patches, and verification proofs over open MCP/A2A standards without passing huge raw source diffs.
-2. **Recognized Security Posture**: recurring independent audits, enterprise policy controls, and verifiable execution audit trails.
-3. **Independent Community & Governance**: external maintainers, open RFC process ([`GOVERNANCE.md`](https://github.com/nokyma-lang/nokyma/blob/main/GOVERNANCE.md)), and partner organizations.
+> **Gate 1 Exit Criterion:** Zero open P0s + raw comparative benchmark published (whatever the outcome).
 
 ---
 
-## Guiding Decisions (What We Explicitly Will NOT Do)
-- **No unmeasured language features**: every addition must target a concrete, measurable LLM, developer, or enterprise problem.
-- **Pragmatic hybrid runtime**: we keep audited Rust I/O drivers where they maximize safety and speed rather than rewriting everything in Nokyma for ideological reasons.
-- **Radical honesty**: no unproven superiority claims, no "zero-hallucination" guarantees, and full transparency on audit and benchmark status.
+## Gate 2 — Medium Term (Apr–Sep 2027): *"The Best Place to Run Agent Code"* (`v0.10.0`)
+
+Tracked in [Milestone #60](https://github.com/nokyma-lang/nokyma/milestone/60):
+- `nokymac mcp import <server>` generating typed `.nk` tool bindings ([#264](https://github.com/nokyma-lang/nokyma/issues/264)).
+- 2-tool MCP Executor (`search` + `execute`) in WASM with human-readable pre-execution permission manifest ([#265](https://github.com/nokyma-lang/nokyma/issues/265)).
+- Embeddable TypeScript & Python SDKs ([#266](https://github.com/nokyma-lang/nokyma/issues/266)).
+- Side-by-side prompt-injection demo (published **only after P0-1 is closed**, [#267](https://github.com/nokyma-lang/nokyma/issues/267)).
+- Independent external security audit + 2nd maintainer + 3 external users ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
+
+> **Gate 2 Exit Criterion:** Measurable advantage vs TypeScript in MCP orchestration (lower cost-to-green OR fewer escaped defects) and zero privilege escalations. If not achieved, pivot to offering the capability model + executor for a TypeScript subset.
 
 ---
 
-## Success Indicators (KPIs)
+## Gate 3 — Long Term (Oct 2027–Dec 2028): *"Enterprise & True `1.0.0`"* (`v1.0.0`)
 
-| Indicator | Target |
-| :--- | :--- |
-| **Multi-model LLM evaluation** | Reproducible public results across 3+ LLM families |
-| **Agent productivity** | Measurable advantage in Cost-to-Green & `Repair-success@3` |
-| **Code quality** | Lower or competitive Defect Escape Rate (DER) |
-| **Security trust** | Completed independent security audit with published fixes |
-| **Ecosystem & adoption** | Active external projects, third-party packages & production references |
-| **Stability** | 24-month Edition 2027 LTS compatibility maintained |
+Tracked in [Milestone #61](https://github.com/nokyma-lang/nokyma/milestone/61) ([#269](https://github.com/nokyma-lang/nokyma/issues/269)):
+- Enterprise integrations (OIDC, OpenTelemetry, queues, managed secrets, Kubernetes), signed package registry with mandatory capability ceilings, durable workflows, and true `1.0.0` stable release.
 
----
-
-## How to Get Involved
-- Open an RFC: [`docs/spec/rfcs/0000-template.md`](https://github.com/nokyma-lang/nokyma/blob/main/docs/spec/rfcs/0000-template.md)
-- Run or contribute `evals/v2` benchmarks: [`evals/v2/README.md`](https://github.com/nokyma-lang/nokyma/blob/main/evals/v2/README.md)
-- Full engineering phase history: [`ROADMAP.md`](https://github.com/nokyma-lang/nokyma/blob/main/ROADMAP.md)
+> **Gate 3 Exit Criterion:** >= 3 external production deployments and >= 2 closed independent security audits.

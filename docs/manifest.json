@@ -1,6 +1,6 @@
 {
-  "version": "3.0.0",
-  "version_tag": "v3.0.0",
+  "version": "0.9.0-alpha.1",
+  "version_tag": "v0.9.0-alpha.1",
   "workspace_crates": 13,
   "stdlib_primitives_total": 349,
   "stdlib_primitives_fixed": 308,

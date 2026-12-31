@@ -1,38 +1,42 @@
-# Nokyma Governance, RFC Process & LTS Policy
+# Nokyma Governance, RFC Process & Pre-1.0 Versioning Policy
 
-Nokyma is developed in the open under a dual **MIT OR Apache-2.0** license. This document defines how language changes, editions, and Long-Term Support (LTS) releases are governed starting with **Nokyma `v3.0.0` (Edition 2027)**.
+Nokyma is developed in the open under a dual **MIT OR Apache-2.0** license.
+
+> [!NOTE]
+> **Pre-1.0 Status (`v0.9.0-alpha.1`):** Nokyma is currently an **experimental pre-1.0 project** with no Long-Term Support (LTS) guarantees. Premature `v3.0.0 LTS` / 24-month support claims from early prototype iterations have been retired. True `1.0.0` stability and LTS commitments will only be introduced after **Gate 3** (independent external security audits, multiple maintainers, and verified third-party production deployments).
 
 ---
 
 ## 1. Roles
 
-- **Maintainers**: Core engineers with merge rights across `nokyma-lang/nokyma`, `nokyma-lang/nokyma-playground`, and `nokyma-lang/nokyma-examples`. Responsible for spec conformance, security posture, and release signing.
-- **Contributors**: Anyone submitting issues, RFCs, pull requests, Gym tasks, or ecosystem packages.
+- **Maintainers**: Engineers with merge rights across `nokyma-lang/nokyma`, `nokyma-lang/nokyma-playground`, and `nokyma-lang/nokyma-examples`. *(Goal for Gate 2: onboard at least one independent external maintainer so governance does not depend on a single person.)*
+- **Contributors**: Anyone submitting issues, adversarial tests, RFCs, pull requests, eval tasks, or documentation improvements.
 
 ---
 
-## 2. Open RFC Process
+## 2. Inviolable Engineering Principles
 
-Any change affecting the **Edition 2027 Language Specification**, **wire protocols** (MCP, A2A, `nokyma.ast.v3`, `nokyma.wasm_policy.v1`), **diagnostic codes**, or **stdlib public signatures** requires an RFC:
+1. **Always Current Protocols & Libraries**: Wire protocols (MCP, A2A, JSON Schema, OpenAPI, TLS) and dependencies must track current official specifications through a single unified implementation (no duplicated protocol stacks).
+2. **Automate Everything That Prevents Regressions**: Security invariants (`tests/redteam_soundness.rs`), executable doc snippets, manifest/version drift (`scripts/check_docs_drift.py`), and Docs-as-Code Wiki syncing (`docs/wiki/` → GitHub Wiki) must be enforced automatically in CI across all 3 repositories.
+3. **Radical Honesty**: Never claim security guarantees, production readiness, or LLM superiority without reproducible adversarial tests and published raw evidence.
+
+---
+
+## 3. Open RFC Process
+
+Changes affecting the **Language Specification**, **capability model**, **wire protocols** (MCP, A2A, `nokyma.ast.v3`, `nokyma.wasm_policy.v1`), **diagnostic codes**, or **stdlib public signatures** use the RFC template:
 
 1. **Draft**: Copy [`docs/spec/rfcs/0000-template.md`](docs/spec/rfcs/0000-template.md) into `docs/spec/rfcs/NNNN-short-title.md` and open a PR.
-2. **Design Review**: Maintainers evaluate canonical-form impact (must preserve 1 canonical syntax), AI-agent token ergonomics, capability soundness, and conformance tests.
-3. **Final Comment Period (FCP)**: 7 calendar days with no unresolved blocking concerns.
-4. **Disposition**: **Accepted** (merged with a tracking issue and conformance tests) or **Rejected/Postponed** (rationale archived in the PR).
-
-Bug fixes, documentation improvements, performance optimizations preserving semantics, and internal refactors do **not** require an RFC.
+2. **Design Review**: Evaluate capability soundness, LLM token ergonomics, canonical-form impact, and adversarial test coverage.
+3. **Disposition**: **Accepted** (merged with tracking issue and conformance/red-team tests) or **Rejected/Postponed** (rationale archived in the PR).
 
 ---
 
-## 3. Semantic Versioning & Edition 2027 Stability
+## 4. Coherent Pre-1.0 Semantic Versioning
 
-- **Patch releases (`3.0.x`)**: Security fixes, compiler soundness fixes, and bug fixes. Zero breaking syntax or stdlib changes.
-- **Minor releases (`3.x.0`)**: Backwards-compatible language/stdlib/CLI additions (e.g., new `std/*.nk` helpers, new `nokymac` subcommands, additive JSON fields).
-- **Editions**: Breaking surface-syntax evolutions are gated behind explicit editions with automated `nokymac migrate` and `nokymac check --fix` tooling.
+- **`0.9.0-alpha.x` (Current — Gate 1 in progress)**: Active security & soundness hardening (closing P0-1..P0-4, P1-5..P1-7). Breaking changes are expected.
+- **`0.9.0` (Gate 1 cleared)**: Zero open P0s + published raw multi-model comparative benchmark.
+- **`0.10.0` (Gate 2 cleared)**: Verified MCP code-execution WASM sandbox, embeddable TS/Python SDKs, and completed independent external security audit.
+- **`1.0.0` (Gate 3 cleared)**: Stable compatibility guarantee, >= 2 closed audits, >= 3 external production deployments, and multi-maintainer governance.
 
----
-
-## 4. Long-Term Support (LTS) Policy
-
-- **`v3.0.x` (Edition 2027 LTS)** receives security, soundness, and critical runtime backports for **24 months** from the `v3.0.0` release date (through **2028-12-30**).
-- Release artifacts are published on GitHub Releases (`linux/amd64`, `linux/arm64`, Bookworm `GLIBC <= 2.36`), GHCR (`ghcr.io/nokyma-lang/nokyma`), and npm (`@nokyma/mcp`) with SHA-256 checksums.
+*Historical Note: Earlier GitHub tags `v1.0.0`–`v3.0.0` represent rapid pre-audit prototype milestones prior to this honest `0.x` SemVer reset.*

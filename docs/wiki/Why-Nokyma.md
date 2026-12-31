@@ -1,49 +1,33 @@
-# Why Nokyma?
+# Why Nokyma? (`v0.9.0-alpha.1` — Honest Positioning)
 
-> **The short version:** Nokyma is designed so AI agents can write, modify, and operate backend services and agent tools with **less ambiguity**, **compiler-enforced capability boundaries**, and **faster verification loops**.
-
----
-
-## The Problem with Traditional Languages for AI-Generated Code
-
-Traditional languages were designed for human authors. When LLMs generate code in those languages, three structural problems show up repeatedly:
-
-1. **High syntactic ambiguity:** Multiple idioms for the same task lead models to mix patterns across frameworks, versions, and paradigms.
-2. **Ambient authority by default:** Any generated function can silently open sockets, read environment variables, or touch the filesystem unless wrapped in external sandboxes.
-3. **Brittle text-level editing:** Agents modify large codebases via fragile string replacements instead of structured semantic operations.
+> **Target Niche:** The language in which an AI agent writes code that orchestrates MCP tools, with **verifiable permissions before execution**.
 
 ---
 
-## How Nokyma Addresses This
+## Why This Niche Matters
 
-| Dimension | What Nokyma Does Differently |
-| :--- | :--- |
-| **Reducing generation errors** | Canonical syntax, static typing with generics, refinement types (`where`), `requires`/`ensures` contracts, explicit `Result`/`Option`/`?` (no `null`, no exceptions), and stable `NKxxxx` diagnostics with machine-applicable `suggested_fix`. |
-| **Bounding what generated code can do** | Explicit capabilities (`FsCap`, `NetCap`, `PgCap`, `MongoCap`, `EnvCap`) passed in function signatures—zero ambient authority. Perceus linear ownership ensures resources like `PgTx` and `HttpReply` are deterministically released (`ROLLBACK` / HTTP `500`) on scope exit. |
-| **Semantic agent editing** | `nokymac inspect`, `impact`, `ast --json --full`, and atomic `nokymac patch` let agents query symbols and apply structural edits without brittle text diffs. |
-| **Native MCP & A2A** | Turn `/// @mcp` functions into JSON-RPC tools with automatic JSON Schema from refinement types, and serve authenticated A2A agents with HMAC-SHA256 attenuated Macaroons and HTTP/SSE streaming. |
-| **Hybrid performance without JIT risk** | `BytecodeVm` + memory-safe Rust I/O drivers (`0.79x Go` p50 on HTTP+TX), C11 AOT (`-O3`) for pure compute (`1.01x Go`), and deterministic WASM for untrusted plugins—with zero runtime `W^X` JIT attack surface. |
+MCP and A2A are language-independent protocols. Today, when an AI agent needs to orchestrate tools, platforms default to asking the agent to write **TypeScript** or **Python** because of ecosystem size and training data.
+
+The catch: TypeScript and Python have **ambient authority** by default. Once a platform executes agent-generated code touching real systems, knowing *before execution* what resources that code can access is hard. Nokyma's bet is simple:
+
+> **"When an agent needs to execute code that touches real systems, the platform asks for Nokyma because it can verify statically what the code is allowed to touch before running it."**
 
 ---
 
-## When to Choose Nokyma Today — and When Not To
+## When to Use Nokyma Today — and When NOT To
 
-We follow a policy of **radical honesty**. Nokyma is not trying to replace Python, TypeScript, Go, or Rust everywhere.
+### Reasonable Fit Today (`v0.9.0-alpha.1`)
+- **Prototypes and small local `stdio` MCP tools** written or reviewed line-by-line by a human.
+- **Experimenting with boundary refinement validation** (`type Age = Int where value >= 13`) and fast single-binary agent feedback (`check --json`, `fmt`, `test --json`, `inspect --json`).
 
-### Strong Fit Today
-- **MCP tool servers** where parameter validation (refinement types → JSON Schema) and explicit capabilities matter.
-- **A2A autonomous agents** requiring signed discovery (`AgentCard`), attenuated Macaroon authorization, and polyglot Python/TypeScript client interop.
-- **Sandboxed execution of untrusted / agent-generated plugins** via capability-gated WebAssembly (`nokyma.wasm_policy.v1`) with deterministic step and memory budgets.
-- **Transactional microservices** where linear ownership (`unique PgTx`) prevents leaked transactions and ambient I/O.
-
-### Not the Right Fit Yet (Honest Limitations)
-- **Projects needing a massive third-party package ecosystem** (e.g., ML training frameworks, hundreds of SaaS SDKs) — Nokyma's ecosystem is still early.
-- **Regulated deployments requiring a completed third-party security certification today** — Nokyma `v3.0.0` is currently **Pre-External Audit** (see [Security & Honest Boundaries](Security-and-Honest-Boundaries)).
-- **Teams requiring proven multi-model LLM cost superiority before experimenting** — Our `evals/v2` multi-model benchmark infrastructure is built, and live comparative runs across OpenAI, Anthropic, and Google Gemini are our top short-term priority (see [Benchmarks & LLM Evals](Benchmarks-and-LLM-Evals)).
+### Do NOT Use Nokyma Today For
+- **Production workloads or executing untrusted agent-generated code** — **P0-1 ([#253](https://github.com/nokyma-lang/nokyma/issues/253))** currently allows ambient capability minting, and **P0-2 ([#254](https://github.com/nokyma-lang/nokyma/issues/254))** leaves a return-path soundness hole in the typechecker. Both are top priority in **Gate 1 (`v0.9.0`)**.
+- **Standard A2A 1.0 / MCP 2026-07-28 interoperability** — currently being upgraded in **P0-3 ([#257](https://github.com/nokyma-lang/nokyma/issues/257))** and **P0-4 ([#258](https://github.com/nokyma-lang/nokyma/issues/258))**.
+- **Regulated deployments requiring an independent external security audit** — planned for **Gate 2 ([#268](https://github.com/nokyma-lang/nokyma/issues/268))**.
 
 ---
 
 ## Next Steps
-- Try it in 3 minutes: [Quickstart & LLM IDE Setup](How-To-Quickstart-and-LLM-Setup)
-- Build your first tool server: [Build an MCP Server](How-To-Build-an-MCP-Server)
-- Read the 2027–2028 strategy: [Strategic Objectives (2027–2028)](Strategic-Objectives-and-Roadmap-2027-2028)
+- [Security & Honest Boundaries](Security-and-Honest-Boundaries)
+- [Strategic Objectives (2027–2028)](Strategic-Objectives-and-Roadmap-2027-2028)
+- [Quickstart & LLM IDE Setup](How-To-Quickstart-and-LLM-Setup)

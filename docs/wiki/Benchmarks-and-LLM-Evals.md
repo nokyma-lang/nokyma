@@ -4,7 +4,7 @@ We distinguish clearly between **reproducible runtime performance benchmarks** (
 
 ---
 
-## 1. Runtime Performance (`v3.0.0` / `ADR-001` Baseline)
+## 1. Runtime Performance (`ADR-001` Baseline — Commit `fcd03ca`)
 
 Measured reproducibly via `benchmarks/run_benchmarks.py` on **Linux `x86_64`, 4 vCPUs, Ubuntu 24.04 (`glibc 2.39`), Go `1.24.3`, Python `3.12`**, commit baseline `fcd03ca` (5 runs + 1 warmup, median p50 and p95 reported).
 

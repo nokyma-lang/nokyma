@@ -4,19 +4,16 @@ Go from zero to a verified Nokyma project—and connect **Claude Code, Cursor, O
 
 ---
 
-## 1. Install `nokymac` (`v3.0.0`)
+## 1. Build `nokymac` (`v0.9.0-alpha.1` — Experimental)
 
 ```bash
-# One-line installer (Linux x86_64/arm64 with SHA-256 verification)
-curl -fsSL https://raw.githubusercontent.com/nokyma-lang/nokyma/main/scripts/install.sh | sh
+# Build from source (recommended during Gate 1 pre-1.0 hardening)
+git clone https://github.com/nokyma-lang/nokyma.git
+cd nokyma
+cargo build --release --bin nokymac
 
 # Verify installation
-nokymac version
-```
-
-Or run via Docker without local installation:
-```bash
-docker run --rm ghcr.io/nokyma-lang/nokymac:3.0.0 version
+./target/release/nokymac version
 ```
 
 ---

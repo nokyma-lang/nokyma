@@ -1,2 +1,2 @@
 ---
-**Nokyma `v3.0.0` (Edition 2027 LTS · Pre-External Audit)** · [Repository](https://github.com/nokyma-lang/nokyma) · [API Portal](https://nokyma-lang.github.io/nokyma/) · [`llms.txt`](https://nokyma-lang.github.io/nokyma/llms.txt) · [Examples](https://github.com/nokyma-lang/nokyma-examples) · Dual-licensed MIT OR Apache-2.0
+**Nokyma `v0.9.0-alpha.1` (Experimental · Pre-1.0 · Not Production-Ready)** · [Repository](https://github.com/nokyma-lang/nokyma) · [API Portal](https://nokyma-lang.github.io/nokyma/) · [`llms.txt`](https://nokyma-lang.github.io/nokyma/llms.txt) · [Examples Wiki](https://github.com/nokyma-lang/nokyma-examples/wiki) · [Playground Wiki](https://github.com/nokyma-lang/nokyma-playground/wiki) · Dual-licensed MIT OR Apache-2.0

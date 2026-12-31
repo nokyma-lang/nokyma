@@ -151,7 +151,7 @@ def check_counts_and_versions(files: list[Path], manifest: dict, errors: list[st
         r"\b(\d{2,3})\s+(?:stable\s+diagnostic\s+codes|códigos\s+estables)",
         re.IGNORECASE,
     )
-    title_ver_re = re.compile(r"^#\s+.*`v(\d+\.\d+\.\d+\+?)`")
+    title_ver_re = re.compile(r"^#\s+.*`v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\+?)`")
 
     for path in files:
         rel = path.relative_to(ROOT).as_posix()

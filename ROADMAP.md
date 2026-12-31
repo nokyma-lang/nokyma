@@ -27,15 +27,31 @@ flowchart LR
 ```
 
 ### Cross-Repo Definition of Done (Mandatory from Phase 36b onward)
-Every user-facing or agent-facing phase must satisfy all 4 gates before closing:
-1. **External & Adversarial Conformance (`nokyma`)**: real external parsers/clients (`json.loads`, `nokymac check` on generated code), multi-process stress tests for on-disk state, adversarial property tests for security primitives, and tight Gate E SLOs (`<= 2.5×` baseline).
-2. **`nokyma-doc` (Javadoc-style API Docs)**: structured doc-comments verified by `nokymac doc --doctest` and published in the embedded Playground `/docs/` portal.
-3. **Interactive How-To (`nokyma-playground`)**: at least one executable snippet in `snippets/` with 8-language i18n metadata.
-4. **Reference Examples (`nokyma-examples`)**: refactor affected examples (`pet_shop`, `agent_mcp_a2a`, `golden_*`, `aot_benchmarks`) or add a dedicated example, keeping the `Dockerfile` compiler pin synchronized.
+Every user-facing or agent-facing phase must satisfy all **5 gates** before closing:
+1. **External & Adversarial Conformance (`nokyma`)**: real external parsers/clients (`json.loads`, `nokymac check` on generated code), adversarial red-team negative tests (`tests/redteam_soundness.rs`), and tight Gate E SLOs (`<= 2.5×` baseline).
+2. **`nokyma-doc` & Executable Docs**: structured doc-comments verified by `nokymac doc --doctest` and executable doc snippets in CI.
+3. **Interactive How-To (`nokyma-playground`)**: at least one executable snippet in `snippets/` (EN + ES primary until post-Gate 2).
+4. **Reference Examples (`nokyma-examples`)**: refactor affected examples or add a dedicated example, keeping the `Dockerfile` compiler pin synchronized.
+5. **All 3 GitHub Wikis Synchronized (`nokyma`, `nokyma-examples`, `nokyma-playground`)**: update `docs/wiki/*.md` in every affected repository so the auto-sync workflows keep all 3 Wikis current on every iteration.
 
 ---
 
-## Active Roadmap (Sequential Atomic Phases 37–46 🚧)
+## Active Gated Roadmap: Pre-1.0 Hardening (`v0.9.0-alpha.1` → `v1.0.0` · Phases 60–65)
+
+> **Strategic Reset (Dec 2026):** Following an independent critical review (reproducing P0-1 through P0-4 and P1-5 through P1-8), Nokyma reset versioning to honest pre-1.0 SemVer (`0.9.0-alpha.1`), retired premature LTS claims, froze non-core surface, and organized all upcoming work behind **3 measurable Gates**. We do not advance to the next Gate until the current Gate's exit criterion is met.
+
+| Order / Phase | Target Version | Milestone & Issues | Measurable Exit Criterion |
+| :--- | :---: | :--- | :--- |
+| ✅ **Phase 60 (Gate 1-a)** — Honesty Reset, Pre-1.0 Versioning & 3-Repo Wikis | `v0.9.0-alpha.1` | Governance & Docs across all 3 repos | Security advisory published in READMEs, honest `0.9.0-alpha.1` versioning, LTS retired, Docs-as-Code auto-sync Wikis live across all 3 repos. |
+| **Phase 61 (Gate 1-b)** — P0 Security & Type Soundness Closure | `v0.9.0-alpha.2` | [Milestone #57](https://github.com/nokyma-lang/nokyma/milestone/57): [#253](https://github.com/nokyma-lang/nokyma/issues/253) (P0-1), [#254](https://github.com/nokyma-lang/nokyma/issues/254) (P0-2), [#255](https://github.com/nokyma-lang/nokyma/issues/255) (`perms`), [#256](https://github.com/nokyma-lang/nokyma/issues/256) (`redteam`) | Ambient capability minting eliminated (`format_total` exploit fails to compile), definite-return analysis + typechecker fuzzing passing, `nokymac perms` shipped, permanent `tests/redteam_soundness.rs` in CI. |
+| **Phase 62 (Gate 1-c)** — MCP `2026-07-28`, A2A `1.0` & Closed HTTP | `v0.9.0-alpha.3` | [Milestone #58](https://github.com/nokyma-lang/nokyma/milestone/58): [#257](https://github.com/nokyma-lang/nokyma/issues/257) (P0-3), [#258](https://github.com/nokyma-lang/nokyma/issues/258) (P0-4), [#259](https://github.com/nokyma-lang/nokyma/issues/259) (P1-5) | Struct `$defs` + default params fixed, unified MCP `2026-07-28` stack + A2A `1.0` conformance, HTTP bound to `127.0.0.1` + `Origin` validation. |
+| **Phase 63 (Gate 1 Exit)** — LLM Friction, Executable Docs, Surface Freeze & Benchmark | **`v0.9.0`** | [Milestone #59](https://github.com/nokyma-lang/nokyma/milestone/59): [#260](https://github.com/nokyma-lang/nokyma/issues/260) (P1-6), [#261](https://github.com/nokyma-lang/nokyma/issues/261), [#262](https://github.com/nokyma-lang/nokyma/issues/262), [#263](https://github.com/nokyma-lang/nokyma/issues/263) · [Milestone #35](https://github.com/nokyma-lang/nokyma/milestone/35): [#196](https://github.com/nokyma-lang/nokyma/issues/196), [#197](https://github.com/nokyma-lang/nokyma/issues/197) | **GATE 1:** Zero open P0s, executable docs CI active, non-core surface frozen (EN+ES), and live 3-family × 5-rep comparative benchmark published with raw data. |
+| **Phase 64 (Gate 2)** — MCP Agent Code Executor, SDKs & External Audit | **`v0.10.0`** | [Milestone #60](https://github.com/nokyma-lang/nokyma/milestone/60): [#264](https://github.com/nokyma-lang/nokyma/issues/264)–[#268](https://github.com/nokyma-lang/nokyma/issues/268) | **GATE 2:** `mcp import`, WASM executor with readable permission manifest, TS/Python SDKs, prompt-injection demo (post P0-1), external security audit, 2nd maintainer + 3 external users, and measured advantage vs TypeScript (or pivot). |
+| **Phase 65 (Gate 3)** — Enterprise Integrations & True `1.0.0` | **`v1.0.0`** | [Milestone #61](https://github.com/nokyma-lang/nokyma/milestone/61): [#269](https://github.com/nokyma-lang/nokyma/issues/269) | **GATE 3:** OIDC, OpenTelemetry, K8s, signed registry with mandatory capability ceilings, >= 2 closed audits & >= 3 external production deployments. |
+
+---
+
+## Legacy Prototype Phases (Phases 37–59 ✅)
 
 | Order / Phase | Repository | Milestone & Issues | Exit Criterion |
 | :--- | :--- | :--- | :--- |
