@@ -9,7 +9,7 @@
 
 ## 2. Collections & String Helpers
 - Lists: `let mut xs: List[Int] = []`, append via `xs.push(v)`, length `xs.length`, index `xs[i]`.
-- Maps: `map_new()`, `map_set`, `map_get_or`, `map_has`, `map_remove`, `map_keys`, and `.length`.
+- Maps (built-in): `map_new()`, `m[k] = v`, `map_get_or`, `map_has`, `map_keys`.
 - Strings: `str_trim`, `str_split`, `str_contains`, `str_starts_with`, `str_slice`, `str_index_of`, `str_is_alnum`, `str_is_email`, `str_is_uuid`, `to_string`, and `.length`.
 
 ## 3. Error Handling & Typed Contracts

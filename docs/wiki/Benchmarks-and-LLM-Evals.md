@@ -38,8 +38,10 @@ Full details & reproduction commands:
 | **`groq:qwen/qwen3.8-27b`** | **83.33% (`0.79 s`)** | 100.0% (`14.94 s`) | 66.67% (`17.59 s`) | 66.67% |
 | **`nvidia/nemotron-3-ultra-550b-a55b:free`** | 33.33% (`2.61 s`) | 100.0% (`6.90 s`) | 66.67% (`3.91 s`) | **66.67%** |
 
-- **Zero logic escapes:** Every Nokyma solution that passed `nokymac check` passed 100% of hidden oracle tests (`0` static defects).
-- **10×–19× faster `Time-to-Green`** on strong models (`0.79 s`–`1.09 s` p50 vs `10.57 s`–`14.94 s` Python and `17.59 s`–`20.28 s` Rust).
+- **Expanded 8-Task Stratified Sweep (All 6 Categories + MCP/Security, 47 trajectories, [`live_stratified_v0_10_8tasks.jsonl`](https://github.com/nokyma-lang/nokyma/blob/main/evals/v2/artifacts/live_stratified_v0_10_8tasks.jsonl)):**
+  - `groq:openai/gpt-oss-120b` (Arm B): **Nokyma `50.0%` (4/8)** vs **Rust `42.9%` (3/7)** vs Python `100%` (8/8) — passed `t09` (refactor), `t13` (error handling), `t17` (validation), and `t26` (HTTP Origin/bind security gate) on first shot.
+  - `groq:qwen/qwen3.8-27b` (Arm B): **Nokyma `50.0%` (4/8)** vs Rust `87.5%` (7/8) vs Python `100%` (8/8) — passed `t09`, `t13`, `t17`, and `t23` (RBAC security) on first shot.
+  - **Combined across all 159 live trajectories (13 tasks, all 6 categories, 3 model families):** **0 oracle logic escapes** (100% of compiling Nokyma code passed all hidden tests with 0 static defects) and **10×–19× faster `Time-to-Green`** on strong models.
 
 ### What Is Built & Verified Today
 - **`evals/v2` v2.1** comparative harness: **26 realistic enterprise/MCP/security tasks × 4 languages** = **104 verification suites**, hidden external oracles, 3 experimental arms, blind defect rubric, and native OpenAI, Anthropic, Gemini, Hugging Face (`HF_TOKEN`), OpenRouter (`OPENROUTER_API_KEY`), and Groq (`GROQ_API_KEY`) providers.

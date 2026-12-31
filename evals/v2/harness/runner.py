@@ -209,7 +209,8 @@ def cmd_live(args: argparse.Namespace) -> int:
     arms = [x.strip().upper() for x in args.arms.split(",") if x.strip()]
     tasks = manifest["tasks"]
     if args.task:
-        tasks = [t for t in tasks if t["id"] == args.task]
+        wanted = {x.strip() for x in args.task.split(",") if x.strip()}
+        tasks = [t for t in tasks if t["id"] in wanted]
     if args.limit > 0:
         tasks = tasks[: args.limit]
 
@@ -247,7 +248,12 @@ def cmd_live(args: argparse.Namespace) -> int:
                                 provider=provider,
                                 pricing=pricing,
                             )
-                            parsed_files = parse_multi_file_response(resp.content, default_file)
+                            raw_parsed = parse_multi_file_response(resp.content, default_file)
+                            if attempt > 1 and prev_files:
+                                parsed_files = dict(prev_files)
+                                parsed_files.update(raw_parsed)
+                            else:
+                                parsed_files = raw_parsed
                             vr = verify_solution(
                                 lang,
                                 task_dir,

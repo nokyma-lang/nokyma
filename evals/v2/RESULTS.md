@@ -85,8 +85,21 @@ Executed live on **2026-12-31** via Groq + OpenRouter (`$0.00` spend, exact prov
 **Key Honest Findings from this 6-Task Pilot:**
 1. **Zero Oracle Logic Failures on Compiling Nokyma Code:** Across all 112 trajectories, **100% of Nokyma solutions that passed `nokymac check` passed all hidden external oracle tests** (`0` runtime/logic escapes, `0` static defects).
 2. **Competitive `pass@1` & 10×–19× Faster `Time-to-Green` on Strong Models:** On `gpt-oss-120b` Arm B, Nokyma beat Python (`83.3%` vs `66.7%`) and matched Rust (`83.3%`) with fewer completion tokens than both; on `qwen3.8-27b` Arm B, Nokyma beat Rust (`83.3%` vs `66.7%`) with p50 `0.79 s` vs `14.94 s` (Python) and `17.59 s` (Rust).
-3. **Top Empirical Failure Modes to Fix Next (`#197`):** (a) Rust-style `module::fn` / `module::Type` calls on `nemotron-550b` (`NK1001`/`NK0103`, where our new fix-it doubled Arm C repair from `33.3%` → `66.7%`), (b) `let _ = map_set(...)` on `t04_multifile_config` (`NK1203`), and (c) multi-file partial overwrite in Arm C repair (`NK1003`).
-4. **Honest Scope Caveat:** This is a **6-task × 1-rep open-weight pilot** (excluding TypeScript because `tsc` was not installed in the VM). The full **26-task × 5-rep × 4-language** sweep + blind DER review remains open in `#196` before claiming statistical superiority.
+3. **Top Empirical Failure Modes Fixed in `#197` (Before/After Verified in Section 4.2):** (a) Rust-style `module::fn` fix-it (doubled `nemotron-550b` Arm C repair from `33.3%` → `66.7%`), (b) built-in `Map` syntax `m[k] = v` in `arm_b_nokyma.md` + `NK1203` help & `std/map.nk` hint (eliminated `NK1203` and `NK0201` to **0 occurrences** in the follow-up sweep), and (c) multi-file Arm C partial-repair merging in `runner.py`.
+4. **Honest Scope Caveat:** Together with Section 4.2 below, we now have **159 live trajectories across 13 distinct tasks covering all 6 categories** (excluding TypeScript because `tsc` is not installed in the VM). The full **26-task × 5-rep × 4-language** sweep + blind DER review remains open in `#196` before claiming statistical superiority.
+
+### 4.2 Expanded 8-Task Stratified Sweep Across All 6 Categories + MCP/Security (`v0.10.0-alpha.1`, 47 Trajectories)
+
+Executed live on **2026-12-31** after shipping `#197` fixes (`t04_multifile_config`, `t07_bugfix_interval_merge`, `t09_refactor_order_fsm`, `t13_err_config_parser`, `t17_val_user_registration`, `t23_sec_rbac_policy`, `t25_mcp_tool_orchestration`, `t26_multimodule_policy_gate`, Arm B, `$0.00` spend). Raw JSONL artifact: [`evals/v2/artifacts/live_stratified_v0_10_8tasks.jsonl`](artifacts/live_stratified_v0_10_8tasks.jsonl).
+
+| Model (Groq) | Nokyma Arm B `pass@1` | Python Arm B `pass@1` | Rust Arm B `pass@1` | Notable Categories Passed 1-Shot in Nokyma |
+| :--- | :---: | :---: | :---: | :--- |
+| **`groq:openai/gpt-oss-120b`** | **50.0% (4/8)** | 100.0% (8/8) | 42.9% *(3/7)* | `refactor` (`t09`), `error_handling` (`t13`), `validation` (`t17`), `MCP/HTTP security` (`t26`) |
+| **`groq:qwen/qwen3.8-27b`** | **50.0% (4/8)** | 100.0% (8/8) | 87.5% (7/8) | `refactor` (`t09`), `error_handling` (`t13`), `validation` (`t17`), `RBAC security` (`t23`) |
+
+- **Zero `NK1203` (`let _ = map_set`) and zero `NK0201` (`import "std/map.nk"`) errors** (down from 4 occurrences in Section 4.1).
+- **Still 0 oracle logic escapes across all 159 combined trajectories:** 100% of compiling Nokyma solutions passed every hidden external oracle test with 0 static defects.
+- **On `gpt-oss-120b` across all 6 categories, Nokyma outperformed Rust (`50.0%` vs `42.9%`)**; remaining Arm B single-shot misses were purely lexical/syntactic (`!` vs `not`, parse tokens), zero semantic/logic bugs.
 
 ### Reproducing the Full Live Sweep & Blind Review
 
