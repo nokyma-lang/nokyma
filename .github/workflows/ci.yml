@@ -41,6 +41,9 @@ jobs:
       - name: Verify executable documentation & prompt snippets (Phase 63 / #261)
         run: python3 scripts/test_doc_snippets.py --nokymac target/release/nokymac
 
+      - name: Verify Recoverable Driver Failure Conformance & Task Isolation (Phase 65 / #282)
+        run: cargo test --locked --test p65_driver_failure_conformance
+
       - name: Verify Python Executor SDK (Phase 64d / #278)
         run: |
           if ! python3 -m pytest --version >/dev/null 2>&1; then

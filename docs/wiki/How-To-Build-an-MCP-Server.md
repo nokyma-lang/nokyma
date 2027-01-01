@@ -47,7 +47,7 @@ nokymac mcp-serve tools.nk
 
 ### Loopback HTTP (`127.0.0.1` by default — Closed by Design)
 ```bash
-nokymac mcp-serve tools.nk --http 127.0.0.1:8088 --name pricing-mcp --version 0.10.0-beta.2
+nokymac mcp-serve tools.nk --http 127.0.0.1:8088 --name pricing-mcp --version 0.10.0-beta.3
 ```
 
 To expose beyond loopback, Nokyma fails closed unless you explicitly opt in with authentication and a strict `Origin` allowlist:

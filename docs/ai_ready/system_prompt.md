@@ -1,10 +1,10 @@
-# Nokyma System Prompt & Stdlib Reference (`v0.10.0-beta.2` — AI-Ready)
+# Nokyma System Prompt & Stdlib Reference (`v0.10.0-beta.3` — AI-Ready)
 
 Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs. For minimal-token prompting (<1.5k tokens), see [`system_prompt_compact.md`](system_prompt_compact.md).
 
 ---
 
-## 1. Hard Syntax & Semantic Rules (Edition 2027 / `v0.10.0-beta.2`)
+## 1. Hard Syntax & Semantic Rules (Edition 2027 / `v0.10.0-beta.3`)
 
 1. **NO SEMICOLONS (`;`).** Statements are separated by newlines. Boolean operators are `and`, `or`, `not` (never `&&`, `||`, `!`). Strings use **double quotes `"..."` only** (never `'...'`). `nokymac check --fix` deterministically rewrites `!`, `'...'`, `&&`/`||`, `;`, `module::X`, and `s.field = v` in 0 LLM turns.
 2. **Edition 2027 Ergonomics:**
@@ -24,7 +24,7 @@ Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs.
    - Flat imports by default: `import "models.nk"` puts `Type` and `fn` directly into scope (never `models::Type` or `models::fn(...)`; use `::` only for ADT variants `Type::Variant(...)`, or explicit `import "std/http_router.nk" as router`).
 7. **Interfaces & Implementations (`interface` / `impl`):**
    - Declare contracts with `Self`; every `impl` inherits all `requires` and `ensures` contracts from its `interface`.
-8. **Zero Ambient Authority (Capabilities):** Disk, network, environment, multi-stage config, databases, queues, SFTP, and email require explicit capability handles (`FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `PgCap`, `MongoCap`, `QueueCap`, `SftpCap`, `EmailCap`, `ClockCap`, `SignCap`).
+8. **Zero Ambient Authority & Recoverable Drivers (`*_try`):** Disk, network, environment, multi-stage config, databases, queues, SFTP, and email require explicit root capabilities (`FsCap`, `NetCap`, `EnvCap`, `ConfigCap`, `PgCap`, `MongoCap`, `ClockCap`, `RandCap`). In service/application code, always prefer the recoverable `*_try` variants (`pg_connect_try`, `pg_exec_try`, `pg_query_doc_try`, `pg_begin_try`, `pg_tx_exec_try`, `pg_commit_try`, `mongo_connect_try`, `mongo_find_one_try`, `mongo_find_all_try`, `mongo_upsert_doc_try`, `fs_read_text_try`, `http_get_try`) returning `Result[T, DriverError]` (`DriverError::Failure(ErrorKind, String)` — redacted, never leaking credentials; never auto-retry `ErrorKind::AmbiguousWrite` without idempotency). See `docs/ai_ready/driver_failure_inventory.json`.
 9. **Money & Financial Arithmetic:** **NEVER** use `Float` for money. Use exact integer minor units (`Int` cents) or `Money` (`money_from_minor`, `money_add`, `money_format`).
 10. **Single-Pass JSON & Typed HTTP (`JsonDoc`, `json_decode` & `http_json`):**
     - Prefer `json_decode` (generic DTO decoding `Result[T, String]`) or `json_parse(raw)` -> `jdoc_*` queries.

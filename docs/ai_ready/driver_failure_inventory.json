@@ -1,0 +1,189 @@
+{
+  "schema": "nokyma.driver_failure_inventory.v1",
+  "compiler_version": "0.10.0-beta.3",
+  "public_error_type": "Result[T, DriverError]",
+  "driver_error_shape": "DriverError::Failure(ErrorKind, String)",
+  "error_kinds": [
+    "Timeout",
+    "Unavailable",
+    "AuthFailed",
+    "PermissionDenied",
+    "NotFound",
+    "InvalidInput",
+    "Conflict",
+    "ResourceExhausted",
+    "Malformed",
+    "AmbiguousWrite",
+    "Internal"
+  ],
+  "retry_safety_boundary": {
+    "safe_read_retry": ["Timeout", "Unavailable"],
+    "never_auto_retry_without_idempotency": ["AmbiguousWrite"],
+    "non_retryable": ["AuthFailed", "PermissionDenied", "NotFound", "InvalidInput", "Conflict", "Malformed"]
+  },
+  "redaction_guarantees": [
+    "URI userinfo (scheme://user:pass@host -> scheme://***@host)",
+    "Authorization header values redacted to ***",
+    "Bearer <token> values redacted to Bearer ***",
+    "Key-value secrets (password, passwd, pwd, secret, token, api_key, apikey, access_key, private_key) redacted to ***",
+    "Control characters stripped and detail bounded to 512 chars"
+  ],
+  "drivers": {
+    "postgres": {
+      "status": "supported",
+      "conformance_tested": true,
+      "recoverable_try": [
+        "pg_connect_try",
+        "pg_exec_try",
+        "pg_query_json_try",
+        "pg_query_doc_try",
+        "pg_begin_try",
+        "pg_tx_exec_try",
+        "pg_tx_query_json_try",
+        "pg_tx_query_doc_try",
+        "pg_commit_try",
+        "pg_rollback_try"
+      ],
+      "legacy_strict": [
+        "pg_connect",
+        "pg_exec",
+        "pg_query_json",
+        "pg_query_doc",
+        "pg_begin",
+        "pg_tx_exec",
+        "pg_tx_query_json",
+        "pg_tx_query_doc",
+        "pg_commit",
+        "pg_rollback"
+      ]
+    },
+    "mongodb": {
+      "status": "supported_frozen_surface",
+      "conformance_tested": true,
+      "recoverable_try": [
+        "mongo_connect_try",
+        "mongo_upsert_doc_try",
+        "mongo_find_one_try",
+        "mongo_find_all_try",
+        "mongo_delete_one_try"
+      ],
+      "legacy_strict": [
+        "mongo_connect",
+        "mongo_upsert_doc",
+        "mongo_find_one",
+        "mongo_find_all",
+        "mongo_delete_one"
+      ]
+    },
+    "filesystem": {
+      "status": "supported",
+      "conformance_tested": true,
+      "recoverable_try": [
+        "fs_write_text_try",
+        "fs_append_text_try",
+        "fs_read_text_try",
+        "fs_exists_try",
+        "fs_delete_try",
+        "fs_list_dir_try",
+        "fs_write_base64_try",
+        "fs_read_base64_try"
+      ],
+      "legacy_strict": [
+        "fs_write_text",
+        "fs_append_text",
+        "fs_read_text",
+        "fs_exists",
+        "fs_delete",
+        "fs_list_dir"
+      ]
+    },
+    "http": {
+      "status": "supported",
+      "conformance_tested": true,
+      "recoverable_try": [
+        "http_get_try",
+        "http_post_json_try",
+        "http_put_json_try",
+        "http_delete_try",
+        "http_request_try",
+        "http_listen_try",
+        "http_accept_req_try",
+        "http_respond_try",
+        "http_respond_typed_try",
+        "http_respond_file_try"
+      ],
+      "legacy_strict": [
+        "http_get",
+        "http_post_json",
+        "http_listen",
+        "http_accept_req",
+        "http_respond",
+        "http_respond_typed"
+      ]
+    },
+    "kv": {
+      "status": "supported",
+      "conformance_tested": true,
+      "recoverable_try": [
+        "kv_begin_try",
+        "kv_commit_try",
+        "kv_rollback_try",
+        "kv_save_snapshot_try",
+        "kv_load_snapshot_try"
+      ],
+      "legacy_strict": [
+        "kv_begin",
+        "kv_commit",
+        "kv_rollback",
+        "kv_save_snapshot",
+        "kv_load_snapshot"
+      ]
+    },
+    "queue": {
+      "status": "supported_partial_conformance",
+      "conformance_tested": false,
+      "recoverable_try": [
+        "queue_open_try",
+        "queue_push_try",
+        "queue_lease_try",
+        "queue_ack_try",
+        "queue_nack_try"
+      ],
+      "legacy_strict": [
+        "queue_open",
+        "queue_push",
+        "queue_lease",
+        "queue_ack",
+        "queue_nack"
+      ]
+    },
+    "sftp": {
+      "status": "frozen_surface",
+      "conformance_tested": false,
+      "recoverable_try": [
+        "sftp_connect_try",
+        "sftp_put_try",
+        "sftp_get_try",
+        "sftp_list_try"
+      ],
+      "legacy_strict": [
+        "sftp_connect",
+        "sftp_put",
+        "sftp_get",
+        "sftp_list"
+      ]
+    },
+    "email": {
+      "status": "frozen_surface",
+      "conformance_tested": false,
+      "recoverable_try": [
+        "email_sandbox_try",
+        "email_send_try"
+      ],
+      "legacy_strict": [
+        "email_sandbox",
+        "email_send"
+      ]
+    }
+  }
+}

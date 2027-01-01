@@ -1,9 +1,9 @@
-# Wiki de Nokyma — Inicio en Español (`v0.10.0-beta.2`)
+# Wiki de Nokyma — Inicio en Español (`v0.10.0-beta.3`)
 
 > **Nicho objetivo:** El lenguaje en el que un agente de IA escribe código que orquesta herramientas MCP, con **permisos verificables antes de ejecutarlo**.
 
 > [!CAUTION]
-> **Estado Experimental (`v0.10.0-beta.2` — Ingeniería Puerta 2 Beta · NO apto para producción):**
+> **Estado Experimental (`v0.10.0-beta.3` — Ingeniería Puerta 2 Beta · NO apto para producción):**
 > **Cero defectos P0 abiertos y entregables de ingeniería Fases 61–64e completados:** P0-1..P0-4, P1-5..P1-7, `nokymac perms`, `nokymac mcp import` ([#264](https://github.com/nokyma-lang/nokyma/issues/264)), ejecutor 2-tool `nokymac mcp-executor` ([#265](https://github.com/nokyma-lang/nokyma/issues/265)), SDKs embebibles TypeScript/Python ([#266](https://github.com/nokyma-lang/nokyma/issues/266)), `NkMap` SwissTable + fuzzing 3 vías VM/AOT/WASM ([#275](https://github.com/nokyma-lang/nokyma/issues/275)–[#278](https://github.com/nokyma-lang/nokyma/issues/278)) y la **app de referencia PetShop** con guía fichero a fichero ([`nokyma-examples`](https://github.com/nokyma-lang/nokyma-examples/wiki/PetShop-Architecture-and-File-by-File-Guide)). Pendiente antes de `v0.10.0` final: barrido en vivo multi-modelo ([#196](https://github.com/nokyma-lang/nokyma/issues/196)) y auditoría externa independiente + 2.º mantenedor + 3 usuarios externos ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
 
 ---
@@ -20,7 +20,7 @@
 
 | Recurso | Descripción |
 | :--- | :--- |
-| [**README en Español**](https://github.com/nokyma-lang/nokyma/blob/main/README.es.md) | Estado real `v0.10.0-beta.2` (cero P0 abiertos) y comandos rápidos (`check`, `perms`, `mcp-serve`, `test`). |
+| [**README en Español**](https://github.com/nokyma-lang/nokyma/blob/main/README.es.md) | Estado real `v0.10.0-beta.3` (cero P0 abiertos) y comandos rápidos (`check`, `perms`, `mcp-serve`, `test`). |
 | [**⭐ App de Referencia PetShop (Fichero a Fichero)**](https://github.com/nokyma-lang/nokyma-examples/wiki/PetShop-Architecture-and-File-by-File-Guide) | Arquitectura plana AI-First sin capas hexagonales, mapa de endpoints del frontend, gate CI `nokymac perms` y tests nativos `<70ms`. |
 | [**Roadmap Puertas 1–3**](https://github.com/nokyma-lang/nokyma/blob/main/ROADMAP.es.md) | Fases 60–65 con criterios medibles de salida por puerta. |
 | [**Filosofía y Diseño**](https://github.com/nokyma-lang/nokyma/blob/main/docs/human_ready/philosophy.es.md) | Principios de diseño orientado a agentes. |
@@ -35,7 +35,7 @@
 ## Páginas de esta Wiki
 
 - [Why Nokyma?](Why-Nokyma) — Cuándo usarlo hoy (prototipos y MCP `stdio` local) y cuándo no todavía.
-- [Quickstart (<5 min) & LLM IDE Setup](How-To-Quickstart-and-LLM-Setup) — Instalación prebuilt `v0.10.0-beta.2` y configuración para Claude Code, Cursor, Codex y Gemini CLI.
+- [Quickstart (<5 min) & LLM IDE Setup](How-To-Quickstart-and-LLM-Setup) — Instalación prebuilt `v0.10.0-beta.3` y configuración para Claude Code, Cursor, Codex y Gemini CLI.
 - [Cheatsheet: TS / Python / Rust → Nokyma](How-To-Cheatsheet-from-TS-Python-Rust) — Chuleta en 60 segundos con ejemplos compilables (`with`, `where`, `Result`/`?`, capacidades raíz).
 - [Build an MCP Server (`2026-07-28`)](How-To-Build-an-MCP-Server) — Herramientas `/// @mcp` con tipos refinados y HTTP loopback por defecto.
 - [CI Perms Gates & Executor SDKs](How-To-CI-Perms-and-Executor-SDKs) — Gate `nokymac perms --fail-on-escalation` en GitHub Actions y SDKs embebibles TypeScript/Python.

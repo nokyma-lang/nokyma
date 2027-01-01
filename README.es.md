@@ -4,7 +4,7 @@
   <img src="assets/logo.jpeg" alt="Nokyma — Lenguaje Experimental Verificable para Agentes IA" width="220" />
 </p>
 
-<h1 align="center">Nokyma (<code>nokymac</code> v0.10.0-beta.2 — Experimental · Pre-1.0)</h1>
+<h1 align="center">Nokyma (<code>nokymac</code> v0.10.0-beta.3 — Experimental · Pre-1.0)</h1>
 
 <p align="center">
   <strong>Sintaxis Canónica de Baja Ambigüedad · Capacidades Solo en Raíz · Análisis de Retorno Sólido · MCP 2026-07-28 y A2A 1.0 · C11 AOT y WASM</strong>
@@ -18,7 +18,7 @@
 </p>
 
 > [!CAUTION]
-> **Estado Experimental (`v0.10.0-beta.2` — Ingeniería Puerta 2 Completa · Pre-1.0 · NO apto para producción):**
+> **Estado Experimental (`v0.10.0-beta.3` — Ingeniería Puerta 2 Completa · Pre-1.0 · NO apto para producción):**
 > **Cero defectos P0 abiertos y entregables de ingeniería Fases 61–64 completados:** P0-1..P0-4, P1-5..P1-7, `nokymac perms`, `nokymac mcp import` ([#264](https://github.com/nokyma-lang/nokyma/issues/264)), ejecutor 2-tool `nokymac mcp-executor` (`search` + `execute` con manifiesto legible de permisos, techo fail-closed y auditoría JSONL, [#265](https://github.com/nokyma-lang/nokyma/issues/265)), SDKs embebibles TypeScript (`@nokyma/executor`) y Python (`nokyma-executor`) sin dependencias ([#266](https://github.com/nokyma-lang/nokyma/issues/266)) y demo lado a lado de prompt-injection ([#267](https://github.com/nokyma-lang/nokyma/issues/267)). Pendiente antes de `v0.10.0` final y producción:
 > - **Barrido comparativo multi-modelo en vivo** (`evals/v2` v2.1, 26 tareas × 4 lenguajes, 3 familias × 5 reps — compatible con OpenAI/Anthropic/Gemini o Hugging Face `HF_TOKEN`, [#196](https://github.com/nokyma-lang/nokyma/issues/196)).
 > - **Auditoría externa independiente de seguridad + 2.º mantenedor + 3 usuarios externos** ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
@@ -31,7 +31,7 @@
 
 **Nicho objetivo:** El lenguaje en el que un agente de IA escribe código que orquesta herramientas MCP, con **permisos verificables antes de ejecutarlo**.
 
-### Qué Funciona Bien Hoy (`v0.10.0-beta.2` — Prototipos, Servidores MCP `2026-07-28` / A2A `1.0` y Auditoría Estática de Permisos)
+### Qué Funciona Bien Hoy (`v0.10.0-beta.3` — Prototipos, Servidores MCP `2026-07-28` / A2A `1.0` y Auditoría Estática de Permisos)
 - **Capacidades solo en raíz y manifiesto estático de permisos**: Los constructores ambientales están prohibidos en tiempo de compilación; las capacidades raíz solo entran por parámetros de `fn main(...)` concedidos por el host (`--allow-fs`, `--allow-net`, `--allow-env`, `--allow-clock`, `--allow-rand`, `--allow-stdio`), auditables con `nokymac perms <file.nk> --json [--fail-on-escalation baseline.json]`.
 - **MCP `2026-07-28` unificado y A2A `1.0` con HTTP cerrado por defecto**: `nokymac mcp` y `nokymac mcp-serve` comparten un único motor MCP `2026-07-28` (`server/discover`, modo stateless, `$defs` completos, parámetros por defecto opcionales); A2A `1.0` expone `/.well-known/agent-card.json` + `SendMessage`/`GetTask`/`CancelTask`; `--http :PORT` escucha en `127.0.0.1` por defecto con validación estricta de `Origin` y sin CORS `*`.
 - **Análisis sólido de retorno y superficie compacta**: Sintaxis de baja ambigüedad, tipado estático, análisis de retorno definitivo en todas las ramas, tipos refinados (`type Age = Int where value >= 13`) y `Result`/`Option`/`?` explícitos (sin `null` ni excepciones).
@@ -67,7 +67,7 @@ cargo build --release --bin nokymac
 
 | Repositorio | Rol |
 | :--- | :--- |
-| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(este repo)* | Compilador núcleo (`nokymac v0.10.0-beta.2`), 13 crates de workspace, 14 módulos `std/*.nk`, CLI (`check`/`fmt`/`test`/`inspect`/`perms`/`ast`/`patch`/`wasm-policy`/`mcp-serve`) y [Wiki](https://github.com/nokyma-lang/nokyma/wiki/Inicio-ES). |
+| [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) *(este repo)* | Compilador núcleo (`nokymac v0.10.0-beta.3`), 13 crates de workspace, 14 módulos `std/*.nk`, CLI (`check`/`fmt`/`test`/`inspect`/`perms`/`ast`/`patch`/`wasm-policy`/`mcp-serve`) y [Wiki](https://github.com/nokyma-lang/nokyma/wiki/Inicio-ES). |
 | [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) | Web Playground experimental con aislamiento a nivel de kernel Linux (`seccomp-bpf` + namespaces + Landlock, ver `THREAT_MODEL.md`), ejecutor WASM en navegador, inspector AST/Patch y [Wiki](https://github.com/nokyma-lang/nokyma-playground/wiki/Inicio-ES). |
 | [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) | Aplicaciones escaparate experimentales (PetShop CQRS, sandbox de plugins WASM, MCP/A2A políglota, golden paths) y [Wiki](https://github.com/nokyma-lang/nokyma-examples/wiki/Inicio-ES). |
 

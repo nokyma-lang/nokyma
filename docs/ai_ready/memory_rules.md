@@ -1,4 +1,4 @@
-# Nokyma Memory, Linearity & Share-Nothing Rules (`v0.10.0-beta.2` — AI-Ready)
+# Nokyma Memory, Linearity & Share-Nothing Rules (`v0.10.0-beta.3` — AI-Ready)
 
 This file specifies the exact static and runtime invariants enforced by `src/semantic/typecheck/linearity.rs`, `src/semantic/typecheck/captures.rs`, `src/ir/perceus.rs`, `src/runtime/bytecode/vm.rs`, and `src/codegen/c_runtime.rs`.
 

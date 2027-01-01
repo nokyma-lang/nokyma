@@ -27,7 +27,7 @@ nokymac perms src/main.nk --json
 nokymac test --json src/
 
 # Serve locally on loopback (default)
-nokymac mcp-serve src/main.nk --http 127.0.0.1:8088 --name billing-agent --version 0.10.0-beta.2
+nokymac mcp-serve src/main.nk --http 127.0.0.1:8088 --name billing-agent --version 0.10.0-beta.3
 
 # Or bind publicly with mandatory Macaroon authorization + strict Origin allowlist
 export A2A_AUTH_KEY="replace-with-32-byte-random-secret"
