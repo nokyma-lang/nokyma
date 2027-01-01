@@ -327,6 +327,39 @@ def check_ai_docs_coherence(manifest: dict | None, errors: list[str]) -> None:
             if exp_prim_str not in ctext:
                 errors.append(f"docs/ai_ready/system_prompt_compact.md: expected `{exp_prim_str}`.")
 
+    # Phase 72 (#283): Verify Agent Skill & active prompts match manifest version & A2A 1.0 / MCP 2026-07-28
+    skill_path = ROOT / "integrations" / "agent-skill" / "SKILL.md"
+    if not skill_path.is_file():
+        errors.append("Missing integrations/agent-skill/SKILL.md.")
+    else:
+        stext = skill_path.read_text(encoding="utf-8")
+        if manifest and manifest["version_tag"] not in stext:
+            errors.append(
+                f"integrations/agent-skill/SKILL.md: must reference current `{manifest['version_tag']}`."
+            )
+        for required in ("/.well-known/agent-card.json", "2026-07-28", "nokymac perms"):
+            if required not in stext:
+                errors.append(f"integrations/agent-skill/SKILL.md: must document `{required}`.")
+
+    stale_protocol_markers = [
+        ("/.well-known/agent.json", "stale A2A discovery path (use /.well-known/agent-card.json)"),
+        ("/a2a/tasks/send", "stale A2A v0.2 task path (use POST /a2a SendMessage)"),
+        ("A2A v0.2", "stale A2A protocol version (use A2A 1.0)"),
+        ("Edition 2027 LTS", "unsupported pre-1.0 LTS claim"),
+    ]
+    for rel in (
+        "integrations/agent-skill/SKILL.md",
+        "docs/ai_ready/system_prompt.md",
+        "docs/ai_ready/system_prompt_compact.md",
+    ):
+        p = ROOT / rel
+        if not p.is_file():
+            continue
+        for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), start=1):
+            for marker, reason in stale_protocol_markers:
+                if marker in line:
+                    errors.append(f"{rel}:{lineno}: found `{marker}` — {reason}.")
+
 
 def check_backend_compat_matrix(nokymac_bin: str, errors: list[str]) -> None:
     matrix_path = ROOT / "docs" / "ai_ready" / "backend_compatibility_matrix.md"

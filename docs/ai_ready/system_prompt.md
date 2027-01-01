@@ -38,10 +38,11 @@ Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs.
     - `c_aot` (`nokymac build --native`): native ISO C11 (`-O3`), closures, `Map`, zero-copy JSON, SIMD `Matrix`, `pthreads` (~0.5 MB RSS).
     - `wasm` (`nokymac build --target wasm`): pure deterministic WebAssembly 1.0 MVP with linear memory (`String`, `List`, `struct`) and `__nokyma_steps` fuel metering.
     - `rust_emit` (`nokymac build --emit-rust`): IR-backed readable Rust output.
-13. **Agent Tooling Loop (`new`, `inspect`, `impact`, `ast`, `patch`, `mcp-serve`):**
+13. **Agent Tooling Loop (`new`, `inspect`, `impact`, `perms`, `ast`, `patch`, `mcp-serve`):**
     - `nokymac new <mcp-tool|a2a-agent|api-service> <dir>`: scaffold verified projects.
+    - `nokymac perms <file.nk> --json [--fail-on-escalation baseline.json]`: static capability manifest & CI escalation gate.
     - `nokymac ast --json <file.nk>` + `nokymac patch <file.nk> --ops <ops.json>`: zero-syntax-error structural edits with atomic rollback (MCP: `nokyma_ast`, `nokyma_patch_ops`, `nokyma_apply_edit`).
-    - `nokymac mcp-serve <file.nk> --http :8085`: Streamable MCP (`POST /mcp`) + A2A v0.2+ (`GET /.well-known/agent.json`, `POST /a2a/tasks/send`).
+    - `nokymac mcp-serve <file.nk> --http 127.0.0.1:8085`: unified MCP `2026-07-28` (`POST /mcp`) + A2A `1.0` (`GET /.well-known/agent-card.json`, `POST /a2a` for `SendMessage`/`GetTask`/`CancelTask`), loopback-only by default (`--allow-public-bind` + `--auth-key` required for external interfaces).
 
 ---
 
