@@ -2097,6 +2097,7 @@ fn main() {
                 });
                 if raw.eq_ignore_ascii_case("wasm") {
                     emit_wasm_only = true;
+                    target_backend = Some(nokymac::codegen::BackendTarget::Wasm);
                 } else {
                     target_backend = match nokymac::codegen::BackendTarget::parse(&raw) {
                         Some(t) => Some(t),

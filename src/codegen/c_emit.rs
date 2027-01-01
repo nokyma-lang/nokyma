@@ -1415,6 +1415,23 @@ impl<'a> GeneralEmitter<'a> {
                 }
             }
             IrExpr::Binary { op, left, right } => {
+                if *op == BinaryOp::Add
+                    && let IrExpr::Literal(Literal::String(pfx)) = left.as_ref()
+                    && let IrExpr::Call { callee, args } = right.as_ref()
+                    && matches!(callee.as_ref(), IrExpr::Var(n) if n == "to_string")
+                    && args.len() == 1
+                {
+                    let arg_expr = self.emit_expr(&args[0])?;
+                    let at = self.fresh_tmp();
+                    let arg_owned = self.take_expr(&arg_expr);
+                    let _ = writeln!(self.out, "    {} = {};", at, arg_owned);
+                    return Ok(format!(
+                        "nk_str_concat_lit_val({}, {}, nk_cleanup_take(&{}))",
+                        escape_c_str(pfx),
+                        pfx.len(),
+                        Self::cleanup_slot_name(&at)
+                    ));
+                }
                 if matches!(op, BinaryOp::And | BinaryOp::Or) {
                     let res = self.fresh_tmp();
                     let l = self.emit_expr(left)?;
@@ -1902,9 +1919,15 @@ pub fn emit_c11_program(module: &IrModule) -> Result<String, String> {
         } else {
             gen_params.join(", ")
         };
+        let inline_kw = if f.name != "main" && f.body.len() <= 24 {
+            "static inline"
+        } else {
+            "static"
+        };
         let _ = writeln!(
             code,
-            "static NkVal {}({});",
+            "{} NkVal {}({});",
+            inline_kw,
             mangle_ident("nk_fn", &f.name),
             gen_sig
         );
@@ -2204,9 +2227,15 @@ fn emit_general_fn(
     } else {
         gen_params.join(", ")
     };
+    let inline_kw = if f.name != "main" && f.body.len() <= 24 {
+        "static inline"
+    } else {
+        "static"
+    };
     let _ = writeln!(
         code,
-        "static NkVal {}({}) {{",
+        "{} NkVal {}({}) {{",
+        inline_kw,
         mangle_ident("nk_fn", &f.name),
         gen_sig
     );

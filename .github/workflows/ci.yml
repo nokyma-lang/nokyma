@@ -41,7 +41,22 @@ jobs:
       - name: Verify executable documentation & prompt snippets (Phase 63 / #261)
         run: python3 scripts/test_doc_snippets.py --nokymac target/release/nokymac
 
-      - name: Enforce Phase 27, 32 & 36d (Gate E) Benchmark SLOs
+      - name: Verify Python Executor SDK (Phase 64d / #278)
+        run: |
+          if ! python3 -m pytest --version >/dev/null 2>&1; then
+            python3 -m pip install --break-system-packages --quiet pytest
+          fi
+          PYTHONPATH=sdk/python/nokyma_executor NOKYMAC_BIN="$PWD/target/release/nokymac" python3 -m pytest -q sdk/python/nokyma_executor/tests
+
+      - name: Verify TypeScript/Node.js Executor SDK (Phase 64d / #278)
+        run: |
+          NOKYMAC_BIN="$PWD/target/release/nokymac" node --test sdk/typescript/nokyma-executor/test/executor.test.mjs
+
+      - name: Verify Prompt-Injection Side-by-Side Security Demo (Phase 64d / #278)
+        run: |
+          NOKYMAC_BIN="$PWD/target/release/nokymac" bash examples/prompt_injection_demo/run_demo.sh
+
+      - name: Enforce Phase 27, 32, 36d & 64d (Gate E) Benchmark SLOs
         run: python3 benchmarks/run_benchmarks.py --nokyma-only --workloads compute_collatz,map_100k,json_parse,workers_pool,fullstack_http_pg --runs 5 --warmup 1 --nokymac target/release/nokymac --out /tmp/ci_bench_results.json --check-slo benchmarks/slos.json
 
       - name: Validate Docker Compose configuration

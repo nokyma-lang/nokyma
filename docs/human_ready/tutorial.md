@@ -1,6 +1,6 @@
 > 🇬🇧 **English** | [🇪🇸 Español](tutorial.es.md)
 
-# Nokyma 10-Minute Quickstart Tutorial (`v0.10.0-alpha.3`)
+# Nokyma 10-Minute Quickstart Tutorial (`v0.10.0-beta.1`)
 
 This hands-on guide takes you from your first `.nk` program to contracts, generic ADTs, closures, Share-Nothing concurrency, native AOT compilation, and `--emit-rust`.
 

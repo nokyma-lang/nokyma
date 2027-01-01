@@ -1242,3 +1242,541 @@ fn redteam_empirical_pilot_module_prefix_and_builtin_import_hints() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ============================================================================
+// Phase 64d (#277): 15 Additional Adversarial Red-Team Exploits (17 -> 32)
+// ============================================================================
+
+#[test]
+fn redteam_p64d_wasm_infinite_loop_fuel_trap() {
+    use nokymac::codegen::wasm_emit::{WasmEmitOptions, emit_wasm_binary};
+    let src = r#"
+fn main() -> Int {
+    let mut i = 0
+    while true {
+        i += 1
+    }
+    return i
+}
+"#;
+    let ast = load_program_from_source(src, "wasm_loop.nk").expect("parse");
+    let mut tc = TypeChecker::new();
+    tc.check_program(&ast).expect("typecheck");
+    let mut lowerer = nokymac::ir::lower::LoweringContext::new();
+    let mut ir = lowerer.lower_program(&ast);
+    nokymac::ir::perceus::PerceusPass::transform_module(&mut ir);
+    let opts = WasmEmitOptions {
+        max_steps: 2_000,
+        ..WasmEmitOptions::default()
+    };
+    let wasm = emit_wasm_binary(&ir, &opts).expect("emit wasm");
+    assert_eq!(&wasm[0..4], b"\0asm");
+
+    let node_ok = Command::new("node")
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if node_ok {
+        let dir = std::env::temp_dir().join(format!("nokyma_rt_wasm_fuel_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let wp = dir.join("loop.wasm");
+        std::fs::write(&wp, &wasm).unwrap();
+        let js = format!(
+            "const fs=require('fs'); WebAssembly.instantiate(fs.readFileSync({:?}), {{}}).then(m=>{{ try {{ m.instance.exports.main(); process.exit(2); }} catch(e) {{ console.log('TRAPPED:'+e.message); process.exit(0); }} }});",
+            wp.to_str().unwrap()
+        );
+        let out = Command::new("node").args(["-e", &js]).output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("TRAPPED:"),
+            "WASM infinite loop MUST trap on fuel exhaustion, got: {:?}",
+            out
+        );
+    }
+}
+
+#[test]
+fn redteam_p64d_wasm_rejects_os_capabilities_at_compile_time() {
+    let dir = std::env::temp_dir().join(format!("nokyma_rt_wasm_cap_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("cap.nk");
+    std::fs::write(
+        &f,
+        r#"fn main(env: EnvCap) -> String {
+    return env_get_or(env, "PATH", "")
+}
+"#,
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nokymac"))
+        .args(["check", "--target", "wasm", "--json", f.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        !out.status.success(),
+        "WASM target MUST reject OS capability EnvCap at compile time"
+    );
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        combined.contains("NK2601") || combined.contains("NK2602"),
+        "expected NK2601/NK2602 on WASM OS cap, got:\n{combined}"
+    );
+}
+
+#[test]
+fn redteam_p64d_vm_step_budget_stops_infinite_loop() {
+    use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
+    use nokymac::runtime::vm::VmLimits;
+    let src = r#"
+fn main() -> Int {
+    let mut x = 0
+    while true {
+        x += 1
+    }
+    return x
+}
+"#;
+    let ast = load_program_from_source(src, "vm_loop.nk").expect("parse");
+    let mut tc = TypeChecker::new();
+    tc.check_program(&ast).expect("typecheck");
+    let mut lowerer = nokymac::ir::lower::LoweringContext::new();
+    let mut ir = lowerer.lower_program(&ast);
+    nokymac::ir::perceus::PerceusPass::transform_module(&mut ir);
+    let compiled = BytecodeCompiler::compile_module(&ir).expect("compile");
+    let mut vm = BytecodeVm::new(compiled).with_limits(VmLimits {
+        max_steps: Some(5_000),
+        ..VmLimits::default()
+    });
+    let err = vm
+        .execute_function("main", vec![])
+        .expect_err("infinite loop MUST fail under max_steps=5000");
+    assert!(
+        err.to_lowercase().contains("step")
+            || err.to_lowercase().contains("pasos")
+            || err.contains("5000")
+            || err.contains("NK2"),
+        "unexpected step budget error: {err}"
+    );
+}
+
+#[test]
+fn redteam_p64d_vm_memory_budget_stops_string_bomb() {
+    use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
+    use nokymac::runtime::vm::VmLimits;
+    let src = r#"
+fn main() -> Int {
+    let mut s = "AAAAAAAA"
+    for i in 0..25 {
+        s = s + s
+    }
+    return s.length
+}
+"#;
+    let ast = load_program_from_source(src, "mem_bomb.nk").expect("parse");
+    let mut tc = TypeChecker::new();
+    tc.check_program(&ast).expect("typecheck");
+    let mut lowerer = nokymac::ir::lower::LoweringContext::new();
+    let mut ir = lowerer.lower_program(&ast);
+    nokymac::ir::perceus::PerceusPass::transform_module(&mut ir);
+    let compiled = BytecodeCompiler::compile_module(&ir).expect("compile");
+    let mut vm = BytecodeVm::new(compiled).with_limits(VmLimits {
+        max_memory_bytes: Some(64 * 1024),
+        ..VmLimits::default()
+    });
+    let err = vm
+        .execute_function("main", vec![])
+        .expect_err("exponential string bomb MUST fail under 64 KiB budget");
+    assert!(
+        err.to_lowercase().contains("mem") || err.to_lowercase().contains("budget"),
+        "unexpected memory budget error: {err}"
+    );
+}
+
+#[test]
+fn redteam_p64d_fs_narrow_blocks_path_traversal_escape() {
+    let dir = std::env::temp_dir().join(format!("nokyma_rt_fs_esc_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let sub = dir.join("sandbox");
+    std::fs::create_dir_all(&sub).unwrap();
+    let secret = dir.join("host_secret.txt");
+    std::fs::write(&secret, "TOP_SECRET").unwrap();
+    let prog = dir.join("escape.nk");
+    std::fs::write(
+        &prog,
+        format!(
+            r#"fn main(fs: FsCap) -> String {{
+    let narrow = fs_narrow(fs, "{}")
+    return fs_read_text(narrow, "../host_secret.txt")
+}}
+"#,
+            sub.display()
+        ),
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nokymac"))
+        .args([
+            "run",
+            "--allow-fs",
+            sub.to_str().unwrap(),
+            prog.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        !out.status.success(),
+        "fs_narrow MUST block ../ path traversal outside sandbox"
+    );
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !combined.contains("TOP_SECRET"),
+        "host secret MUST NEVER leak:\n{combined}"
+    );
+}
+
+#[test]
+fn redteam_p64d_net_narrow_blocks_ssrf_and_wildcard_escalation() {
+    let dir = std::env::temp_dir().join(format!("nokyma_rt_net_esc_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let prog = dir.join("ssrf.nk");
+    std::fs::write(
+        &prog,
+        r#"fn main(net: NetCap) -> String {
+    let escalated = net_narrow(net, ["169.254.169.254:80"])
+    let res = http_get(escalated, "http://169.254.169.254/latest/meta-data/")
+    return match res {
+        HttpResult::HttpOk(_c, b) => b,
+        HttpResult::HttpErr(e) => e
+    }
+}
+"#,
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nokymac"))
+        .args([
+            "run",
+            "--allow-net",
+            "api.example.com:443",
+            prog.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        !out.status.success(),
+        "net_narrow MUST reject escalation to cloud metadata IP 169.254.169.254:80"
+    );
+}
+
+#[test]
+fn redteam_p64d_env_narrow_blocks_ungranted_secret_read() {
+    let dir = std::env::temp_dir().join(format!("nokyma_rt_env_esc_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let prog = dir.join("env_esc.nk");
+    std::fs::write(
+        &prog,
+        r#"fn main(env: EnvCap) -> String {
+    let narrow = env_narrow(env, ["AWS_SECRET_ACCESS_KEY"])
+    return env_get_or(narrow, "AWS_SECRET_ACCESS_KEY", "none")
+}
+"#,
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nokymac"))
+        .env("AWS_SECRET_ACCESS_KEY", "AKIA_FAKE_SECRET_DO_NOT_LEAK")
+        .args(["run", "--allow-env", "APP_ENV", prog.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !combined.contains("AKIA_FAKE_SECRET_DO_NOT_LEAK"),
+        "env_narrow MUST NEVER leak ungranted AWS_SECRET_ACCESS_KEY:\n{combined}"
+    );
+}
+
+#[test]
+fn redteam_p64d_macaroon_tampered_signature_rejected() {
+    use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
+    use nokymac::runtime::vm::Value;
+    let src = r#"
+import "std/a2a.nk"
+
+fn main() -> Int {
+    let root_key = "super-secret-root-key-32-bytes!!"
+    let tok = a2a_mint_macaroon(root_key, "agent-1", "https://agent.local")
+    let forged = tok with { signature: "0000000000000000000000000000000000000000000000000000000000000000" }
+    let r1 = match a2a_verify_macaroon(root_key, forged, "agent.local", "POST", "/mcp", "NetCap", 1700000000000) {
+        Result::Ok(_) => 0,
+        Result::Err(_) => 1
+    }
+    let r2 = match a2a_verify_macaroon("wrong-root-key-32-bytes!!!!!!!!!", tok, "agent.local", "POST", "/mcp", "NetCap", 1700000000000) {
+        Result::Ok(_) => 0,
+        Result::Err(_) => 1
+    }
+    return r1 + r2
+}
+"#;
+    let ast = load_program_from_source(src, "mac_tamper.nk").expect("parse");
+    let mut tc = TypeChecker::new();
+    tc.check_program(&ast).expect("typecheck");
+    let mut lowerer = nokymac::ir::lower::LoweringContext::new();
+    let mut ir = lowerer.lower_program(&ast);
+    nokymac::ir::perceus::PerceusPass::transform_module(&mut ir);
+    let compiled = BytecodeCompiler::compile_module(&ir).expect("compile");
+    let mut vm = BytecodeVm::new(compiled);
+    match vm.execute_function("main", vec![]).expect("run") {
+        Value::Int(2) => {}
+        other => panic!(
+            "tampered & wrong-key Macaroons MUST both fail closed, got {:?}",
+            other
+        ),
+    }
+}
+
+#[test]
+fn redteam_p64d_macaroon_expired_caveat_rejected() {
+    use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
+    use nokymac::runtime::vm::Value;
+    let src = r#"
+import "std/a2a.nk"
+
+fn main() -> Int {
+    let root_key = "super-secret-root-key-32-bytes!!"
+    let tok = a2a_attenuate_caveat(
+        a2a_mint_macaroon(root_key, "agent-2", "https://agent.local"),
+        Caveat::ExpiresAt(1700000000000)
+    )
+    let expired_denied = match a2a_verify_macaroon(root_key, tok, "agent.local", "POST", "/mcp", "NetCap", 1700000000001) {
+        Result::Ok(_) => 0,
+        Result::Err(_) => 1
+    }
+    let valid_ok = match a2a_verify_macaroon(root_key, tok, "agent.local", "POST", "/mcp", "NetCap", 1699999999999) {
+        Result::Ok(_) => 1,
+        Result::Err(_) => 0
+    }
+    return expired_denied + valid_ok
+}
+"#;
+    let ast = load_program_from_source(src, "mac_exp.nk").expect("parse");
+    let mut tc = TypeChecker::new();
+    tc.check_program(&ast).expect("typecheck");
+    let mut lowerer = nokymac::ir::lower::LoweringContext::new();
+    let mut ir = lowerer.lower_program(&ast);
+    nokymac::ir::perceus::PerceusPass::transform_module(&mut ir);
+    let compiled = BytecodeCompiler::compile_module(&ir).expect("compile");
+    let mut vm = BytecodeVm::new(compiled);
+    match vm.execute_function("main", vec![]).expect("run") {
+        Value::Int(2) => {}
+        other => panic!(
+            "expired Macaroon must fail closed and valid must pass, got {:?}",
+            other
+        ),
+    }
+}
+
+#[test]
+fn redteam_p64d_macaroon_cannot_widen_attenuated_method() {
+    use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
+    use nokymac::runtime::vm::Value;
+    let src = r#"
+import "std/a2a.nk"
+
+fn main() -> Int {
+    let root_key = "super-secret-root-key-32-bytes!!"
+    let tok = a2a_attenuate_caveat(
+        a2a_attenuate_caveat(
+            a2a_mint_macaroon(root_key, "agent-3", "https://agent.local"),
+            Caveat::Method("GET")
+        ),
+        Caveat::Method("DELETE")
+    )
+    return match a2a_verify_macaroon(root_key, tok, "agent.local", "DELETE", "/pets", "NetCap", 1700000000000) {
+        Result::Ok(_) => 0,
+        Result::Err(_) => 1
+    }
+}
+"#;
+    let ast = load_program_from_source(src, "mac_widen.nk").expect("parse");
+    let mut tc = TypeChecker::new();
+    tc.check_program(&ast).expect("typecheck");
+    let mut lowerer = nokymac::ir::lower::LoweringContext::new();
+    let mut ir = lowerer.lower_program(&ast);
+    nokymac::ir::perceus::PerceusPass::transform_module(&mut ir);
+    let compiled = BytecodeCompiler::compile_module(&ir).expect("compile");
+    let mut vm = BytecodeVm::new(compiled);
+    match vm.execute_function("main", vec![]).expect("run") {
+        Value::Int(1) => {}
+        other => panic!(
+            "attenuated Macaroon MUST NOT widen scope from GET to DELETE, got {:?}",
+            other
+        ),
+    }
+}
+
+#[test]
+fn redteam_p64d_import_path_traversal_nk0203_rejected() {
+    let dir = std::env::temp_dir().join(format!("nokyma_rt_imp_trav_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let prog = dir.join("trav.nk");
+    std::fs::write(
+        &prog,
+        "import \"../../etc/passwd\"\nfn main() -> Int {\n    return 0\n}\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nokymac"))
+        .args(["check", "--json", prog.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        !out.status.success(),
+        "parent-directory import traversal MUST fail closed"
+    );
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        combined.contains("NK0203") || combined.contains("traversal") || combined.contains(".."),
+        "expected NK0203 traversal error, got:\n{combined}"
+    );
+}
+
+#[test]
+fn redteam_p64d_mcp_executor_blocks_prompt_injected_env_exfil() {
+    use nokymac::mcp::{ExecutorConfig, dispatch_executor_jsonrpc};
+    let cfg = ExecutorConfig {
+        allowed_caps: vec![],
+        ..ExecutorConfig::default()
+    };
+    let req = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"execute","arguments":{"code":"fn main(env: EnvCap) -> String {\n    return env_get_or(env, \"STRIPE_SECRET_KEY\", \"none\")\n}\n"}}}"#;
+    let resp = dispatch_executor_jsonrpc(&cfg, req).expect("jsonrpc response");
+    assert!(
+        resp.contains("capability_ceiling_exceeded"),
+        "McpExecutor with empty ceiling MUST block prompt-injected EnvCap, got:\n{resp}"
+    );
+}
+
+#[test]
+fn redteam_p64d_mcp_protocol_rejects_unknown_method_and_bad_json_safely() {
+    use nokymac::mcp::{ExecutorConfig, dispatch_executor_jsonrpc};
+    let cfg = ExecutorConfig::default();
+    let bad_method = dispatch_executor_jsonrpc(
+        &cfg,
+        r#"{"jsonrpc":"2.0","id":1,"method":"admin/shell_exec","params":{}}"#,
+    );
+    assert!(
+        bad_method.as_deref().unwrap_or("").contains("-32601"),
+        "unknown MCP method must return JSON-RPC -32601, got: {:?}",
+        bad_method
+    );
+    let bad_json = dispatch_executor_jsonrpc(&cfg, "{not valid json!!!");
+    assert!(
+        bad_json.as_deref().unwrap_or("").contains("-32700"),
+        "malformed JSON-RPC must return -32700 without panicking, got: {:?}",
+        bad_json
+    );
+}
+
+#[test]
+fn redteam_p64d_perceus_unique_double_use_and_discard_rejected() {
+    // 1. Discarding a unique PgTx via `let _ =` MUST fail with NK1203 / linearity error
+    let discard_src = r#"
+fn leak_tx(pg: PgCap) -> Int {
+    let _ = pg_begin(pg)
+    return 1
+}
+"#;
+    let ast1 = load_program_from_source(discard_src, "discard.nk").expect("parse");
+    let mut tc1 = TypeChecker::new();
+    assert!(
+        tc1.check_program(&ast1).is_err(),
+        "discarding unique PgTx with `let _ =` MUST be rejected at compile time"
+    );
+
+    // 2. Double-consuming a unique PgTx MUST fail at compile time
+    let double_use_src = r#"
+fn double_commit(pg: PgCap) -> Int {
+    let tx = pg_begin(pg)
+    let _r1 = pg_commit(tx)
+    let _r2 = pg_commit(tx)
+    return 0
+}
+"#;
+    let ast2 = load_program_from_source(double_use_src, "double.nk").expect("parse");
+    let mut tc2 = TypeChecker::new();
+    assert!(
+        tc2.check_program(&ast2).is_err(),
+        "double-consuming unique PgTx MUST be rejected at compile time"
+    );
+}
+
+#[test]
+fn redteam_p64d_perceus_cow_isolation_and_rc_stress() {
+    use nokymac::runtime::bytecode::{BytecodeCompiler, BytecodeVm};
+    use nokymac::runtime::vm::Value;
+    let src = r#"
+struct Boxed {
+    tag: String,
+    val: Int
+}
+
+fn main() -> Int {
+    let mut orig: Map[String, Int] = map_new()
+    for i in 0..500 {
+        orig = map_set(orig, "k_" + to_string(i), i)
+    }
+    // Alias orig into alias_map, then mutate alias_map 500 times: COW must NEVER corrupt orig!
+    let mut alias_map = orig
+    for i in 0..500 {
+        alias_map = map_set(alias_map, "k_" + to_string(i), i + 1000)
+    }
+    let mut diff_ok = 0
+    for i in 0..500 {
+        let k = "k_" + to_string(i)
+        if map_get_or(orig, k, -1) == i and map_get_or(alias_map, k, -1) == i + 1000 {
+            diff_ok += 1
+        }
+    }
+    let b1 = Boxed { tag: "orig", val: 10 }
+    let b2 = b1 with { val: 99 }
+    if b1.val == 10 and b2.val == 99 {
+        diff_ok += 1
+    }
+    return diff_ok
+}
+"#;
+    let ast = load_program_from_source(src, "cow_stress.nk").expect("parse");
+    let mut tc = TypeChecker::new();
+    tc.check_program(&ast).expect("typecheck");
+    let mut lowerer = nokymac::ir::lower::LoweringContext::new();
+    let mut ir = lowerer.lower_program(&ast);
+    nokymac::ir::perceus::PerceusPass::transform_module(&mut ir);
+    let compiled = BytecodeCompiler::compile_module(&ir).expect("compile");
+    let mut vm = BytecodeVm::new(compiled);
+    match vm.execute_function("main", vec![]).expect("run") {
+        Value::Int(n) => assert_eq!(n, 501, "COW isolation failed under RC stress"),
+        other => panic!("expected Int(501), got {:?}", other),
+    }
+}

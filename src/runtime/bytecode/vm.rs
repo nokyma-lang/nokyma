@@ -949,7 +949,12 @@ impl BytecodeVm {
                             let val_v = it.next().unwrap();
                             match (map_v, key_v) {
                                 (Value::Map(mut arc_m), kv) => {
-                                    let k = crate::stdlib::core::map_key_to_string(&kv)?;
+                                    let k = match kv {
+                                        Value::String(s) => {
+                                            Arc::try_unwrap(s).unwrap_or_else(|a| (*a).clone())
+                                        }
+                                        other => crate::stdlib::core::map_key_to_string(&other)?,
+                                    };
                                     // Perceus COW in-place reuse: if the very next op overwrites the same local slot/var holding this Arc, release it first so strong_count == 1!
                                     match code.get(ip + 1) {
                                         Some(OpCode::StoreLocal(slot)) => {
@@ -1066,6 +1071,10 @@ impl BytecodeVm {
                             let key_v = it.next().unwrap();
                             let default_v = it.next().unwrap();
                             match (map_v, key_v) {
+                                (Value::Map(arc_m), Value::String(ref s)) => {
+                                    let found = arc_m.get(s.as_str()).cloned().unwrap_or(default_v);
+                                    stack.push(found);
+                                }
                                 (Value::Map(arc_m), kv) => {
                                     let k = crate::stdlib::core::map_key_to_string(&kv)?;
                                     let found = arc_m.get(k.as_str()).cloned().unwrap_or(default_v);

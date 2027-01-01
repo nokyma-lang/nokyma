@@ -158,8 +158,13 @@ static uint64_t nk_live_mats = 0;
 static bool nk_track_live_mats = false;
 
 
+#define NK_MAP_EMPTY 0x00u
+#define NK_MAP_TOMB  0x01u
+static inline uint8_t nk_map_h2(uint64_t h) {
+    return (uint8_t)(0x80u | ((h >> 57) & 0x7Fu));
+}
+
 typedef struct {
-    uint8_t state; /* 0 = empty, 1 = occupied, 2 = tombstone */
     uint64_t hash;
     NkVal key;
     NkVal val;
@@ -170,6 +175,7 @@ struct NkMap {
     size_t len;
     size_t tombstones;
     size_t cap; /* power of 2 */
+    uint8_t* ctrl;
     NkMapEntry* entries;
 };
 
@@ -288,18 +294,37 @@ static inline NkVal nk_str_from_n(const char* raw, size_t len) {
     return v;
 }
 
-static inline NkVal nk_str_from_i64(int64_t val) {
-    char tmp[24];
-    char* p = tmp + sizeof(tmp);
+static inline size_t nk_fmt_i64_buf(int64_t val, char* end_ptr) {
+    static const char digits[201] =
+        "0001020304050607080910111213141516171819"
+        "2021222324252627282930313233343536373839"
+        "4041424344454647484950515253545556575859"
+        "6061626364656667686970717273747576777879"
+        "8081828384858687888990919293949596979899";
+    char* p = end_ptr;
     bool neg = val < 0;
     uint64_t u = neg ? (0ULL - (uint64_t)val) : (uint64_t)val;
-    do {
-        *--p = (char)('0' + (u % 10));
-        u /= 10;
-    } while (u != 0);
+    while (u >= 100) {
+        size_t idx = (size_t)((u % 100) * 2);
+        u /= 100;
+        *--p = digits[idx + 1];
+        *--p = digits[idx];
+    }
+    if (u >= 10) {
+        size_t idx = (size_t)(u * 2);
+        *--p = digits[idx + 1];
+        *--p = digits[idx];
+    } else {
+        *--p = (char)('0' + u);
+    }
     if (neg) *--p = '-';
-    size_t len = (size_t)((tmp + sizeof(tmp)) - p);
-    return nk_str_from_n(p, len);
+    return (size_t)(end_ptr - p);
+}
+
+static inline NkVal nk_str_from_i64(int64_t val) {
+    char tmp[24];
+    size_t len = nk_fmt_i64_buf(val, tmp + sizeof(tmp));
+    return nk_str_from_n(tmp + sizeof(tmp) - len, len);
 }
 
 static inline NkVal nk_str_lit(const char* raw) {
@@ -307,6 +332,7 @@ static inline NkVal nk_str_lit(const char* raw) {
 }
 
 static inline NkVal nk_retain(NkVal v) {
+    if (__builtin_expect(v.tag <= NK_BOOL, 1)) return v;
     switch (v.tag) {
         case NK_STR:
             if (v.u.s->rc != NK_IMMORTAL_RC) NK_RC_INC(v.u.s);
@@ -324,7 +350,13 @@ static inline NkVal nk_retain(NkVal v) {
     return v;
 }
 
-static void nk_release(NkVal v) {
+static void nk_release_slow(NkVal v);
+static inline void nk_release(NkVal v) {
+    if (__builtin_expect(v.tag <= NK_BOOL, 1)) return;
+    nk_release_slow(v);
+}
+
+static void nk_release_slow(NkVal v) {
     switch (v.tag) {
         case NK_STR:
             if (v.u.s->rc != NK_IMMORTAL_RC && NK_RC_DEC_ZERO(v.u.s)) nk_str_free_raw(v.u.s);
@@ -364,11 +396,12 @@ static void nk_release(NkVal v) {
         case NK_MAP:
             if (NK_RC_DEC_ZERO(v.u.map)) {
                 for (size_t i = 0; i < v.u.map->cap; i++) {
-                    if (v.u.map->entries[i].state == 1) {
+                    if (v.u.map->ctrl[i] >= 0x80u) {
                         nk_release(v.u.map->entries[i].key);
                         nk_release(v.u.map->entries[i].val);
                     }
                 }
+                free(v.u.map->ctrl);
                 free(v.u.map->entries);
                 free(v.u.map);
             }
@@ -1264,9 +1297,10 @@ static inline double nk_f64_mul(double a, double b) { return a * b; }
 static inline double nk_f64_div(double a, double b) { return a / b; }
 
 static NkVal nk_std_map_get_checked(NkVal mv, NkVal key, bool* found_out);
+static NkVal nk_std_to_string(NkVal v);
 
-static NkVal nk_add(NkVal a, NkVal b) {
-    if (a.tag == NK_INT && b.tag == NK_INT) {
+static inline NkVal nk_add(NkVal a, NkVal b) {
+    if (__builtin_expect(a.tag == NK_INT && b.tag == NK_INT, 1)) {
         int64_t r;
         if (__builtin_expect(__builtin_add_overflow(a.u.i, b.u.i, &r), 0)) nk_trap_rt("Desbordamiento de entero (Int overflow) en '+'");
         return nk_int(r);
@@ -1285,6 +1319,22 @@ static NkVal nk_add(NkVal a, NkVal b) {
     nk_release(a);
     nk_release(b);
     nk_trap_rt("Error de tipos en nk_add");
+    return nk_unit();
+}
+
+static inline NkVal nk_str_concat_lit_val(const char* pfx, size_t pfx_len, NkVal b) {
+    if (__builtin_expect(b.tag == NK_INT, 1)) {
+        char tmp[24];
+        size_t nlen = nk_fmt_i64_buf(b.u.i, tmp + sizeof(tmp));
+        size_t total = pfx_len + nlen;
+        NkStr* s = nk_str_alloc_raw(total);
+        if (pfx_len > 0) memcpy(s->data, pfx, pfx_len);
+        memcpy(s->data + pfx_len, tmp + sizeof(tmp) - nlen, nlen);
+        s->data[total] = '\0';
+        NkVal v; v.tag = NK_STR; v.u.s = s;
+        return v;
+    }
+    return nk_add(nk_str_from_n(pfx, pfx_len), nk_std_to_string(b));
 }
 
 static inline NkVal nk_sub(NkVal a, NkVal b) {
@@ -1786,25 +1836,32 @@ static NkVal nk_std_map_new(void) {
     m->len = 0;
     m->tombstones = 0;
     m->cap = 32;
-    m->entries = (NkMapEntry*)nk_xcalloc(m->cap, sizeof(NkMapEntry));
+    m->ctrl = (uint8_t*)nk_xcalloc(m->cap, 1);
+    m->entries = (NkMapEntry*)nk_xmalloc(m->cap * sizeof(NkMapEntry));
     NkVal v; v.tag = NK_MAP; v.u.map = m;
     return v;
 }
 
 static void nk_map_rehash(NkMap* m, size_t new_cap) {
+    uint8_t* old_ctrl = m->ctrl;
     NkMapEntry* old_entries = m->entries;
     size_t old_cap = m->cap;
-    NkMapEntry* next = (NkMapEntry*)nk_xcalloc(new_cap, sizeof(NkMapEntry));
+    uint8_t* next_ctrl = (uint8_t*)nk_xcalloc(new_cap, 1);
+    NkMapEntry* next_entries = (NkMapEntry*)nk_xmalloc(new_cap * sizeof(NkMapEntry));
     size_t mask = new_cap - 1;
     for (size_t i = 0; i < old_cap; i++) {
-        if (old_entries[i].state == 1) {
+        uint8_t c = old_ctrl[i];
+        if (c >= 0x80u) {
             size_t idx = (size_t)old_entries[i].hash & mask;
-            while (next[idx].state == 1) idx = (idx + 1) & mask;
-            next[idx] = old_entries[i];
+            while (next_ctrl[idx] != NK_MAP_EMPTY) idx = (idx + 1) & mask;
+            next_ctrl[idx] = c;
+            next_entries[idx] = old_entries[i];
         }
     }
+    free(old_ctrl);
     free(old_entries);
-    m->entries = next;
+    m->ctrl = next_ctrl;
+    m->entries = next_entries;
     m->cap = new_cap;
     m->tombstones = 0;
 }
@@ -1821,13 +1878,15 @@ static inline NkMap* nk_map_ensure_unique(NkVal* mv) {
     copy->len = m->len;
     copy->tombstones = 0;
     copy->cap = m->cap >= 16 ? m->cap : 16;
-    copy->entries = (NkMapEntry*)nk_xcalloc(copy->cap, sizeof(NkMapEntry));
+    copy->ctrl = (uint8_t*)nk_xcalloc(copy->cap, 1);
+    copy->entries = (NkMapEntry*)nk_xmalloc(copy->cap * sizeof(NkMapEntry));
     size_t mask = copy->cap - 1;
     for (size_t i = 0; i < m->cap; i++) {
-        if (m->entries[i].state == 1) {
+        uint8_t c = m->ctrl[i];
+        if (c >= 0x80u) {
             size_t idx = (size_t)m->entries[i].hash & mask;
-            while (copy->entries[idx].state == 1) idx = (idx + 1) & mask;
-            copy->entries[idx].state = 1;
+            while (copy->ctrl[idx] != NK_MAP_EMPTY) idx = (idx + 1) & mask;
+            copy->ctrl[idx] = c;
             copy->entries[idx].hash = m->entries[i].hash;
             copy->entries[idx].key = nk_retain(m->entries[i].key);
             copy->entries[idx].val = nk_retain(m->entries[i].val);
@@ -1835,11 +1894,12 @@ static inline NkMap* nk_map_ensure_unique(NkVal* mv) {
     }
     if (NK_RC_DEC_ZERO(m)) {
         for (size_t i = 0; i < m->cap; i++) {
-            if (m->entries[i].state == 1) {
+            if (m->ctrl[i] >= 0x80u) {
                 nk_release(m->entries[i].key);
                 nk_release(m->entries[i].val);
             }
         }
+        free(m->ctrl);
         free(m->entries);
         free(m);
     }
@@ -1850,50 +1910,53 @@ static inline NkMap* nk_map_ensure_unique(NkVal* mv) {
 static inline bool nk_map_find_slot(const NkMap* m, NkVal key, uint64_t h, size_t* slot_out) {
     size_t mask = m->cap - 1;
     size_t idx = (size_t)h & mask;
+    uint8_t tag = nk_map_h2(h);
+    const uint8_t* ctrl = m->ctrl;
     const NkMapEntry* entries = m->entries;
-    for (size_t probe = 0; probe < m->cap; probe++) {
-        uint8_t st = entries[idx].state;
-        if (st == 0) return false;
-        if (st == 1 && entries[idx].hash == h && nk_key_eq_fast(entries[idx].key, key)) {
+    for (;;) {
+        uint8_t c = ctrl[idx];
+        if (c == tag && entries[idx].hash == h && nk_key_eq_fast(entries[idx].key, key)) {
             *slot_out = idx;
             return true;
         }
+        if (c == NK_MAP_EMPTY) return false;
         idx = (idx + 1) & mask;
     }
-    return false;
 }
 
-static NkVal nk_std_map_set(NkVal mv, NkVal key, NkVal val) {
-    if (mv.tag != NK_MAP) {
+static inline NkVal nk_std_map_set(NkVal mv, NkVal key, NkVal val) {
+    if (__builtin_expect(mv.tag != NK_MAP, 0)) {
         nk_release(mv); nk_release(key); nk_release(val);
         nk_trap_rt("Error de tipos en Map (esperaba Map)");
     }
     NkMap* m = nk_map_ensure_unique(&mv);
-    if (__builtin_expect((m->len + m->tombstones + 1) * 10 >= m->cap * 6, 0)) {
+    if (__builtin_expect((m->len + m->tombstones + 1) * 4 >= m->cap * 3, 0)) {
         size_t new_cap = (m->len * 2 >= m->cap) ? (m->cap * 2) : m->cap;
         if (new_cap < 32) new_cap = 32;
         nk_map_rehash(m, new_cap);
     }
     uint64_t h = nk_hash_val(key);
+    uint8_t tag = nk_map_h2(h);
     size_t mask = m->cap - 1;
     size_t idx = (size_t)h & mask;
     size_t first_tomb = m->cap;
+    uint8_t* ctrl = m->ctrl;
     NkMapEntry* entries = m->entries;
-    for (size_t probe = 0; probe < m->cap; probe++) {
-        uint8_t st = entries[idx].state;
-        if (st == 0) {
+    for (;;) {
+        uint8_t c = ctrl[idx];
+        if (c == NK_MAP_EMPTY) {
             size_t target = (first_tomb < m->cap) ? first_tomb : idx;
             if (first_tomb < m->cap) m->tombstones--;
-            entries[target].state = 1;
+            ctrl[target] = tag;
             entries[target].hash = h;
             entries[target].key = key;
             entries[target].val = val;
             m->len++;
             return mv;
         }
-        if (st == 2 && first_tomb == m->cap) {
+        if (c == NK_MAP_TOMB && first_tomb == m->cap) {
             first_tomb = idx;
-        } else if (st == 1 && entries[idx].hash == h && nk_key_eq_fast(entries[idx].key, key)) {
+        } else if (c == tag && entries[idx].hash == h && nk_key_eq_fast(entries[idx].key, key)) {
             nk_release(entries[idx].val);
             entries[idx].val = val;
             nk_release(key);
@@ -1901,11 +1964,6 @@ static NkVal nk_std_map_set(NkVal mv, NkVal key, NkVal val) {
         }
         idx = (idx + 1) & mask;
     }
-    nk_release(mv);
-    nk_release(key);
-    nk_release(val);
-    nk_trap_rt("NkMap table full after rehash");
-    return nk_unit();
 }
 
 static NkVal nk_std_map_get_checked(NkVal mv, NkVal key, bool* found_out) {
@@ -1927,19 +1985,21 @@ static NkVal nk_std_map_get_checked(NkVal mv, NkVal key, bool* found_out) {
     return nk_unit();
 }
 
-static NkVal nk_std_map_get(NkVal mv, NkVal key, NkVal def) {
-    if (mv.tag != NK_MAP) {
+static inline NkVal nk_std_map_get(NkVal mv, NkVal key, NkVal def) {
+    if (__builtin_expect(mv.tag != NK_MAP, 0)) {
         nk_release(mv);
         nk_release(key);
         nk_release(def);
         nk_trap_rt("Error de tipos en map_get");
     }
-    bool found = false;
-    NkVal res = nk_std_map_get_checked(mv, key, &found);
-    if (found) {
-        nk_release(def);
+    uint64_t h = nk_hash_val(key);
+    size_t slot = 0;
+    if (__builtin_expect(nk_map_find_slot(mv.u.map, key, h, &slot), 1)) {
+        NkVal res = nk_retain(mv.u.map->entries[slot].val);
+        nk_release(mv); nk_release(key); nk_release(def);
         return res;
     }
+    nk_release(mv); nk_release(key);
     return def;
 }
 
@@ -1966,7 +2026,7 @@ static NkVal nk_std_map_remove(NkVal mv, NkVal key) {
     if (nk_map_find_slot(m, key, h, &slot)) {
         nk_release(m->entries[slot].key);
         nk_release(m->entries[slot].val);
-        m->entries[slot].state = 2;
+        m->ctrl[slot] = NK_MAP_TOMB;
         m->len--;
         m->tombstones++;
     }
@@ -1981,7 +2041,7 @@ static NkVal nk_std_map_keys(NkVal mv) {
     }
     NkVal list = nk_list_new(0, NULL);
     for (size_t i = 0; i < mv.u.map->cap; i++) {
-        if (mv.u.map->entries[i].state == 1) {
+        if (mv.u.map->ctrl[i] >= 0x80u) {
             nk_list_push(&list, nk_retain(mv.u.map->entries[i].key));
         }
     }
@@ -1996,7 +2056,7 @@ static NkVal nk_std_map_values(NkVal mv) {
     }
     NkVal list = nk_list_new(0, NULL);
     for (size_t i = 0; i < mv.u.map->cap; i++) {
-        if (mv.u.map->entries[i].state == 1) {
+        if (mv.u.map->ctrl[i] >= 0x80u) {
             nk_list_push(&list, nk_retain(mv.u.map->entries[i].val));
         }
     }

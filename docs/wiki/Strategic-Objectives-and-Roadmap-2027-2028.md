@@ -35,7 +35,7 @@ Feature freeze on non-core surface. Close all reproduced P0/P1 defects:
 
 ---
 
-## Gate 2 — Medium Term (Apr–Sep 2027): *"The Best Place to Run Agent Code"* (`v0.10.0-alpha.3` → `v0.10.0`)
+## Gate 2 — Medium Term (Apr–Sep 2027): *"The Best Place to Run Agent Code"* (`v0.10.0-beta.1` → `v0.10.0`)
 
 Tracked in [Milestone #60](https://github.com/nokyma-lang/nokyma/milestone/60):
 - ✅ `nokymac mcp import <server|tools.json>` generating typed `.nk` tool bindings with `$defs` structs, refinement types, and explicit capabilities ([#264](https://github.com/nokyma-lang/nokyma/issues/264)).
@@ -44,6 +44,7 @@ Tracked in [Milestone #60](https://github.com/nokyma-lang/nokyma/milestone/60):
 - ✅ Side-by-side prompt-injection demo (`examples/prompt_injection_demo/`, post P0-1, [#267](https://github.com/nokyma-lang/nokyma/issues/267)).
 - ✅ **Phase 64b (`v0.10.0-alpha.2`)**: 100% green CI across all 3 repositories + complete P0-1 root-only capability migration in benchmarks & live-DB tests ([Milestone #62](https://github.com/nokyma-lang/nokyma/milestone/62)).
 - ✅ **Phase 64c (`v0.10.0-alpha.3`)**: Zero-shot LLM ergonomics — functional struct update (`s with { field: val }`), canonical `not` + deterministic 0-turn `nokymac check --fix` for `!`, single quotes, `module::Type`/`module::fn`, and `s.field = val`, plus calibrated LLM prompts & Arm B ([Milestone #63](https://github.com/nokyma-lang/nokyma/milestone/63)).
+- ✅ **Phase 64d (`v0.10.0-beta.1`)**: Performance & test hardening — Swiss-style H2 `NkMap` + inline scalar Perceus RC (`compute_collatz` AOT `84.0 ms` ≈ Go `83.8 ms`, `json_parse` `11.3 ms` = `5.2×` Go), 3-way VM/AOT/WASM differential fuzzing, 32 adversarial red-team exploits, and Python/TS SDKs + prompt-injection demo automated in CI ([Milestone #64](https://github.com/nokyma-lang/nokyma/milestone/64)).
 - ⏳ Independent external security audit + 2nd maintainer + 3 external users ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
 
 > **Gate 2 Exit Criterion:** Measurable advantage vs TypeScript in MCP orchestration (lower cost-to-green OR fewer escaped defects) and zero privilege escalations. If not achieved, pivot to offering the capability model + executor for a TypeScript subset.

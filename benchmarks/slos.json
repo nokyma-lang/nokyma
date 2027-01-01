@@ -1,12 +1,12 @@
 {
-  "version": "1.4.0",
-  "gate": "Gate E (Phase 27 #97 + Phase 35 #189 + Phase 36d #212/#213)",
-  "notes": "Tightened CI-safe release-build envelopes calibrated at ~2.5-3.0x observed x86_64 p95_ms to absorb GitHub Actions amd64/arm64 runner jitter while immediately catching regressions like P1.",
-  "baseline_git_sha": "2637e74",
+  "version": "0.10.0-beta.1",
+  "gate": "Gate E (Phase 27 #97 + Phase 35 #189 + Phase 36d #212/#213 + Phase 64d #275)",
+  "notes": "Tightened CI-safe release-build envelopes calibrated at ~2.5-3.0x observed x86_64 p95_ms (Phase 64d Swiss-style NkMap + inline scalar Perceus RC + lit+to_string fusion) to absorb GitHub Actions amd64/arm64 runner jitter while immediately catching regressions.",
+  "baseline_git_sha": "90e6d10",
   "workloads": {
     "compute_collatz": {
       "Nokyma AOT (-O3)": {
-        "max_p95_ms": 250.0,
+        "max_p95_ms": 220.0,
         "max_peak_rss_mb": 64.0
       },
       "Nokyma VM": {
@@ -16,7 +16,7 @@
     },
     "map_100k": {
       "Nokyma AOT (NkMap)": {
-        "max_p95_ms": 300.0,
+        "max_p95_ms": 260.0,
         "max_peak_rss_mb": 64.0
       },
       "Nokyma VM": {
@@ -26,7 +26,7 @@
     },
     "json_parse": {
       "Nokyma AOT (zero-copy JSON)": {
-        "max_p95_ms": 60.0,
+        "max_p95_ms": 50.0,
         "max_peak_rss_mb": 64.0
       },
       "Nokyma VM (nokyma-json)": {

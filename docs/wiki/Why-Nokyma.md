@@ -1,4 +1,4 @@
-# Why Nokyma? (`v0.10.0-alpha.3` — Honest Positioning)
+# Why Nokyma? (`v0.10.0-beta.1` — Honest Positioning)
 
 > **Target Niche:** The language in which an AI agent writes code that orchestrates MCP tools, with **verifiable permissions before execution**.
 
@@ -16,7 +16,7 @@ The catch: TypeScript and Python have **ambient authority** by default. Once a p
 
 ## When to Use Nokyma Today — and When NOT To
 
-### Reasonable Fit Today (`v0.10.0-alpha.3`)
+### Reasonable Fit Today (`v0.10.0-beta.1`)
 - **Prototypes and local MCP `2026-07-28` / A2A `1.0` tool servers** (`stdio` or loopback-default HTTP with strict `Origin` checks), root-only capability enforcement (`--allow-*`), and static pre-execution permission manifests (`nokymac perms <file.nk> --json --fail-on-escalation baseline.json`).
 - **Experimenting with boundary refinement validation** (`type Age = Int where value >= 13`, full JSON Schema `$defs`), sound return-path checking, and fast single-binary agent feedback (`check --json`, `fmt`, `test --json`, `inspect --json`).
 
