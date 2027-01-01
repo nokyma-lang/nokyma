@@ -1,9 +1,3 @@
-// Composable, typed HTTP middleware without framework ceremony (Phase 76 `#285`).
-// Preserves explicit capabilities (`ClockCap`, `RandCap`, `HttpReply`) and linear ownership:
-// handlers and middlewares compose pure/capability-explicit `HttpRequest -> HttpResponse`
-// pipelines, while `http_send_response(unique reply, resp)` consumes `unique HttpReply`
-// exactly once at the outer transport boundary.
-
 import "std/context.nk"
 import "std/auth.nk"
 import "std/observability.nk"
@@ -37,33 +31,21 @@ type MwOutcome = MwContinue(HttpRequest) | MwRespond(HttpResponse)
 fn http_resp_json(status: Int, body_json: String) -> HttpResponse
     requires status >= 100 and status <= 599
 {
-    return HttpResponse {
-        status: status,
-        content_type: "application/json; charset=utf-8",
-        body: body_json
-    }
+    return HttpResponse { status: status, content_type: "application/json; charset=utf-8", body: body_json }
 }
 
 /// Constructs a plain-text `HttpResponse`.
 fn http_resp_text(status: Int, body_text: String) -> HttpResponse
     requires status >= 100 and status <= 599
 {
-    return HttpResponse {
-        status: status,
-        content_type: "text/plain; charset=utf-8",
-        body: body_text
-    }
+    return HttpResponse { status: status, content_type: "text/plain; charset=utf-8", body: body_text }
 }
 
 /// Constructs a structured JSON error `HttpResponse` correlated with `trace_id`.
 fn http_resp_error(status: Int, code: String, message: String, trace_id: String) -> HttpResponse
     requires status >= 400 and status <= 599
 {
-    return http_resp_json(status, json_encode(MwErrorPayload {
-        error: code,
-        message: message,
-        trace_id: trace_id
-    }))
+    return http_resp_json(status, json_encode(MwErrorPayload { error: code, message: message, trace_id: trace_id }))
 }
 
 /// Maps any recoverable `DriverError` to a redacted HTTP error response (zero credential leaks).
@@ -86,21 +68,9 @@ fn http_resp_from_driver_error(err: DriverError, trace_id: String) -> HttpRespon
 }
 
 /// Builds a typed `HttpRequest` with negotiated `Accept-Language` and correlation `trace_id`.
-fn http_req_new(
-    method: String,
-    path: String,
-    body: String,
-    token: String,
-    accept_lang: String,
-    trace_id: String
-) -> HttpRequest {
+fn http_req_new(method: String, path: String, body: String, token: String, accept_lang: String, trace_id: String) -> HttpRequest {
     let ctx = req_ctx_new(trace_id, accept_lang, method, path)
-    return HttpRequest {
-        ctx: ctx,
-        body: body,
-        token: token,
-        headers: map_new()
-    }
+    return HttpRequest { ctx: ctx, body: body, token: token, headers: map_new() }
 }
 
 /// Ensures every request carries a valid W3C `traceparent` ID using explicit `borrow RandCap`.
@@ -114,30 +84,13 @@ fn mw_trace_id(req: HttpRequest, rng: borrow RandCap) -> HttpRequest {
     } else {
         w3c_traceparent_new(rng)
     }
-    let next_ctx = RequestContext {
-        trace_id: tp,
-        lang: cur_ctx.lang,
-        method: cur_ctx.method,
-        path: cur_ctx.path,
-        principal_sub: cur_ctx.principal_sub,
-        principal_roles: cur_ctx.principal_roles
-    }
-    return HttpRequest {
-        ctx: next_ctx,
-        body: req.body,
-        token: req.token,
-        headers: req.headers
-    }
+    let next_ctx = RequestContext { trace_id: tp, lang: cur_ctx.lang, method: cur_ctx.method, path: cur_ctx.path, principal_sub: cur_ctx.principal_sub, principal_roles: cur_ctx.principal_roles }
+    return HttpRequest { ctx: next_ctx, body: req.body, token: req.token, headers: req.headers }
 }
 
 /// Verifies an HS256 JWT using explicit `ClockCap` and enforces `required_role` (or any valid JWT when `""`).
 /// Short-circuits with `401` / `403` so protected handlers never execute for unauthorized callers.
-fn mw_require_jwt_hs256(
-    req: HttpRequest,
-    secret: String,
-    clk: ClockCap,
-    required_role: String
-) -> MwOutcome {
+fn mw_require_jwt_hs256(req: HttpRequest, secret: String, clk: ClockCap, required_role: String) -> MwOutcome {
     let cur_ctx = req.ctx
     if str_trim(req.token).length == 0 {
         return MwOutcome::MwRespond(http_resp_error(401, "unauthorized_token", "Missing bearer token", cur_ctx.trace_id))
@@ -149,12 +102,7 @@ fn mw_require_jwt_hs256(
                 MwOutcome::MwRespond(http_resp_error(403, "forbidden_role", "Insufficient role", cur_ctx.trace_id))
             } else {
                 let enriched = req_ctx_with_principal(cur_ctx, principal.sub, principal.roles)
-                MwOutcome::MwContinue(HttpRequest {
-                    ctx: enriched,
-                    body: req.body,
-                    token: req.token,
-                    headers: req.headers
-                })
+                MwOutcome::MwContinue(HttpRequest { ctx: enriched, body: req.body, token: req.token, headers: req.headers })
             }
         }
     }
@@ -182,12 +130,7 @@ fn mw_finish(outcome: MwOutcome, handler: Fn(HttpRequest) -> HttpResponse) -> Ht
 }
 
 /// Measures request duration via explicit `ClockCap` and records Prometheus counter + latency histogram.
-fn mw_with_metrics(
-    req: HttpRequest,
-    route_label: String,
-    clk: ClockCap,
-    handler: Fn(HttpRequest) -> HttpResponse
-) -> HttpResponse {
+fn mw_with_metrics(req: HttpRequest, route_label: String, clk: ClockCap, handler: Fn(HttpRequest) -> HttpResponse) -> HttpResponse {
     let t0 = clock_now_ms(clk)
     let resp = handler(req)
     let elapsed_ms = to_float(max(clock_now_ms(clk) - t0, 1))
@@ -198,7 +141,7 @@ fn mw_with_metrics(
 }
 
 /// Linear transport boundary: consumes `unique HttpReply` exactly once to emit `HttpResponse`.
-fn http_send_response(unique reply: HttpReply, resp: HttpResponse) -> Int {
+fn http_send_response(reply: unique HttpReply, resp: HttpResponse) -> Int {
     let _ = http_respond_typed(reply, resp.status, resp.content_type, resp.body)
     return resp.status
 }
@@ -209,53 +152,31 @@ test "std/http_middleware deterministic order, short-circuit, RBAC and redacted 
     let secret = "mw-test-hs256-secret-key-2027"
     let user_tok = jwt_sign_hs256(secret, "usr_user", "USER", "pets:read", 3600, clk)
     let admin_tok = jwt_sign_hs256(secret, "usr_admin", "ADMIN", "pets:write", 3600, clk)
-
-    // 1. Trace enrichment with explicit RandCap
     let raw_req = http_req_new("POST", "/admin/pets", "{}", "", "es-ES", "")
     let traced = mw_trace_id(raw_req, rng)
     assert(w3c_traceparent_valid(traced.ctx.trace_id), "mw_trace_id attaches valid W3C traceparent")
-
-    // 2. Short-circuit on missing token (401) — protected handler MUST NOT execute
     let mw_auth_admin = (r: HttpRequest) => mw_require_jwt_hs256(r, secret, clk, "ADMIN")
-    let resp_401 = mw_start(traced)
-        |> mw_then(mw_auth_admin)
-        |> mw_finish((r: HttpRequest) => {
-            assert(false, "protected handler must never run on 401")
-            return http_resp_json(200, "{\"ok\":true}")
-        })
-    assert(resp_401.status == 401 and str_contains(resp_401.body, "unauthorized_token"), "missing token short-circuits with 401")
-
-    // 3. Short-circuit on insufficient role (403) — protected handler MUST NOT execute
-    let user_req = http_req_new("POST", "/admin/pets", "{}", "Bearer " + user_tok, "en", traced.ctx.trace_id)
-    let resp_403 = mw_start(user_req)
-        |> mw_then(mw_auth_admin)
-        |> mw_finish((r: HttpRequest) => {
-            assert(false, "protected handler must never run on 403")
-            return http_resp_json(200, "{\"ok\":true}")
-        })
-    assert(resp_403.status == 403 and str_contains(resp_403.body, "forbidden_role"), "USER token short-circuits with 403 on ADMIN route")
-
-    // 4. Ordered composition & principal enrichment on authorized ADMIN request (200)
-    let admin_req = http_req_new("POST", "/admin/pets", "{\"id\":\"p1\"}", "Bearer " + admin_tok, "en", traced.ctx.trace_id)
-    let mw_add_hdr = (r: HttpRequest) => MwOutcome::MwContinue(HttpRequest {
-        ctx: r.ctx,
-        body: r.body,
-        token: r.token,
-        headers: map_set(r.headers, "x-step", "2")
+    let resp_401 = mw_start(traced) |> mw_then(mw_auth_admin) |> mw_finish((r: HttpRequest) => {
+        assert(false, "protected handler must never run on 401")
+        return http_resp_json(200, "{\"ok\":true}")
     })
+    assert(resp_401.status == 401 and str_contains(resp_401.body, "unauthorized_token"), "missing token short-circuits with 401")
+    let user_req = http_req_new("POST", "/admin/pets", "{}", "Bearer " + user_tok, "en", traced.ctx.trace_id)
+    let resp_403 = mw_start(user_req) |> mw_then(mw_auth_admin) |> mw_finish((r: HttpRequest) => {
+        assert(false, "protected handler must never run on 403")
+        return http_resp_json(200, "{\"ok\":true}")
+    })
+    assert(resp_403.status == 403 and str_contains(resp_403.body, "forbidden_role"), "USER token short-circuits with 403 on ADMIN route")
+    let admin_req = http_req_new("POST", "/admin/pets", "{\"id\":\"p1\"}", "Bearer " + admin_tok, "en", traced.ctx.trace_id)
+    let mw_add_hdr = (r: HttpRequest) => MwOutcome::MwContinue(HttpRequest { ctx: r.ctx, body: r.body, token: r.token, headers: map_set(r.headers, "x-step", "2") })
     let resp_200 = mw_with_metrics(admin_req, "/admin/pets", clk, (r0: HttpRequest) => {
-        return mw_start(r0)
-            |> mw_then(mw_auth_admin)
-            |> mw_then(mw_add_hdr)
-            |> mw_finish((r: HttpRequest) => {
-                assert(r.ctx.principal_sub == "usr_admin", "principal enriched by auth middleware")
-                assert(map_get_or(r.headers, "x-step", "") == "2", "second middleware ran in order")
-                return http_resp_json(200, "{\"sub\":\"" + r.ctx.principal_sub + "\"}")
-            })
+        return mw_start(r0) |> mw_then(mw_auth_admin) |> mw_then(mw_add_hdr) |> mw_finish((r: HttpRequest) => {
+            assert(r.ctx.principal_sub == "usr_admin", "principal enriched by auth middleware")
+            assert(map_get_or(r.headers, "x-step", "") == "2", "second middleware ran in order")
+            return http_resp_json(200, "{\"sub\":\"" + r.ctx.principal_sub + "\"}")
+        })
     })
     assert(resp_200.status == 200 and str_contains(resp_200.body, "usr_admin"), "authorized pipeline returns 200")
-
-    // 5. Redacted DriverError mapping
     let derr = DriverError::Failure(ErrorKind::Unavailable, "postgres://admin:topsecret@127.0.0.1:5432 refused")
     let resp_503 = http_resp_from_driver_error(derr, traced.ctx.trace_id)
     assert(resp_503.status == 503 and str_contains(resp_503.body, "dependency_unavailable") and not str_contains(resp_503.body, "topsecret"), "DriverError maps to 503 without leaking credentials")
