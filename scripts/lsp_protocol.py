@@ -156,6 +156,8 @@ fn none() -> Choice { return Choice::No }
     named = opened("named.nk", 'import "a.nk" as m\nfn use_it() -> Int { return m::compute(x: 2) }\n')
     named_edit = send("textDocument/rename", textDocument=a, position=pos(0, 11), newName="arg")
     assert {e["textDocument"]["uri"] for e in named_edit["documentChanges"]} == {named["uri"], a["uri"]}
+    opened("interpolation.nk", 'import "a.nk"\nfn show() -> String { return "{compute(1)}" }\n')
+    assert send("textDocument/rename", **request, newName="double") is None
     assert send("textDocument/unsupported")["code"] == -32601
     send("shutdown")
     send("exit", True)

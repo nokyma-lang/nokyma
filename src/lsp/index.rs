@@ -427,6 +427,7 @@ pub(super) fn request(
         None
     };
     let mut changes = BTreeMap::new();
+    let mut replacements = HashMap::new();
     for (u, f) in &project {
         if ((symbol.scope.is_some() && !def.parameter_owner.contains_key(&target.1))
             || symbol.kind == 2)
@@ -434,6 +435,27 @@ pub(super) fn request(
         {
             continue;
         }
+        // Interpolations are desugared by the parser, with no individual
+        // identifier spans. A caller may use the symbol only in a string.
+        let possible_interpolation = f.tokens.iter().any(|t| {
+            let Token::StringLit(text) = &t.token else {
+                return false;
+            };
+            text.contains('{')
+                && text
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .any(|word| word == name)
+        });
+        if possible_interpolation
+            && (visible(&project, u, None).contains(&target.0)
+                || f.imports
+                    .iter()
+                    .filter_map(|(a, _)| a.as_deref())
+                    .any(|a| visible(&project, u, Some(a)).contains(&target.0)))
+        {
+            return None;
+        }
+        let mut spans = vec![];
         let before = out.len();
         let mut edits = vec![];
         for (j, t) in f.tokens.iter().enumerate() {
@@ -445,6 +467,7 @@ pub(super) fn request(
             }
             let r = range(&f.src, t.span.clone());
             if let Some(new) = new {
+                spans.push(t.span.clone());
                 edits.push(format!(
                     r#"{{"range":{r},"newText":{}}}"#,
                     escape_json_str(new)
@@ -454,9 +477,8 @@ pub(super) fn request(
             }
         }
         if (!edits.is_empty() || out.len() > before)
-            && f.tokens.iter().enumerate().any(|(i, t)| {
-                matches!(&t.token,Token::StringLit(text) if text.contains('{')&&text.contains(name))
-                    || matches!(f.word(i), "for" | "=>" | "impl")
+            && f.tokens.iter().enumerate().any(|(i, _)| {
+                matches!(f.word(i), "for" | "=>" | "impl")
                     || f.word(i) == "let" && matches!(f.word(i + 1), "(" | "[")
             })
         {
@@ -477,10 +499,32 @@ pub(super) fn request(
             {
                 return None;
             }
+            let mut updated = f.src.clone();
+            for span in spans.into_iter().rev() {
+                updated.replace_range(span, new?);
+            }
+            replacements.insert(u.clone(), updated);
             changes.insert(u.as_str(), edits);
         }
     }
     Some(if rename {
+        // Check the whole proposed edit in memory, including consumers.
+        // Never introduce a compiler error into a previously clean root.
+        let original: HashMap<_, _> = project
+            .iter()
+            .map(|(u, f)| (u.clone(), f.src.clone()))
+            .collect();
+        let mut updated = original.clone();
+        updated.extend(replacements);
+        for u in docs.keys() {
+            let valid = |snapshot: &HashMap<String, String>| {
+                load_lsp_program(true, u, &snapshot[u], snapshot, Lang::En)
+                    .is_ok_and(|(program, _)| TypeChecker::new().check_program(&program).is_ok())
+            };
+            if !valid(&updated) && valid(&original) {
+                return None;
+            }
+        }
         session.edit(changes)
     } else {
         list(out)

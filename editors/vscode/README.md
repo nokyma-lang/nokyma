@@ -32,8 +32,10 @@ unopened consumers. Open those before a project rename.
 - Find references and rename functions, tasks, module aliases, simple parameters
   and single-name `let` bindings. Review the preview before applying. Fields,
   variants and type names have no rename support. Unsupported bindings such as
-  match arms, loops and lambdas can suppress results. Syntax errors or possible
-  name collisions can prevent rename.
+  match arms, loops, lambdas and uses in interpolated strings can suppress
+  results. Rename checks proposed edits in memory and rejects new type errors
+  in previously valid open roots. Syntax errors or possible name collisions
+  can prevent rename.
 - Quick fixes use machine-applicable compiler patches. Full-document sync uses
   UTF-16 positions. Clients supporting document changes receive versioned edits.
   Hover and go-to-definition retain their existing name-based lookup and may
