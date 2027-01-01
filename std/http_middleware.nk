@@ -1,0 +1,262 @@
+// Composable, typed HTTP middleware without framework ceremony (Phase 76 `#285`).
+// Preserves explicit capabilities (`ClockCap`, `RandCap`, `HttpReply`) and linear ownership:
+// handlers and middlewares compose pure/capability-explicit `HttpRequest -> HttpResponse`
+// pipelines, while `http_send_response(unique reply, resp)` consumes `unique HttpReply`
+// exactly once at the outer transport boundary.
+
+import "std/context.nk"
+import "std/auth.nk"
+import "std/observability.nk"
+
+/// Typed HTTP response value returned by handlers and short-circuiting middlewares.
+struct HttpResponse {
+    status: Int,
+    content_type: String,
+    body: String
+}
+
+/// Typed HTTP request envelope carrying `RequestContext`, body, bearer token, and headers.
+struct HttpRequest {
+    ctx: RequestContext,
+    body: String,
+    token: String,
+    headers: Map[String, String]
+}
+
+/// Structured, redacted error payload serialized as canonical JSON by middleware error helpers.
+struct MwErrorPayload {
+    error: String,
+    message: String,
+    trace_id: String
+}
+
+/// Explicit middleware continuation or deterministic short-circuit response.
+type MwOutcome = MwContinue(HttpRequest) | MwRespond(HttpResponse)
+
+/// Constructs a JSON `HttpResponse` (`application/json; charset=utf-8`).
+fn http_resp_json(status: Int, body_json: String) -> HttpResponse
+    requires status >= 100 and status <= 599
+{
+    return HttpResponse {
+        status: status,
+        content_type: "application/json; charset=utf-8",
+        body: body_json
+    }
+}
+
+/// Constructs a plain-text `HttpResponse`.
+fn http_resp_text(status: Int, body_text: String) -> HttpResponse
+    requires status >= 100 and status <= 599
+{
+    return HttpResponse {
+        status: status,
+        content_type: "text/plain; charset=utf-8",
+        body: body_text
+    }
+}
+
+/// Constructs a structured JSON error `HttpResponse` correlated with `trace_id`.
+fn http_resp_error(status: Int, code: String, message: String, trace_id: String) -> HttpResponse
+    requires status >= 400 and status <= 599
+{
+    return http_resp_json(status, json_encode(MwErrorPayload {
+        error: code,
+        message: message,
+        trace_id: trace_id
+    }))
+}
+
+/// Maps any recoverable `DriverError` to a redacted HTTP error response (zero credential leaks).
+fn http_resp_from_driver_error(err: DriverError, trace_id: String) -> HttpResponse {
+    return match err {
+        DriverError::Failure(kind, _detail) => match kind {
+            ErrorKind::Unavailable => http_resp_error(503, "dependency_unavailable", "Upstream dependency unavailable", trace_id),
+            ErrorKind::Timeout => http_resp_error(503, "dependency_timeout", "Upstream dependency timed out", trace_id),
+            ErrorKind::ResourceExhausted => http_resp_error(503, "dependency_overloaded", "Upstream dependency overloaded", trace_id),
+            ErrorKind::AmbiguousWrite => http_resp_error(503, "ambiguous_write_reconcile", "Write outcome ambiguous; reconcile required", trace_id),
+            ErrorKind::AuthFailed => http_resp_error(503, "dependency_auth_failed", "Upstream authentication failed", trace_id),
+            ErrorKind::PermissionDenied => http_resp_error(403, "dependency_permission_denied", "Upstream permission denied", trace_id),
+            ErrorKind::NotFound => http_resp_error(404, "resource_not_found", "Requested resource not found", trace_id),
+            ErrorKind::InvalidInput => http_resp_error(400, "invalid_dependency_input", "Invalid request input", trace_id),
+            ErrorKind::Malformed => http_resp_error(502, "dependency_malformed_response", "Malformed upstream response", trace_id),
+            ErrorKind::Conflict => http_resp_error(409, "dependency_conflict", "Resource conflict", trace_id),
+            ErrorKind::Internal => http_resp_error(500, "dependency_internal_error", "Internal dependency failure", trace_id)
+        }
+    }
+}
+
+/// Builds a typed `HttpRequest` with negotiated `Accept-Language` and correlation `trace_id`.
+fn http_req_new(
+    method: String,
+    path: String,
+    body: String,
+    token: String,
+    accept_lang: String,
+    trace_id: String
+) -> HttpRequest {
+    let ctx = req_ctx_new(trace_id, accept_lang, method, path)
+    return HttpRequest {
+        ctx: ctx,
+        body: body,
+        token: token,
+        headers: map_new()
+    }
+}
+
+/// Ensures every request carries a valid W3C `traceparent` ID using explicit `borrow RandCap`.
+fn mw_trace_id(req: HttpRequest, rng: borrow RandCap) -> HttpRequest {
+    let cur_ctx = req.ctx
+    if w3c_traceparent_valid(cur_ctx.trace_id) {
+        return req
+    }
+    let tp = if cur_ctx.trace_id.length > 0 {
+        req_ctx_traceparent(cur_ctx)
+    } else {
+        w3c_traceparent_new(rng)
+    }
+    let next_ctx = RequestContext {
+        trace_id: tp,
+        lang: cur_ctx.lang,
+        method: cur_ctx.method,
+        path: cur_ctx.path,
+        principal_sub: cur_ctx.principal_sub,
+        principal_roles: cur_ctx.principal_roles
+    }
+    return HttpRequest {
+        ctx: next_ctx,
+        body: req.body,
+        token: req.token,
+        headers: req.headers
+    }
+}
+
+/// Verifies an HS256 JWT using explicit `ClockCap` and enforces `required_role` (or any valid JWT when `""`).
+/// Short-circuits with `401` / `403` so protected handlers never execute for unauthorized callers.
+fn mw_require_jwt_hs256(
+    req: HttpRequest,
+    secret: String,
+    clk: ClockCap,
+    required_role: String
+) -> MwOutcome {
+    let cur_ctx = req.ctx
+    if str_trim(req.token).length == 0 {
+        return MwOutcome::MwRespond(http_resp_error(401, "unauthorized_token", "Missing bearer token", cur_ctx.trace_id))
+    }
+    return match auth_verify_hs256(secret, req.token, clk) {
+        Result::Err(err_code) => MwOutcome::MwRespond(http_resp_error(401, "unauthorized_token", err_code, cur_ctx.trace_id)),
+        Result::Ok(principal) => {
+            if required_role.length > 0 and not auth_has_role(principal, required_role) and not auth_has_role(principal, "ADMIN") {
+                MwOutcome::MwRespond(http_resp_error(403, "forbidden_role", "Insufficient role", cur_ctx.trace_id))
+            } else {
+                let enriched = req_ctx_with_principal(cur_ctx, principal.sub, principal.roles)
+                MwOutcome::MwContinue(HttpRequest {
+                    ctx: enriched,
+                    body: req.body,
+                    token: req.token,
+                    headers: req.headers
+                })
+            }
+        }
+    }
+}
+
+/// Lifts an `HttpRequest` into a composable `MwOutcome` pipeline (`mw_start(req) |> mw_then(...) |> mw_finish(...)`).
+fn mw_start(req: HttpRequest) -> MwOutcome {
+    return MwOutcome::MwContinue(req)
+}
+
+/// Applies the next middleware step only if the pipeline has not short-circuited with `MwRespond`.
+fn mw_then(outcome: MwOutcome, step: Fn(HttpRequest) -> MwOutcome) -> MwOutcome {
+    return match outcome {
+        MwOutcome::MwContinue(next_req) => step(next_req),
+        MwOutcome::MwRespond(early_resp) => MwOutcome::MwRespond(early_resp)
+    }
+}
+
+/// Terminates a middleware pipeline by invoking `handler` only when all preceding middlewares continued.
+fn mw_finish(outcome: MwOutcome, handler: Fn(HttpRequest) -> HttpResponse) -> HttpResponse {
+    return match outcome {
+        MwOutcome::MwContinue(final_req) => handler(final_req),
+        MwOutcome::MwRespond(early_resp) => early_resp
+    }
+}
+
+/// Measures request duration via explicit `ClockCap` and records Prometheus counter + latency histogram.
+fn mw_with_metrics(
+    req: HttpRequest,
+    route_label: String,
+    clk: ClockCap,
+    handler: Fn(HttpRequest) -> HttpResponse
+) -> HttpResponse {
+    let t0 = clock_now_ms(clk)
+    let resp = handler(req)
+    let elapsed_ms = to_float(max(clock_now_ms(clk) - t0, 1))
+    let labels = obs_labels3("method", req.ctx.method, "route", route_label, "status", to_string(resp.status))
+    let _ = metric_inc_labeled("nokyma_http_requests_total", labels, 1)
+    let _ = metric_histogram_observe("nokyma_http_request_duration_ms", obs_labels2("method", req.ctx.method, "route", route_label), elapsed_ms)
+    return resp
+}
+
+/// Linear transport boundary: consumes `unique HttpReply` exactly once to emit `HttpResponse`.
+fn http_send_response(unique reply: HttpReply, resp: HttpResponse) -> Int {
+    let _ = http_respond_typed(reply, resp.status, resp.content_type, resp.body)
+    return resp.status
+}
+
+test "std/http_middleware deterministic order, short-circuit, RBAC and redacted DriverError" {
+    let clk = clock_fixed(1770000000000)
+    let rng = rand_seeded(42)
+    let secret = "mw-test-hs256-secret-key-2027"
+    let user_tok = jwt_sign_hs256(secret, "usr_user", "USER", "pets:read", 3600, clk)
+    let admin_tok = jwt_sign_hs256(secret, "usr_admin", "ADMIN", "pets:write", 3600, clk)
+
+    // 1. Trace enrichment with explicit RandCap
+    let raw_req = http_req_new("POST", "/admin/pets", "{}", "", "es-ES", "")
+    let traced = mw_trace_id(raw_req, rng)
+    assert(w3c_traceparent_valid(traced.ctx.trace_id), "mw_trace_id attaches valid W3C traceparent")
+
+    // 2. Short-circuit on missing token (401) — protected handler MUST NOT execute
+    let mw_auth_admin = (r: HttpRequest) => mw_require_jwt_hs256(r, secret, clk, "ADMIN")
+    let resp_401 = mw_start(traced)
+        |> mw_then(mw_auth_admin)
+        |> mw_finish((r: HttpRequest) => {
+            assert(false, "protected handler must never run on 401")
+            return http_resp_json(200, "{\"ok\":true}")
+        })
+    assert(resp_401.status == 401 and str_contains(resp_401.body, "unauthorized_token"), "missing token short-circuits with 401")
+
+    // 3. Short-circuit on insufficient role (403) — protected handler MUST NOT execute
+    let user_req = http_req_new("POST", "/admin/pets", "{}", "Bearer " + user_tok, "en", traced.ctx.trace_id)
+    let resp_403 = mw_start(user_req)
+        |> mw_then(mw_auth_admin)
+        |> mw_finish((r: HttpRequest) => {
+            assert(false, "protected handler must never run on 403")
+            return http_resp_json(200, "{\"ok\":true}")
+        })
+    assert(resp_403.status == 403 and str_contains(resp_403.body, "forbidden_role"), "USER token short-circuits with 403 on ADMIN route")
+
+    // 4. Ordered composition & principal enrichment on authorized ADMIN request (200)
+    let admin_req = http_req_new("POST", "/admin/pets", "{\"id\":\"p1\"}", "Bearer " + admin_tok, "en", traced.ctx.trace_id)
+    let mw_add_hdr = (r: HttpRequest) => MwOutcome::MwContinue(HttpRequest {
+        ctx: r.ctx,
+        body: r.body,
+        token: r.token,
+        headers: map_set(r.headers, "x-step", "2")
+    })
+    let resp_200 = mw_with_metrics(admin_req, "/admin/pets", clk, (r0: HttpRequest) => {
+        return mw_start(r0)
+            |> mw_then(mw_auth_admin)
+            |> mw_then(mw_add_hdr)
+            |> mw_finish((r: HttpRequest) => {
+                assert(r.ctx.principal_sub == "usr_admin", "principal enriched by auth middleware")
+                assert(map_get_or(r.headers, "x-step", "") == "2", "second middleware ran in order")
+                return http_resp_json(200, "{\"sub\":\"" + r.ctx.principal_sub + "\"}")
+            })
+    })
+    assert(resp_200.status == 200 and str_contains(resp_200.body, "usr_admin"), "authorized pipeline returns 200")
+
+    // 5. Redacted DriverError mapping
+    let derr = DriverError::Failure(ErrorKind::Unavailable, "postgres://admin:topsecret@127.0.0.1:5432 refused")
+    let resp_503 = http_resp_from_driver_error(derr, traced.ctx.trace_id)
+    assert(resp_503.status == 503 and str_contains(resp_503.body, "dependency_unavailable") and not str_contains(resp_503.body, "topsecret"), "DriverError maps to 503 without leaking credentials")
+}

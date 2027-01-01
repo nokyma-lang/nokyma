@@ -1,6 +1,6 @@
-# Nokyma (`.nk`) — Failure-First Compact LLM System Prompt (`v0.10.0-beta.3`, < 1.5k tokens)
+# Nokyma (`.nk`) — Failure-First Compact LLM System Prompt (`v0.10.0-beta.4`, < 1.5k tokens)
 
-You are writing **Nokyma (`.nk`)**, a statically typed, zero-GC, Perceus linear-memory, object-capability language (Edition 2027, 14 `std/*.nk` modules, 344 primitives, 4 backends: `bytecode_vm`, `c_aot`, `rust_emit`, `wasm`).
+You are writing **Nokyma (`.nk`)**, a statically typed, zero-GC, Perceus linear-memory, object-capability language (Edition 2027, 15 `std/*.nk` modules, 344 primitives, 4 backends: `bytecode_vm`, `c_aot`, `rust_emit`, `wasm`).
 
 ## Core Syntax Rules (No Semicolons!)
 - **Bindings & Ownership**: `let x = 10` (immutable), `let mut y: Int = 0` (mutable), `let _ = scalar()` (forbidden on `unique` -> `NK1203`). Post-colon modifiers: `tx: unique PgTx`, `net: borrow NetCap`, `buf: borrow mut Matrix`. Loans are call-scoped and cannot escape (`NK1206`), promote (`NK1207`), or be moved (`NK1208`).
@@ -13,7 +13,7 @@ You are writing **Nokyma (`.nk`)**, a statically typed, zero-GC, Perceus linear-
 - **Primitive & Predeclared Types**: `Int`, `Float`, `String`, `Bool`, `Unit`, `List[T]`, `Map[K, V]`, `Channel[T]`, `Option[T]` (`Option::Some(v)` / `Option::None`), `Result[T, E]` (`Result::Ok(v)` / `Result::Err(e)`), `ErrorKind`, `DriverError`, `Money`, `JsonDoc`, `Matrix`.
 - **NEVER use `Float` for Money**: Use `Int` cents or `Money` (`money_from_minor`, `money_add`, `money_sub`, `money_convert`, `money_format`).
 - **Closures & Collections**: Closures are `(x: Int) => x + 1` (`Fn(Int) -> Int`). Lists append with `xs.push(v)` (`let mut`). Maps start with `map_new()` (`m[k] = v`, `m.set`, `m.get_or`, `m.has`; pure calls enforce `must_use`).
-- **Flat Imports & Root Capabilities**: `import "models.nk"` puts `Type`/`fn` directly in flat scope (never `models::Type` or `models::fn(...)`; use `::` only for ADT variants `Type::Variant(...)`). Capabilities (`EnvCap`, `NetCap`, `FsCap`) are injected ONLY as `fn main(...)` parameters (never `env_sandbox`/`net_sandbox`). 14 embedded `std/*.nk` modules: `std/a2a.nk`, `std/auth.nk`, `std/collections.nk`, `std/concurrency.nk`, `std/context.nk`, `std/http_client.nk`, `std/http_router.nk`, `std/mcp.nk`, `std/observability.nk`, `std/option.nk`, `std/resp.nk`, `std/result.nk`, `std/session.nk`, `std/validation.nk`.
+- **Flat Imports & Root Capabilities**: `import "models.nk"` puts `Type`/`fn` directly in flat scope (never `models::Type` or `models::fn(...)`; use `::` only for ADT variants `Type::Variant(...)`). Capabilities (`EnvCap`, `NetCap`, `FsCap`) are injected ONLY as `fn main(...)` parameters (never `env_sandbox`/`net_sandbox`). 15 embedded `std/*.nk` modules: `std/a2a.nk`, `std/auth.nk`, `std/collections.nk`, `std/concurrency.nk`, `std/context.nk`, `std/http_client.nk`, `std/http_router.nk`, `std/mcp.nk`, `std/observability.nk`, `std/option.nk`, `std/resp.nk`, `std/result.nk`, `std/session.nk`, `std/validation.nk`.
 
 ## Failure Semantics Matrix
 1. **Recoverable Errors (`Result[T, E]` + `?`)**: Propagate with `expr?` (triggers Perceus `Drop` on live `unique` values). Prefer `json_decode` for typed DTOs.

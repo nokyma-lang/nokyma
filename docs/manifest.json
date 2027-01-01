@@ -1,11 +1,11 @@
 {
-  "version": "0.10.0-beta.3",
-  "version_tag": "v0.10.0-beta.3",
+  "version": "0.10.0-beta.4",
+  "version_tag": "v0.10.0-beta.4",
   "workspace_crates": 13,
   "stdlib_primitives_total": 344,
   "stdlib_primitives_fixed": 303,
   "stdlib_primitives_polymorphic": 41,
-  "std_modules_count": 14,
+  "std_modules_count": 15,
   "std_modules": [
     "std/a2a.nk",
     "std/auth.nk",
@@ -13,6 +13,7 @@
     "std/concurrency.nk",
     "std/context.nk",
     "std/http_client.nk",
+    "std/http_middleware.nk",
     "std/http_router.nk",
     "std/mcp.nk",
     "std/observability.nk",

@@ -1,6 +1,6 @@
 > 🇬🇧 **English** | [🇪🇸 Español](architecture.es.md)
 
-# Compiler, Cargo Workspace, AOT Backend & Signed Registry Architecture (`v0.10.0-beta.3`)
+# Compiler, Cargo Workspace, AOT Backend & Signed Registry Architecture (`v0.10.0-beta.4`)
 
 `nokymac` is organized as a **13-member Cargo Workspace** (the root `nokymac` compiler + **12 modular internal crates** under [`crates/`](../../crates/README.md)), with audited production dependencies for cryptography (`ed25519-dalek` + `zeroize`) and TLS (`rustls 0.23` + `ring` + `webpki-roots`).
 
@@ -51,6 +51,6 @@ flowchart LR
 
 ## 4. Organization Repositories
 
-- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) — Compiler, 12 crates, 14 embedded `std/*.nk` modules, IDE plugins (VS Code & IntelliJ), benchmarks, evals, and Versioned API Portal.
+- [**`nokyma-lang/nokyma`**](https://github.com/nokyma-lang/nokyma) — Compiler, 12 crates, 15 embedded `std/*.nk` modules, IDE plugins (VS Code & IntelliJ), benchmarks, evals, and Versioned API Portal.
 - [**`nokyma-lang/nokyma-examples`**](https://github.com/nokyma-lang/nokyma-examples) — PetShop CQRS (PostgreSQL 16 + Outbox + MongoDB 7 + JWT/RBAC) and Golden-Path showcase apps.
 - [**`nokyma-lang/nokyma-playground`**](https://github.com/nokyma-lang/nokyma-playground) — Hardened 8-language Web Playground with `RLIMIT_*` (`RLIMIT_NPROC`, `RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_FSIZE`), strict default-deny `seccomp-bpf` allowlist, and rate-limited HTTP/1.1 engine.

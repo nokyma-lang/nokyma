@@ -3442,6 +3442,49 @@ fn parse_http_response(raw: String) -> NativeHttpResponse
 fn http_native_get(net: NetCap, host_port: String, path: String) -> NativeHttpResponse
 ```
 
+### std/http_middleware.nk
+```nokyma
+# Nokyma AI Contract Header: std/http_middleware.nk
+security_profile: CAPABILITY_GATED (required=[ClockCap, HttpReply, RandCap], minted=[])
+/// Typed HTTP response value returned by handlers and short-circuiting middlewares.
+struct HttpResponse = { status: Int, content_type: String, body: String }
+/// Typed HTTP request envelope carrying `RequestContext`, body, bearer token, and headers.
+struct HttpRequest = { ctx: RequestContext, body: String, token: String, headers: Map[String, String] }
+/// Structured, redacted error payload serialized as canonical JSON by middleware error helpers.
+struct MwErrorPayload = { error: String, message: String, trace_id: String }
+/// Explicit middleware continuation or deterministic short-circuit response.
+adt MwOutcome = MwContinue(HttpRequest) | MwRespond(HttpResponse)
+/// Constructs a JSON `HttpResponse` (`application/json; charset=utf-8`).
+fn http_resp_json(status: Int, body_json: String) -> HttpResponse
+  requires status >= 100 and status <= 599
+/// Constructs a plain-text `HttpResponse`.
+fn http_resp_text(status: Int, body_text: String) -> HttpResponse
+  requires status >= 100 and status <= 599
+/// Constructs a structured JSON error `HttpResponse` correlated with `trace_id`.
+fn http_resp_error(status: Int, code: String, message: String, trace_id: String) -> HttpResponse
+  requires status >= 400 and status <= 599
+/// Maps any recoverable `DriverError` to a redacted HTTP error response (zero credential leaks).
+fn http_resp_from_driver_error(err: DriverError, trace_id: String) -> HttpResponse
+/// Builds a typed `HttpRequest` with negotiated `Accept-Language` and correlation `trace_id`.
+fn http_req_new(method: String, path: String, body: String, token: String, accept_lang: String, trace_id: String) -> HttpRequest
+/// Ensures every request carries a valid W3C `traceparent` ID using explicit `borrow RandCap`.
+fn mw_trace_id(req: HttpRequest, rng: borrow RandCap) -> HttpRequest
+/// Verifies an HS256 JWT using explicit `ClockCap` and enforces `required_role` (or any valid JWT when `""`).
+/// Short-circuits with `401` / `403` so protected handlers never execute for unauthorized callers.
+fn mw_require_jwt_hs256(req: HttpRequest, secret: String, clk: ClockCap, required_role: String) -> MwOutcome
+/// Lifts an `HttpRequest` into a composable `MwOutcome` pipeline (`mw_start(req) |> mw_then(...) |> mw_finish(...)`).
+fn mw_start(req: HttpRequest) -> MwOutcome
+/// Applies the next middleware step only if the pipeline has not short-circuited with `MwRespond`.
+fn mw_then(outcome: MwOutcome, step: Fn(HttpRequest) -> MwOutcome) -> MwOutcome
+/// Terminates a middleware pipeline by invoking `handler` only when all preceding middlewares continued.
+fn mw_finish(outcome: MwOutcome, handler: Fn(HttpRequest) -> HttpResponse) -> HttpResponse
+/// Measures request duration via explicit `ClockCap` and records Prometheus counter + latency histogram.
+fn mw_with_metrics(req: HttpRequest, route_label: String, clk: ClockCap, handler: Fn(HttpRequest) -> HttpResponse) -> HttpResponse
+/// Linear transport boundary: consumes `unique HttpReply` exactly once to emit `HttpResponse`.
+fn http_send_response(reply: unique HttpReply, resp: HttpResponse) -> Int
+  implicit_drop HttpReply:auto_http_500_if_unanswered
+```
+
 ### std/http_router.nk
 ```nokyma
 # Nokyma AI Contract Header: std/http_router.nk

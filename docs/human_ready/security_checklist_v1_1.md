@@ -1,6 +1,6 @@
 > 🇬🇧 **English** | [🇪🇸 Español](security_checklist_v1_1.es.md)
 
-# Nokyma `v0.10.0-beta.3` — Internal Security & Engineering Evidence Checklist
+# Nokyma `v0.10.0-beta.4` — Internal Security & Engineering Evidence Checklist
 
 > [!IMPORTANT]
 > **Status: Internal Engineering Evidence (No External Audit Yet).**
@@ -33,7 +33,7 @@
 
 ## 3. Compiler, Type Soundness & Native AOT Hardening (Internal Evidence)
 - **Type & Linearity Soundness (`tests/p14_01_typed_fn_and_soundness.rs`, `tests/p20_hygiene_gaps_and_parity.rs`)**: First-class `Fn(T1, ...) -> R` signatures, user-defined generic ADTs (`type Res[T] = Ok(T) | Err(String)`), `unique` capture ban in multi-call closures, `borrow` ban across `spawn`.
-- **Import Sandbox (`NK0203`, `src/frontend/loader.rs`)**: Relative `import` paths strictly confined to project root / policy dependencies; 14 embedded `std/*.nk` modules compiled into standalone binaries.
+- **Import Sandbox (`NK0203`, `src/frontend/loader.rs`)**: Relative `import` paths strictly confined to project root / policy dependencies; 15 embedded `std/*.nk` modules compiled into standalone binaries.
 - **C11 AOT Memory, Task Isolation & UB Hardening (`tests/p14_04_*`, `tests/p14_06_*`, `tests/p20_*`)**:
   - Zero signed `i64` overflow UB or `INT64_MIN / -1` SIGFPE (`__builtin_*_overflow` enabled by default).
   - Real `setjmp(nk_task_jmp)` task isolation activated in AOT `pthread` trampolines, propagating contract and arithmetic traps cleanly to `sync`.

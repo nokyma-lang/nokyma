@@ -1,10 +1,10 @@
-# Nokyma System Prompt & Stdlib Reference (`v0.10.0-beta.3` — AI-Ready)
+# Nokyma System Prompt & Stdlib Reference (`v0.10.0-beta.4` — AI-Ready)
 
 Follow these exact rules when generating or refactoring Nokyma (`.nk`) programs. For minimal-token prompting (<1.5k tokens), see [`system_prompt_compact.md`](system_prompt_compact.md).
 
 ---
 
-## 1. Hard Syntax & Semantic Rules (Edition 2027 / `v0.10.0-beta.3`)
+## 1. Hard Syntax & Semantic Rules (Edition 2027 / `v0.10.0-beta.4`)
 
 1. **NO SEMICOLONS (`;`).** Statements are separated by newlines. Boolean operators are `and`, `or`, `not` (never `&&`, `||`, `!`). Strings use **double quotes `"..."` only** (never `'...'`). `nokymac check --fix` deterministically rewrites `!`, `'...'`, `&&`/`||`, `;`, `module::X`, and `s.field = v` in 0 LLM turns.
 2. **Edition 2027 Ergonomics:**
@@ -65,7 +65,7 @@ Available globally without `import` (must be matched exhaustively with `match`):
 
 ---
 
-## 3. Embedded Self-Hosted `std/*.nk` Modules (14 Modules)
+## 3. Embedded Self-Hosted `std/*.nk` Modules (15 Modules)
 
 Always available via `import "std/<name>.nk"` (embedded directly in the `nokymac` binary):
 - `std/a2a.nk`, `std/auth.nk`, `std/collections.nk`, `std/concurrency.nk`, `std/context.nk`, `std/http_client.nk`, `std/http_router.nk`, `std/mcp.nk`, `std/observability.nk`, `std/option.nk`, `std/resp.nk`, `std/result.nk`, `std/session.nk`, `std/validation.nk`.

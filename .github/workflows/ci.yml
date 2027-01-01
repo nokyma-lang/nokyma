@@ -44,6 +44,9 @@ jobs:
       - name: Verify Recoverable Driver Failure Conformance & Task Isolation (Phase 65 / #282)
         run: cargo test --locked --test p65_driver_failure_conformance
 
+      - name: Verify Typed HTTP Middleware & Linear Ownership (Phase 76 / #285)
+        run: cargo test --locked --test p76_http_middleware
+
       - name: Verify Python Executor SDK (Phase 64d / #278)
         run: |
           if ! python3 -m pytest --version >/dev/null 2>&1; then

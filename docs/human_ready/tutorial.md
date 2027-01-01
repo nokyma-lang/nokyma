@@ -1,6 +1,6 @@
 > 🇬🇧 **English** | [🇪🇸 Español](tutorial.es.md)
 
-# Nokyma 10-Minute Quickstart Tutorial (`v0.10.0-beta.3`)
+# Nokyma 10-Minute Quickstart Tutorial (`v0.10.0-beta.4`)
 
 This hands-on guide takes you from your first `.nk` program to contracts, generic ADTs, closures, Share-Nothing concurrency, native AOT compilation, and `--emit-rust`.
 
@@ -130,4 +130,4 @@ nokymac test --json .
 
 - Read the full [Language Reference Manual](language_reference.md).
 - Understand the [Compiler & Workspace Architecture](architecture.md) and [Benchmarks & AOT/VM Boundary](benchmarks.md).
-- Explore the 14 embedded `std/*.nk` modules and 344 stdlib primitives in [`../api/stdlib_reference.md`](../api/stdlib_reference.md).
+- Explore the 15 embedded `std/*.nk` modules and 344 stdlib primitives in [`../api/stdlib_reference.md`](../api/stdlib_reference.md).

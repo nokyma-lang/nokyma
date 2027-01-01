@@ -4,13 +4,13 @@ Go from zero to a verified Nokyma program — and connect **Claude Code, Cursor,
 
 ---
 
-## 1. Install `nokymac` (`v0.10.0-beta.3` — Prebuilt Binary, ~15 seconds)
+## 1. Install `nokymac` (`v0.10.0-beta.4` — Prebuilt Binary, ~15 seconds)
 
-Prebuilt archives with SHA-256 checksums are published on [GitHub Releases](https://github.com/nokyma-lang/nokyma/releases/tag/v0.10.0-beta.3) for Linux (`x86_64` / `aarch64`), macOS (`arm64`), and Windows (`x86_64`):
+Prebuilt archives with SHA-256 checksums are published on [GitHub Releases](https://github.com/nokyma-lang/nokyma/releases/tag/v0.10.0-beta.4) for Linux (`x86_64` / `aarch64`), macOS (`arm64`), and Windows (`x86_64`):
 
 ```bash
 # Example: Linux x86_64 (swap target to aarch64-unknown-linux-gnu or aarch64-apple-darwin)
-VER="v0.10.0-beta.3"
+VER="v0.10.0-beta.4"
 ARCH="x86_64-unknown-linux-gnu"
 BASE="https://github.com/nokyma-lang/nokyma/releases/download/${VER}"
 

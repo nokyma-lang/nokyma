@@ -1,6 +1,6 @@
 > [🇬🇧 English](language_reference.md) | 🇪🇸 **Español**
 
-# Manual de Referencia del Lenguaje Nokyma (LRM — `v0.10.0-beta.3`)
+# Manual de Referencia del Lenguaje Nokyma (LRM — `v0.10.0-beta.4`)
 
 Nokyma es un lenguaje estáticamente tipado, orientado a expresiones, sin GC, con propiedad lineal **Perceus** y seguridad por capacidades de objetos.
 

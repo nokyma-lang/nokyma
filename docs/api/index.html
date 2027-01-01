@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Nokyma v0.10.0-beta.3 — API Docs &amp; LLM-Native Contract Portal</title>
+  <title>Nokyma v0.10.0-beta.4 — API Docs &amp; LLM-Native Contract Portal</title>
   <link rel="icon" href="logo.jpeg" />
   <style>
     :root {
@@ -393,7 +393,7 @@
     </div>
   </a>
   <select id="versionSelect" class="ver-pill" aria-label="Documentation Version" title="Switch documentation version">
-    <option value="v0.10.0-beta.3" selected>v0.10.0-beta.3</option>
+    <option value="v0.10.0-beta.4" selected>v0.10.0-beta.4</option>
   </select>
   <div class="search-wrap">
     <input id="globalSearch" class="search-input" type="search" placeholder="Search primitives, modules, REST endpoints, capabilities..." autocomplete="off" />
@@ -483,7 +483,7 @@
       </div>
     </div>
     <div class="nav-group collapsed">
-      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Modules &amp; Contracts (14)</span><span>▾</span></div>
+      <div class="nav-group-hdr" onclick="this.parentElement.classList.toggle('collapsed')"><span>Modules &amp; Contracts (15)</span><span>▾</span></div>
       <div class="nav-items">
         <button class="nav-item" data-view="mod-0" onclick="showView('mod-0')"><span class="label" title="std/a2a.nk">a2a.nk</span></button>
         <button class="nav-item" data-view="mod-1" onclick="showView('mod-1')"><span class="label" title="std/auth.nk">auth.nk</span></button>
@@ -491,14 +491,15 @@
         <button class="nav-item" data-view="mod-3" onclick="showView('mod-3')"><span class="label" title="std/concurrency.nk">concurrency.nk</span></button>
         <button class="nav-item" data-view="mod-4" onclick="showView('mod-4')"><span class="label" title="std/context.nk">context.nk</span></button>
         <button class="nav-item" data-view="mod-5" onclick="showView('mod-5')"><span class="label" title="std/http_client.nk">http_client.nk</span></button>
-        <button class="nav-item" data-view="mod-6" onclick="showView('mod-6')"><span class="label" title="std/http_router.nk">http_router.nk</span></button>
-        <button class="nav-item" data-view="mod-7" onclick="showView('mod-7')"><span class="label" title="std/mcp.nk">mcp.nk</span></button>
-        <button class="nav-item" data-view="mod-8" onclick="showView('mod-8')"><span class="label" title="std/observability.nk">observability.nk</span></button>
-        <button class="nav-item" data-view="mod-9" onclick="showView('mod-9')"><span class="label" title="std/option.nk">option.nk</span></button>
-        <button class="nav-item" data-view="mod-10" onclick="showView('mod-10')"><span class="label" title="std/resp.nk">resp.nk</span></button>
-        <button class="nav-item" data-view="mod-11" onclick="showView('mod-11')"><span class="label" title="std/result.nk">result.nk</span></button>
-        <button class="nav-item" data-view="mod-12" onclick="showView('mod-12')"><span class="label" title="std/session.nk">session.nk</span></button>
-        <button class="nav-item" data-view="mod-13" onclick="showView('mod-13')"><span class="label" title="std/validation.nk">validation.nk</span></button>
+        <button class="nav-item" data-view="mod-6" onclick="showView('mod-6')"><span class="label" title="std/http_middleware.nk">http_middleware.nk</span></button>
+        <button class="nav-item" data-view="mod-7" onclick="showView('mod-7')"><span class="label" title="std/http_router.nk">http_router.nk</span></button>
+        <button class="nav-item" data-view="mod-8" onclick="showView('mod-8')"><span class="label" title="std/mcp.nk">mcp.nk</span></button>
+        <button class="nav-item" data-view="mod-9" onclick="showView('mod-9')"><span class="label" title="std/observability.nk">observability.nk</span></button>
+        <button class="nav-item" data-view="mod-10" onclick="showView('mod-10')"><span class="label" title="std/option.nk">option.nk</span></button>
+        <button class="nav-item" data-view="mod-11" onclick="showView('mod-11')"><span class="label" title="std/resp.nk">resp.nk</span></button>
+        <button class="nav-item" data-view="mod-12" onclick="showView('mod-12')"><span class="label" title="std/result.nk">result.nk</span></button>
+        <button class="nav-item" data-view="mod-13" onclick="showView('mod-13')"><span class="label" title="std/session.nk">session.nk</span></button>
+        <button class="nav-item" data-view="mod-14" onclick="showView('mod-14')"><span class="label" title="std/validation.nk">validation.nk</span></button>
       </div>
     </div>
 
@@ -521,14 +522,14 @@
       <div class="hero">
         <img src="logo.jpeg" alt="Nokyma Logo" />
         <div>
-          <h1>Nokyma (<code>nokymac</code> v0.10.0-beta.3 Technical Preview) — API &amp; Contract Reference</h1>
-          <p><strong>Pre-Audit Technical Preview</strong> — Auto-generated from the AST, Perceus linear type-checker, and stdlib catalog. Contracts (<code>requires</code>/<code>ensures</code>/<code>where</code>) are checked at runtime; linear ownership (<code>unique</code>) and capability types are checked at compile time. Press <code>Ctrl+K</code> to search 340 primitives, 14 modules, and 0 OpenAPI 3.1 endpoints.</p>
+          <h1>Nokyma (<code>nokymac</code> v0.10.0-beta.4 Technical Preview) — API &amp; Contract Reference</h1>
+          <p><strong>Pre-Audit Technical Preview</strong> — Auto-generated from the AST, Perceus linear type-checker, and stdlib catalog. Contracts (<code>requires</code>/<code>ensures</code>/<code>where</code>) are checked at runtime; linear ownership (<code>unique</code>) and capability types are checked at compile time. Press <code>Ctrl+K</code> to search 340 primitives, 15 modules, and 0 OpenAPI 3.1 endpoints.</p>
         </div>
       </div>
 
       <div class="stats">
         <div class="stat-card" onclick="showView('cat-0')"><div class="stat-num">340</div><div class="stat-label">Stdlib Primitives (18 categories)</div></div>
-        <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">14</div><div class="stat-label">Audited .nk Modules</div></div>
+        <div class="stat-card" onclick="showView('mod-0')"><div class="stat-num">15</div><div class="stat-label">Audited .nk Modules</div></div>
         <div class="stat-card" onclick="showView('rest-api')"><div class="stat-num">0</div><div class="stat-label">REST OpenAPI 3.1 Endpoints</div></div>
         <div class="stat-card" onclick="window.location.href='rustdoc/nokymac/index.html'"><div class="stat-num">12</div><div class="stat-label">Core Workspace Crates (Rustdoc)</div></div>
       </div>
@@ -4010,6 +4011,54 @@ fn http_native_get(net: NetCap, host_port: String, path: String) -&gt; NativeHtt
     </section>
     <section id="view-mod-6" class="view-pane">
       <div class="section-hdr">
+        <h2><code>std/http_middleware.nk</code></h2>
+        <p><span class="badge badge-cap">CAPABILITY_GATED: req=[ClockCap, HttpReply, RandCap] mint=[]</span></p>
+      </div>
+      <div class="card searchable-item" data-kind="Module" data-title="std/http_middleware.nk">
+        <pre># Nokyma AI Contract Header: std/http_middleware.nk
+security_profile: CAPABILITY_GATED (required=[ClockCap, HttpReply, RandCap], minted=[])
+/// Typed HTTP response value returned by handlers and short-circuiting middlewares.
+struct HttpResponse = { status: Int, content_type: String, body: String }
+/// Typed HTTP request envelope carrying `RequestContext`, body, bearer token, and headers.
+struct HttpRequest = { ctx: RequestContext, body: String, token: String, headers: Map[String, String] }
+/// Structured, redacted error payload serialized as canonical JSON by middleware error helpers.
+struct MwErrorPayload = { error: String, message: String, trace_id: String }
+/// Explicit middleware continuation or deterministic short-circuit response.
+adt MwOutcome = MwContinue(HttpRequest) | MwRespond(HttpResponse)
+/// Constructs a JSON `HttpResponse` (`application/json; charset=utf-8`).
+fn http_resp_json(status: Int, body_json: String) -&gt; HttpResponse
+  requires status &gt;= 100 and status &lt;= 599
+/// Constructs a plain-text `HttpResponse`.
+fn http_resp_text(status: Int, body_text: String) -&gt; HttpResponse
+  requires status &gt;= 100 and status &lt;= 599
+/// Constructs a structured JSON error `HttpResponse` correlated with `trace_id`.
+fn http_resp_error(status: Int, code: String, message: String, trace_id: String) -&gt; HttpResponse
+  requires status &gt;= 400 and status &lt;= 599
+/// Maps any recoverable `DriverError` to a redacted HTTP error response (zero credential leaks).
+fn http_resp_from_driver_error(err: DriverError, trace_id: String) -&gt; HttpResponse
+/// Builds a typed `HttpRequest` with negotiated `Accept-Language` and correlation `trace_id`.
+fn http_req_new(method: String, path: String, body: String, token: String, accept_lang: String, trace_id: String) -&gt; HttpRequest
+/// Ensures every request carries a valid W3C `traceparent` ID using explicit `borrow RandCap`.
+fn mw_trace_id(req: HttpRequest, rng: borrow RandCap) -&gt; HttpRequest
+/// Verifies an HS256 JWT using explicit `ClockCap` and enforces `required_role` (or any valid JWT when `&quot;&quot;`).
+/// Short-circuits with `401` / `403` so protected handlers never execute for unauthorized callers.
+fn mw_require_jwt_hs256(req: HttpRequest, secret: String, clk: ClockCap, required_role: String) -&gt; MwOutcome
+/// Lifts an `HttpRequest` into a composable `MwOutcome` pipeline (`mw_start(req) |&gt; mw_then(...) |&gt; mw_finish(...)`).
+fn mw_start(req: HttpRequest) -&gt; MwOutcome
+/// Applies the next middleware step only if the pipeline has not short-circuited with `MwRespond`.
+fn mw_then(outcome: MwOutcome, step: Fn(HttpRequest) -&gt; MwOutcome) -&gt; MwOutcome
+/// Terminates a middleware pipeline by invoking `handler` only when all preceding middlewares continued.
+fn mw_finish(outcome: MwOutcome, handler: Fn(HttpRequest) -&gt; HttpResponse) -&gt; HttpResponse
+/// Measures request duration via explicit `ClockCap` and records Prometheus counter + latency histogram.
+fn mw_with_metrics(req: HttpRequest, route_label: String, clk: ClockCap, handler: Fn(HttpRequest) -&gt; HttpResponse) -&gt; HttpResponse
+/// Linear transport boundary: consumes `unique HttpReply` exactly once to emit `HttpResponse`.
+fn http_send_response(reply: unique HttpReply, resp: HttpResponse) -&gt; Int
+  implicit_drop HttpReply:auto_http_500_if_unanswered
+</pre>
+      </div>
+    </section>
+    <section id="view-mod-7" class="view-pane">
+      <div class="section-hdr">
         <h2><code>std/http_router.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
       </div>
@@ -4034,7 +4083,7 @@ fn route_params(pattern: String, raw_target: String) -&gt; Map[String, String]
 </pre>
       </div>
     </section>
-    <section id="view-mod-7" class="view-pane">
+    <section id="view-mod-8" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/mcp.nk</code></h2>
         <p><span class="badge badge-cap">CAPABILITY_GATED: req=[NetCap, StdioCap] mint=[]</span></p>
@@ -4074,7 +4123,7 @@ fn mcp_client_call_tool(net: borrow NetCap, endpoint_url: String, tool_name: Str
 </pre>
       </div>
     </section>
-    <section id="view-mod-8" class="view-pane">
+    <section id="view-mod-9" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/observability.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
@@ -4100,7 +4149,7 @@ fn obs_set_gauge(name: String, label_key: String, label_val: String, value: Floa
 </pre>
       </div>
     </section>
-    <section id="view-mod-9" class="view-pane">
+    <section id="view-mod-10" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/option.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
@@ -4124,7 +4173,7 @@ fn _opt_add_pair(a: Option[Int], b: Option[Int]) -&gt; Option[Int]
 </pre>
       </div>
     </section>
-    <section id="view-mod-10" class="view-pane">
+    <section id="view-mod-11" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/resp.nk</code></h2>
         <p><span class="badge badge-cap">CAPABILITY_GATED: req=[NetCap] mint=[]</span></p>
@@ -4143,7 +4192,7 @@ fn resp_get(net: NetCap, addr: String, key: String) -&gt; String
 </pre>
       </div>
     </section>
-    <section id="view-mod-11" class="view-pane">
+    <section id="view-mod-12" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/result.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
@@ -4189,7 +4238,7 @@ fn result_driver_context(r: Result[T, DriverError], ctx: String) -&gt; Result[T,
 </pre>
       </div>
     </section>
-    <section id="view-mod-12" class="view-pane">
+    <section id="view-mod-13" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/session.nk</code></h2>
         <p><span class="badge badge-cap">CAPABILITY_GATED: req=[ClockCap, KvStore] mint=[KvStore]</span></p>
@@ -4208,7 +4257,7 @@ fn session_revoke(kv: KvStore, sid: String) -&gt; Unit
 </pre>
       </div>
     </section>
-    <section id="view-mod-13" class="view-pane">
+    <section id="view-mod-14" class="view-pane">
       <div class="section-hdr">
         <h2><code>std/validation.nk</code></h2>
         <p><span class="badge badge-pure">PURE_COMPUTATION</span></p>
