@@ -1,12 +1,14 @@
 ### Start Here
 - [Home](Home)
 - [Why Nokyma?](Why-Nokyma)
-- [Quickstart & LLM IDE Setup](How-To-Quickstart-and-LLM-Setup)
+- [Quickstart (<5 min) & LLM IDE Setup](How-To-Quickstart-and-LLM-Setup)
+- [Cheatsheet: TS / Python / Rust → Nokyma](How-To-Cheatsheet-from-TS-Python-Rust)
 - [🇪🇸 Inicio (Español)](Inicio-ES)
 
 ### 5-Minute How-Tos
-- [Build an MCP Server](How-To-Build-an-MCP-Server)
-- [Build an A2A Agent](How-To-Build-an-A2A-Agent)
+- [Build an MCP Server (`2026-07-28`)](How-To-Build-an-MCP-Server)
+- [Build an A2A `1.0` Agent](How-To-Build-an-A2A-Agent)
+- [CI Perms Gates & Executor SDKs](How-To-CI-Perms-and-Executor-SDKs)
 - [Run Untrusted Agent Code (WASM)](How-To-Run-Untrusted-Agent-Code-WASM)
 - [Agent Workflow: AST & Patch](How-To-Agent-Workflow-AST-and-Patch)
 

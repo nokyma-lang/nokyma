@@ -27,9 +27,11 @@
 | :--- | :--- |
 | **⭐ Study the Full-Stack AI-First Reference App (File-by-File)** | [**PetShop Reference Architecture & File-by-File Guide**](https://github.com/nokyma-lang/nokyma-examples/wiki/PetShop-Architecture-and-File-by-File-Guide) |
 | **Honest evaluation: when to use Nokyma today (and when not to)** | [Why Nokyma?](Why-Nokyma) |
-| **Build from source & connect Claude / Cursor / Codex / Gemini** | [Quickstart & LLM IDE Setup](How-To-Quickstart-and-LLM-Setup) |
-| **Build a local stdio MCP tool server** | [Build an MCP Server](How-To-Build-an-MCP-Server) |
-| **Explore A2A agent scaffolding (A2A 1.0)** | [Build an A2A Agent](How-To-Build-an-A2A-Agent) |
+| **Build from prebuilt binary (<5 min) & connect Claude / Cursor / Codex / Gemini** | [Quickstart (<5 min) & LLM IDE Setup](How-To-Quickstart-and-LLM-Setup) |
+| **Coming from TypeScript, Python, or Rust? 60-second syntax map** | [Cheatsheet: TS / Python / Rust → Nokyma](How-To-Cheatsheet-from-TS-Python-Rust) |
+| **Build a typed MCP `2026-07-28` tool server** | [Build an MCP Server (`2026-07-28`)](How-To-Build-an-MCP-Server) |
+| **Block PR capability escalation in CI & embed TS/Python Executor SDKs** | [CI Perms Gates & Executor SDKs](How-To-CI-Perms-and-Executor-SDKs) |
+| **Build an A2A `1.0` agent service** | [Build an A2A `1.0` Agent](How-To-Build-an-A2A-Agent) |
 | **Explore WASM plugin policies (hardening in Gate 1–2)** | [Run Untrusted Agent Code (WASM)](How-To-Run-Untrusted-Agent-Code-WASM) |
 | **Semantic agent workflow (`inspect` → `perms` → `ast` → `patch` → `test`)** | [Agent Workflow: AST & Patch](How-To-Agent-Workflow-AST-and-Patch) |
 | **Security boundaries, closed/open Gate 1 issues & audit scope** | [Security & Honest Boundaries](Security-and-Honest-Boundaries) |

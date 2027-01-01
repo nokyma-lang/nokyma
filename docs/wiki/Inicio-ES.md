@@ -35,9 +35,11 @@
 ## Páginas de esta Wiki
 
 - [Why Nokyma?](Why-Nokyma) — Cuándo usarlo hoy (prototipos y MCP `stdio` local) y cuándo no todavía.
-- [Quickstart & LLM IDE Setup](How-To-Quickstart-and-LLM-Setup) — Compilación y configuración para Claude Code, Cursor, Codex y Gemini CLI.
-- [Build an MCP Server](How-To-Build-an-MCP-Server) — Herramientas `/// @mcp` con tipos refinados.
-- [Build an A2A Agent](How-To-Build-an-A2A-Agent) — Agentes A2A (en actualización a A2A `1.0`).
+- [Quickstart (<5 min) & LLM IDE Setup](How-To-Quickstart-and-LLM-Setup) — Instalación prebuilt `v0.10.0-beta.2` y configuración para Claude Code, Cursor, Codex y Gemini CLI.
+- [Cheatsheet: TS / Python / Rust → Nokyma](How-To-Cheatsheet-from-TS-Python-Rust) — Chuleta en 60 segundos con ejemplos compilables (`with`, `where`, `Result`/`?`, capacidades raíz).
+- [Build an MCP Server (`2026-07-28`)](How-To-Build-an-MCP-Server) — Herramientas `/// @mcp` con tipos refinados y HTTP loopback por defecto.
+- [CI Perms Gates & Executor SDKs](How-To-CI-Perms-and-Executor-SDKs) — Gate `nokymac perms --fail-on-escalation` en GitHub Actions y SDKs embebibles TypeScript/Python.
+- [Build an A2A `1.0` Agent](How-To-Build-an-A2A-Agent) — Agentes A2A `1.0` (`/.well-known/agent-card.json`) con Macaroons.
 - [Run Untrusted Agent Code (WASM)](How-To-Run-Untrusted-Agent-Code-WASM) — Sandbox WASM (en endurecimiento Puerta 1–2).
 - [Agent Workflow: AST & Patch](How-To-Agent-Workflow-AST-and-Patch) — Flujo semántico `inspect` → `ast` → `patch` → `test`.
 - [Security & Honest Boundaries](Security-and-Honest-Boundaries) — Aviso de seguridad P0, límites honestos y alcance de auditoría.
