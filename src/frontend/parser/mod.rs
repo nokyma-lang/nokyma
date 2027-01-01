@@ -12,13 +12,18 @@ pub struct ParseError {
 }
 
 pub struct Parser {
-    pub(super) tokens: Vec<SpannedToken>,
+    pub(crate) tokens: Vec<SpannedToken>,
     pub(super) cursor: usize,
+    pub(crate) bindings: Option<Vec<(Span, String, Option<String>)>>,
 }
 
 impl Parser {
     pub fn new(tokens: Vec<SpannedToken>) -> Self {
-        Self { tokens, cursor: 0 }
+        Self {
+            tokens,
+            cursor: 0,
+            bindings: None,
+        }
     }
 
     pub fn parse_program(&mut self) -> Result<Program, ParseError> {
