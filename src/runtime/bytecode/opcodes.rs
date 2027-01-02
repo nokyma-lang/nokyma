@@ -231,56 +231,67 @@ pub fn disassemble(module: &CompiledModule) -> String {
     out
 }
 
+// Keep the dispatch loop allocation-free. Derive indices and labels from
+// the same exhaustive list so a new opcode cannot silently disappear.
 #[cfg(feature = "bench-counters")]
-impl OpCode {
-    pub(crate) fn kind(&self) -> &'static str {
-        match self {
-            Self::PushConst(..) => "PushConst",
-            Self::PushInt(..) => "PushInt",
-            Self::PushStr(..) => "PushStr",
-            Self::PushUnit => "PushUnit",
-            Self::Pop => "Pop",
-            Self::LoadVar(..) => "LoadVar",
-            Self::MoveVar(..) => "MoveVar",
-            Self::StoreLet(..) => "StoreLet",
-            Self::StoreAssign(..) => "StoreAssign",
-            Self::LoadLocal(..) => "LoadLocal",
-            Self::MoveLocal(..) => "MoveLocal",
-            Self::StoreLocal(..) => "StoreLocal",
-            Self::DropLocal(..) => "DropLocal",
-            Self::IncLocal(..) => "IncLocal",
-            Self::AddLocalLocal(..) => "AddLocalLocal",
-            Self::DivLocalInt(..) => "DivLocalInt",
-            Self::MulAddLocalInt(..) => "MulAddLocalInt",
-            Self::JumpIfLocalGeInt(..) => "JumpIfLocalGeInt",
-            Self::JumpIfLocalGeLocal(..) => "JumpIfLocalGeLocal",
-            Self::JumpIfLocalLeInt(..) => "JumpIfLocalLeInt",
-            Self::JumpIfLocalGtInt(..) => "JumpIfLocalGtInt",
-            Self::JumpIfLocalGtLocal(..) => "JumpIfLocalGtLocal",
-            Self::JumpIfLocalModIntNeqZero(..) => "JumpIfLocalModIntNeqZero",
-            Self::Dup(..) => "Dup",
-            Self::Drop(..) => "Drop",
-            Self::Unary(..) => "Unary",
-            Self::Binary(..) => "Binary",
-            Self::MakeStruct { .. } => "MakeStruct",
-            Self::GetField(..) => "GetField",
-            Self::MakeList(..) => "MakeList",
-            Self::ListPush(..) => "ListPush",
-            Self::IndexGet => "IndexGet",
-            Self::MakeEnum { .. } => "MakeEnum",
-            Self::MakeClosure { .. } => "MakeClosure",
-            Self::Jump(..) => "Jump",
-            Self::JumpIfFalse(..) => "JumpIfFalse",
-            Self::Return => "Return",
-            Self::TryMatch { .. } => "TryMatch",
-            Self::EndMatchArm => "EndMatchArm",
-            Self::Call { .. } => "Call",
-            Self::CallDirect { .. } => "CallDirect",
-            Self::Assert(..) => "Assert",
-            Self::Spawn { .. } => "Spawn",
-            Self::EnterSync => "EnterSync",
-            Self::ExitSync => "ExitSync",
-            Self::Trap(..) => "Trap",
+macro_rules! opcode_kinds {
+    ($($name:ident => $pattern:pat),+ $(,)?) => {
+        enum Kind { $($name),+ }
+        pub(super) const NAMES:&[&str]=&[$(stringify!($name)),+];
+        impl OpCode {
+            pub(super) fn index(&self)->usize{
+                match self { $($pattern => Kind::$name as usize),+ }
+            }
         }
-    }
+    };
+}
+
+#[cfg(feature = "bench-counters")]
+opcode_kinds! {
+    PushConst => OpCode::PushConst(..),
+    PushInt => OpCode::PushInt(..),
+    PushStr => OpCode::PushStr(..),
+    PushUnit => OpCode::PushUnit,
+    Pop => OpCode::Pop,
+    LoadVar => OpCode::LoadVar(..),
+    MoveVar => OpCode::MoveVar(..),
+    StoreLet => OpCode::StoreLet(..),
+    StoreAssign => OpCode::StoreAssign(..),
+    LoadLocal => OpCode::LoadLocal(..),
+    MoveLocal => OpCode::MoveLocal(..),
+    StoreLocal => OpCode::StoreLocal(..),
+    DropLocal => OpCode::DropLocal(..),
+    IncLocal => OpCode::IncLocal(..),
+    AddLocalLocal => OpCode::AddLocalLocal(..),
+    DivLocalInt => OpCode::DivLocalInt(..),
+    MulAddLocalInt => OpCode::MulAddLocalInt(..),
+    JumpIfLocalGeInt => OpCode::JumpIfLocalGeInt(..),
+    JumpIfLocalGeLocal => OpCode::JumpIfLocalGeLocal(..),
+    JumpIfLocalLeInt => OpCode::JumpIfLocalLeInt(..),
+    JumpIfLocalGtInt => OpCode::JumpIfLocalGtInt(..),
+    JumpIfLocalGtLocal => OpCode::JumpIfLocalGtLocal(..),
+    JumpIfLocalModIntNeqZero => OpCode::JumpIfLocalModIntNeqZero(..),
+    Dup => OpCode::Dup(..),
+    Drop => OpCode::Drop(..),
+    Unary => OpCode::Unary(..),
+    Binary => OpCode::Binary(..),
+    MakeStruct => OpCode::MakeStruct { .. },
+    GetField => OpCode::GetField(..),
+    MakeList => OpCode::MakeList(..),
+    ListPush => OpCode::ListPush(..),
+    IndexGet => OpCode::IndexGet,
+    MakeEnum => OpCode::MakeEnum { .. },
+    MakeClosure => OpCode::MakeClosure { .. },
+    Jump => OpCode::Jump(..),
+    JumpIfFalse => OpCode::JumpIfFalse(..),
+    Return => OpCode::Return,
+    TryMatch => OpCode::TryMatch { .. },
+    EndMatchArm => OpCode::EndMatchArm,
+    Call => OpCode::Call { .. },
+    CallDirect => OpCode::CallDirect { .. },
+    Assert => OpCode::Assert(..),
+    Spawn => OpCode::Spawn { .. },
+    EnterSync => OpCode::EnterSync,
+    ExitSync => OpCode::ExitSync,
+    Trap => OpCode::Trap(..),
 }

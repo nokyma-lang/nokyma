@@ -98,7 +98,7 @@ fn main() {
                 let (mut vm, setup) =
                     timed(|| BytecodeVm::from_shared(Arc::clone(shared.as_ref().unwrap())));
                 if profile {
-                    vm.opcode_counts = Some(Default::default());
+                    vm.enable_opcode_counts();
                 }
                 ALLOCS.store(0, Relaxed);
                 BYTES.store(0, Relaxed);
@@ -108,7 +108,7 @@ fn main() {
                 let Value::Int(value) = result else {
                     panic!("expected Int")
                 };
-                let extra = if let Some(ops) = &vm.opcode_counts {
+                let extra = if let Some(ops) = vm.opcode_counts() {
                     let stats = vm.memory_stats();
                     let calls = ops.get("Call").copied().unwrap_or(0)
                         + ops.get("CallDirect").copied().unwrap_or(0);

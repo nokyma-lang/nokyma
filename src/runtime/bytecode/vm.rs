@@ -32,7 +32,7 @@ pub struct BytecodeVm {
     profiling_enabled: bool,
     fn_profiles: HashMap<String, (u64, u128)>,
     #[cfg(feature = "bench-counters")]
-    pub opcode_counts: Option<std::collections::BTreeMap<&'static str, u64>>,
+    opcode_counts: Option<Box<[u64; super::opcodes::NAMES.len()]>>,
     stats: MemoryStats,
     limits: VmLimits,
 }
@@ -62,6 +62,24 @@ impl BytecodeVm {
             stats: MemoryStats::default(),
             limits: VmLimits::default(),
         }
+    }
+
+    #[cfg(feature = "bench-counters")]
+    pub fn enable_opcode_counts(&mut self) {
+        self.opcode_counts = Some(Box::new([0; super::opcodes::NAMES.len()]));
+    }
+
+    #[cfg(feature = "bench-counters")]
+    pub fn opcode_counts(&self) -> Option<std::collections::BTreeMap<&'static str, u64>> {
+        let counts = self.opcode_counts.as_ref()?;
+        Some(
+            super::opcodes::NAMES
+                .iter()
+                .copied()
+                .zip(counts.iter().copied())
+                .filter(|(_, count)| *count > 0)
+                .collect(),
+        )
     }
 
     pub fn with_limits(mut self, limits: VmLimits) -> Self {
@@ -153,7 +171,7 @@ impl BytecodeVm {
         self.stats = MemoryStats::default();
         #[cfg(feature = "bench-counters")]
         if let Some(counts) = &mut self.opcode_counts {
-            counts.clear();
+            counts.fill(0);
         }
 
         let mut root_locals = if func.local_count > 0 {
@@ -253,7 +271,7 @@ impl BytecodeVm {
 
             #[cfg(feature = "bench-counters")]
             if let Some(counts) = &mut self.opcode_counts {
-                *counts.entry(code[ip].kind()).or_default() += 1;
+                counts[code[ip].index()] += 1;
             }
             match &code[ip] {
                 OpCode::PushInt(v) => {
