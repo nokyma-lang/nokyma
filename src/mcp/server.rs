@@ -496,125 +496,90 @@ fn handle_nokyma_apply_fix(
     args: &BTreeMap<String, JsonVal>,
     lang: crate::i18n::Lang,
 ) -> (bool, String) {
-    let (label, source, path_opt) = if let Some(JsonVal::Str(path)) = args.get("path") {
-        match fs::read_to_string(path) {
-            Ok(s) => (path.clone(), s, Some(path.clone())),
-            Err(e) => {
-                return (
-                    true,
-                    format!(
-                        "{{\"ok\":false,\"phase\":\"io\",\"file\":{},\"message\":{}}}",
-                        escape_json_str(path),
-                        escape_json_str(&format!("Could not read '{}': {}", path, e))
-                    ),
-                );
-            }
-        }
-    } else if let Some(JsonVal::Str(src)) = args.get("source") {
-        ("<inline.nk>".to_string(), src.clone(), None)
-    } else {
-        return (
+    use crate::repair;
+    let invalid = |msg: &str| {
+        (
             true,
-            Diagnostic::error(
-                "mcp",
-                "<none>",
-                "Provide either 'path' or 'source'".into(),
-                None,
-                None,
-            )
-            .to_json(),
-        );
+            Diagnostic::error("repair", "<request>", msg.into(), None, None).to_json(),
+        )
     };
-
-    let explicit_fix = match (
+    for name in ["write", "dry_run", "auto_fix"] {
+        if args
+            .get(name)
+            .is_some_and(|v| !matches!(v, JsonVal::Bool(_)))
+        {
+            return invalid("Expected boolean repair flags");
+        }
+    }
+    let expected = match args.get("expected_sha256") {
+        None => None,
+        Some(JsonVal::Str(s)) => Some(s.as_str()),
+        _ => return invalid("Invalid expected_sha256"),
+    };
+    let write = matches!(args.get("write"), Some(JsonVal::Bool(true)))
+        && !matches!(args.get("dry_run"), Some(JsonVal::Bool(true)));
+    let explicit = match (
         args.get("span_start"),
         args.get("span_end"),
         args.get("replacement"),
     ) {
-        (Some(JsonVal::Num(s)), Some(JsonVal::Num(e)), Some(JsonVal::Str(r)))
-            if *s >= 0.0 && *e >= *s =>
+        (None, None, None) => None,
+        (Some(JsonVal::Num(a)), Some(JsonVal::Num(b)), Some(JsonVal::Str(s)))
+            if *a >= 0.0 && b >= a && a.fract() == 0.0 && b.fract() == 0.0 =>
         {
-            Some(crate::diagnostics::SuggestedFix {
-                title: "Apply explicit patch".into(),
-                applicability: "machine_applicable",
-                span: (*s as usize)..(*e as usize),
-                replacement: r.clone(),
-            })
+            Some((*a as usize..*b as usize, s))
         }
-        _ => None,
+        _ => return invalid("Incomplete or invalid byte range"),
     };
-
-    let fix = if let Some(f) = explicit_fix {
-        f
-    } else {
-        let diag = check_source_to_diagnostic(&label, &source, lang);
-        if diag.ok {
-            return (
-                false,
-                format!(
-                    "{{\"ok\":true,\"applied\":false,\"file\":{},\"patched_source\":{},\"check\":{}}}",
-                    escape_json_str(&label),
-                    escape_json_str(&source),
-                    diag.to_json()
-                ),
-            );
-        }
-        let Some(sf) = diag.suggested_fix.clone() else {
-            return (
-                true,
-                format!(
-                    "{{\"ok\":false,\"applied\":false,\"file\":{},\"message\":\"No machine-applicable suggested_fix available\",\"check\":{}}}",
-                    escape_json_str(&label),
-                    diag.to_json()
-                ),
-            );
-        };
-        sf
-    };
-
-    let Some(patched) = crate::diagnostics::apply_suggested_fix(&source, &fix) else {
-        return (
-            true,
-            format!(
-                "{{\"ok\":false,\"applied\":false,\"file\":{},\"message\":\"Invalid patch span [{}, {}] for source length {}\"}}",
-                escape_json_str(&label),
-                fix.span.start,
-                fix.span.end,
-                source.len()
-            ),
-        );
-    };
-
-    let write_disk = matches!(args.get("write"), Some(JsonVal::Bool(true)));
-    if write_disk
-        && let Some(ref p) = path_opt
-        && let Err(e) = fs::write(p, &patched)
-    {
-        return (
-            true,
-            format!(
-                "{{\"ok\":false,\"applied\":false,\"phase\":\"io\",\"file\":{},\"message\":{}}}",
-                escape_json_str(p),
-                escape_json_str(&format!("Could not write '{}': {}", p, e))
-            ),
-        );
+    if explicit.is_none() && matches!(args.get("auto_fix"), Some(JsonVal::Bool(false))) {
+        return invalid("auto_fix disabled without a suggestion");
     }
+    let (label, plan) = match (args.get("path"), args.get("source")) {
+        (Some(JsonVal::Str(path)), None) => (
+            path.as_str(),
+            repair::file_plan_checked(
+                Path::new(path),
+                expected,
+                lang,
+                None,
+                write,
+                explicit.as_ref(),
+            )
+            .map(|(p, _)| p),
+        ),
+        (None, Some(JsonVal::Str(source))) if !write => {
+            ("<inline.nk>", repair::inline(source, expected, lang))
+        }
+        _ => return invalid("Supply a path or inline source. Writing requires a path."),
+    };
+    let plan = match plan {
+        Ok(p) => p,
+        Err(e) => return (true, e.to_json()),
+    };
+    // An explicit patch must actually be the compiler's suggested edit.
+    // User-authored changes belong to nokyma_apply_edit.
+    if !write && !plan.matches_request(explicit.as_ref()) {
+        return invalid("Explicit edit does not match the current machine-applicable fix");
+    }
+    let written = write && !plan.edits.is_empty();
+    let check = Diagnostic::ok_with_lang(label, crate::i18n::check_ok_message(lang), lang);
+    let json = plan.json(written);
+    let first = plan
+        .first
+        .as_ref()
+        .and_then(|d| d.suggested_fix.as_ref())
+        .map_or_else(|| "null".to_owned(), repair::edit_json);
 
-    let recheck = check_source_to_diagnostic(&label, &patched, lang);
-    let ok = recheck.ok;
-    let payload = format!(
-        "{{\"ok\":{},\"applied\":true,\"file\":{},\"fix\":{{\"span\":[{},{}],\"replacement\":{},\"title\":{},\"applicability\":{}}},\"patched_source\":{},\"check\":{}}}",
-        ok,
-        escape_json_str(&label),
-        fix.span.start,
-        fix.span.end,
-        escape_json_str(&fix.replacement),
-        escape_json_str(&fix.title),
-        escape_json_str(fix.applicability),
-        escape_json_str(&patched),
-        recheck.to_json()
-    );
-    (!ok, payload)
+    (
+        false,
+        format!(
+            r#"{{"ok":true,"applied":{},"written":{written},"file":{},"plan":{json},"fix":{first},"patched_source":{},"check":{}}}"#,
+            !plan.edits.is_empty(),
+            escape_json_str(label),
+            escape_json_str(&plan.patched),
+            check.to_json()
+        ),
+    )
 }
 
 fn check_source_to_diagnostic(label: &str, source: &str, lang: crate::i18n::Lang) -> Diagnostic {
@@ -899,8 +864,8 @@ fn tools_list_json() -> &'static str {
         "{\"description\":\"Searches Nokyma stdlib primitive signatures, summaries, and embedded std/*.nk module names without loading the entire docs catalog into context.\",",
         "\"inputSchema\":{\"properties\":{\"limit\":{\"type\":\"integer\"},\"module\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_stdlib\"},",
-        "{\"description\":\"Applies a machine-applicable suggested_fix patch (auto_fix or explicit span/replacement) and immediately re-checks the patched code.\",",
-        "\"inputSchema\":{\"properties\":{\"auto_fix\":{\"type\":\"boolean\"},\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"replacement\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"},\"span_end\":{\"type\":\"integer\"},\"span_start\":{\"type\":\"integer\"},\"write\":{\"type\":\"boolean\"}},\"type\":\"object\"},",
+        "{\"description\":\"Preview verified compiler fixes. Set write=true and expected_sha256 to commit. Explicit spans must match a single current suggestion. dry_run overrides write.\",",
+        "\"inputSchema\":{\"properties\":{\"auto_fix\":{\"type\":\"boolean\"},\"dry_run\":{\"type\":\"boolean\"},\"expected_sha256\":{\"type\":\"string\"},\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"replacement\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"},\"span_end\":{\"type\":\"integer\"},\"span_start\":{\"type\":\"integer\"},\"write\":{\"type\":\"boolean\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_apply_fix\"},",
         "{\"description\":\"Generates a deterministic minimal reproduction bundle (repro.nk, diagnostic.json, metadata.json, repro.sh) for a check or test failure.\",",
         "\"inputSchema\":{\"properties\":{\"filter\":{\"type\":\"string\"},\"lang\":{\"type\":\"string\"},\"mode\":{\"enum\":[\"check\",\"test\"],\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"required\":[\"out_dir\"],\"type\":\"object\"},",

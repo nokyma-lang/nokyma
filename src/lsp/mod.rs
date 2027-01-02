@@ -505,6 +505,14 @@ fn load_lsp_program(
                             merged,
                             files,
                         )?;
+                    } else if import_base != 0 {
+                        return Err(Diagnostic::error(
+                            "module",
+                            cur_uri,
+                            format!("Unresolved import: {rel_path}"),
+                            Some(cur_src),
+                            Some(&decl.span),
+                        ));
                     }
                 }
                 TopLevelDecl::Test(_) if !is_root => {}
@@ -824,44 +832,55 @@ fn handle_code_actions(
         } else {
             None
         };
-        for diag in check_document_diagnostics(uri, src, docs, lang) {
-            if diag.file != *uri {
-                continue;
-            }
-            if let Some(fix) = diag.suggested_fix
-                && fix.applicability == "machine_applicable"
-                && crate::diagnostics::apply_suggested_fix(src, &fix).is_some()
+        let plan = crate::repair::preview(uri, src, None, |candidate| {
+            let (program, _) =
+                load_lsp_program(true, uri, candidate, docs, lang).map_err(Box::new)?;
+            crate::repair::check_program(uri, candidate, &program, lang, None)
+        });
+        if let Ok(plan) = plan
+            && let Some(diag) = &plan.first
+            && let Some(fix) = diag.suggested_fix.as_ref()
+        {
+            let at = diag.line.unwrap_or(1) - 1;
+            let col = diag.column.unwrap_or(1) - 1;
+            let point = src
+                .split_inclusive('\n')
+                .take(at)
+                .map(str::len)
+                .sum::<usize>()
+                + src
+                    .split('\n')
+                    .nth(at)
+                    .unwrap_or("")
+                    .chars()
+                    .take(col)
+                    .map(char::len_utf8)
+                    .sum::<usize>();
+            if requested
+                .as_ref()
+                .is_none_or(|r| r.contains(&point) || r.contains(&fix.span.start))
             {
-                let at = diag.line.unwrap_or(1) - 1;
-                let col = diag.column.unwrap_or(1) - 1;
-                let point = src
-                    .split_inclusive('\n')
-                    .take(at)
-                    .map(str::len)
-                    .sum::<usize>()
-                    + src
-                        .split('\n')
-                        .nth(at)
-                        .unwrap_or("")
-                        .chars()
-                        .take(col)
-                        .map(char::len_utf8)
-                        .sum::<usize>();
-                if requested
-                    .as_ref()
-                    .is_some_and(|r| !r.contains(&point) && !r.contains(&fix.span.start))
-                {
-                    continue;
-                }
-                let edit = format!(
-                    r#"{{"range":{},"newText":{}}}"#,
-                    range(src, fix.span),
-                    escape_json_str(&fix.replacement)
-                );
-                let workspace = session.edit([(uri.as_str(), vec![edit])].into());
+                let edits = plan
+                    .edits
+                    .iter()
+                    .map(|edit| {
+                        format!(
+                            r#"{{"range":{},"newText":{}}}"#,
+                            range(src, edit.span.clone()),
+                            escape_json_str(&edit.replacement)
+                        )
+                    })
+                    .collect();
+                let workspace = session.edit([(uri.as_str(), edits)].into());
+                let title = if plan.edits.len() == 1 {
+                    format!("Quick Fix: {}", fix.title)
+                } else {
+                    format!("Apply {} verified fixes in this file", plan.edits.len())
+                };
                 actions.push(format!(
-                    r#"{{"title":{},"kind":"quickfix","edit":{workspace}}}"#,
-                    escape_json_str(&format!("Quick Fix: {}", fix.title))
+                    r#"{{"title":{},"kind":"quickfix","edit":{workspace},"data":{}}}"#,
+                    escape_json_str(&title),
+                    plan.json(false)
                 ));
             }
         }

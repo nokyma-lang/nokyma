@@ -36,6 +36,24 @@ def verify_demo(cli, source):
                 raise ValueError(f'{source}: expected {line}, got {result}')
 
 
+def verify_repair(cli, src):
+    """Repair a temporary regression and compare every byte with upstream."""
+    original = src.read_bytes()
+    broken = original.replace(b'let mut sum =', b'let sum =', 1)
+    if broken == original:
+        raise ValueError(f'{src}: missing mutable accumulator')
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / src.name
+        path.write_bytes(broken)
+        plan = json.loads(run(cli, 'check', '--fix', '--dry-run', '--json', path))
+        if path.read_bytes() != broken or plan['written']:
+            raise ValueError(f'{src}: preview modified source')
+        run(cli, 'check', '--fix', '--atomic', '--expect-sha256', plan['source_sha256'], path)
+        if path.read_bytes() != original:
+            raise ValueError(f'{src}: repair differs from upstream')
+        run(cli, 'check', path)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('examples', type=Path)
@@ -67,6 +85,8 @@ def main():
                 raise ValueError(f'{src}: expected {code}, got {result.stderr}')
     if failures:
         raise ValueError(f'Missing negative fixtures: {failures}')
+    verify_repair(cli, args.examples / 'golden_workers/main.nk')
+    verify_repair(cli, args.playground / 'snippets/07_while_lists.nk')
     verify_demo(cli, args.examples / 'golden_json/main.nk')
     verify_demo(cli, args.playground / 'snippets/32_json_integers.nk')
 

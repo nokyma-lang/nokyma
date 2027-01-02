@@ -85,6 +85,7 @@ pub mod lsp;
 pub mod mcp;
 pub mod migrate;
 pub mod pkg;
+pub mod repair;
 pub mod repro;
 pub mod sandbox;
 pub mod scaffold;

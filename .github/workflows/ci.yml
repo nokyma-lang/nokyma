@@ -27,13 +27,13 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           repository: nokyma-lang/nokyma-examples
-          ref: 85f397e64f87c4a0380763cf8c219515725953c0
+          ref: 603abf6c90f5c4bbea163282180f59bf9bae6e13
           path: target/consumer-examples
           persist-credentials: false
       - uses: actions/checkout@v7.0.1
         with:
           repository: nokyma-lang/nokyma-playground
-          ref: 681f289f73d816c724a7f23dcbe1cbbc2b0c59e1
+          ref: e94f7a983b4dea1cb696386d91df27ad883dee7f
           path: target/consumer-playground
           persist-credentials: false
       - run: python3 scripts/test_consumer_pins.py
@@ -58,7 +58,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked -p nokymac
-      - run: python3 scripts/lsp_protocol.py
+      - name: LSP conformance and atomic CLI/MCP parity
+        run: python3 scripts/lsp_protocol.py
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:

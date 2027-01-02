@@ -1,5 +1,7 @@
 # How-To: Quickstart (<5 min) & LLM IDE Setup
 
+> Bare `check --fix` may leave partial changes. See [Atomic fixes](Atomic-Fixes) for preview and guarded writes in beta source builds.
+
 Go from zero to a verified Nokyma program — and connect **Claude Code, Cursor, OpenAI Codex, or Gemini CLI** — in under 5 minutes.
 
 ---

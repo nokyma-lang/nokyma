@@ -15,7 +15,7 @@ use std::time::Instant;
 fn print_usage() {
     eprintln!("Uso: nokymac [--lang <en|es|fr|de|pt|it|ja|zh>] <comando> [opciones] [archivo.nk]");
     eprintln!(
-        "  check [--json] [--fix] [--target <vm|aot|rust|wasm>] [--repro-dir <dir>] <f.nk> : Valida tipos, linealidad, contratos y compatibilidad de backend."
+        "  check [--json] [--fix [--atomic | --dry-run] [--expect-sha256 HASH]] [--target <vm|aot|rust|wasm>] [--repro-dir <dir>] <f.nk> : Valida tipos, linealidad, contratos y compatibilidad de backend."
     );
     eprintln!(
         "  backends [--json|--markdown]                       : Muestra la matriz de compatibilidad Bytecode VM / C11 AOT / --emit-rust / WASM."
@@ -2060,6 +2060,9 @@ fn main() {
     let mut json_mode = false;
     let mut with_docs = false;
     let mut fix_mode = false;
+    let mut atomic = false;
+    let mut dry_run = false;
+    let mut expected = None;
     let mut repro_dir: Option<String> = None;
     let mut target_backend: Option<nokymac::codegen::BackendTarget> = None;
     let mut inspect_index = false;
@@ -2089,6 +2092,19 @@ fn main() {
             "--json" => json_mode = true,
             "--with-docs" => with_docs = true,
             "--fix" => fix_mode = true,
+            "--atomic" => atomic = true,
+            "--dry-run" => dry_run = true,
+            "--expect-sha256" => {
+                i += 1;
+                expected = Some(
+                    args.get(i)
+                        .unwrap_or_else(|| {
+                            eprintln!("--expect-sha256 requires the source hash from --dry-run");
+                            process::exit(1)
+                        })
+                        .as_str(),
+                );
+            }
             "--target" => {
                 i += 1;
                 let raw = args.get(i).cloned().unwrap_or_else(|| {
@@ -2256,6 +2272,34 @@ fn main() {
         );
         print_usage();
         process::exit(1);
+    }
+
+    if atomic || dry_run || expected.is_some() {
+        if command != "check" || !fix_mode || !(atomic || dry_run) {
+            eprintln!("Use check --fix with --atomic or --dry-run");
+            process::exit(1);
+        }
+        match nokymac::repair::file_plan(
+            Path::new(&filename),
+            expected,
+            lang,
+            target_backend,
+            !dry_run,
+        ) {
+            Ok((plan, written)) => println!(
+                "{}",
+                if json_mode {
+                    plan.json(written)
+                } else {
+                    plan.summary(written)
+                }
+            ),
+            Err(diag) => {
+                emit_diagnostic(&diag, json_mode);
+                process::exit(1);
+            }
+        }
+        return;
     }
 
     // 1. Frontend: Carga multi-archivo (import) + Lexer + Parser (con autofix iterativo en `check --fix`)

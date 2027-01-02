@@ -1,6 +1,7 @@
 ### Start Here
 - [Home](Home)
 - [JSON integers / Enteros JSON](JSON-Integers)
+- [Atomic fixes / Correcciones atómicas](Atomic-Fixes)
 - [Why Nokyma?](Why-Nokyma)
 - [Quickstart (<5 min) & LLM IDE Setup](How-To-Quickstart-and-LLM-Setup)
 - [Cheatsheet: TS / Python / Rust → Nokyma](How-To-Cheatsheet-from-TS-Python-Rust)

@@ -1,5 +1,7 @@
 # How-To: Agent Workflow with Deep AST & Atomic Patching
 
+> Bare `check --fix` may leave partial changes. See [Atomic fixes](Atomic-Fixes) for preview and guarded writes in beta source builds.
+
 One of Nokyma's strongest differentiators for AI coding agents is moving beyond fragile raw-text search-and-replace diffs to **structured semantic inspection, atomic AST patching, and deterministic verification**.
 
 ```mermaid
