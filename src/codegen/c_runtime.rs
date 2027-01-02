@@ -2483,9 +2483,11 @@ extern bool nk_cabi_fs_write_text(int64_t handle, const char* rel_path, const ch
 extern char* nk_cabi_fs_read_text(int64_t handle, const char* rel_path);
 extern bool nk_cabi_fs_exists(int64_t handle, const char* rel_path);
 extern int64_t nk_cabi_net_sandbox(const char* endpoints_nl);
+extern int64_t nk_cabi_net_narrow(int64_t parent_handle, const char* endpoints_nl);
 extern int64_t nk_cabi_http_listen(int64_t net_handle, const char* addr);
 extern char* nk_cabi_http_listener_addr(int64_t handle);
 extern char* nk_cabi_http_accept_once(int64_t handle, int64_t* out_reply_id);
+extern char* nk_cabi_http_accept_req(int64_t handle, int64_t* out_reply_id);
 extern size_t nk_cabi_http_json_float(double value, unsigned char* output, size_t capacity);
 extern bool nk_cabi_http_respond(int64_t reply_id, int64_t status, const char* body);
 extern int64_t nk_cabi_pg_connect(int64_t net_handle, const char* endpoint, const char* user, const char* pass, const char* db);
@@ -2583,6 +2585,35 @@ static NkVal nk_std_net_sandbox(NkVal list) {
     return nk_int(h);
 }
 
+static NkVal nk_std_net_narrow(NkVal parent_cap, NkVal list) {
+    if (list.tag != NK_LIST) {
+        nk_release(list);
+        nk_trap_rt("net_narrow expects (NetCap, List[String])");
+    }
+    size_t total = 1;
+    for (size_t i = 0; i < list.u.list->len; i++) {
+        NkVal it = list.u.list->items[i];
+        if (it.tag == NK_STR) total += it.u.s->len + 1;
+    }
+    char* buf = (char*)malloc(total);
+    if (!buf) { nk_release(list); nk_trap_rt("net_narrow out of memory"); }
+    size_t pos = 0;
+    for (size_t i = 0; i < list.u.list->len; i++) {
+        NkVal it = list.u.list->items[i];
+        if (it.tag == NK_STR) {
+            memcpy(buf + pos, it.u.s->data, it.u.s->len);
+            pos += it.u.s->len;
+            buf[pos++] = '\n';
+        }
+    }
+    buf[pos] = '\0';
+    int64_t h = nk_cabi_net_narrow(parent_cap.u.i, buf);
+    free(buf);
+    nk_release(list);
+    if (h < 0) nk_trap_rt("net_narrow denied: cannot escalate NetCap allowlist");
+    return nk_int(h);
+}
+
 static NkVal nk_std_http_listen(NkVal net_cap, NkVal addr) {
     int64_t h = nk_cabi_http_listen(net_cap.u.i, addr.u.s->data);
     nk_release(addr);
@@ -2611,6 +2642,28 @@ static NkVal nk_std_http_accept_once(NkVal srv) {
     nk_cabi_str_free(raw);
     NkVal args[5] = { method, path, token, body, nk_int(rid) };
     return nk_enum_new("HttpInbound", "HttpReq", 5, args);
+}
+
+static NkVal nk_std_http_accept_req(NkVal srv) {
+    if (nk_cancel_context_is_cancelled()) nk_trap_rt("http_accept_req cancelled");
+    int64_t rid = 0;
+    char* raw = nk_cabi_http_accept_req(srv.u.i, &rid);
+    if (!raw || strncmp(raw, "ERR:", 4) == 0) {
+        if (raw) nk_cabi_str_free(raw);
+        nk_trap_rt("http_accept_req failed");
+    }
+    const char* p1 = strchr(raw, '\x1f');
+    const char* p2 = p1 ? strchr(p1 + 1, '\x1f') : NULL;
+    const char* p3 = p2 ? strchr(p2 + 1, '\x1f') : NULL;
+    const char* p4 = p3 ? strchr(p3 + 1, '\x1f') : NULL;
+    NkVal method = p1 ? nk_str_from_n(raw, (size_t)(p1 - raw)) : nk_str_lit("GET");
+    NkVal path = (p1 && p2) ? nk_str_from_n(p1 + 1, (size_t)(p2 - (p1 + 1))) : nk_str_lit("/");
+    NkVal token = (p2 && p3) ? nk_str_from_n(p2 + 1, (size_t)(p3 - (p2 + 1))) : nk_str_lit("");
+    NkVal accept_lang = (p3 && p4) ? nk_str_from_n(p3 + 1, (size_t)(p4 - (p3 + 1))) : nk_str_lit("");
+    NkVal body = p4 ? nk_str_lit(p4 + 1) : nk_str_lit("");
+    nk_cabi_str_free(raw);
+    NkVal args[6] = { method, path, token, accept_lang, body, nk_int(rid) };
+    return nk_enum_new("HttpInboundReq", "HttpReqFull", 6, args);
 }
 
 static NkVal nk_std_http_respond(NkVal reply, NkVal status, NkVal body) {
