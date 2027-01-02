@@ -2131,6 +2131,8 @@ fn main() {
     let mut inspect_index = false;
     let mut inspect_contracts = false;
     let mut inspect_symbol: Option<String> = None;
+    let mut compact_mode = false;
+    let mut compact_max_bytes: Option<usize> = None;
     let mut use_ir_vm = false;
     let mut sandbox_mode = false;
     let mut profile_mode = false;
@@ -2217,6 +2219,19 @@ fn main() {
                     process::exit(1);
                 });
                 inspect_symbol = Some(sym);
+            }
+            "--compact" => compact_mode = true,
+            "--max-bytes" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|&v| v > 0)
+                    .unwrap_or_else(|| {
+                        eprintln!("❌ '--max-bytes' requires a positive integer byte budget.");
+                        process::exit(1);
+                    });
+                compact_max_bytes = Some(val);
             }
             "--ir" => use_ir_vm = true,
             "--sandbox" => sandbox_mode = true,
@@ -2429,7 +2444,32 @@ fn main() {
                         applied_lex_parse_fixes += 1;
                         continue;
                     }
-                    emit_diagnostic(&diag, json_mode);
+                    if command == "check" && json_mode && compact_mode {
+                        let max_b =
+                            compact_max_bytes.unwrap_or(nokymac::context::DEFAULT_RETRY_MAX_BYTES);
+                        let src = err.source.as_deref();
+                        let edits = nokymac::repair::file_plan(
+                            Path::new(&filename),
+                            None,
+                            lang,
+                            target_backend,
+                            false,
+                        )
+                        .ok()
+                        .map(|(plan, _)| plan.edits().to_vec());
+                        println!(
+                            "{}",
+                            nokymac::context::render_compact_retry_context(
+                                &diag,
+                                src,
+                                edits.as_deref(),
+                                lang,
+                                max_b
+                            )
+                        );
+                    } else {
+                        emit_diagnostic(&diag, json_mode);
+                    }
                     if let Some(ref rdir) = repro_dir {
                         let src = err.source.as_deref().unwrap_or("");
                         let _ = nokymac::repro::write_repro_bundle(
@@ -2552,7 +2592,31 @@ fn main() {
                     current_source = patched_src;
                     continue;
                 }
-                emit_diagnostic(&diag, json_mode);
+                if command == "check" && json_mode && compact_mode {
+                    let max_b =
+                        compact_max_bytes.unwrap_or(nokymac::context::DEFAULT_RETRY_MAX_BYTES);
+                    let edits = nokymac::repair::file_plan(
+                        Path::new(&filename),
+                        None,
+                        lang,
+                        target_backend,
+                        false,
+                    )
+                    .ok()
+                    .map(|(plan, _)| plan.edits().to_vec());
+                    println!(
+                        "{}",
+                        nokymac::context::render_compact_retry_context(
+                            &diag,
+                            Some(&current_source),
+                            edits.as_deref(),
+                            lang,
+                            max_b
+                        )
+                    );
+                } else {
+                    emit_diagnostic(&diag, json_mode);
+                }
                 if let Some(ref rdir) = repro_dir {
                     let _ = nokymac::repro::write_repro_bundle(
                         Path::new(rdir),
@@ -2637,14 +2701,43 @@ fn main() {
             }
         }
         let diag = Diagnostic::ok_with_lang(&filename, i18n::check_ok_message(lang), lang);
-        emit_diagnostic(&diag, json_mode);
+        if json_mode && compact_mode {
+            let max_b = compact_max_bytes.unwrap_or(nokymac::context::DEFAULT_RETRY_MAX_BYTES);
+            println!(
+                "{}",
+                nokymac::context::render_compact_retry_context(
+                    &diag,
+                    Some(&entry_source),
+                    None,
+                    lang,
+                    max_b
+                )
+            );
+        } else {
+            emit_diagnostic(&diag, json_mode);
+        }
         return;
     }
 
     if command == "inspect" {
         let manifest = mcp::inspect_program(&filename, &ast);
         if let Some(ref sym) = inspect_symbol {
-            println!("{}", manifest.query_symbol_json(sym, with_docs));
+            if compact_mode {
+                let max_b = compact_max_bytes.unwrap_or(nokymac::context::DEFAULT_SYMBOL_MAX_BYTES);
+                println!(
+                    "{}",
+                    nokymac::context::render_compact_symbol_context(
+                        &manifest,
+                        &ast,
+                        Some(&entry_source),
+                        sym,
+                        lang,
+                        max_b
+                    )
+                );
+            } else {
+                println!("{}", manifest.query_symbol_json(sym, with_docs));
+            }
         } else if inspect_index {
             if json_mode {
                 println!("{}", manifest.to_index_json());

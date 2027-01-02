@@ -114,15 +114,28 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
     };
     let lang = resolve_mcp_lang(&args);
 
+    let compact_mode = matches!(args.get("compact"), Some(JsonVal::Bool(true)));
+    let max_bytes_arg = match args.get("max_bytes") {
+        Some(JsonVal::Num(n)) if *n > 0.0 => Some(*n as usize),
+        _ => None,
+    };
+
     let (is_error, payload_text) = match tool_name {
-        "nokyma_check" => match load_and_check(&args, lang) {
-            Ok((label, _prog)) => (
-                false,
-                Diagnostic::ok_with_lang(&label, crate::i18n::check_ok_message(lang), lang)
-                    .to_json(),
-            ),
-            Err(diag_json) => (true, diag_json),
-        },
+        "nokyma_check" => {
+            if compact_mode {
+                let max_b = max_bytes_arg.unwrap_or(crate::context::DEFAULT_RETRY_MAX_BYTES);
+                handle_compact_check(&args, lang, max_b)
+            } else {
+                match load_and_check(&args, lang) {
+                    Ok((label, _prog)) => (
+                        false,
+                        Diagnostic::ok_with_lang(&label, crate::i18n::check_ok_message(lang), lang)
+                            .to_json(),
+                    ),
+                    Err(diag_json) => (true, diag_json),
+                }
+            }
+        }
         "nokyma_inspect" => match load_and_check(&args, lang) {
             Ok((label, prog)) => {
                 let manifest = inspect_program(&label, &prog);
@@ -137,7 +150,30 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
                     "contracts" => (false, manifest.to_contracts_json()),
                     "symbol" => match args.get("symbol") {
                         Some(JsonVal::Str(sym)) if !sym.trim().is_empty() => {
-                            (false, manifest.query_symbol_json(sym, with_docs))
+                            if compact_mode {
+                                let max_b = max_bytes_arg
+                                    .unwrap_or(crate::context::DEFAULT_SYMBOL_MAX_BYTES);
+                                let src_opt = match args.get("source") {
+                                    Some(JsonVal::Str(s)) => Some(s.clone()),
+                                    _ => args.get("path").and_then(|v| match v {
+                                        JsonVal::Str(p) => std::fs::read_to_string(p).ok(),
+                                        _ => None,
+                                    }),
+                                };
+                                (
+                                    false,
+                                    crate::context::render_compact_symbol_context(
+                                        &manifest,
+                                        &prog,
+                                        src_opt.as_deref(),
+                                        sym,
+                                        lang,
+                                        max_b,
+                                    ),
+                                )
+                            } else {
+                                (false, manifest.query_symbol_json(sym, with_docs))
+                            }
                         }
                         _ => (
                             true,
@@ -224,6 +260,185 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
         is_error
     );
     jsonrpc_ok(id_json, &result)
+}
+
+fn localized_diag(
+    phase: &str,
+    file: &str,
+    message: String,
+    lang: crate::i18n::Lang,
+    source: Option<&str>,
+    span: Option<&crate::frontend::ast::Span>,
+) -> Diagnostic {
+    let (code, cargs) = match crate::i18n::classify_static_error(phase, &message) {
+        Some((c, a)) => (Some(c), a),
+        None => (None, vec![]),
+    };
+    Diagnostic::error_localized(phase, file, code, &cargs, message, None, lang, source, span)
+}
+
+fn handle_compact_check(
+    args: &BTreeMap<String, JsonVal>,
+    lang: crate::i18n::Lang,
+    max_bytes: usize,
+) -> (bool, String) {
+    if let Some(JsonVal::Str(path)) = args.get("path") {
+        let p = Path::new(path);
+        match loader::load_program_from_file(p) {
+            Err(err) => {
+                let diag = localized_diag(
+                    err.phase,
+                    &err.file.display().to_string(),
+                    err.message,
+                    lang,
+                    err.source.as_deref(),
+                    err.span.as_ref(),
+                );
+                let edits = crate::repair::file_plan(p, None, lang, None, false)
+                    .ok()
+                    .map(|(plan, _)| plan.edits().to_vec());
+                (
+                    true,
+                    crate::context::render_compact_retry_context(
+                        &diag,
+                        err.source.as_deref(),
+                        edits.as_deref(),
+                        lang,
+                        max_bytes,
+                    ),
+                )
+            }
+            Ok((prog, entry_src)) => {
+                let mut checker = TypeChecker::new();
+                match checker.check_program(&prog) {
+                    Ok(()) => {
+                        let ok_diag = Diagnostic::ok_with_lang(
+                            path,
+                            crate::i18n::check_ok_message(lang),
+                            lang,
+                        );
+                        (
+                            false,
+                            crate::context::render_compact_retry_context(
+                                &ok_diag,
+                                Some(&entry_src),
+                                None,
+                                lang,
+                                max_bytes,
+                            ),
+                        )
+                    }
+                    Err(e) => {
+                        let diag = localized_diag(
+                            "typecheck",
+                            path,
+                            e.message,
+                            lang,
+                            Some(&entry_src),
+                            Some(&e.span),
+                        );
+                        let edits = crate::repair::file_plan(p, None, lang, None, false)
+                            .ok()
+                            .map(|(plan, _)| plan.edits().to_vec());
+                        (
+                            true,
+                            crate::context::render_compact_retry_context(
+                                &diag,
+                                Some(&entry_src),
+                                edits.as_deref(),
+                                lang,
+                                max_bytes,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    } else if let Some(JsonVal::Str(source)) = args.get("source") {
+        let label = "<inline.nk>";
+        match loader::load_program_from_source(source, label) {
+            Err(err) => {
+                let diag = localized_diag(
+                    err.phase,
+                    &err.file.display().to_string(),
+                    err.message,
+                    lang,
+                    err.source.as_deref(),
+                    err.span.as_ref(),
+                );
+                let edits = crate::repair::inline(source, None, lang)
+                    .ok()
+                    .map(|plan| plan.edits().to_vec());
+                (
+                    true,
+                    crate::context::render_compact_retry_context(
+                        &diag,
+                        Some(source),
+                        edits.as_deref(),
+                        lang,
+                        max_bytes,
+                    ),
+                )
+            }
+            Ok(prog) => {
+                let mut checker = TypeChecker::new();
+                match checker.check_program(&prog) {
+                    Ok(()) => {
+                        let ok_diag = Diagnostic::ok_with_lang(
+                            label,
+                            crate::i18n::check_ok_message(lang),
+                            lang,
+                        );
+                        (
+                            false,
+                            crate::context::render_compact_retry_context(
+                                &ok_diag,
+                                Some(source),
+                                None,
+                                lang,
+                                max_bytes,
+                            ),
+                        )
+                    }
+                    Err(e) => {
+                        let diag = localized_diag(
+                            "typecheck",
+                            label,
+                            e.message,
+                            lang,
+                            Some(source),
+                            Some(&e.span),
+                        );
+                        let edits = crate::repair::inline(source, None, lang)
+                            .ok()
+                            .map(|plan| plan.edits().to_vec());
+                        (
+                            true,
+                            crate::context::render_compact_retry_context(
+                                &diag,
+                                Some(source),
+                                edits.as_deref(),
+                                lang,
+                                max_bytes,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        let diag = Diagnostic::error(
+            "mcp",
+            "<none>",
+            "Provide either 'path' or 'source'".into(),
+            None,
+            None,
+        );
+        (
+            true,
+            crate::context::render_compact_retry_context(&diag, None, None, lang, max_bytes),
+        )
+    }
 }
 
 fn load_and_check(
@@ -846,11 +1061,11 @@ fn jsonrpc_error(id_json: &str, code: i64, message: &str) -> String {
 fn tools_list_json() -> &'static str {
     concat!(
         "{\"tools\":[",
-        "{\"description\":\"Statically validates Nokyma (.nk) modules, interfaces, refined types, Perceus linearity, and Share-Nothing concurrency with localized NKxxxx diagnostics. Inline source resolves std/* imports.\",",
-        "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "{\"description\":\"Statically validates Nokyma (.nk) modules, interfaces, refined types, Perceus linearity, and Share-Nothing concurrency with localized NKxxxx diagnostics. Inline source resolves std/* imports. Set compact=true for a byte-bounded single-language retry context with validated repair plan.\",",
+        "\"inputSchema\":{\"properties\":{\"compact\":{\"type\":\"boolean\"},\"lang\":{\"type\":\"string\"},\"max_bytes\":{\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_check\"},",
-        "{\"description\":\"Extracts the AI-First Manifest (interfaces, requires/ensures contracts, refined types, and required capabilities) without bodies or comments. Supports incremental mode (full|index|contracts|symbol) to minimize Context Overhead.\",",
-        "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"mode\":{\"enum\":[\"full\",\"index\",\"contracts\",\"symbol\"],\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"},\"symbol\":{\"type\":\"string\"},\"with_docs\":{\"type\":\"boolean\"}},\"type\":\"object\"},",
+        "{\"description\":\"Extracts the AI-First Manifest (interfaces, requires/ensures contracts, refined types, and required capabilities) without bodies or comments. Supports incremental mode (full|index|contracts|symbol) and compact=true with max_bytes to minimize Context Overhead.\",",
+        "\"inputSchema\":{\"properties\":{\"compact\":{\"type\":\"boolean\"},\"lang\":{\"type\":\"string\"},\"max_bytes\":{\"type\":\"integer\"},\"mode\":{\"enum\":[\"full\",\"index\",\"contracts\",\"symbol\"],\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"},\"symbol\":{\"type\":\"string\"},\"with_docs\":{\"type\":\"boolean\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_inspect\"},",
         "{\"description\":\"Compiles and runs a 0-argument fn main() on BytecodeVm with mandatory safety quotas (max_steps, max_alloc), capturing stdout and returning the result and Perceus metrics.\",",
         "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"max_alloc\":{\"type\":\"integer\"},\"max_steps\":{\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",

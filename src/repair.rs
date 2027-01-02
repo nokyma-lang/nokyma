@@ -54,6 +54,10 @@ pub(crate) fn edit_json(e: &SuggestedFix) -> String {
 }
 
 impl Plan {
+    pub fn edits(&self) -> &[SuggestedFix] {
+        &self.edits
+    }
+
     pub(crate) fn matches_request(
         &self,
         explicit: Option<&(std::ops::Range<usize>, &String)>,

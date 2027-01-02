@@ -76,6 +76,7 @@
 //! ```
 
 pub mod codegen;
+pub mod context;
 pub mod diagnostics;
 pub mod docgen;
 pub mod eval;
