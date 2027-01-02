@@ -9,7 +9,6 @@
       "env_get_or",
       "fs_readonly",
       "http_accept_req",
-      "http_json",
       "i18n_negotiate_lang",
       "jdoc_at",
       "jdoc_float",
@@ -31,8 +30,8 @@
       "pg_tx_exec",
       "pg_tx_query_doc"
     ],
-    "sites": 48,
-    "sha256": "4680abeb35cc5d96af91f648953439593bbc125becdfd0dbbbe8cf10a8d1d6a1"
+    "sites": 45,
+    "sha256": "76123b0e08fa14b97767137a297fd4ba928de8f3d2fdfb41873df3d965490a22"
   },
   "tests/fixtures/pet_shop/create_pet.nk": {
     "items": [
@@ -56,7 +55,6 @@
       "http_accept_req",
       "http_delete",
       "http_get",
-      "http_json",
       "http_post_json",
       "http_put_json",
       "i18n_negotiate_lang",
@@ -80,8 +78,8 @@
       "pg_tx_exec",
       "pg_tx_query_doc"
     ],
-    "sites": 50,
-    "sha256": "d28c3743824e24031e59c5bee70bd72d7e7f9b6d3640e5a208e9a4a76d1832b9"
+    "sites": 47,
+    "sha256": "a869748d33ba8f7120cdc23fba87296783778cf496603fa1e73c296fc3ec9273"
   },
   "tests/fixtures/pet_shop/enterprise_v1.nk": {
     "items": [
@@ -123,24 +121,22 @@
   },
   "benchmarks/http_json/server.nk": {
     "items": [
-      "http_accept_req",
-      "http_json"
+      "http_accept_req"
     ],
-    "sites": 2,
-    "sha256": "5506fd09358517491b1259aa8b4af35d40828c3dce5b5c68c3aba44a64a0f8c3"
+    "sites": 1,
+    "sha256": "ed5931a60e718d114857ad2f596581d2c88086fbe1e4812c04c3bf919f68e8c7"
   },
   "benchmarks/fullstack_http_pg/server.nk": {
     "items": [
       "__json_decode_schema",
       "env_get_or",
       "http_accept_req",
-      "http_json",
       "kv_begin",
       "kv_commit",
       "kv_open",
       "kv_tx_put"
     ],
-    "sites": 8,
-    "sha256": "e60a5e42d1411dafa846b8a1af41c87dc3a2b975525f0dc720156c30dcb2ced6"
+    "sites": 7,
+    "sha256": "0f067466ceea09d01152cb6121a186f4ecea930900922dc6b45b159fa75b49d8"
   }
 }

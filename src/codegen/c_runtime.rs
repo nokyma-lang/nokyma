@@ -2618,6 +2618,221 @@ static NkVal nk_std_http_respond(NkVal reply, NkVal status, NkVal body) {
     return nk_bool(ok);
 }
 
+typedef struct {
+    char* data;
+    size_t len;
+    size_t cap;
+} NkJsonBuf;
+
+static void nk_jbuf_reserve(NkJsonBuf* b, size_t extra) {
+    if (extra > (SIZE_MAX - 1) - b->len) nk_trap_rt("http_json buffer overflow");
+    size_t needed = b->len + extra + 1;
+    if (needed <= b->cap) return;
+    size_t next_cap = b->cap ? b->cap : 128;
+    while (next_cap < needed) {
+        if (next_cap > SIZE_MAX / 2) { next_cap = needed; break; }
+        next_cap *= 2;
+    }
+    char* p = (char*)realloc(b->data, next_cap);
+    if (!p) nk_trap_rt("http_json out of memory");
+    b->data = p;
+    b->cap = next_cap;
+}
+
+static void nk_jbuf_push_n(NkJsonBuf* b, const char* s, size_t n) {
+    nk_jbuf_reserve(b, n);
+    if (n > 0) memcpy(b->data + b->len, s, n);
+    b->len += n;
+    b->data[b->len] = '\0';
+}
+
+static void nk_jbuf_push_c(NkJsonBuf* b, char c) {
+    nk_jbuf_reserve(b, 1);
+    b->data[b->len++] = c;
+    b->data[b->len] = '\0';
+}
+
+static void nk_jbuf_push_escaped(NkJsonBuf* b, const char* s, size_t n) {
+    nk_jbuf_push_c(b, '"');
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        switch (c) {
+            case '"':  nk_jbuf_push_n(b, "\\\"", 2); break;
+            case '\\': nk_jbuf_push_n(b, "\\\\", 2); break;
+            case '\b': nk_jbuf_push_n(b, "\\b", 2); break;
+            case '\f': nk_jbuf_push_n(b, "\\f", 2); break;
+            case '\n': nk_jbuf_push_n(b, "\\n", 2); break;
+            case '\r': nk_jbuf_push_n(b, "\\r", 2); break;
+            case '\t': nk_jbuf_push_n(b, "\\t", 2); break;
+            default:
+                if (c < 0x20u) {
+                    char esc[7];
+                    snprintf(esc, sizeof(esc), "\\u%04x", (unsigned)c);
+                    nk_jbuf_push_n(b, esc, 6);
+                } else {
+                    nk_jbuf_push_c(b, (char)c);
+                }
+                break;
+        }
+    }
+    nk_jbuf_push_c(b, '"');
+}
+
+static void nk_val_to_json_buf(NkJsonBuf* b, NkVal v, int depth) {
+    if (depth > 128) nk_trap_rt("http_json maximum nesting depth exceeded");
+    switch (v.tag) {
+        case NK_UNIT:
+            nk_jbuf_push_n(b, "null", 4);
+            break;
+        case NK_BOOL:
+            if (v.u.b) nk_jbuf_push_n(b, "true", 4);
+            else nk_jbuf_push_n(b, "false", 5);
+            break;
+        case NK_INT: {
+            char tmp[32];
+            int n = snprintf(tmp, sizeof(tmp), "%lld", (long long)v.u.i);
+            if (n > 0) nk_jbuf_push_n(b, tmp, (size_t)n);
+            break;
+        }
+        case NK_FLOAT: {
+            if (isnan(v.u.f) || isinf(v.u.f)) {
+                nk_jbuf_push_n(b, "null", 4);
+            } else {
+                char tmp[64];
+                int n = snprintf(tmp, sizeof(tmp), "%.17g", v.u.f);
+                if (n > 0) nk_jbuf_push_n(b, tmp, (size_t)n);
+            }
+            break;
+        }
+        case NK_STR:
+            nk_jbuf_push_escaped(b, v.u.s->data, v.u.s->len);
+            break;
+        case NK_LIST: {
+            nk_jbuf_push_c(b, '[');
+            for (size_t i = 0; i < v.u.list->len; i++) {
+                if (i > 0) nk_jbuf_push_c(b, ',');
+                nk_val_to_json_buf(b, v.u.list->items[i], depth + 1);
+            }
+            nk_jbuf_push_c(b, ']');
+            break;
+        }
+        case NK_STRUCT: {
+            size_t fc = v.u.st->field_count;
+            size_t* order = fc ? (size_t*)malloc(fc * sizeof(size_t)) : NULL;
+            if (fc && !order) nk_trap_rt("http_json out of memory");
+            for (size_t i = 0; i < fc; i++) order[i] = i;
+            for (size_t i = 1; i < fc; i++) {
+                size_t key_idx = order[i];
+                const char* key_name = v.u.st->fields[key_idx].name;
+                size_t j = i;
+                while (j > 0 && strcmp(v.u.st->fields[order[j - 1]].name, key_name) > 0) {
+                    order[j] = order[j - 1];
+                    j--;
+                }
+                order[j] = key_idx;
+            }
+            nk_jbuf_push_c(b, '{');
+            for (size_t i = 0; i < fc; i++) {
+                if (i > 0) nk_jbuf_push_c(b, ',');
+                const NkField* f = &v.u.st->fields[order[i]];
+                nk_jbuf_push_escaped(b, f->name, strlen(f->name));
+                nk_jbuf_push_c(b, ':');
+                nk_val_to_json_buf(b, f->val, depth + 1);
+            }
+            nk_jbuf_push_c(b, '}');
+            free(order);
+            break;
+        }
+        case NK_MAP: {
+            NkMap* m = v.u.map;
+            size_t count = m->len;
+            size_t* slots = count ? (size_t*)malloc(count * sizeof(size_t)) : NULL;
+            if (count && !slots) nk_trap_rt("http_json out of memory");
+            size_t k = 0;
+            for (size_t i = 0; i < m->cap && k < count; i++) {
+                if (m->ctrl[i] & 0x80u) slots[k++] = i;
+            }
+            for (size_t i = 1; i < k; i++) {
+                size_t cur = slots[i];
+                const char* cur_k = (m->entries[cur].key.tag == NK_STR) ? m->entries[cur].key.u.s->data : "";
+                size_t j = i;
+                while (j > 0) {
+                    const char* prev_k = (m->entries[slots[j - 1]].key.tag == NK_STR) ? m->entries[slots[j - 1]].key.u.s->data : "";
+                    if (strcmp(prev_k, cur_k) <= 0) break;
+                    slots[j] = slots[j - 1];
+                    j--;
+                }
+                slots[j] = cur;
+            }
+            nk_jbuf_push_c(b, '{');
+            for (size_t i = 0; i < k; i++) {
+                if (i > 0) nk_jbuf_push_c(b, ',');
+                NkMapEntry* e = &m->entries[slots[i]];
+                if (e->key.tag == NK_STR) {
+                    nk_jbuf_push_escaped(b, e->key.u.s->data, e->key.u.s->len);
+                } else {
+                    nk_jbuf_push_escaped(b, "", 0);
+                }
+                nk_jbuf_push_c(b, ':');
+                nk_val_to_json_buf(b, e->val, depth + 1);
+            }
+            nk_jbuf_push_c(b, '}');
+            free(slots);
+            break;
+        }
+        case NK_ENUM: {
+            NkEnum* en = v.u.en;
+            if (en->enum_name && strcmp(en->enum_name, "Option") == 0) {
+                if (en->variant && strcmp(en->variant, "Some") == 0 && en->argc >= 1) {
+                    nk_val_to_json_buf(b, en->args[0], depth + 1);
+                } else {
+                    nk_jbuf_push_n(b, "null", 4);
+                }
+                break;
+            }
+            const char* vname = en->variant ? en->variant : "";
+            if (en->argc == 0) {
+                nk_jbuf_push_n(b, "{\"tag\":", 7);
+                nk_jbuf_push_escaped(b, vname, strlen(vname));
+                nk_jbuf_push_c(b, '}');
+            } else {
+                nk_jbuf_push_n(b, "{\"args\":[", 9);
+                for (size_t i = 0; i < en->argc; i++) {
+                    if (i > 0) nk_jbuf_push_c(b, ',');
+                    nk_val_to_json_buf(b, en->args[i], depth + 1);
+                }
+                nk_jbuf_push_n(b, "],\"tag\":", 8);
+                nk_jbuf_push_escaped(b, vname, strlen(vname));
+                nk_jbuf_push_c(b, '}');
+            }
+            break;
+        }
+        default:
+            nk_jbuf_push_n(b, "null", 4);
+            break;
+    }
+}
+
+static NkVal nk_std_http_json(NkVal reply, NkVal status, NkVal payload) {
+    if (reply.tag != NK_INT || status.tag != NK_INT) {
+        nk_release(reply);
+        nk_release(status);
+        nk_release(payload);
+        nk_trap_rt("http_json expects (unique HttpReply, Int, payload)");
+    }
+    NkJsonBuf buf = { NULL, 0, 0 };
+    nk_jbuf_reserve(&buf, 64);
+    buf.data[0] = '\0';
+    nk_val_to_json_buf(&buf, payload, 0);
+    bool ok = nk_cabi_http_respond(reply.u.i, status.u.i, buf.data);
+    free(buf.data);
+    nk_release(payload);
+    if (!ok) {
+        nk_trap_rt("http_json failed: reply already consumed or client write error");
+    }
+    return nk_unit();
+}
+
 static NkVal nk_std_pg_connect(NkVal net_cap, NkVal ep, NkVal user, NkVal pass, NkVal db) {
     int64_t h = nk_cabi_pg_connect(net_cap.u.i, ep.u.s->data, user.u.s->data, pass.u.s->data, db.u.s->data);
     nk_release(ep); nk_release(user); nk_release(pass); nk_release(db);

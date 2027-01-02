@@ -9,7 +9,7 @@
 | Backend ID | CLI Invocation | Stdlib Primitives Supported | Unsupported Behavior |
 | :--- | :--- | :---: | :--- |
 | `bytecode_vm` | `nokymac run` (default) | 344 / 344 (100%) | Full reference surface |
-| `c_aot` | `nokymac build --native` / `--emit-c` | 74 / 344 | Rejects with `NK2601` / `NK2602` |
+| `c_aot` | `nokymac build --native` / `--emit-c` | 75 / 344 | Rejects with `NK2601` / `NK2602` |
 | `rust_emit` | `nokymac build --emit-rust` | 48 / 344 | Rejects with `NK2601` / `NK2602` |
 | `wasm` | `nokymac build --target wasm` | 8 / 344 (pure deterministic + linear memory) | Rejects with `NK2601` / `NK2602` |
 
@@ -31,9 +31,9 @@
 | `first_class_closures_indirect_calls` | Yes | Yes | No (`NK2601`/`NK2602`) | No (`NK2601`/`NK2602`) |
 | `enterprise_io_drivers_pg_mongo_http_fs` | Yes | No (`NK2601`/`NK2602`) | No (`NK2601`/`NK2602`) | No (`NK2601`/`NK2602`) |
 
-## 3. `c_aot` Supported Primitives (74)
+## 3. `c_aot` Supported Primitives (75)
 
-`assert`, `base64_encode`, `cancel_token`, `channel`, `channel_bounded`, `channel_waiter_count`, `clock_fixed`, `clock_now_ms`, `current_cancel_token`, `fs_exists`, `fs_read_text`, `fs_sandbox`, `fs_write_text`, `hmac_sha256`, `http_accept_once`, `http_aot_addr`, `http_aot_bind`, `http_aot_close`, `http_aot_serve_once`, `http_listen`, `http_listener_addr`, `http_respond`, `i18n_format_iso8601`, `is_cancelled`, `jdoc_int`, `jdoc_str`, `json_parse`, `json_valid`, `map_get`, `map_get_or`, `map_has`, `map_keys`, `map_len`, `map_new`, `map_remove`, `map_set`, `map_values`, `matrix_add`, `matrix_cols`, `matrix_dot`, `matrix_fill`, `matrix_from_list`, `matrix_get`, `matrix_hadamard`, `matrix_identity`, `matrix_matmul`, `matrix_relu`, `matrix_rows`, `matrix_scale`, `matrix_set`, `matrix_sub`, `matrix_sum`, `matrix_transpose`, `matrix_zeros`, `money_format`, `money_from_minor`, `net_sandbox`, `pg_connect`, `pg_exec`, `pg_query_json`, `print`, `recv`, `recv_cancelable`, `recv_timeout_cancelable`, `recv_timeout_or`, `send`, `send_cancelable`, `sha256`, `sleep_ms`, `str_slice`, `str_starts_with`, `to_float`, `to_int`, `to_string`
+`assert`, `base64_encode`, `cancel_token`, `channel`, `channel_bounded`, `channel_waiter_count`, `clock_fixed`, `clock_now_ms`, `current_cancel_token`, `fs_exists`, `fs_read_text`, `fs_sandbox`, `fs_write_text`, `hmac_sha256`, `http_accept_once`, `http_aot_addr`, `http_aot_bind`, `http_aot_close`, `http_aot_serve_once`, `http_json`, `http_listen`, `http_listener_addr`, `http_respond`, `i18n_format_iso8601`, `is_cancelled`, `jdoc_int`, `jdoc_str`, `json_parse`, `json_valid`, `map_get`, `map_get_or`, `map_has`, `map_keys`, `map_len`, `map_new`, `map_remove`, `map_set`, `map_values`, `matrix_add`, `matrix_cols`, `matrix_dot`, `matrix_fill`, `matrix_from_list`, `matrix_get`, `matrix_hadamard`, `matrix_identity`, `matrix_matmul`, `matrix_relu`, `matrix_rows`, `matrix_scale`, `matrix_set`, `matrix_sub`, `matrix_sum`, `matrix_transpose`, `matrix_zeros`, `money_format`, `money_from_minor`, `net_sandbox`, `pg_connect`, `pg_exec`, `pg_query_json`, `print`, `recv`, `recv_cancelable`, `recv_timeout_cancelable`, `recv_timeout_or`, `send`, `send_cancelable`, `sha256`, `sleep_ms`, `str_slice`, `str_starts_with`, `to_float`, `to_int`, `to_string`
 
 ## 4. `rust_emit` Supported Primitives (48)
 
