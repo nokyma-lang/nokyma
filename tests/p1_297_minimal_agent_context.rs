@@ -367,7 +367,7 @@ fn minimum_budget_bounds_escaped_symbol_and_retry_payloads() {
     let nokyma_json::JsonVal::Obj(obj) = nokyma_json::parse_json_str(&response).unwrap() else {
         panic!()
     };
-    use nokyma_json::JsonVal::{Arr, Obj, Str};
+    use nokyma_json::JsonTree::{Arr, Obj, Str};
     let Obj(result) = &obj["result"] else {
         panic!("{response}")
     };
