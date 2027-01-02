@@ -213,7 +213,7 @@ fn main(net: NetCap) -> Int {
         "{\"name\":\"Milo\"}"
     );
 
-    let run_one = |mut cmd: Command| -> String {
+    let run_one = |mut cmd: Command, req: &str| -> String {
         let mut child = cmd
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -233,11 +233,11 @@ fn main(net: NetCap) -> Int {
         "127.0.0.1:*",
         src_path.to_str().unwrap(),
     ]);
-    let vm_resp = run_one(vm_cmd);
+    let vm_resp = run_one(vm_cmd, req);
 
     let mut aot_cmd = Command::new(&bin_path);
     aot_cmd.env("NOKYMA_ALLOW_NET", "127.0.0.1:*");
-    let aot_resp = run_one(aot_cmd);
+    let aot_resp = run_one(aot_cmd, req);
 
     assert_eq!(aot_resp, vm_resp);
     assert!(aot_resp.contains("\"method\":\"POST\""), "{aot_resp}");
@@ -248,6 +248,24 @@ fn main(net: NetCap) -> Int {
         "{aot_resp}"
     );
     assert!(aot_resp.contains("\\\"name\\\":\\\"Milo\\\""), "{aot_resp}");
+
+    // Embedded NUL and the old separator must survive the native boundary.
+    let payload = "A\0B\u{1f}C🐾";
+    let request = format!(
+        "POST /binary HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        payload.len()
+    );
+    let mut vm = Command::new(exe);
+    vm.args(["run", "--allow-net", "127.0.0.1:*"])
+        .arg(&src_path);
+    let mut native = Command::new(&bin_path);
+    native.env("NOKYMA_ALLOW_NET", "127.0.0.1:*");
+    let expected = run_one(vm, &request);
+    assert!(
+        expected.contains(r#""body":"A\u0000B\u001fC🐾""#),
+        "{expected}"
+    );
+    assert_eq!(run_one(native, &request), expected);
 
     // Negative NetCap narrowing test: escalation must fail closed before I/O.
     let escalate_src = r#"

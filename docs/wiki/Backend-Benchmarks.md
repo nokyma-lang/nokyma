@@ -101,15 +101,15 @@ CHANNELS_ONLY=1 PAIRS=120 cargo test --locked --release --test p1_294 -- --ignor
 cargo build --locked --release --features bench-counters --bin nokymac --example phase_probe
 cargo build --locked --release -p nokyma-rt-cabi
 python3 benchmarks/test_http_application.py
-python3 benchmarks/http_application.py --runs 4 --requests 100
+python3 benchmarks/http_application.py --require-native --runs 4 --requests 100
 ```
 
 Read `target/http-application.json`. The [target reports](Target-Reports) describe the original `benchmarks/http_json/server.nk`. A temporary copy changes only the listening port to zero and the readiness message to announce the assigned loopback address. An independent Python client alternates GET and POST on fresh connections, checks the response status, headers and exact JSON sequence, then checks the final count and exit after `/__stop`. Missing and insufficient network grants must fail before readiness.
 
-While [#304](https://github.com/nokyma-lang/nokyma/issues/304) blocks `http_accept_req`, the file contains only VM samples. Pass `--require-native` to fail in this state. Once AOT reports support the runner must emit C, link and execute a native binary. It alternates backend order. A separate `http_accept_once` control tests the harness and never enters application results.
+After [#304](https://github.com/nokyma-lang/nokyma/issues/304), CI requires both VM and C AOT samples. The runner emits C, links and runs the native server, alternating backend order. A separate `http_accept_once` control tests the harness and never enters application results. Rebuild the C ABI library alongside the compiler. Full requests now pass each UTF-8 field with its byte length so embedded NUL bytes in the body survive.
 
-The #292 probe records preparation phases in nanoseconds. Startup covers process launch through readiness. Request time includes connection, server and response transfer. Stop time includes the final request and process exit. These clocks cannot isolate VM execution. Malformed input, limits, cancellation and leak checks still need the integrated server.
+The #292 probe records preparation phases in nanoseconds. Startup covers process launch through readiness. Request time includes connection, server and response transfer. Stop time includes the final request and process exit. These clocks cannot isolate VM execution. The #304 tests cover malformed requests, oversized bodies, disconnects and sanitizer checks. A successful stop request does not establish cancellation of a blocked accept.
 
 Consulta `target/http-application.json`. Los informes corresponden al servidor original. Una copia temporal usa un puerto local asignado por el sistema y anuncia su dirección. El cliente alterna GET y POST, comprueba estado, cabeceras, secuencia JSON y cierre, y verifica que los permisos ausentes o insuficientes impidan el arranque.
 
-Mientras la #304 bloquee `http_accept_req`, solo se mide la VM. Usa `--require-native` para exigir AOT. Cuando se declare compatible, será obligatorio compilar, enlazar y ejecutar el binario nativo. El control con `http_accept_once` queda fuera de los resultados. Los tiempos en nanosegundos separan preparación, arranque, peticiones y cierre. Cada petición incluye la conexión y la transferencia. La validación de límites, cancelación, entradas inválidas y fugas requiere completar la integración.
+Tras la #304, CI exige ejecutar tanto la VM como el binario nativo. El control con `http_accept_once` queda fuera de los resultados. Recompila la biblioteca C ABI junto con el compilador. Cada campo UTF-8 incluye su longitud en bytes para conservar los bytes nulos del cuerpo. Los tiempos separan preparación, arranque, peticiones y cierre. Las pruebas de la #304 cubren entradas inválidas, exceso de tamaño, desconexiones y sanitizadores. El cierre mediante `/__stop` no demuestra que se pueda cancelar una espera bloqueada.

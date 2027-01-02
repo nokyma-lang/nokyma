@@ -602,39 +602,45 @@ pub unsafe extern "C" fn nk_cabi_http_accept_once(
     }
 }
 
-/// Accepts one full HTTP/1.1 request (`HttpInboundReq::HttpReqFull`) on an `HttpListener` handle,
-/// returning `"method\x1fpath\x1ftoken\x1faccept_language\x1fbody"` and writing the one-shot
-/// `reply_id` to `*out_reply_id`. Returns `"ERR:..."` on parse/oversize/IO error.
+/// Accept a full HTTP request. Return the one-shot reply handle, or -1 on failure.
+/// Each UTF-8 field is borrowed only for the duration of its synchronous callback.
 ///
 /// # Safety
-/// `out_reply_id` must be a valid non-null writable pointer to `i64`.
+/// `copy_field` must copy the supplied bytes into slot 0..5 of `context` without
+/// retaining any borrowed pointer, unwinding or jumping across the FFI boundary.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn nk_cabi_http_accept_req(
+pub unsafe extern "C" fn nk_cabi_http_accept_req_fields(
     handle: i64,
-    out_reply_id: *mut i64,
-) -> *mut c_char {
+    context: *mut std::ffi::c_void,
+    copy_field: unsafe extern "C" fn(*mut std::ffi::c_void, usize, *const c_char, usize),
+) -> i64 {
     let srv = {
         let reg = registry().lock().unwrap();
         let Some(l) = reg.http_cap_listeners.get(&handle) else {
-            return str_to_c_raw("ERR:invalid HttpListener handle");
+            return -1;
         };
         l.clone()
     };
-    match accept_http_once(&srv, None) {
-        Ok(msg) => {
-            let mut reg = registry().lock().unwrap();
-            let rid = reg.alloc_id();
-            reg.http_replies.insert(rid, msg.reply);
-            if !out_reply_id.is_null() {
-                unsafe { *out_reply_id = rid };
-            }
-            str_to_c_raw(&format!(
-                "{}\x1f{}\x1f{}\x1f{}\x1f{}",
-                msg.method, msg.path, msg.token, msg.accept_language, msg.body
-            ))
-        }
-        Err(e) => str_to_c_raw(&format!("ERR:{}", e)),
+    let Ok(msg) = accept_http_once(&srv, None) else {
+        return -1;
+    };
+    // No registry lock during blocking I/O or calls into the generated runtime.
+    for (i, field) in [
+        &msg.method,
+        &msg.path,
+        &msg.token,
+        &msg.accept_language,
+        &msg.body,
+    ]
+    .iter()
+    .enumerate()
+    {
+        unsafe { copy_field(context, i, field.as_ptr().cast(), field.len()) };
     }
+    let mut reg = registry().lock().unwrap();
+    let rid = reg.alloc_id();
+    reg.http_replies.insert(rid, msg.reply);
+    rid
 }
 
 /// Sends an HTTP/1.1 response for a `reply_id` obtained from `nk_cabi_http_accept_once`.
