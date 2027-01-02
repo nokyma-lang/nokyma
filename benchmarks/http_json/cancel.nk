@@ -1,0 +1,23 @@
+task serve(net: NetCap, tokens: Channel[CancellationToken]) {
+    let srv = http_listen(net, "127.0.0.1:0")
+    print("WAITING")
+    send(tokens, current_cancel_token())
+    match http_accept_req(srv) {
+        HttpInboundReq::HttpReqFull(_m, _p, _t, _l, _b, reply) => {
+            let _ = http_respond(reply, 200, "{}")
+            print("UNEXPECTED")
+        },
+    }
+}
+fn main(net: NetCap) -> Int {
+    let tokens: Channel[CancellationToken] = channel()
+    let timer: Channel[Int] = channel()
+    sync {
+        spawn serve(net, tokens)
+        let token = recv(tokens)
+        let _delay = recv_timeout_cancelable(timer, 100, current_cancel_token())
+        cancel_token(token)
+    }
+    print("JOINED")
+    return 0
+}

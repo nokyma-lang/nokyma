@@ -101,6 +101,7 @@ CHANNELS_ONLY=1 PAIRS=120 cargo test --locked --release --test p1_294 -- --ignor
 cargo build --locked --release --features bench-counters --bin nokymac --example phase_probe
 cargo build --locked --release -p nokyma-rt-cabi
 python3 benchmarks/test_http_application.py
+target/release/nokymac run --allow-net '127.0.0.1:*' benchmarks/http_json/cancel.nk
 python3 benchmarks/http_application.py --require-native --runs 4 --requests 100
 ```
 
@@ -108,8 +109,12 @@ Read `target/http-application.json`. The [target reports](Target-Reports) descri
 
 After [#304](https://github.com/nokyma-lang/nokyma/issues/304), CI requires both VM and C AOT samples. The runner emits C, links and runs the native server, alternating backend order. A separate `http_accept_once` control tests the harness and never enters application results. Rebuild the C ABI library alongside the compiler. Full requests now pass each UTF-8 field with its byte length so embedded NUL bytes in the body survive.
 
-The #292 probe records preparation phases in nanoseconds. Startup covers process launch through readiness. Request time includes connection, server and response transfer. Stop time includes the final request and process exit. These clocks cannot isolate VM execution. The #304 tests cover malformed requests, oversized bodies, disconnects and sanitizer checks. A successful stop request does not establish cancellation of a blocked accept.
+The #292 probe records preparation phases in nanoseconds. Startup covers process launch through readiness. Request time includes connection, server and response transfer. Stop time includes the final request and process exit. These clocks cannot isolate VM execution. The #304 tests cover malformed requests, oversized bodies, disconnects and sanitizer checks.
+
+The #299 cancellation probe expects WAITING and JOINED without a stop request. In both engines the task token interrupts `http_accept_req` while waiting for a connection or reading an incomplete request. It leaves the shared listener open. Linux with glibc uses poll, other platforms retry nonblocking accepts. The 20 ms polling and read intervals are not a latency guarantee.
 
 Consulta `target/http-application.json`. Los informes corresponden al servidor original. Una copia temporal usa un puerto local asignado por el sistema y anuncia su dirección. El cliente alterna GET y POST, comprueba estado, cabeceras, secuencia JSON y cierre, y verifica que los permisos ausentes o insuficientes impidan el arranque.
 
-Tras la #304, CI exige ejecutar tanto la VM como el binario nativo. El control con `http_accept_once` queda fuera de los resultados. Recompila la biblioteca C ABI junto con el compilador. Cada campo UTF-8 incluye su longitud en bytes para conservar los bytes nulos del cuerpo. Los tiempos separan preparación, arranque, peticiones y cierre. Las pruebas de la #304 cubren entradas inválidas, exceso de tamaño, desconexiones y sanitizadores. El cierre mediante `/__stop` no demuestra que se pueda cancelar una espera bloqueada.
+Tras la #304, CI exige ejecutar tanto la VM como el binario nativo. El control con `http_accept_once` queda fuera de los resultados. Recompila la biblioteca C ABI junto con el compilador. Cada campo UTF-8 incluye su longitud en bytes para conservar los bytes nulos del cuerpo. Los tiempos separan preparación, arranque, peticiones y cierre. Las pruebas de la #304 cubren entradas inválidas, exceso de tamaño, desconexiones y sanitizadores.
+
+La prueba de cancelación de la #299 espera WAITING y JOINED sin enviar una petición de cierre. En ambos motores el token de la tarea permite interrumpir `http_accept_req` mientras espera una conexión o lee una petición incompleta. El socket de escucha compartido permanece abierto. Linux con glibc usa poll y las demás plataformas reintentan la aceptación sin bloqueo. Los intervalos de consulta y lectura de 20 ms no garantizan una latencia máxima.

@@ -2487,7 +2487,7 @@ extern int64_t nk_cabi_net_narrow(int64_t parent_handle, const char* endpoints_n
 extern int64_t nk_cabi_http_listen(int64_t net_handle, const char* addr);
 extern char* nk_cabi_http_listener_addr(int64_t handle);
 extern char* nk_cabi_http_accept_once(int64_t handle, int64_t* out_reply_id);
-extern int64_t nk_cabi_http_accept_req_fields(int64_t handle, void* context,
+extern int64_t nk_cabi_http_accept_req_cancelable(int64_t handle, void* context, bool (*cancelled)(void),
     void (*copy_field)(void*, size_t, const char*, size_t));
 extern size_t nk_cabi_http_json_float(double value, unsigned char* output, size_t capacity);
 extern bool nk_cabi_http_respond(int64_t reply_id, int64_t status, const char* body);
@@ -2651,9 +2651,11 @@ static void nk_http_copy_field(void* context, size_t index, const char* data, si
 }
 
 static NkVal nk_std_http_accept_req(NkVal srv) {
-    if (nk_cancel_context_is_cancelled()) nk_trap_rt("http_accept_req cancelled");
+    nk_cancel_checkpoint();
     NkVal args[6];
-    int64_t rid = nk_cabi_http_accept_req_fields(srv.u.i, args, nk_http_copy_field);
+    int64_t rid = nk_cabi_http_accept_req_cancelable(srv.u.i, args, nk_cancel_context_is_cancelled, nk_http_copy_field);
+    // Only jump after Rust has returned and released its listener and stream.
+    if (rid == -2) nk_cancel_checkpoint();
     if (rid < 0) nk_trap_rt("http_accept_req failed");
     args[5] = nk_int(rid);
     return nk_enum_new("HttpInboundReq", "HttpReqFull", 6, args);
