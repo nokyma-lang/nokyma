@@ -4,6 +4,8 @@
 //! serialización determinista (claves ordenadas alfabéticamente) reproducible entre agentes IA.
 
 use std::collections::BTreeMap;
+mod indexed;
+pub use indexed::DocumentView;
 
 /// Árbol JSON en memoria con objetos sobre `BTreeMap` para garantizar orden canónico de claves.
 #[derive(Debug, Clone, PartialEq)]

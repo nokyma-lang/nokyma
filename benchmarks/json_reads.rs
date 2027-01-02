@@ -1,18 +1,25 @@
-//! Experimental selective reader. Kept out of the VM until full reads also pass.
+//! Compare the VM reader with full trees and the original tape trial.
 use super::{ALLOCS, BYTES, ENABLED, Relaxed, timed};
-use nokyma_json::{Document, JsonTape, count_json_nodes, parse_document, parse_document_counted};
+use nokyma_json::{
+    Document, DocumentView, JsonTape, count_json_nodes, parse_document, parse_document_counted,
+};
 use std::{hint::black_box, ops::Range, sync::Arc};
 
 const KEYS: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "h"];
 const RAW: &str = r#"{"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8}"#;
 
 enum View {
+    Vm(DocumentView, usize),
     Tree(Document, usize),
     Flat(Arc<String>, Vec<(Range<usize>, i64)>),
 }
 
 impl View {
     fn parse(raw: &Arc<String>, mode: &str) -> Result<Self, String> {
+        if mode == "vm" {
+            let (view, n) = DocumentView::parse(raw)?;
+            return Ok(Self::Vm(view, n));
+        }
         if mode == "walk" {
             let tree = parse_document(raw)?;
             let nodes = count_json_nodes(&tree);
@@ -29,13 +36,17 @@ impl View {
 
     fn nodes(&self) -> usize {
         match self {
-            Self::Tree(_, n) => *n,
+            Self::Vm(_, n) | Self::Tree(_, n) => *n,
             Self::Flat(_, fields) => fields.len() + 1,
         }
     }
 
     fn get(&self, key: &str) -> Option<i64> {
         match self {
+            Self::Vm(view, _) => match view.get(key)? {
+                Document::Num(n) => n.integer(),
+                _ => None,
+            },
             Self::Flat(raw, fields) => fields
                 .iter()
                 .find(|(r, _)| &raw[r.clone()] == key)
@@ -51,6 +62,7 @@ impl View {
     fn read(&self, width: usize) -> i64 {
         if width == 0 {
             let tree = match self {
+                Self::Vm(view, _) => return view.to_canonical_string().len() as i64,
                 Self::Tree(doc, _) => doc,
                 Self::Flat(raw, _) => &parse_document(raw).unwrap(),
             };
@@ -85,14 +97,21 @@ fn flat(raw: &str) -> Option<Vec<(Range<usize>, i64)>> {
 }
 
 pub(super) fn run() {
-    let raw = Arc::new(RAW.to_owned());
-    let modes = ["walk", "count", "tape"];
-    for (width, expected) in [(1, 1), (8, 36), (0, RAW.len() as i64)] {
+    const MIXED: &str =
+        r#"{"id":"pet-42","name":"Luna","category":"cat","price_cents":12500,"available":true}"#;
+    let modes = ["walk", "count", "tape", "vm"];
+    for (case, source, width, expected, nodes) in [
+        ("one", RAW, 1, 1, 9),
+        ("eight", RAW, 8, 36, 9),
+        ("canonical", RAW, 0, RAW.len() as i64, 9),
+        ("mixed", MIXED, 0, MIXED.len() as i64, 6),
+    ] {
+        let raw = Arc::new(source.to_owned());
         for round in 0..31 {
-            for j in 0..3 {
-                let mode = modes[(j + round) % 3];
+            for j in 0..modes.len() {
+                let mode = modes[(j + round) % modes.len()];
                 let control = View::parse(&raw, mode).unwrap();
-                assert_eq!(control.nodes(), 9);
+                assert_eq!(control.nodes(), nodes);
                 assert_eq!(control.read(width), expected);
                 ALLOCS.store(0, Relaxed);
                 BYTES.store(0, Relaxed);
@@ -107,7 +126,7 @@ pub(super) fn run() {
                 });
                 if round > 0 {
                     println!(
-                        "{width},{mode},{ns},{},{}",
+                        "{case},{mode},{ns},{},{}",
                         ALLOCS.load(Relaxed),
                         BYTES.load(Relaxed)
                     );

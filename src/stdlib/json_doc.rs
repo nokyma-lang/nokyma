@@ -1,31 +1,51 @@
 //! Motor JSON de pasada única (`JsonDoc`) con acceso en memoria `O(log K)` / `O(1)` y cero re-parseo.
 //!
 //! Resuelve el cuello de botella de re-parsear un `String` en cada `json_has_key` / `json_get_*` /
-//! `json_array_get`: `json_parse(raw)` construye un árbol inmutable compartido `Arc<JsonVal>` una sola vez
+//! `json_array_get`: `json_parse(raw)` construye una vista inmutable compartida una sola vez
 //! y devuelve el ADT seguro `JsonParseResult::JsonOk(doc) | JsonInvalid(motivo)`.
 
 use super::caps::NativeHandle;
 use crate::runtime::vm::{ResourceBudget, TrackedJsonDoc, Value, VmLimits};
-use nokyma_json::{Document as JsonVal, parse_document_counted};
-use std::collections::BTreeMap;
+use nokyma_json::{Document as JsonVal, DocumentView};
 use std::sync::Arc;
 
-fn borrow_jdoc<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a JsonVal, String> {
+fn borrow_jdoc<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a DocumentView, String> {
     match val.and_then(Value::as_handle) {
-        Some(NativeHandle::JsonDoc(doc)) => Ok(doc.as_ref()),
+        Some(NativeHandle::JsonDoc(doc)) => Ok(&doc.view),
         _ => Err(format!("{}: se esperaba JsonDoc", fn_name)),
     }
 }
 
-fn borrow_jobj<'a>(
-    val: Option<&'a Value>,
-    fn_name: &str,
-) -> Result<&'a BTreeMap<String, JsonVal>, String> {
+fn borrow_jobj<'a>(val: Option<&'a Value>, fn_name: &str) -> Result<&'a DocumentView, String> {
     match borrow_jdoc(val, fn_name)? {
-        JsonVal::Obj(map) => Ok(map),
+        doc if doc.is_object() => Ok(doc),
         _ => Err(format!(
             "{}: el JsonDoc no es un objeto JSON '{{...}}'",
             fn_name
+        )),
+    }
+}
+
+fn parse_json_doc(
+    raw: &Arc<String>,
+    limits: &VmLimits,
+    exec_budget: Option<&Arc<ResourceBudget>>,
+) -> Result<Value, String> {
+    limits.check_alloc(raw.len(), "JsonParse")?;
+    match DocumentView::parse(raw) {
+        Ok((view, nodes)) => {
+            limits.check_alloc(nodes, "JsonParse")?;
+            let tracked = TrackedJsonDoc::with_parsed_view(view, raw.len(), nodes, exec_budget)?;
+            Ok(Value::enum_val(
+                "JsonParseResult",
+                "JsonOk",
+                vec![Value::handle(NativeHandle::JsonDoc(Arc::new(tracked)))],
+            ))
+        }
+        Err(reason) => Ok(Value::enum_val(
+            "JsonParseResult",
+            "JsonInvalid",
+            vec![Value::from_string(reason)],
         )),
     }
 }
@@ -38,37 +58,11 @@ pub fn try_call_json_doc(
 ) -> Option<Result<Value, String>> {
     match func_name {
         "json_parse" => Some(match args.first() {
-            Some(Value::String(raw)) => {
-                if let Err(e) = limits.check_alloc(raw.len(), "JsonParse") {
-                    return Some(Err(e));
-                }
-                match parse_document_counted(raw) {
-                    Ok((val, nodes)) => {
-                        if let Err(e) = limits.check_alloc(nodes, "JsonParse") {
-                            return Some(Err(e));
-                        }
-                        let tracked =
-                            match TrackedJsonDoc::with_budget(val, raw.len(), nodes, exec_budget) {
-                                Ok(t) => t,
-                                Err(e) => return Some(Err(e)),
-                            };
-                        Ok(Value::enum_val(
-                            "JsonParseResult",
-                            "JsonOk",
-                            vec![Value::handle(NativeHandle::JsonDoc(Arc::new(tracked)))],
-                        ))
-                    }
-                    Err(reason) => Ok(Value::enum_val(
-                        "JsonParseResult",
-                        "JsonInvalid",
-                        vec![Value::from_string(reason)],
-                    )),
-                }
-            }
+            Some(Value::String(raw)) => parse_json_doc(raw, limits, exec_budget),
             _ => Err("json_parse espera (String)".into()),
         }),
         "jdoc_has" => Some(match (borrow_jobj(args.first(), "jdoc_has"), args.get(1)) {
-            (Ok(map), Some(Value::String(key))) => Ok(Value::Bool(map.contains_key(key.as_str()))),
+            (Ok(map), Some(Value::String(key))) => Ok(Value::Bool(map.get(key.as_str()).is_some())),
             (Err(e), _) => Err(e),
             _ => Err("jdoc_has espera (JsonDoc, String)".into()),
         }),
@@ -78,7 +72,7 @@ pub fn try_call_json_doc(
                     for item in keys.iter() {
                         match item {
                             Value::String(k) => {
-                                if !map.contains_key(k.as_str()) {
+                                if map.get(k.as_str()).is_none() {
                                     return Some(Ok(Value::Bool(false)));
                                 }
                             }
@@ -222,13 +216,14 @@ pub fn try_call_json_doc(
                 _ => Err("jdoc_bool_or espera (JsonDoc, String, Bool)".into()),
             },
         ),
-        "jdoc_len" => Some(
-            borrow_jdoc(args.first(), "jdoc_len").and_then(|doc| match doc {
-                JsonVal::Arr(items) => Ok(Value::Int(items.len() as i64)),
-                JsonVal::Obj(map) => Ok(Value::Int(map.len() as i64)),
-                _ => Err("jdoc_len: solo aplica a JsonDoc de tipo Array u Object".into()),
-            }),
-        ),
+        "jdoc_len" => {
+            Some(
+                borrow_jdoc(args.first(), "jdoc_len").and_then(|doc| match doc.collection_len() {
+                    Some(n) => Ok(Value::Int(n as i64)),
+                    _ => Err("jdoc_len: solo aplica a JsonDoc de tipo Array u Object".into()),
+                }),
+            )
+        }
         "jdoc_get" => Some(match (borrow_jobj(args.first(), "jdoc_get"), args.get(1)) {
             (Ok(map), Some(Value::String(key))) => match map.get(key.as_str()) {
                 Some(val) => {
@@ -244,7 +239,7 @@ pub fn try_call_json_doc(
             _ => Err("jdoc_get espera (JsonDoc, String)".into()),
         }),
         "jdoc_at" => Some(match (borrow_jdoc(args.first(), "jdoc_at"), args.get(1)) {
-            (Ok(JsonVal::Arr(items)), Some(Value::Int(idx))) => {
+            (Ok(DocumentView::Tree(JsonVal::Arr(items))), Some(Value::Int(idx))) => {
                 if *idx < 0 || (*idx as usize) >= items.len() {
                     Err(format!(
                         "jdoc_at: índice {} fuera de rango (len={})",
