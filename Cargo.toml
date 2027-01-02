@@ -51,3 +51,11 @@ nokyma-i18n = { path = "crates/nokyma-i18n" }
 
 [profile.dev.package.nokyma-sec]
 opt-level = 3
+
+[features]
+bench-counters = []
+
+[[example]]
+name = "phase_probe"
+path = "benchmarks/phase_probe.rs"
+required-features = ["bench-counters"]

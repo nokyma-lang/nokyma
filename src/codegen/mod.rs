@@ -41,6 +41,15 @@ pub fn compile_native_binary(
     emit_c_path: Option<&Path>,
 ) -> Result<NativeBuildReport, String> {
     let c_source = emit_c11_program(module)?;
+    compile_emitted_c(&c_source, output_bin, emit_c_path)
+}
+
+/// Compile previously emitted C with the exact native build flags and runtime bridge.
+pub fn compile_emitted_c(
+    c_source: &str,
+    output_bin: &Path,
+    emit_c_path: Option<&Path>,
+) -> Result<NativeBuildReport, String> {
     let c_bytes = c_source.len();
 
     let temp_c = match emit_c_path {
