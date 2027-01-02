@@ -75,8 +75,65 @@ fn print_usage() {
         "  doc [--out <dir>] [--lang en|es] [<ruta_nk_o_dir>] : Autogenera portal HTML, OpenAPI 3.1 y referencias API."
     );
     eprintln!(
+        "  repro replay [--json] <bundle_dir|report.json>     : Reproduce localmente un fallo multiarchivo sin red ni credenciales."
+    );
+    eprintln!(
         "  mcp                                                : Inicia el servidor Model Context Protocol (JSON-RPC 2.0 stdio)."
     );
+}
+
+fn handle_repro_subcommand(args: &[String]) {
+    if args.is_empty() || args[0] != "replay" {
+        eprintln!("Uso: nokymac repro replay [--json] <bundle_dir|report.json>");
+        process::exit(1);
+    }
+    let mut json_mode = false;
+    let mut target: Option<String> = None;
+    for arg in &args[1..] {
+        match arg.as_str() {
+            "--json" => json_mode = true,
+            other if !other.starts_with('-') => target = Some(other.to_string()),
+            other => {
+                eprintln!("❌ Opción desconocida en 'repro replay': {}", other);
+                process::exit(1);
+            }
+        }
+    }
+    let Some(path) = target else {
+        eprintln!("❌ 'repro replay' requiere la ruta de un bundle o manifest.json.");
+        process::exit(1);
+    };
+    match nokymac::repro::replay_bundle(Path::new(&path)) {
+        Ok(res) => {
+            if json_mode {
+                println!("{}", res.to_json());
+            } else {
+                println!(
+                    "Replay matched={} code={} (recorded={}) location={} (recorded={}) class={}",
+                    res.matched,
+                    res.replayed_code,
+                    res.recorded_code,
+                    res.replayed_location,
+                    res.recorded_location,
+                    res.classification
+                );
+            }
+            if !res.matched {
+                process::exit(1);
+            }
+        }
+        Err(err) => {
+            if json_mode {
+                println!(
+                    "{{\"matched\":false,\"error\":{}}}",
+                    nokyma_json::escape_json_str(&err)
+                );
+            } else {
+                eprintln!("❌ {}", err);
+            }
+            process::exit(1);
+        }
+    }
 }
 
 fn handle_migrate_subcommand(args: &[String]) {
@@ -888,6 +945,10 @@ fn main() {
     }
     if command == "mcp-serve" {
         handle_mcp_serve_subcommand(&args[2..]);
+        return;
+    }
+    if command == "repro" {
+        handle_repro_subcommand(&args[2..]);
         return;
     }
     if command == "migrate" {
@@ -2065,6 +2126,7 @@ fn main() {
     let mut dry_run = false;
     let mut expected = None;
     let mut repro_dir: Option<String> = None;
+    let mut repro_shareable: Option<String> = None;
     let mut target_backend: Option<nokymac::codegen::BackendTarget> = None;
     let mut inspect_index = false;
     let mut inspect_contracts = false;
@@ -2136,6 +2198,13 @@ fn main() {
                 i += 1;
                 repro_dir = Some(args.get(i).cloned().unwrap_or_else(|| {
                     eprintln!("❌ '--repro-dir' requires a directory path.");
+                    process::exit(1);
+                }));
+            }
+            "--repro-shareable" => {
+                i += 1;
+                repro_shareable = Some(args.get(i).cloned().unwrap_or_else(|| {
+                    eprintln!("❌ '--repro-shareable' requires an output file path.");
                     process::exit(1);
                 }));
             }
@@ -2372,6 +2441,39 @@ fn main() {
                             None,
                         );
                     }
+                    if let Some(ref spath) = repro_shareable {
+                        let src = err.source.as_deref().unwrap_or("");
+                        let failure = nokymac::repro::CausalFailure {
+                            phase: err.phase.to_string(),
+                            code: diag.code.clone().unwrap_or_else(|| "NK0001".to_string()),
+                            classification: nokymac::repro::classify_failure(
+                                err.phase,
+                                diag.code.as_deref().unwrap_or("NK0001"),
+                                &diag.message,
+                            ),
+                            file: Some(err.file.to_string_lossy().into_owned()),
+                            line: diag.line,
+                            column: diag.column,
+                            message: diag.message.clone(),
+                            task_chain: vec![nokymac::repro::TaskTraceEvent {
+                                task_id: "root".to_string(),
+                                parent_task_id: None,
+                                kind: "error".to_string(),
+                                function: "load".to_string(),
+                                file: Some(err.file.to_string_lossy().into_owned()),
+                                line: diag.line,
+                                detail: Some(diag.message.clone()),
+                            }],
+                        };
+                        let _ = nokymac::repro::write_shareable_report_file(
+                            Path::new(spath),
+                            "check",
+                            "check",
+                            Path::new(&filename),
+                            src,
+                            &failure,
+                        );
+                    }
                     process::exit(1);
                 }
             }
@@ -2459,6 +2561,39 @@ fn main() {
                         &current_source,
                         &diag.to_json(),
                         None,
+                    );
+                }
+                if let Some(ref spath) = repro_shareable {
+                    let code_str = diag.code.clone().unwrap_or_else(|| "NK1000".to_string());
+                    let failure = nokymac::repro::CausalFailure {
+                        phase: "typecheck".to_string(),
+                        code: code_str.clone(),
+                        classification: nokymac::repro::classify_failure(
+                            "typecheck",
+                            &code_str,
+                            &diag.message,
+                        ),
+                        file: Some(filename.clone()),
+                        line: diag.line,
+                        column: diag.column,
+                        message: diag.message.clone(),
+                        task_chain: vec![nokymac::repro::TaskTraceEvent {
+                            task_id: "root".to_string(),
+                            parent_task_id: None,
+                            kind: "error".to_string(),
+                            function: "typecheck".to_string(),
+                            file: Some(filename.clone()),
+                            line: diag.line,
+                            detail: Some(diag.message.clone()),
+                        }],
+                    };
+                    let _ = nokymac::repro::write_shareable_report_file(
+                        Path::new(spath),
+                        "check",
+                        "check",
+                        Path::new(&filename),
+                        &current_source,
+                        &failure,
                     );
                 }
                 process::exit(1);
@@ -2947,7 +3082,7 @@ fn main() {
                     .rev()
                     .map(|f| nokyma_json::escape_json_str(f))
                     .collect();
-                println!(
+                let diag_json = format!(
                     "{{\"ok\":false,\"phase\":\"runtime\",\"vm\":\"{}\",\"code\":{},\"category\":{},\"lang\":\"{}\",\"message\":{},\"message_en\":{},\"help\":{},\"stack_trace\":[{}],\"stdout\":{},\"elapsed_us\":{}}}",
                     vm_name,
                     nokyma_json::escape_json_str(&loc.code),
@@ -2960,6 +3095,66 @@ fn main() {
                     stdout_json,
                     elapsed_us
                 );
+                if repro_dir.is_some() || repro_shareable.is_some() {
+                    let task_chain: Vec<nokymac::repro::TaskTraceEvent> = captured_stack
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, frame)| nokymac::repro::TaskTraceEvent {
+                            task_id: "root".to_string(),
+                            parent_task_id: None,
+                            kind: if idx + 1 == captured_stack.len() {
+                                "error".to_string()
+                            } else {
+                                "call".to_string()
+                            },
+                            function: frame.clone(),
+                            file: Some(filename.clone()),
+                            line: None,
+                            detail: if idx + 1 == captured_stack.len() {
+                                Some(e.clone())
+                            } else {
+                                None
+                            },
+                        })
+                        .collect();
+                    let top_fn = captured_stack
+                        .last()
+                        .cloned()
+                        .unwrap_or_else(|| "main".to_string());
+                    let failure = nokymac::repro::CausalFailure {
+                        phase: "runtime".to_string(),
+                        code: loc.code.to_string(),
+                        classification: nokymac::repro::classify_failure("runtime", &loc.code, &e),
+                        file: Some(format!("{}::{}", filename, top_fn)),
+                        line: None,
+                        column: None,
+                        message: e.clone(),
+                        task_chain,
+                    };
+                    if let Some(ref rdir) = repro_dir {
+                        let _ = nokymac::repro::write_multifile_repro_bundle(
+                            Path::new(rdir),
+                            "run",
+                            "bytecode_vm",
+                            Path::new(&filename),
+                            &entry_source,
+                            &diag_json,
+                            &failure,
+                            None,
+                        );
+                    }
+                    if let Some(ref spath) = repro_shareable {
+                        let _ = nokymac::repro::write_shareable_report_file(
+                            Path::new(spath),
+                            "run",
+                            "bytecode_vm",
+                            Path::new(&filename),
+                            &entry_source,
+                            &failure,
+                        );
+                    }
+                }
+                println!("{}", diag_json);
                 process::exit(1);
             }
         }
@@ -3030,6 +3225,67 @@ fn main() {
                 eprintln!("Stack trace:");
                 for frame in trace.iter().rev() {
                     eprintln!("  at {}()", frame);
+                }
+            }
+            if repro_dir.is_some() || repro_shareable.is_some() {
+                let task_chain: Vec<nokymac::repro::TaskTraceEvent> = trace
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, frame)| nokymac::repro::TaskTraceEvent {
+                        task_id: "root".to_string(),
+                        parent_task_id: None,
+                        kind: if idx + 1 == trace.len() {
+                            "error".to_string()
+                        } else {
+                            "call".to_string()
+                        },
+                        function: frame.clone(),
+                        file: Some(filename.clone()),
+                        line: None,
+                        detail: if idx + 1 == trace.len() {
+                            Some(e.clone())
+                        } else {
+                            None
+                        },
+                    })
+                    .collect();
+                let top_fn = trace.last().cloned().unwrap_or_else(|| "main".to_string());
+                let failure = nokymac::repro::CausalFailure {
+                    phase: "runtime".to_string(),
+                    code: loc.code.to_string(),
+                    classification: nokymac::repro::classify_failure("runtime", &loc.code, &e),
+                    file: Some(format!("{}::{}", filename, top_fn)),
+                    line: None,
+                    column: None,
+                    message: e.clone(),
+                    task_chain,
+                };
+                let diag_json = format!(
+                    "{{\"ok\":false,\"phase\":\"runtime\",\"code\":{},\"message\":{}}}",
+                    nokyma_json::escape_json_str(&loc.code),
+                    nokyma_json::escape_json_str(&loc.message)
+                );
+                if let Some(ref rdir) = repro_dir {
+                    let _ = nokymac::repro::write_multifile_repro_bundle(
+                        Path::new(rdir),
+                        "run",
+                        "bytecode_vm",
+                        Path::new(&filename),
+                        &entry_source,
+                        &diag_json,
+                        &failure,
+                        None,
+                    );
+                }
+                if let Some(ref spath) = repro_shareable {
+                    let _ = nokymac::repro::write_shareable_report_file(
+                        Path::new(spath),
+                        "run",
+                        "bytecode_vm",
+                        Path::new(&filename),
+                        &entry_source,
+                        &failure,
+                    );
                 }
             }
             process::exit(1);
