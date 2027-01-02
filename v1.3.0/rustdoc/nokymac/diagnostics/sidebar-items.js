@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["apply_suggested_fix","span_to_location"],"struct":["Diagnostic","SuggestedFix"]};

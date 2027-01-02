@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MCP_LATEST_PROTOCOL_VERSION","MCP_SUPPORTED_PROTOCOL_VERSIONS"],"fn":["dispatch_mcp_jsonrpc_line","jsonrpc_error","jsonrpc_ok","negotiate_protocol_version"],"struct":["McpServerInfo"],"trait":["McpToolBackend"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["codegen","context","diagnostics","docgen","eval","fmt","frontend","i18n","ir","lsp","mcp","migrate","pkg","repair","repro","runtime","sandbox","scaffold","semantic","stdlib","test_runner","wasm_policy"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["expr_to_v3_json","reconstruct_source_from_ast_json","reconstruct_source_from_ast_json_file","stmt_to_v3_json"],"struct":["AstTypeIndex"]};

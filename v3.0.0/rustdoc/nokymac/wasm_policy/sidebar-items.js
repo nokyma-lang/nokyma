@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["WASM_POLICY_VERSION"],"fn":["run_wasm_with_policy"],"struct":["WasmAuditEntry","WasmHostPolicy","WasmOpRule","WasmPolicyEvaluator","WasmRunReport"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["analyze_symbol_impact","apply_atomic_edit"],"struct":["AtomicEditReport","AtomicEditSpec","ImpactReport"]};

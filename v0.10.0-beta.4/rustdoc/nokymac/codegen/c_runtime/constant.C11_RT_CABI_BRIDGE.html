@@ -1,0 +1,502 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Declaraciones C ABI opcionales enlazadas con `libnokyma_rt_cabi.a` cuando un programa AOT utiliza primitivas de runtime empresarial (`Money`, `i18n`, `Clock`, `HTTP`)."><title>C11_RT_CABI_BRIDGE in nokymac::codegen::c_runtime - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-020b02a2.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="nokymac" data-themes="" data-resource-suffix="" data-rustdoc-version="1.101.0 (4fe83d837 2026-12-22)" data-channel="1.101.0" data-search-js="search-835b9732.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../../../static.files/main-b2682d9c.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc constant"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">C11_RT_CABI_BRIDGE</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../../nokymac/index.html">nokymac</a><span class="version">0.10.0-beta.4</span></h2></div><div class="sidebar-elems"><div id="rustdoc-modnav"><h2><a href="index.html">In nokymac::<wbr>codegen::<wbr>c_<wbr>runtime</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../../index.html">nokymac</a>::<wbr><a href="../index.html">codegen</a>::<wbr><a href="index.html">c_runtime</a></div><h1>Constant <span class="constant">C11_<wbr>RT_<wbr>CABI_<wbr>BRIDGE</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../../src/nokymac/codegen/c_runtime.rs.html#2405-2904">Source</a> </span></div><pre class="rust item-decl"><code>pub const C11_RT_CABI_BRIDGE: &amp;<a class="primitive" href="https://doc.rust-lang.org/1.101.0/std/primitive.str.html">str</a> = r#&quot;
+/* ================= Full-Stack Native AOT Bridge (libnokyma_rt_cabi.a) ================= */
+extern void nk_cabi_str_free(char* ptr);
+extern char* nk_cabi_money_format(const char* locale, int64_t minor, const char* currency, const char* style);
+extern char* nk_cabi_i18n_format_iso8601(int64_t ms, const char* tz);
+extern char* nk_cabi_http_get(const char* url);
+extern int64_t nk_cabi_http_bind(const char* addr);
+extern char* nk_cabi_http_local_addr(int64_t handle);
+extern char* nk_cabi_http_serve_once(int64_t handle, int64_t status, const char* body);
+extern void nk_cabi_http_close(int64_t handle);
+
+static NkVal nk_cabi_take_str(char* raw) {
+    if (!raw) return nk_str_lit(&quot;&quot;);
+    NkVal s = nk_str_lit(raw);
+    nk_cabi_str_free(raw);
+    return s;
+}
+
+static NkVal nk_std_http_aot_bind(NkVal addr) {
+    int64_t h = nk_cabi_http_bind(addr.u.s-&gt;data);
+    nk_release(addr);
+    return nk_int(h);
+}
+
+static NkVal nk_std_http_aot_addr(NkVal handle) {
+    return nk_cabi_take_str(nk_cabi_http_local_addr(handle.u.i));
+}
+
+static NkVal nk_std_http_aot_serve_once(NkVal handle, NkVal status, NkVal body) {
+    NkVal out = nk_cabi_take_str(nk_cabi_http_serve_once(handle.u.i, status.u.i, body.u.s-&gt;data));
+    nk_release(body);
+    return out;
+}
+
+static NkVal nk_std_http_aot_close(NkVal handle) {
+    nk_cabi_http_close(handle.u.i);
+    return nk_unit();
+}
+
+static NkVal nk_std_money_from_minor(NkVal minor, NkVal currency) {
+    NkField fields[2] = {
+        { &quot;minor&quot;, minor },
+        { &quot;currency&quot;, currency }
+    };
+    return nk_struct_new(&quot;Money&quot;, 2, fields);
+}
+
+static NkVal nk_std_money_format(NkVal locale, NkVal money, NkVal style) {
+    NkVal minor = nk_field_get(nk_retain(money), &quot;minor&quot;);
+    NkVal cur = nk_field_get(money, &quot;currency&quot;);
+    NkVal out = nk_cabi_take_str(nk_cabi_money_format(locale.u.s-&gt;data, minor.u.i, cur.u.s-&gt;data, style.u.s-&gt;data));
+    nk_release(locale); nk_release(cur); nk_release(style);
+    return out;
+}
+
+static NkVal nk_std_i18n_format_iso8601(NkVal ms, NkVal tz) {
+    NkVal out = nk_cabi_take_str(nk_cabi_i18n_format_iso8601(ms.u.i, tz.u.s-&gt;data));
+    nk_release(tz);
+    return out;
+}
+
+static NkVal nk_std_clock_fixed(NkVal ms) {
+    return ms;
+}
+
+static NkVal nk_std_clock_now_ms(NkVal clk) {
+    return clk;
+}
+
+/* ================= Phase 36 (#191): FsCap, NetCap/HTTP, Crypto, JSON, PgCap ================= */
+extern bool nk_cabi_json_valid(const char* raw);
+extern char* nk_cabi_json_escape(const char* raw);
+extern char* nk_cabi_sha256_hex(const char* data);
+extern char* nk_cabi_hmac_sha256_hex(const char* key, const char* data);
+extern char* nk_cabi_base64_encode(const char* data);
+extern char* nk_cabi_base64_decode(const char* data);
+extern int64_t nk_cabi_fs_sandbox(const char* root);
+extern bool nk_cabi_fs_write_text(int64_t handle, const char* rel_path, const char* content);
+extern char* nk_cabi_fs_read_text(int64_t handle, const char* rel_path);
+extern bool nk_cabi_fs_exists(int64_t handle, const char* rel_path);
+extern int64_t nk_cabi_net_sandbox(const char* endpoints_nl);
+extern int64_t nk_cabi_net_narrow(int64_t parent_handle, const char* endpoints_nl);
+extern int64_t nk_cabi_http_listen(int64_t net_handle, const char* addr);
+extern char* nk_cabi_http_listener_addr(int64_t handle);
+extern char* nk_cabi_http_accept_once(int64_t handle, int64_t* out_reply_id);
+extern int64_t nk_cabi_http_accept_req_fields(int64_t handle, void* context,
+    void (*copy_field)(void*, size_t, const char*, size_t));
+extern size_t nk_cabi_http_json_float(double value, unsigned char* output, size_t capacity);
+extern bool nk_cabi_http_respond(int64_t reply_id, int64_t status, const char* body);
+extern int64_t nk_cabi_pg_connect(int64_t net_handle, const char* endpoint, const char* user, const char* pass, const char* db);
+extern int64_t nk_cabi_pg_exec(int64_t pg_handle, const char* sql);
+extern char* nk_cabi_pg_query_json(int64_t pg_handle, const char* sql);
+
+static NkVal nk_std_json_valid(NkVal raw) {
+    bool ok = nk_cabi_json_valid(raw.u.s-&gt;data);
+    nk_release(raw);
+    return nk_bool(ok);
+}
+
+static NkVal nk_std_json_escape(NkVal raw) {
+    NkVal out = nk_cabi_take_str(nk_cabi_json_escape(raw.u.s-&gt;data));
+    nk_release(raw);
+    return out;
+}
+
+static NkVal nk_std_sha256_hex(NkVal data) {
+    NkVal out = nk_cabi_take_str(nk_cabi_sha256_hex(data.u.s-&gt;data));
+    nk_release(data);
+    return out;
+}
+
+static NkVal nk_std_hmac_sha256_hex(NkVal key, NkVal data) {
+    NkVal out = nk_cabi_take_str(nk_cabi_hmac_sha256_hex(key.u.s-&gt;data, data.u.s-&gt;data));
+    nk_release(key); nk_release(data);
+    return out;
+}
+
+static NkVal nk_std_base64_encode(NkVal data) {
+    NkVal out = nk_cabi_take_str(nk_cabi_base64_encode(data.u.s-&gt;data));
+    nk_release(data);
+    return out;
+}
+
+static NkVal nk_std_base64_decode(NkVal data) {
+    NkVal out = nk_cabi_take_str(nk_cabi_base64_decode(data.u.s-&gt;data));
+    nk_release(data);
+    return out;
+}
+
+static NkVal nk_std_fs_sandbox(NkVal root) {
+    int64_t h = nk_cabi_fs_sandbox(root.u.s-&gt;data);
+    nk_release(root);
+    if (h &lt; 0) nk_trap_rt(&quot;fs_sandbox failed&quot;);
+    return nk_int(h);
+}
+
+static NkVal nk_std_fs_write_text(NkVal cap, NkVal rel_path, NkVal content) {
+    bool ok = nk_cabi_fs_write_text(cap.u.i, rel_path.u.s-&gt;data, content.u.s-&gt;data);
+    nk_release(rel_path); nk_release(content);
+    if (!ok) nk_trap_rt(&quot;fs_write_text failed or violated FsCap confinement&quot;);
+    return nk_bool(true);
+}
+
+static NkVal nk_std_fs_read_text(NkVal cap, NkVal rel_path) {
+    char* raw = nk_cabi_fs_read_text(cap.u.i, rel_path.u.s-&gt;data);
+    nk_release(rel_path);
+    if (raw &amp;&amp; strncmp(raw, &quot;ERR:&quot;, 4) == 0) {
+        fprintf(stderr, &quot;RUNTIME ERROR: %s\n&quot;, raw + 4);
+        nk_cabi_str_free(raw);
+        exit(2);
+    }
+    return nk_cabi_take_str(raw);
+}
+
+static NkVal nk_std_fs_exists(NkVal cap, NkVal rel_path) {
+    bool ok = nk_cabi_fs_exists(cap.u.i, rel_path.u.s-&gt;data);
+    nk_release(rel_path);
+    return nk_bool(ok);
+}
+
+static NkVal nk_std_net_sandbox(NkVal list) {
+    size_t total = 1;
+    for (size_t i = 0; i &lt; list.u.list-&gt;len; i++) {
+        if (list.u.list-&gt;items[i].tag == NK_STR) {
+            total += list.u.list-&gt;items[i].u.s-&gt;len + 1;
+        }
+    }
+    char* buf = (char*)nk_xmalloc(total);
+    size_t pos = 0;
+    for (size_t i = 0; i &lt; list.u.list-&gt;len; i++) {
+        if (list.u.list-&gt;items[i].tag == NK_STR) {
+            NkStr* s = list.u.list-&gt;items[i].u.s;
+            memcpy(buf + pos, s-&gt;data, s-&gt;len);
+            pos += s-&gt;len;
+            buf[pos++] = &#39;\n&#39;;
+        }
+    }
+    buf[pos] = &#39;\0&#39;;
+    int64_t h = nk_cabi_net_sandbox(buf);
+    free(buf);
+    nk_release(list);
+    return nk_int(h);
+}
+
+static NkVal nk_std_net_narrow(NkVal parent_cap, NkVal list) {
+    if (list.tag != NK_LIST) {
+        nk_release(list);
+        nk_trap_rt(&quot;net_narrow expects (NetCap, List[String])&quot;);
+    }
+    size_t total = 1;
+    for (size_t i = 0; i &lt; list.u.list-&gt;len; i++) {
+        NkVal it = list.u.list-&gt;items[i];
+        if (it.tag == NK_STR) total += it.u.s-&gt;len + 1;
+    }
+    char* buf = (char*)malloc(total);
+    if (!buf) { nk_release(list); nk_trap_rt(&quot;net_narrow out of memory&quot;); }
+    size_t pos = 0;
+    for (size_t i = 0; i &lt; list.u.list-&gt;len; i++) {
+        NkVal it = list.u.list-&gt;items[i];
+        if (it.tag == NK_STR) {
+            memcpy(buf + pos, it.u.s-&gt;data, it.u.s-&gt;len);
+            pos += it.u.s-&gt;len;
+            buf[pos++] = &#39;\n&#39;;
+        }
+    }
+    buf[pos] = &#39;\0&#39;;
+    int64_t h = nk_cabi_net_narrow(parent_cap.u.i, buf);
+    free(buf);
+    nk_release(list);
+    if (h &lt; 0) nk_trap_rt(&quot;net_narrow denied: cannot escalate NetCap allowlist&quot;);
+    return nk_int(h);
+}
+
+static NkVal nk_std_http_listen(NkVal net_cap, NkVal addr) {
+    int64_t h = nk_cabi_http_listen(net_cap.u.i, addr.u.s-&gt;data);
+    nk_release(addr);
+    if (h &lt; 0) nk_trap_rt(&quot;http_listen failed or violated NetCap allowlist&quot;);
+    return nk_int(h);
+}
+
+static NkVal nk_std_http_listener_addr(NkVal srv) {
+    return nk_cabi_take_str(nk_cabi_http_listener_addr(srv.u.i));
+}
+
+static NkVal nk_std_http_accept_once(NkVal srv) {
+    int64_t rid = 0;
+    char* raw = nk_cabi_http_accept_once(srv.u.i, &amp;rid);
+    if (!raw || strncmp(raw, &quot;ERR:&quot;, 4) == 0) {
+        if (raw) nk_cabi_str_free(raw);
+        nk_trap_rt(&quot;http_accept_once failed&quot;);
+    }
+    const char* p1 = strchr(raw, &#39;\x1f&#39;);
+    const char* p2 = p1 ? strchr(p1 + 1, &#39;\x1f&#39;) : NULL;
+    const char* p3 = p2 ? strchr(p2 + 1, &#39;\x1f&#39;) : NULL;
+    NkVal method = p1 ? nk_str_from_n(raw, (size_t)(p1 - raw)) : nk_str_lit(&quot;GET&quot;);
+    NkVal path = (p1 &amp;&amp; p2) ? nk_str_from_n(p1 + 1, (size_t)(p2 - (p1 + 1))) : nk_str_lit(&quot;/&quot;);
+    NkVal token = (p2 &amp;&amp; p3) ? nk_str_from_n(p2 + 1, (size_t)(p3 - (p2 + 1))) : nk_str_lit(&quot;&quot;);
+    NkVal body = p3 ? nk_str_lit(p3 + 1) : nk_str_lit(&quot;&quot;);
+    nk_cabi_str_free(raw);
+    NkVal args[5] = { method, path, token, body, nk_int(rid) };
+    return nk_enum_new(&quot;HttpInbound&quot;, &quot;HttpReq&quot;, 5, args);
+}
+
+static void nk_http_copy_field(void* context, size_t index, const char* data, size_t len) {
+    NkVal* args = (NkVal*)context;
+    args[index] = nk_str_from_n(data, len);
+}
+
+static NkVal nk_std_http_accept_req(NkVal srv) {
+    if (nk_cancel_context_is_cancelled()) nk_trap_rt(&quot;http_accept_req cancelled&quot;);
+    NkVal args[6];
+    int64_t rid = nk_cabi_http_accept_req_fields(srv.u.i, args, nk_http_copy_field);
+    if (rid &lt; 0) nk_trap_rt(&quot;http_accept_req failed&quot;);
+    args[5] = nk_int(rid);
+    return nk_enum_new(&quot;HttpInboundReq&quot;, &quot;HttpReqFull&quot;, 6, args);
+}
+
+static NkVal nk_std_http_respond(NkVal reply, NkVal status, NkVal body) {
+    bool ok = nk_cabi_http_respond(reply.u.i, status.u.i, body.u.s-&gt;data);
+    nk_release(body);
+    return nk_bool(ok);
+}
+
+typedef struct {
+    char* data;
+    size_t len;
+    size_t cap;
+} NkJsonBuf;
+
+static void nk_jbuf_reserve(NkJsonBuf* b, size_t extra) {
+    if (extra &gt; (SIZE_MAX - 1) - b-&gt;len) nk_trap_rt(&quot;http_json buffer overflow&quot;);
+    size_t needed = b-&gt;len + extra + 1;
+    if (needed &lt;= b-&gt;cap) return;
+    size_t next_cap = b-&gt;cap ? b-&gt;cap : 128;
+    while (next_cap &lt; needed) {
+        if (next_cap &gt; SIZE_MAX / 2) { next_cap = needed; break; }
+        next_cap *= 2;
+    }
+    char* p = (char*)realloc(b-&gt;data, next_cap);
+    if (!p) nk_trap_rt(&quot;http_json out of memory&quot;);
+    b-&gt;data = p;
+    b-&gt;cap = next_cap;
+}
+
+static void nk_jbuf_push_n(NkJsonBuf* b, const char* s, size_t n) {
+    nk_jbuf_reserve(b, n);
+    if (n &gt; 0) memcpy(b-&gt;data + b-&gt;len, s, n);
+    b-&gt;len += n;
+    b-&gt;data[b-&gt;len] = &#39;\0&#39;;
+}
+
+static void nk_jbuf_push_c(NkJsonBuf* b, char c) {
+    nk_jbuf_reserve(b, 1);
+    b-&gt;data[b-&gt;len++] = c;
+    b-&gt;data[b-&gt;len] = &#39;\0&#39;;
+}
+
+static void nk_jbuf_push_escaped(NkJsonBuf* b, const char* s, size_t n) {
+    nk_jbuf_push_c(b, &#39;&quot;&#39;);
+    for (size_t i = 0; i &lt; n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        switch (c) {
+            case &#39;&quot;&#39;:  nk_jbuf_push_n(b, &quot;\\\&quot;&quot;, 2); break;
+            case &#39;\\&#39;: nk_jbuf_push_n(b, &quot;\\\\&quot;, 2); break;
+            case &#39;\b&#39;: nk_jbuf_push_n(b, &quot;\\b&quot;, 2); break;
+            case &#39;\f&#39;: nk_jbuf_push_n(b, &quot;\\f&quot;, 2); break;
+            case &#39;\n&#39;: nk_jbuf_push_n(b, &quot;\\n&quot;, 2); break;
+            case &#39;\r&#39;: nk_jbuf_push_n(b, &quot;\\r&quot;, 2); break;
+            case &#39;\t&#39;: nk_jbuf_push_n(b, &quot;\\t&quot;, 2); break;
+            default:
+                if (c &lt; 0x20u) {
+                    char esc[7];
+                    snprintf(esc, sizeof(esc), &quot;\\u%04x&quot;, (unsigned)c);
+                    nk_jbuf_push_n(b, esc, 6);
+                } else {
+                    nk_jbuf_push_c(b, (char)c);
+                }
+                break;
+        }
+    }
+    nk_jbuf_push_c(b, &#39;&quot;&#39;);
+}
+
+static void nk_val_to_json_buf(NkJsonBuf* b, NkVal v, int depth) {
+    if (depth &gt; 128) nk_trap_rt(&quot;http_json maximum nesting depth exceeded&quot;);
+    switch (v.tag) {
+        case NK_UNIT:
+            nk_jbuf_push_n(b, &quot;null&quot;, 4);
+            break;
+        case NK_BOOL:
+            if (v.u.b) nk_jbuf_push_n(b, &quot;true&quot;, 4);
+            else nk_jbuf_push_n(b, &quot;false&quot;, 5);
+            break;
+        case NK_INT: {
+            char tmp[32];
+            int n = snprintf(tmp, sizeof(tmp), &quot;%lld&quot;, (long long)v.u.i);
+            if (n &gt; 0) nk_jbuf_push_n(b, tmp, (size_t)n);
+            break;
+        }
+        case NK_FLOAT: {
+            // Fixed decimal f64 needs at most 327 bytes including sign for subnormals.
+            unsigned char tmp[384];
+            size_t n = nk_cabi_http_json_float(v.u.f, tmp, sizeof(tmp));
+            if (!n) abort();
+            nk_jbuf_push_n(b, (const char*)tmp, n);
+            break;
+        }
+        case NK_STR:
+            nk_jbuf_push_escaped(b, v.u.s-&gt;data, v.u.s-&gt;len);
+            break;
+        case NK_LIST: {
+            nk_jbuf_push_c(b, &#39;[&#39;);
+            for (size_t i = 0; i &lt; v.u.list-&gt;len; i++) {
+                if (i &gt; 0) nk_jbuf_push_c(b, &#39;,&#39;);
+                nk_val_to_json_buf(b, v.u.list-&gt;items[i], depth + 1);
+            }
+            nk_jbuf_push_c(b, &#39;]&#39;);
+            break;
+        }
+        case NK_STRUCT: {
+            size_t fc = v.u.st-&gt;field_count;
+            size_t* order = fc ? (size_t*)malloc(fc * sizeof(size_t)) : NULL;
+            if (fc &amp;&amp; !order) nk_trap_rt(&quot;http_json out of memory&quot;);
+            for (size_t i = 0; i &lt; fc; i++) order[i] = i;
+            for (size_t i = 1; i &lt; fc; i++) {
+                size_t key_idx = order[i];
+                const char* key_name = v.u.st-&gt;fields[key_idx].name;
+                size_t j = i;
+                while (j &gt; 0 &amp;&amp; strcmp(v.u.st-&gt;fields[order[j - 1]].name, key_name) &gt; 0) {
+                    order[j] = order[j - 1];
+                    j--;
+                }
+                order[j] = key_idx;
+            }
+            nk_jbuf_push_c(b, &#39;{&#39;);
+            for (size_t i = 0; i &lt; fc; i++) {
+                if (i &gt; 0) nk_jbuf_push_c(b, &#39;,&#39;);
+                const NkField* f = &amp;v.u.st-&gt;fields[order[i]];
+                nk_jbuf_push_escaped(b, f-&gt;name, strlen(f-&gt;name));
+                nk_jbuf_push_c(b, &#39;:&#39;);
+                nk_val_to_json_buf(b, f-&gt;val, depth + 1);
+            }
+            nk_jbuf_push_c(b, &#39;}&#39;);
+            free(order);
+            break;
+        }
+        case NK_MAP: {
+            NkMap* m = v.u.map;
+            size_t count = m-&gt;len;
+            size_t* slots = count ? (size_t*)malloc(count * sizeof(size_t)) : NULL;
+            if (count &amp;&amp; !slots) nk_trap_rt(&quot;http_json out of memory&quot;);
+            size_t k = 0;
+            for (size_t i = 0; i &lt; m-&gt;cap &amp;&amp; k &lt; count; i++) {
+                if (m-&gt;ctrl[i] &amp; 0x80u) slots[k++] = i;
+            }
+            for (size_t i = 1; i &lt; k; i++) {
+                size_t cur = slots[i];
+                const char* cur_k = (m-&gt;entries[cur].key.tag == NK_STR) ? m-&gt;entries[cur].key.u.s-&gt;data : &quot;&quot;;
+                size_t j = i;
+                while (j &gt; 0) {
+                    const char* prev_k = (m-&gt;entries[slots[j - 1]].key.tag == NK_STR) ? m-&gt;entries[slots[j - 1]].key.u.s-&gt;data : &quot;&quot;;
+                    if (strcmp(prev_k, cur_k) &lt;= 0) break;
+                    slots[j] = slots[j - 1];
+                    j--;
+                }
+                slots[j] = cur;
+            }
+            nk_jbuf_push_c(b, &#39;{&#39;);
+            for (size_t i = 0; i &lt; k; i++) {
+                if (i &gt; 0) nk_jbuf_push_c(b, &#39;,&#39;);
+                NkMapEntry* e = &amp;m-&gt;entries[slots[i]];
+                if (e-&gt;key.tag == NK_STR) {
+                    nk_jbuf_push_escaped(b, e-&gt;key.u.s-&gt;data, e-&gt;key.u.s-&gt;len);
+                } else {
+                    nk_jbuf_push_escaped(b, &quot;&quot;, 0);
+                }
+                nk_jbuf_push_c(b, &#39;:&#39;);
+                nk_val_to_json_buf(b, e-&gt;val, depth + 1);
+            }
+            nk_jbuf_push_c(b, &#39;}&#39;);
+            free(slots);
+            break;
+        }
+        case NK_ENUM: {
+            NkEnum* en = v.u.en;
+            if (en-&gt;enum_name &amp;&amp; strcmp(en-&gt;enum_name, &quot;Option&quot;) == 0) {
+                if (en-&gt;variant &amp;&amp; strcmp(en-&gt;variant, &quot;Some&quot;) == 0 &amp;&amp; en-&gt;argc &gt;= 1) {
+                    nk_val_to_json_buf(b, en-&gt;args[0], depth + 1);
+                } else {
+                    nk_jbuf_push_n(b, &quot;null&quot;, 4);
+                }
+                break;
+            }
+            const char* vname = en-&gt;variant ? en-&gt;variant : &quot;&quot;;
+            if (en-&gt;argc == 0) {
+                nk_jbuf_push_n(b, &quot;{\&quot;tag\&quot;:&quot;, 7);
+                nk_jbuf_push_escaped(b, vname, strlen(vname));
+                nk_jbuf_push_c(b, &#39;}&#39;);
+            } else {
+                nk_jbuf_push_n(b, &quot;{\&quot;args\&quot;:[&quot;, 9);
+                for (size_t i = 0; i &lt; en-&gt;argc; i++) {
+                    if (i &gt; 0) nk_jbuf_push_c(b, &#39;,&#39;);
+                    nk_val_to_json_buf(b, en-&gt;args[i], depth + 1);
+                }
+                nk_jbuf_push_n(b, &quot;],\&quot;tag\&quot;:&quot;, 8);
+                nk_jbuf_push_escaped(b, vname, strlen(vname));
+                nk_jbuf_push_c(b, &#39;}&#39;);
+            }
+            break;
+        }
+        default:
+            nk_jbuf_push_n(b, &quot;null&quot;, 4);
+            break;
+    }
+}
+
+static NkVal nk_std_http_json(NkVal reply, NkVal status, NkVal payload) {
+    if (reply.tag != NK_INT || status.tag != NK_INT) {
+        nk_release(reply);
+        nk_release(status);
+        nk_release(payload);
+        nk_trap_rt(&quot;http_json expects (unique HttpReply, Int, payload)&quot;);
+    }
+    NkJsonBuf buf = { NULL, 0, 0 };
+    nk_jbuf_reserve(&amp;buf, 64);
+    buf.data[0] = &#39;\0&#39;;
+    nk_val_to_json_buf(&amp;buf, payload, 0);
+    bool ok = nk_cabi_http_respond(reply.u.i, status.u.i, buf.data);
+    free(buf.data);
+    nk_release(payload);
+    if (!ok) {
+        nk_trap_rt(&quot;http_json failed: reply already consumed or client write error&quot;);
+    }
+    return nk_unit();
+}
+
+static NkVal nk_std_pg_connect(NkVal net_cap, NkVal ep, NkVal user, NkVal pass, NkVal db) {
+    int64_t h = nk_cabi_pg_connect(net_cap.u.i, ep.u.s-&gt;data, user.u.s-&gt;data, pass.u.s-&gt;data, db.u.s-&gt;data);
+    nk_release(ep); nk_release(user); nk_release(pass); nk_release(db);
+    if (h &lt; 0) nk_trap_rt(&quot;pg_connect failed or violated NetCap allowlist&quot;);
+    return nk_int(h);
+}
+
+static NkVal nk_std_pg_exec(NkVal pg_cap, NkVal sql, NkVal params) {
+    int64_t rows = nk_cabi_pg_exec(pg_cap.u.i, sql.u.s-&gt;data);
+    nk_release(sql); nk_release(params);
+    if (rows &lt; 0) nk_trap_rt(&quot;pg_exec failed&quot;);
+    return nk_int(rows);
+}
+
+static NkVal nk_std_pg_query_json(NkVal pg_cap, NkVal sql, NkVal params) {
+    char* raw = nk_cabi_pg_query_json(pg_cap.u.i, sql.u.s-&gt;data);
+    nk_release(sql); nk_release(params);
+    if (raw &amp;&amp; strncmp(raw, &quot;ERR:&quot;, 4) == 0) {
+        nk_cabi_str_free(raw);
+        nk_trap_rt(&quot;pg_query_json failed&quot;);
+    }
+    return nk_cabi_take_str(raw);
+}
+&quot;#;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Declaraciones C ABI opcionales enlazadas con <code>libnokyma_rt_cabi.a</code> cuando un programa AOT
+utiliza primitivas de runtime empresarial (<code>Money</code>, <code>i18n</code>, <code>Clock</code>, <code>HTTP</code>).</p>
+</div></details></section></div></main></body></html>

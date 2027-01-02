@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["LOCKFILE_FILENAME","PROJECT_MANIFEST_FILENAME"],"enum":["SemVerReq"],"fn":["fetch_dependencies","init_project","install_package","parse_project_manifest","publish_package","resolve_semver_from_index"],"struct":["DependencySpec","LockedPackage","ProjectManifest","SemVer"]};

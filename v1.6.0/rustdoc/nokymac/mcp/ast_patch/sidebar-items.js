@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["apply_structural_ops_file","apply_structural_ops_source","emit_canonical_ast_json_file","emit_canonical_ast_json_from_source","program_to_canonical_json"],"struct":["StructuralPatchReport"]};

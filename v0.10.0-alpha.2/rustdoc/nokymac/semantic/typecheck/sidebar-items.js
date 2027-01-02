@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["AMBIENT_CAP_CONSTRUCTORS"],"struct":["TypeChecker","TypeError"]};

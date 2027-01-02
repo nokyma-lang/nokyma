@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["scram","wire"],"struct":["PgCapData","PgPoolConfig","PgPoolStats","PgTxHandle","PgTxInner"]};

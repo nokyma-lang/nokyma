@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["split_mongo_endpoint_credentials"],"mod":["bson"],"struct":["MongoCapData","MongoConfig"]};

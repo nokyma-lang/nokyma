@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["discover_exported_tools","dispatch_module_mcp_jsonrpc","generate_agent_card_from_file","generate_agent_card_from_program","generate_mcp_wrapper_nk","run_module_mcp_stdio"],"struct":["ExportedToolSpec"]};

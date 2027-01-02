@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["PgTxState"],"fn":["classify_pg_connect_err"],"mod":["protocol","scram","wire"],"struct":["PgCapData","PgPoolConfig","PgPoolStats","PgTxHandle","PgTxInner"]};

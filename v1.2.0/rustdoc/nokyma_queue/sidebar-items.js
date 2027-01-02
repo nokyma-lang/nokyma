@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["PgQueueBackend","QueueCapHandle","QueueMsgHandle","QueueMsgInner","QueueState","QueuedItem"]};

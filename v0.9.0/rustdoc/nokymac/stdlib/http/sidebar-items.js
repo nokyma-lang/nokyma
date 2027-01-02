@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["HttpClientOutcome"],"fn":["accept_http_once","bind_http_listener","parse_http_url","send_http_request","try_call_http","write_http_reply"],"struct":["HttpListenerHandle","HttpReplyHandle","HttpReplyInner"]};

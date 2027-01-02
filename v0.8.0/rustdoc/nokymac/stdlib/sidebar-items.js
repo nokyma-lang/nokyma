@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["all_builtin_names","builtin_enums","builtin_opaque_types","call_stdlib","fixed_signatures","t_borrow","t_list","t_simple","t_unique"],"mod":["caps","config","core","crypto","docs_catalog","fs","http","i18n","json","json_doc","kv_tx","mongodb","observability","postgres","protocols","queue","security","tensor"],"struct":["StdlibSignature"]};

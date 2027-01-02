@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["PluralCategory"],"fn":["plural_category","plural_category_int"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["collect_structs_from_program","collect_types_from_program","extract_endpoints_from_program","render_openapi_json","render_openapi_json_with_meta","render_openapi_json_with_meta_and_types","render_openapi_json_with_types"],"struct":["RestEndpointDoc"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["POLICY_FILENAME"],"enum":["KeyStatus"],"struct":["DependencyRule","ProjectPolicy","TrustedKeyEntry"]};

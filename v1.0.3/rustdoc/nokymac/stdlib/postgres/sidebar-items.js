@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["try_call_postgres"],"mod":["scram","wire"],"struct":["PgCapData","PgTxHandle","PgTxInner"]};

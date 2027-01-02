@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["LOCKFILE_FILENAME","PROJECT_MANIFEST_FILENAME"],"fn":["fetch_dependencies","init_project","parse_project_manifest","publish_package"],"struct":["DependencySpec","LockedPackage","ProjectManifest"]};

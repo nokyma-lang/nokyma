@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Value"],"fn":["intern_str","new_fast_map","new_fast_map_with_capacity"],"mod":["budget"],"struct":["ChannelHandle","ClosureData","EnumData","FnvHasher","MemoryStats","StructData","VirtualMachine","VmLimits"],"type":["NkFastMap"]};

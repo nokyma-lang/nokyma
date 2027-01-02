@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["ast_hash","contract","manifest","policy","registry"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["emit_wasm_binary"],"struct":["WasmEmitOptions"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CurrencyPosition","Grouping"],"fn":["resolve_locale","supported_locales"],"static":["LOCALES"],"struct":["Locale"]};

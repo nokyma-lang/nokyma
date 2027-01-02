@@ -1,0 +1,2 @@
+window.ALL_CRATES = [{"c":"nokyma_driver_error"},{"c":"nokyma_email"},{"c":"nokyma_http"},{"c":"nokyma_i18n"},{"c":"nokyma_json"},{"c":"nokyma_kv"},{"c":"nokyma_mongodb"},{"c":"nokyma_postgres"},{"c":"nokyma_queue"},{"c":"nokyma_rt_cabi"},{"c":"nokyma_sec"},{"c":"nokyma_sftp"},{"c":"nokyma_tensor"},{"c":"nokymac"}];
+//{"start":21,"fragment_lengths":[27,21,20,20,20,18,23,24,21,23,19,20,22,16]}
