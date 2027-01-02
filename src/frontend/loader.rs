@@ -31,6 +31,25 @@ pub(crate) fn load_with_overlay(
     entry_path: &Path,
     overlay: Option<&mut Overlay<'_>>,
 ) -> Result<(Program, String), LoadError> {
+    load_with_origins(entry_path, overlay, None)
+}
+
+pub type Origin = (PathBuf, std::sync::Arc<str>);
+
+/// One origin per merged declaration, including aliased and embedded modules.
+pub fn load_for_report(
+    entry: &Path,
+    origins: &mut Vec<Origin>,
+) -> Result<(Program, String), LoadError> {
+    origins.clear();
+    load_with_origins(entry, None, Some(origins))
+}
+
+fn load_with_origins(
+    entry_path: &Path,
+    overlay: Option<&mut Overlay<'_>>,
+    origins: Option<&mut Vec<Origin>>,
+) -> Result<(Program, String), LoadError> {
     let policy = ProjectPolicy::load_for_entry(entry_path).map_err(|msg| LoadError {
         file: entry_path.to_path_buf(),
         phase: "pkg_policy",
@@ -39,12 +58,12 @@ pub(crate) fn load_with_overlay(
         span: None,
     })?;
 
-    load_with_optional_policy(entry_path, policy.as_ref(), overlay)
+    load_with_optional_policy(entry_path, policy.as_ref(), overlay, origins)
 }
 
 /// Carga un archivo `.nk` y sus imports internos sin evaluar una política externa (usado por `pkg sign`/`verify`).
 pub fn load_program_raw_no_policy(entry_path: &Path) -> Result<(Program, String), LoadError> {
-    load_with_optional_policy(entry_path, None, None)
+    load_with_optional_policy(entry_path, None, None, None)
 }
 
 /// Loads an inline Nokyma source snippet, resolving `import "std/..."` (from disk `std/` roots
@@ -159,6 +178,7 @@ pub(crate) fn inline_with_overlay(
                             &mut in_progress,
                             &mut sub_decls,
                             overlay.as_deref_mut(),
+                            None,
                         )?;
                         for mut sd in sub_decls {
                             mangle_aliased_decl(&mut sd.node, alias);
@@ -175,6 +195,7 @@ pub(crate) fn inline_with_overlay(
                             &mut in_progress,
                             &mut merged_decls,
                             overlay.as_deref_mut(),
+                            None,
                         )?;
                     }
                 } else if let Some(emb_src) = embedded_std_module(std_sub) {
@@ -333,6 +354,7 @@ fn load_with_optional_policy(
     entry_path: &Path,
     policy: Option<&ProjectPolicy>,
     overlay: Option<&mut Overlay<'_>>,
+    origins: Option<&mut Vec<Origin>>,
 ) -> Result<(Program, String), LoadError> {
     let entry_canonical = fs::canonicalize(entry_path).map_err(|err| LoadError {
         file: entry_path.to_path_buf(),
@@ -358,6 +380,7 @@ fn load_with_optional_policy(
         &mut in_progress,
         &mut merged_decls,
         overlay,
+        origins,
     )?;
 
     Ok((
@@ -379,6 +402,7 @@ fn load_recursive(
     in_progress: &mut HashSet<PathBuf>,
     merged_decls: &mut Vec<Spanned<TopLevelDecl>>,
     mut overlay: Option<&mut Overlay<'_>>,
+    mut origins: Option<&mut Vec<Origin>>,
 ) -> Result<String, LoadError> {
     let canonical = fs::canonicalize(path).map_err(|err| {
         let p_str = path.to_string_lossy();
@@ -514,6 +538,9 @@ fn load_recursive(
 
     let base_dir = canonical.parent().unwrap_or_else(|| Path::new("."));
 
+    let snapshot = origins
+        .as_ref()
+        .map(|_| std::sync::Arc::<str>::from(source.as_str()));
     for decl in ast.declarations {
         match decl.node {
             TopLevelDecl::Import(raw_import) => {
@@ -558,6 +585,7 @@ fn load_recursive(
                         source: Some(src.to_string()),
                         span: Some(err.span),
                     })?;
+                    let embedded = origins.as_ref().map(|_| std::sync::Arc::<str>::from(src));
                     for mut sd in emb_ast.declarations {
                         if matches!(sd.node, TopLevelDecl::Test(_)) {
                             continue;
@@ -578,6 +606,9 @@ fn load_recursive(
                                 }
                                 _ => {}
                             }
+                        }
+                        if let (Some(map), Some(text)) = (&mut origins, &embedded) {
+                            map.push((virt_key.clone(), text.clone()));
                         }
                         merged_decls.push(sd);
                     }
@@ -602,6 +633,7 @@ fn load_recursive(
                         in_progress,
                         &mut sub_decls,
                         overlay.as_deref_mut(),
+                        origins.as_deref_mut(),
                     )?;
                     for mut sd in sub_decls {
                         match &mut sd.node {
@@ -630,6 +662,7 @@ fn load_recursive(
                         in_progress,
                         merged_decls,
                         overlay.as_deref_mut(),
+                        origins.as_deref_mut(),
                     )?;
                 }
             }
@@ -637,6 +670,9 @@ fn load_recursive(
                 // Phase 15.1: Never re-run `test "..."` blocks from imported library modules.
             }
             other => {
+                if let (Some(map), Some(text)) = (&mut origins, &snapshot) {
+                    map.push((canonical.clone(), text.clone()));
+                }
                 merged_decls.push(Spanned {
                     node: other,
                     span: decl.span,

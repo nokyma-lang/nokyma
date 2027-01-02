@@ -2,7 +2,7 @@
 
 > **Nicho objetivo:** El lenguaje en el que un agente de IA escribe código que orquesta herramientas MCP, con **permisos verificables antes de ejecutarlo**.
 
-**Guía de la beta** · [Enteros JSON](JSON-Integers) · [Seguimiento P0](https://github.com/nokyma-lang/nokyma/milestone/70) · [Correcciones atómicas](Atomic-Fixes)
+**Guía de la beta** · [Enteros JSON](JSON-Integers) · [Seguimiento P0](https://github.com/nokyma-lang/nokyma/milestone/70) · [Correcciones atómicas](Atomic-Fixes) · [Compatibilidad por aplicación](Target-Reports)
 
 > [!CAUTION]
 > **Estado Experimental (`v0.10.0-beta.4` — Ingeniería Puerta 2 Beta · NO apto para producción):**
