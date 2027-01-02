@@ -22,6 +22,7 @@ struct Inner {
 }
 
 struct Payload {
+    decimals: List[Float],
     z_ok: Bool,
     a_escaped: String,
     unicode: String,
@@ -36,6 +37,7 @@ fn main(net: NetCap) -> Int {
     match http_accept_once(srv) {
         HttpInbound::HttpReq(_m, _p, _t, _b, reply) => {
             let item = Payload {
+                decimals: [0.1, -2.5, 0.0000001],
                 z_ok: true,
                 a_escaped: "quote\"slash\\nl\ntab\t",
                 unicode: "café € 日本語 🐾",
@@ -149,7 +151,7 @@ fn http_json_aot_matches_vm_byte_for_byte_across_status_headers_unicode_and_i64(
     let body = aot_resp.split("\r\n\r\n").nth(1).expect("http body");
     assert_eq!(
         body,
-        r#"{"a_escaped":"quote\"slash\\nl\ntab\t","nested":{"big_neg":-9223372036854775807,"big_pos":9007199254740993,"label":"nested"},"nums":[0,-1,9007199254740993],"unicode":"café € 日本語 🐾","z_ok":true}"#
+        r#"{"a_escaped":"quote\"slash\\nl\ntab\t","decimals":[0.1,-2.5,0.0000001],"nested":{"big_neg":-9223372036854775807,"big_pos":9007199254740993,"label":"nested"},"nums":[0,-1,9007199254740993],"unicode":"café € 日本語 🐾","z_ok":true}"#
     );
 }
 

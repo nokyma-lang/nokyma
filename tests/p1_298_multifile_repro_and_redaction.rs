@@ -338,3 +338,43 @@ fn main() -> Int {
     }
     assert_eq!(failure.classification, FailureClass::VmInvariant);
 }
+
+#[test]
+fn imported_parse_error_preserves_entry_and_replays_at_dependency() {
+    let dir = make_temp_dir("import_parse");
+    let root = "import \"helper.nk\"\nfn main() -> Int { return helper() }\n";
+    let helper = "fn helper() -> Int { return\n";
+    fs::write(dir.join("root.nk"), root).unwrap();
+    fs::write(dir.join("helper.nk"), helper).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_nokymac"))
+        .current_dir(&dir)
+        .args([
+            "check",
+            "--repro-dir",
+            "bundle",
+            "--repro-shareable",
+            "share.json",
+            "root.nk",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let moved = make_temp_dir("moved_parse").join("bundle");
+    copy_dir_recursive(&dir.join("bundle"), &moved);
+    for (name, src) in [
+        ("repro.nk", root),
+        ("files/root.nk", root),
+        ("files/helper.nk", helper),
+    ] {
+        assert_eq!(fs::read_to_string(moved.join(name)).unwrap(), src);
+    }
+    let report = fs::read_to_string(dir.join("share.json")).unwrap();
+    assert!(
+        report.contains(r#""file":"helper.nk""#) && !report.contains("fn helper"),
+        "{report}"
+    );
+    let result = replay_bundle(&moved).unwrap();
+    assert!(result.matched, "{}", result.to_json());
+    assert_eq!(result.replayed_code, "NK0103");
+    assert_eq!(result.replayed_location, "helper.nk:1:22");
+}

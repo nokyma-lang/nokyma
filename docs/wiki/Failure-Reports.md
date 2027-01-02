@@ -39,6 +39,10 @@ Both manifests and shareable reports distinguish **external data errors** from *
 
 ---
 
+EN — When an imported file fails to parse, `check` keeps the entry point in `repro.nk` and both files under `files/`. Replay and the shareable report identify the imported file as the failure location.
+
+ES — Si falla el análisis de un archivo importado, `check` conserva la entrada en `repro.nk` y ambos archivos en `files/`. La reproducción y el informe compartible sitúan el error en el archivo importado.
+
 ## CLI Usage & Executable Example / Uso y Ejemplo Ejecutable
 
 ```bash

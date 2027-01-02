@@ -661,3 +661,63 @@ pub unsafe extern "C" fn nk_cabi_pg_query_json(pg_handle: i64, sql: *const c_cha
         Err(e) => str_to_c_raw(&format!("ERR:{}", e)),
     }
 }
+
+/// Write the same JSON token as the VM, without a trailing NUL.
+/// Returns zero on insufficient capacity.
+///
+/// # Safety
+/// A non-null output must be exclusively writable for capacity bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_http_json_float(
+    value: f64,
+    output: *mut u8,
+    capacity: usize,
+) -> usize {
+    if output.is_null() || capacity > isize::MAX as usize {
+        return 0;
+    }
+    struct Buffer<'a>(&'a mut [u8], usize);
+    impl std::fmt::Write for Buffer<'_> {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            let dest = self.0[self.1..].get_mut(..s.len()).ok_or(std::fmt::Error)?;
+            dest.copy_from_slice(s.as_bytes());
+            self.1 += s.len();
+            Ok(())
+        }
+    }
+    let mut buf = Buffer(
+        unsafe { std::slice::from_raw_parts_mut(output, capacity) },
+        0,
+    );
+    if nokyma_json::write_json_float(&mut buf, value).is_ok() {
+        buf.1
+    } else {
+        0
+    }
+}
+
+#[test]
+fn http_json_float_bounds() {
+    let mut buf = [0; 384];
+    for value in [
+        0.1,
+        -0.0,
+        -f64::from_bits(1),
+        f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ] {
+        let n = unsafe { nk_cabi_http_json_float(value, buf.as_mut_ptr(), buf.len()) };
+        let expected = if value.is_finite() {
+            value.to_string()
+        } else {
+            "null".into()
+        };
+        assert_eq!(&buf[..n], expected.as_bytes());
+        assert_eq!(
+            unsafe { nk_cabi_http_json_float(value, buf.as_mut_ptr(), n - 1) },
+            0
+        );
+    }
+}

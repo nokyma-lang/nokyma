@@ -116,7 +116,14 @@ fn dispatch_tool_call(id_json: &str, params: &BTreeMap<String, JsonVal>) -> Stri
 
     let compact_mode = matches!(args.get("compact"), Some(JsonVal::Bool(true)));
     let max_bytes_arg = match args.get("max_bytes") {
-        Some(JsonVal::Num(n)) if *n > 0.0 => Some(*n as usize),
+        Some(JsonVal::Num(n))
+            if *n >= crate::context::MIN_CONTEXT_MAX_BYTES as f64 && n.fract() == 0.0 =>
+        {
+            Some(*n as usize)
+        }
+        Some(_) if compact_mode => {
+            return jsonrpc_error(id_json, -32602, "max_bytes must be an integer >= 256");
+        }
         _ => None,
     };
 
@@ -1062,10 +1069,10 @@ fn tools_list_json() -> &'static str {
     concat!(
         "{\"tools\":[",
         "{\"description\":\"Statically validates Nokyma (.nk) modules, interfaces, refined types, Perceus linearity, and Share-Nothing concurrency with localized NKxxxx diagnostics. Inline source resolves std/* imports. Set compact=true for a byte-bounded single-language retry context with validated repair plan.\",",
-        "\"inputSchema\":{\"properties\":{\"compact\":{\"type\":\"boolean\"},\"lang\":{\"type\":\"string\"},\"max_bytes\":{\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
+        "\"inputSchema\":{\"properties\":{\"compact\":{\"type\":\"boolean\"},\"lang\":{\"type\":\"string\"},\"max_bytes\":{\"type\":\"integer\",\"minimum\":256},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_check\"},",
         "{\"description\":\"Extracts the AI-First Manifest (interfaces, requires/ensures contracts, refined types, and required capabilities) without bodies or comments. Supports incremental mode (full|index|contracts|symbol) and compact=true with max_bytes to minimize Context Overhead.\",",
-        "\"inputSchema\":{\"properties\":{\"compact\":{\"type\":\"boolean\"},\"lang\":{\"type\":\"string\"},\"max_bytes\":{\"type\":\"integer\"},\"mode\":{\"enum\":[\"full\",\"index\",\"contracts\",\"symbol\"],\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"},\"symbol\":{\"type\":\"string\"},\"with_docs\":{\"type\":\"boolean\"}},\"type\":\"object\"},",
+        "\"inputSchema\":{\"properties\":{\"compact\":{\"type\":\"boolean\"},\"lang\":{\"type\":\"string\"},\"max_bytes\":{\"type\":\"integer\",\"minimum\":256},\"mode\":{\"enum\":[\"full\",\"index\",\"contracts\",\"symbol\"],\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"},\"symbol\":{\"type\":\"string\"},\"with_docs\":{\"type\":\"boolean\"}},\"type\":\"object\"},",
         "\"name\":\"nokyma_inspect\"},",
         "{\"description\":\"Compiles and runs a 0-argument fn main() on BytecodeVm with mandatory safety quotas (max_steps, max_alloc), capturing stdout and returning the result and Perceus metrics.\",",
         "\"inputSchema\":{\"properties\":{\"lang\":{\"type\":\"string\"},\"max_alloc\":{\"type\":\"integer\"},\"max_steps\":{\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"type\":\"object\"},",
