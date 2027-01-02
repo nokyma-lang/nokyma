@@ -7,7 +7,28 @@ impl Parser {
         self.expect(Token::LBrace)?;
         let mut statements = Vec::new();
         while !self.check(Token::RBrace) && !self.is_at_end() {
-            statements.push(self.parse_statement()?);
+            let stmt = self.parse_statement()?;
+            // Optional source map for editor clients. A binding becomes visible
+            // only after its initializer, including nested block expressions.
+            if let Some(map) = &mut self.bindings
+                && let Statement::Let {
+                    name,
+                    type_expr,
+                    value,
+                    ..
+                } = &stmt.node
+            {
+                let ty =
+                    type_expr
+                        .as_ref()
+                        .map(crate::i18n::type_to_string)
+                        .or_else(|| match value {
+                            Expr::StructInit { name, .. } => Some(name.clone()),
+                            _ => None,
+                        });
+                map.push((stmt.span.clone(), name.clone(), ty));
+            }
+            statements.push(stmt);
         }
         self.expect(Token::RBrace)?;
         Ok(Block { statements })
