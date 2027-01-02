@@ -2487,7 +2487,8 @@ extern int64_t nk_cabi_net_narrow(int64_t parent_handle, const char* endpoints_n
 extern int64_t nk_cabi_http_listen(int64_t net_handle, const char* addr);
 extern char* nk_cabi_http_listener_addr(int64_t handle);
 extern char* nk_cabi_http_accept_once(int64_t handle, int64_t* out_reply_id);
-extern char* nk_cabi_http_accept_req(int64_t handle, int64_t* out_reply_id);
+extern int64_t nk_cabi_http_accept_req_fields(int64_t handle, void* context,
+    void (*copy_field)(void*, size_t, const char*, size_t));
 extern size_t nk_cabi_http_json_float(double value, unsigned char* output, size_t capacity);
 extern bool nk_cabi_http_respond(int64_t reply_id, int64_t status, const char* body);
 extern int64_t nk_cabi_pg_connect(int64_t net_handle, const char* endpoint, const char* user, const char* pass, const char* db);
@@ -2644,25 +2645,17 @@ static NkVal nk_std_http_accept_once(NkVal srv) {
     return nk_enum_new("HttpInbound", "HttpReq", 5, args);
 }
 
+static void nk_http_copy_field(void* context, size_t index, const char* data, size_t len) {
+    NkVal* args = (NkVal*)context;
+    args[index] = nk_str_from_n(data, len);
+}
+
 static NkVal nk_std_http_accept_req(NkVal srv) {
     if (nk_cancel_context_is_cancelled()) nk_trap_rt("http_accept_req cancelled");
-    int64_t rid = 0;
-    char* raw = nk_cabi_http_accept_req(srv.u.i, &rid);
-    if (!raw || strncmp(raw, "ERR:", 4) == 0) {
-        if (raw) nk_cabi_str_free(raw);
-        nk_trap_rt("http_accept_req failed");
-    }
-    const char* p1 = strchr(raw, '\x1f');
-    const char* p2 = p1 ? strchr(p1 + 1, '\x1f') : NULL;
-    const char* p3 = p2 ? strchr(p2 + 1, '\x1f') : NULL;
-    const char* p4 = p3 ? strchr(p3 + 1, '\x1f') : NULL;
-    NkVal method = p1 ? nk_str_from_n(raw, (size_t)(p1 - raw)) : nk_str_lit("GET");
-    NkVal path = (p1 && p2) ? nk_str_from_n(p1 + 1, (size_t)(p2 - (p1 + 1))) : nk_str_lit("/");
-    NkVal token = (p2 && p3) ? nk_str_from_n(p2 + 1, (size_t)(p3 - (p2 + 1))) : nk_str_lit("");
-    NkVal accept_lang = (p3 && p4) ? nk_str_from_n(p3 + 1, (size_t)(p4 - (p3 + 1))) : nk_str_lit("");
-    NkVal body = p4 ? nk_str_lit(p4 + 1) : nk_str_lit("");
-    nk_cabi_str_free(raw);
-    NkVal args[6] = { method, path, token, accept_lang, body, nk_int(rid) };
+    NkVal args[6];
+    int64_t rid = nk_cabi_http_accept_req_fields(srv.u.i, args, nk_http_copy_field);
+    if (rid < 0) nk_trap_rt("http_accept_req failed");
+    args[5] = nk_int(rid);
     return nk_enum_new("HttpInboundReq", "HttpReqFull", 6, args);
 }
 

@@ -52,7 +52,7 @@ jobs:
         run: |
           cargo build --locked --release -p nokyma-rt-cabi
           python3 benchmarks/test_http_application.py
-          python3 benchmarks/http_application.py --runs 2 --requests 20
+          python3 benchmarks/http_application.py --require-native --runs 2 --requests 20
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
