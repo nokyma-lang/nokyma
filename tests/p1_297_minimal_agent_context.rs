@@ -316,3 +316,79 @@ fn mcp_compact_inspect_and_check_match_bounded_schemas() {
     assert!(check_resp.contains("repair_plan"), "{check_resp}");
     assert!(check_resp.contains("let mut"), "{check_resp}");
 }
+
+#[test]
+fn minimum_budget_bounds_escaped_symbol_and_retry_payloads() {
+    let dir = make_temp_dir("compact_min");
+    let long = format!("{}.nk", "é".repeat(115));
+    let symbol = "雪\"".repeat(300);
+    for (file, src, args) in [
+        (
+            "ok.nk",
+            "fn main() -> Int { return 42 }",
+            vec!["inspect", "--symbol", "main"],
+        ),
+        (
+            "ok.nk",
+            "fn main() -> Int { return 42 }",
+            vec!["inspect", "--symbol", &symbol],
+        ),
+        (
+            "bad.nk",
+            "fn main() -> Int { return \"bad\" }",
+            vec!["check", "--json"],
+        ),
+        (
+            &long[..],
+            "fn main() -> Int { return 42 }",
+            vec!["check", "--json"],
+        ),
+    ] {
+        fs::write(dir.join(file), src).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_nokymac"))
+            .current_dir(&dir)
+            .args(args)
+            .args(["--compact", "--max-bytes", "256", file])
+            .output()
+            .unwrap();
+        let json = String::from_utf8(out.stdout).unwrap();
+        assert!(json.len() <= 256, "{json}");
+        nokyma_json::parse_json_str(json.trim()).unwrap();
+        assert!(json.contains("nokyma.context."), "{json}");
+        if file == "bad.nk" {
+            assert!(json.contains("\"code\":\"NK"), "{json}");
+        }
+    }
+    let response = call_mcp_tool(
+        70,
+        "nokyma_check",
+        r#"{"source":"fn main() -> Int { return false }","compact":true,"max_bytes":256}"#,
+    );
+    let nokyma_json::JsonVal::Obj(obj) = nokyma_json::parse_json_str(&response).unwrap() else {
+        panic!()
+    };
+    use nokyma_json::JsonVal::{Arr, Obj, Str};
+    let Obj(result) = &obj["result"] else {
+        panic!("{response}")
+    };
+    let Arr(items) = &result["content"] else {
+        panic!("{response}")
+    };
+    let Obj(item) = &items[0] else {
+        panic!("{response}")
+    };
+    let Str(payload) = &item["text"] else {
+        panic!("{response}")
+    };
+    assert!(
+        payload.len() <= 256 && payload.contains("nokyma.context.retry.v1"),
+        "{payload}"
+    );
+    nokyma_json::parse_json_str(payload).unwrap();
+    let small = call_mcp_tool(
+        71,
+        "nokyma_check",
+        r#"{"source":"","compact":true,"max_bytes":255}"#,
+    );
+    assert!(small.contains("-32602"), "{small}");
+}

@@ -24,9 +24,15 @@ Full outputs (`inspect --symbol`, `check --json`, MCP `nokyma_inspect`, MCP `nok
   - Fixed field order: `schema`, `ok`, `lang`, `code`, `phase`, `cause`, `location` (`file`, `line`, `column`), `expected`, `actual`, `next_action`, `repair_plan`, `omitted`, `fetch_more`, `max_bytes`.
   - Single-language `cause` (`en` or `es`), no `message_en` duplication, host paths and secret tokens redacted.
   - Attaches the validated `#290` single-file `repair_plan` (`source_sha256` + verified `edits`) when available.
-  - If over `max_bytes`, sheds `repair_plan` → `next_action` → `cause_truncated`, lists them in `omitted`, and populates `fetch_more`.
+  - If over `max_bytes`, sheds `repair_plan` → `next_action`, lists them in `omitted`, and populates `fetch_more`.
 
 ---
+
+### Minimum budget / Presupuesto mínimo
+
+EN — CLI and MCP reject budgets below 256 bytes. MCP counts the UTF-8 JSON text inside the tool response, excluding JSON-RPC framing. If the usual fields cannot fit after escaping, `omitted: ["details"]` signals a minimal response. Read `schema`, `lang`, `max_bytes` and `found` or `ok` first. Treat other details as optional. Repeat without compact mode to retrieve them.
+
+ES — La CLI y MCP rechazan presupuestos inferiores a 256 bytes. MCP cuenta los bytes UTF-8 del JSON de la herramienta, sin el envoltorio JSON-RPC. Si los campos con sus escapes no caben, `omitted: ["details"]` indica una respuesta mínima. Lee primero `schema`, `lang`, `max_bytes` y `found` u `ok`. Los demás detalles son opcionales. Repite la consulta sin modo compacto para recuperarlos.
 
 ## Executable Example / Ejemplo Ejecutable
 

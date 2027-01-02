@@ -643,3 +643,12 @@ impl<'a> JsonTape<'a> {
         }
     }
 }
+
+/// Encode a runtime Float as a round-trip decimal. JSON has no infinities or NaN.
+pub fn write_json_float(out: &mut impl std::fmt::Write, value: f64) -> std::fmt::Result {
+    if value.is_finite() {
+        write!(out, "{value}")
+    } else {
+        out.write_str("null")
+    }
+}

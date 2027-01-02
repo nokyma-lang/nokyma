@@ -9,7 +9,11 @@ pub fn value_to_canonical_json(val: &Value) -> String {
         Value::Unit => "null".into(),
         Value::Bool(b) => b.to_string(),
         Value::Int(i) => i.to_string(),
-        Value::Float(f) => f.to_string(),
+        Value::Float(f) => {
+            let mut out = String::new();
+            nokyma_json::write_json_float(&mut out, *f).expect("writing to String");
+            out
+        }
         Value::String(s) => escape_json_str(s),
         Value::List(items) => {
             let parts: Vec<String> = items.iter().map(value_to_canonical_json).collect();

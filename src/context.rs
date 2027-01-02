@@ -48,15 +48,26 @@ fn json_str_array(items: &[String]) -> String {
     format!("[{}]", enc.join(","))
 }
 
-fn truncate_utf8(s: &str, max_bytes: usize) -> String {
-    if s.len() <= max_bytes {
-        return s.to_string();
+// Keep whole JSON fields in priority order, measuring after escaping.
+// The fixed envelope contains only constants, a boolean and a usize.
+fn minimal_context(
+    schema: &str,
+    lang: Lang,
+    budget: usize,
+    status: &str,
+    fields: &[(&str, String)],
+) -> String {
+    let mut json = format!(
+        r#"{{"schema":"{schema}","lang":"{}",{status},"max_bytes":{budget},"omitted":["details"],"fetch_more":"omit compact"}}"#,
+        lang.tag()
+    );
+    for (key, value) in fields {
+        let field = format!(r#","{key}":{value}"#);
+        if json.len() + field.len() < budget {
+            json.insert_str(json.len() - 1, &field);
+        }
     }
-    let mut end = max_bytes.saturating_sub(3);
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}...", &s[..end])
+    json
 }
 
 /// Extracts `import "..."` declarations from raw source and/or parsed AST in deterministic order.
@@ -332,6 +343,19 @@ pub fn render_compact_symbol_context(
         );
     }
 
+    if rendered.len() >= budget {
+        return minimal_context(
+            SYMBOL_CONTEXT_SCHEMA_V1,
+            lang,
+            budget,
+            &format!(r#""found":{found}"#),
+            &[
+                ("symbol", escape_json_str(q)),
+                ("signature", escape_json_str(&signature)),
+                ("file", escape_json_str(&file_label)),
+            ],
+        );
+    }
     rendered
 }
 
@@ -463,13 +487,17 @@ pub fn render_compact_retry_context(
     let file_label = safe_file_label(&diag.file);
 
     if diag.ok {
-        return format!(
+        let rendered = format!(
             "{{\"schema\":{},\"ok\":true,\"lang\":{},\"file\":{},\"max_bytes\":{}}}",
             escape_json_str(RETRY_CONTEXT_SCHEMA_V1),
             escape_json_str(lang.tag()),
             escape_json_str(&file_label),
             budget
         );
+        if rendered.len() >= budget {
+            return minimal_context(RETRY_CONTEXT_SCHEMA_V1, lang, budget, r#""ok":true"#, &[]);
+        }
+        return rendered;
     }
 
     let code = diag.code.as_deref().unwrap_or("NK0000");
@@ -479,7 +507,7 @@ pub fn render_compact_retry_context(
         &diag.message
     };
     let (expected_raw, actual_raw) = extract_expected_actual(raw_cause);
-    let mut cause = redact_context_text(raw_cause);
+    let cause = redact_context_text(raw_cause);
     let expected = expected_raw.map(|s| redact_context_text(&s));
     let actual = actual_raw.map(|s| redact_context_text(&s));
     let next_action = diag.help.as_deref().map(redact_context_text);
@@ -586,29 +614,23 @@ pub fn render_compact_retry_context(
         fetch_more = Some(&fetch_full);
         rendered = build(&cause, None, None, &omitted, fetch_more);
     }
-    if rendered.len() > budget {
-        omitted.push("cause_truncated".to_string());
-        fetch_more = Some(&fetch_full);
-        rendered = build(&cause, None, None, &omitted, fetch_more);
-        if rendered.len() > budget {
-            let overhead = rendered.len() - cause.len();
-            if overhead < budget {
-                cause = truncate_utf8(&cause, budget - overhead);
-                rendered = build(&cause, None, None, &omitted, fetch_more);
-            } else {
-                cause = truncate_utf8(&cause, 16);
-                rendered = build(&cause, None, None, &omitted, None);
-                if rendered.len() > budget {
-                    let min_overhead = rendered.len() - cause.len();
-                    if min_overhead < budget {
-                        cause = truncate_utf8(&cause, budget - min_overhead);
-                        rendered = build(&cause, None, None, &omitted, None);
-                    }
-                }
-            }
-        }
+    if rendered.len() >= budget {
+        return minimal_context(
+            RETRY_CONTEXT_SCHEMA_V1,
+            lang,
+            budget,
+            r#""ok":false"#,
+            &[
+                ("code", escape_json_str(code)),
+                (
+                    "location",
+                    format!(r#"{{"line":{line_json},"column":{col_json}}}"#),
+                ),
+                ("cause", escape_json_str(&cause)),
+                ("phase", escape_json_str(&diag.phase)),
+            ],
+        );
     }
-
     rendered
 }
 

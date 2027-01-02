@@ -2226,9 +2226,9 @@ fn main() {
                 let val = args
                     .get(i)
                     .and_then(|s| s.parse::<usize>().ok())
-                    .filter(|&v| v > 0)
+                    .filter(|&v| v >= nokymac::context::MIN_CONTEXT_MAX_BYTES)
                     .unwrap_or_else(|| {
-                        eprintln!("❌ '--max-bytes' requires a positive integer byte budget.");
+                        eprintln!("❌ '--max-bytes' requires at least 256 bytes.");
                         process::exit(1);
                     });
                 compact_max_bytes = Some(val);
@@ -2470,19 +2470,10 @@ fn main() {
                     } else {
                         emit_diagnostic(&diag, json_mode);
                     }
-                    if let Some(ref rdir) = repro_dir {
-                        let src = err.source.as_deref().unwrap_or("");
-                        let _ = nokymac::repro::write_repro_bundle(
-                            Path::new(rdir),
-                            "check",
-                            &filename,
-                            src,
-                            &diag.to_json(),
-                            None,
-                        );
-                    }
-                    if let Some(ref spath) = repro_shareable {
-                        let src = err.source.as_deref().unwrap_or("");
+                    if (repro_dir.is_some() || repro_shareable.is_some())
+                        && let Ok(entry) = std::fs::read_to_string(&filename)
+                    {
+                        // err.source belongs to the failing module, possibly an import.
                         let failure = nokymac::repro::CausalFailure {
                             phase: err.phase.to_string(),
                             code: diag.code.clone().unwrap_or_else(|| "NK0001".to_string()),
@@ -2505,14 +2496,28 @@ fn main() {
                                 detail: Some(diag.message.clone()),
                             }],
                         };
-                        let _ = nokymac::repro::write_shareable_report_file(
-                            Path::new(spath),
-                            "check",
-                            "check",
-                            Path::new(&filename),
-                            src,
-                            &failure,
-                        );
+                        if let Some(ref rdir) = repro_dir {
+                            let _ = nokymac::repro::write_multifile_repro_bundle(
+                                Path::new(rdir),
+                                "check",
+                                "check",
+                                Path::new(&filename),
+                                &entry,
+                                &diag.to_json(),
+                                &failure,
+                                None,
+                            );
+                        }
+                        if let Some(ref spath) = repro_shareable {
+                            let _ = nokymac::repro::write_shareable_report_file(
+                                Path::new(spath),
+                                "check",
+                                "check",
+                                Path::new(&filename),
+                                &entry,
+                                &failure,
+                            );
+                        }
                     }
                     process::exit(1);
                 }

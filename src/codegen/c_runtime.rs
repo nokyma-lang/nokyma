@@ -2486,6 +2486,7 @@ extern int64_t nk_cabi_net_sandbox(const char* endpoints_nl);
 extern int64_t nk_cabi_http_listen(int64_t net_handle, const char* addr);
 extern char* nk_cabi_http_listener_addr(int64_t handle);
 extern char* nk_cabi_http_accept_once(int64_t handle, int64_t* out_reply_id);
+extern size_t nk_cabi_http_json_float(double value, unsigned char* output, size_t capacity);
 extern bool nk_cabi_http_respond(int64_t reply_id, int64_t status, const char* body);
 extern int64_t nk_cabi_pg_connect(int64_t net_handle, const char* endpoint, const char* user, const char* pass, const char* db);
 extern int64_t nk_cabi_pg_exec(int64_t pg_handle, const char* sql);
@@ -2695,13 +2696,11 @@ static void nk_val_to_json_buf(NkJsonBuf* b, NkVal v, int depth) {
             break;
         }
         case NK_FLOAT: {
-            if (isnan(v.u.f) || isinf(v.u.f)) {
-                nk_jbuf_push_n(b, "null", 4);
-            } else {
-                char tmp[64];
-                int n = snprintf(tmp, sizeof(tmp), "%.17g", v.u.f);
-                if (n > 0) nk_jbuf_push_n(b, tmp, (size_t)n);
-            }
+            // Fixed decimal f64 needs at most 327 bytes including sign for subnormals.
+            unsigned char tmp[384];
+            size_t n = nk_cabi_http_json_float(v.u.f, tmp, sizeof(tmp));
+            if (!n) abort();
+            nk_jbuf_push_n(b, (const char*)tmp, n);
             break;
         }
         case NK_STR:
