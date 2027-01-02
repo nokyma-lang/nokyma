@@ -58,8 +58,13 @@ fn timed<T>(f: impl FnOnce() -> T) -> (T, u128) {
     (value, start.elapsed().as_nanos())
 }
 
+mod json_reads;
+
 fn main() {
     let args: Vec<_> = std::env::args().collect();
+    if args.get(1).is_some_and(|s| s == "--json-reads") {
+        return json_reads::run();
+    }
     let mut shared = None;
     for command in io::stdin().lock().lines().map_while(Result::ok) {
         match command.as_str() {

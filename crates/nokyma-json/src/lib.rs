@@ -156,10 +156,10 @@ pub fn escape_json_str(s: &str) -> String {
 }
 
 /// Cuenta el número total de nodos del árbol [`JsonVal`] para cuotas deterministas de memoria.
-pub fn count_json_nodes(v: &JsonVal) -> usize {
+pub fn count_json_nodes<N>(v: &JsonTree<N>) -> usize {
     match v {
-        JsonVal::Arr(items) => 1 + items.iter().map(count_json_nodes).sum::<usize>(),
-        JsonVal::Obj(map) => 1 + map.values().map(count_json_nodes).sum::<usize>(),
+        JsonTree::Arr(items) => 1 + items.iter().map(count_json_nodes).sum::<usize>(),
+        JsonTree::Obj(map) => 1 + map.values().map(count_json_nodes).sum::<usize>(),
         _ => 1,
     }
 }
@@ -199,15 +199,17 @@ impl<N: JsonNumber> JsonTree<N> {
     }
 }
 
-struct JsonParser<'a> {
+struct JsonParser<'a, const COUNT: bool> {
+    nodes: usize,
     bytes: &'a [u8],
     src: &'a str,
     pos: usize,
 }
 
-impl<'a> JsonParser<'a> {
+impl<'a, const COUNT: bool> JsonParser<'a, COUNT> {
     fn new(src: &'a str) -> Self {
         Self {
+            nodes: 0,
             bytes: src.as_bytes(),
             src,
             pos: 0,
@@ -227,6 +229,9 @@ impl<'a> JsonParser<'a> {
     }
 
     fn parse_value<N: JsonNumber>(&mut self) -> Result<JsonTree<N>, String> {
+        if COUNT {
+            self.nodes += 1;
+        }
         self.skip_ws();
         match self.peek() {
             Some(b'"') => self.parse_string().map(JsonTree::Str),
@@ -427,7 +432,13 @@ impl<'a> JsonParser<'a> {
             }
             self.pos += 1;
             let val = self.parse_value()?;
-            map.insert(key, val);
+            // The quota counts only retained nodes. Walk a discarded subtree
+            // once on duplicate decoded keys, never the successful final tree.
+            if let Some(old) = map.insert(key, val)
+                && COUNT
+            {
+                self.nodes -= count_json_nodes(&old);
+            }
             self.skip_ws();
             match self.peek() {
                 Some(b',') => self.pos += 1,
@@ -443,19 +454,24 @@ impl<'a> JsonParser<'a> {
 
 /// Parsea una cadena JSON RFC 8259 completa en una única pasada `O(|raw|)`.
 pub fn parse_json_str(raw: &str) -> Result<JsonVal, String> {
-    parse_tree(raw)
+    parse_tree::<_, false>(raw).map(|(doc, _)| doc)
 }
 pub fn parse_document(raw: &str) -> Result<Document, String> {
-    parse_tree(raw)
+    parse_tree::<_, false>(raw).map(|(doc, _)| doc)
 }
-fn parse_tree<N: JsonNumber>(raw: &str) -> Result<JsonTree<N>, String> {
-    let mut parser = JsonParser::new(raw);
+
+/// Parse the full input and return the final tree size under last-key-wins semantics.
+pub fn parse_document_counted(raw: &str) -> Result<(Document, usize), String> {
+    parse_tree::<_, true>(raw)
+}
+fn parse_tree<N: JsonNumber, const COUNT: bool>(raw: &str) -> Result<(JsonTree<N>, usize), String> {
+    let mut parser = JsonParser::<COUNT>::new(raw);
     let val = parser.parse_value()?;
     parser.skip_ws();
     if parser.pos != parser.bytes.len() {
         return Err("JSON inválido: contenido sobrante tras la raíz".into());
     }
-    Ok(val)
+    Ok((val, parser.nodes))
 }
 
 /// Cinta zero-copy de pares `(clave, valor_raw)` sobre un objeto JSON plano (Phase 18.5).
@@ -591,6 +607,11 @@ impl<'a> JsonTape<'a> {
                 _ => return Err("Se esperaba ',' o '}' en JsonTape".into()),
             }
         }
+    }
+
+    /// Raw, unvalidated field slices in input order. Escapes are not decoded.
+    pub fn raw_fields(&self) -> impl Iterator<Item = (&'a str, &'a str)> + '_ {
+        self.entries.iter().copied()
     }
 
     /// Número de campos indexados en la cinta.
