@@ -18,7 +18,7 @@ nokymac check --target vm --target-report benchmarks/http_json/server.nk
 nokymac check --target aot --target-report benchmarks/http_json/server.nk
 ```
 
-Run from the repository root. The first example should report `supported`. The last command exits 1 and prints JSON on stdout. In the initial snapshot its two blockers are `http_accept_req` and `http_json`. Omit `--target-report` for the usual first diagnostic. The report is read-only and incompatible with `--fix`.
+Run from the repository root. The first example should report `supported`. The last command exits 1 and prints JSON on stdout. After [#303](https://github.com/nokyma-lang/nokyma/issues/303) (`http_json` supported in C AOT with byte-for-byte VM parity, explicit `NetCap` denial before I/O, one-shot reply ownership, and ASan+UBSan verification), its single remaining blocker is `http_accept_req` (tracked in [#304](https://github.com/nokyma-lang/nokyma/issues/304)). Omit `--target-report` for the usual first diagnostic. The report is read-only and incompatible with `--fix`.
 
 ## Reading schema 1
 
