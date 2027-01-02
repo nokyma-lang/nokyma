@@ -247,15 +247,40 @@ fn recv_outcome_value(outcome: crate::runtime::vm::concurrency::ChannelRecvOutco
 }
 
 pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, String>> {
+    try_call_with_budget(
+        func_name,
+        eval_args,
+        &crate::runtime::vm::VmLimits::default(),
+        None,
+    )
+}
+
+pub fn try_call_with_limits(
+    func_name: &str,
+    eval_args: &[Value],
+    limits: &crate::runtime::vm::VmLimits,
+) -> Option<Result<Value, String>> {
+    try_call_with_budget(func_name, eval_args, limits, None)
+}
+
+pub(crate) fn try_call_with_budget(
+    func_name: &str,
+    eval_args: &[Value],
+    limits: &crate::runtime::vm::VmLimits,
+    budget: Option<&std::sync::Arc<crate::runtime::vm::ResourceBudget>>,
+) -> Option<Result<Value, String>> {
     match func_name {
-        "map_new" => Some(Ok(Value::map(crate::runtime::vm::new_fast_map()))),
+        "map_new" => Some(Value::map_with_budget(
+            crate::runtime::vm::new_fast_map(),
+            budget,
+        )),
         "map_set" => Some(
             match (eval_args.first(), eval_args.get(1), eval_args.get(2)) {
                 (Some(Value::Map(m)), Some(kv), Some(v)) => match map_key_to_string(kv) {
                     Ok(k) => {
                         let mut next = (**m).clone();
                         next.insert(k, v.clone());
-                        Ok(Value::map(next))
+                        Value::map_with_budget(next, budget)
                     }
                     Err(e) => Err(e),
                 },
@@ -268,7 +293,7 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
                     Ok(k) => {
                         let mut next = (**m).clone();
                         next.insert(k, v.clone());
-                        Ok(Value::map(next))
+                        Value::map_with_budget(next, budget)
                     }
                     Err(e) => Err(e),
                 },
@@ -282,7 +307,7 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
                     } else {
                         let mut next = (**xs).clone();
                         next[*idx as usize] = v.clone();
-                        Ok(Value::list(next))
+                        Value::list_with_budget(next, budget)
                     }
                 }
                 _ => Err("__index_set requires (Map, K, V) or (List, Int, V)".into()),
@@ -312,7 +337,7 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
                 Ok(k) => {
                     let mut next = (**m).clone();
                     next.remove(k.as_str());
-                    Ok(Value::map(next))
+                    Value::map_with_budget(next, budget)
                 }
                 Err(e) => Err(e),
             },
@@ -322,7 +347,7 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             Some(Value::Map(m)) => {
                 let mut keys: Vec<&String> = m.keys().collect();
                 keys.sort();
-                Ok(Value::list(keys.into_iter().map(Value::str).collect()))
+                Value::list_with_budget(keys.into_iter().map(Value::str).collect(), budget)
             }
             _ => Err("map_keys(map) requires (Map)".into()),
         }),
@@ -513,30 +538,16 @@ pub fn try_call(func_name: &str, eval_args: &[Value]) -> Option<Result<Value, St
             _ => Err("str_trim expects (String)".into()),
         }),
         "str_split" => Some(match (eval_args.first(), eval_args.get(1)) {
-            (Some(Value::String(s)), Some(Value::String(sep))) => Ok(Value::list(
+            (Some(Value::String(s)), Some(Value::String(sep))) => Value::list_with_budget(
                 s.split(sep.as_str())
                     .map(|p| Value::from_string(p.to_string()))
                     .collect(),
-            )),
+                budget,
+            ),
             _ => Err("str_split expects (String, String)".into()),
         }),
-        _ => try_call_extended_core(
-            func_name,
-            eval_args,
-            &crate::runtime::vm::VmLimits::default(),
-        ),
+        _ => try_call_extended_core(func_name, eval_args, limits, budget),
     }
-}
-
-pub fn try_call_with_limits(
-    func_name: &str,
-    eval_args: &[Value],
-    limits: &crate::runtime::vm::VmLimits,
-) -> Option<Result<Value, String>> {
-    if matches!(func_name, "str_repeat" | "list_range") {
-        return try_call_extended_core(func_name, eval_args, limits);
-    }
-    try_call(func_name, eval_args)
 }
 
 fn value_eq_structural(a: &Value, b: &Value) -> bool {
@@ -604,6 +615,7 @@ fn try_call_extended_core(
     func_name: &str,
     eval_args: &[Value],
     limits: &crate::runtime::vm::VmLimits,
+    budget: Option<&std::sync::Arc<crate::runtime::vm::ResourceBudget>>,
 ) -> Option<Result<Value, String>> {
     match func_name {
         // --- Non-panicking scalar parsers ---
@@ -815,19 +827,21 @@ fn try_call_extended_core(
             },
         ),
         "str_lines" => Some(match eval_args.first() {
-            Some(Value::String(s)) => Ok(Value::list(
+            Some(Value::String(s)) => Value::list_with_budget(
                 s.lines()
                     .map(|l| Value::from_string(l.to_string()))
                     .collect(),
-            )),
+                budget,
+            ),
             _ => Err("str_lines expects (String)".into()),
         }),
         "str_chars" => Some(match eval_args.first() {
-            Some(Value::String(s)) => Ok(Value::list(
+            Some(Value::String(s)) => Value::list_with_budget(
                 s.chars()
                     .map(|c| Value::from_string(c.to_string()))
                     .collect(),
-            )),
+                budget,
+            ),
             _ => Err("str_chars expects (String)".into()),
         }),
         "str_char_at" => Some(match (eval_args.first(), eval_args.get(1)) {
@@ -960,7 +974,7 @@ fn try_call_extended_core(
                     let en = (*end).max(0) as usize;
                     let st_c = st.min(xs.len());
                     let en_c = en.min(xs.len()).max(st_c);
-                    Ok(Value::list(xs[st_c..en_c].to_vec()))
+                    Value::list_with_budget(xs[st_c..en_c].to_vec(), budget)
                 }
                 _ => Err("list_slice expects (List[T], Int, Int)".into()),
             },
@@ -970,15 +984,15 @@ fn try_call_extended_core(
                 let mut out = Vec::with_capacity(a.len() + b.len());
                 out.extend(a.iter().cloned());
                 out.extend(b.iter().cloned());
-                Ok(Value::list(out))
+                Value::list_with_budget(out, budget)
             }
             _ => Err("list_concat expects (List[T], List[T])".into()),
         }),
         "list_reverse" => Some(match eval_args.first() {
             Some(Value::List(xs)) => {
-                let mut out: Vec<Value> = (**xs).clone();
+                let mut out: Vec<Value> = xs.to_vec();
                 out.reverse();
-                Ok(Value::list(out))
+                Value::list_with_budget(out, budget)
             }
             _ => Err("list_reverse expects (List[T])".into()),
         }),
@@ -1001,9 +1015,9 @@ fn try_call_extended_core(
         }),
         "list_sort" => Some(match eval_args.first() {
             Some(Value::List(xs)) => {
-                let mut out: Vec<Value> = (**xs).clone();
+                let mut out: Vec<Value> = xs.to_vec();
                 out.sort_by(value_cmp_scalar);
-                Ok(Value::list(out))
+                Value::list_with_budget(out, budget)
             }
             _ => Err("list_sort expects (List[T])".into()),
         }),
@@ -1015,14 +1029,14 @@ fn try_call_extended_core(
                         out.push(item.clone());
                     }
                 }
-                Ok(Value::list(out))
+                Value::list_with_budget(out, budget)
             }
             _ => Err("list_dedup expects (List[T])".into()),
         }),
         "list_range" => Some(match (eval_args.first(), eval_args.get(1)) {
             (Some(Value::Int(start)), Some(Value::Int(end))) => {
                 if *end <= *start {
-                    return Some(Ok(Value::list(Vec::new())));
+                    return Some(Value::list_with_budget(Vec::new(), budget));
                 }
                 let count_i128 = *end as i128 - *start as i128;
                 if count_i128 > 1_000_000 {
@@ -1033,7 +1047,7 @@ fn try_call_extended_core(
                     return Some(Err(e));
                 }
                 let out: Vec<Value> = (*start..*end).map(Value::Int).collect();
-                Ok(Value::list(out))
+                Value::list_with_budget(out, budget)
             }
             _ => Err("list_range expects (Int, Int)".into()),
         }),
@@ -1047,9 +1061,10 @@ fn try_call_extended_core(
             Some(Value::Map(m)) => {
                 let mut entries: Vec<(&String, &Value)> = m.iter().collect();
                 entries.sort_by_key(|(k, _)| *k);
-                Ok(Value::list(
+                Value::list_with_budget(
                     entries.into_iter().map(|(_, v)| v.clone()).collect(),
-                ))
+                    budget,
+                )
             }
             _ => Err("map_values expects (Map[String, V])".into()),
         }),

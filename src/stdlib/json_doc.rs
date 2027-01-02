@@ -5,7 +5,7 @@
 //! y devuelve el ADT seguro `JsonParseResult::JsonOk(doc) | JsonInvalid(motivo)`.
 
 use super::caps::NativeHandle;
-use crate::runtime::vm::{Value, VmLimits};
+use crate::runtime::vm::{ResourceBudget, TrackedJsonDoc, Value, VmLimits, budget};
 use nokyma_json::{Document as JsonVal, parse_document};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -30,18 +30,11 @@ fn borrow_jobj<'a>(
     }
 }
 
-fn count_json_nodes(v: &JsonVal) -> usize {
-    match v {
-        JsonVal::Arr(items) => 1 + items.iter().map(count_json_nodes).sum::<usize>(),
-        JsonVal::Obj(map) => 1 + map.values().map(count_json_nodes).sum::<usize>(),
-        _ => 1,
-    }
-}
-
 pub fn try_call_json_doc(
     func_name: &str,
     args: &[Value],
     limits: &VmLimits,
+    exec_budget: Option<&Arc<ResourceBudget>>,
 ) -> Option<Result<Value, String>> {
     match func_name {
         "json_parse" => Some(match args.first() {
@@ -51,13 +44,19 @@ pub fn try_call_json_doc(
                 }
                 match parse_document(raw) {
                     Ok(val) => {
-                        if let Err(e) = limits.check_alloc(count_json_nodes(&val), "JsonParse") {
+                        let nodes = budget::count_json_nodes(&val);
+                        if let Err(e) = limits.check_alloc(nodes, "JsonParse") {
                             return Some(Err(e));
                         }
+                        let tracked =
+                            match TrackedJsonDoc::with_budget(val, raw.len(), nodes, exec_budget) {
+                                Ok(t) => t,
+                                Err(e) => return Some(Err(e)),
+                            };
                         Ok(Value::enum_val(
                             "JsonParseResult",
                             "JsonOk",
-                            vec![Value::handle(NativeHandle::JsonDoc(Arc::new(val)))],
+                            vec![Value::handle(NativeHandle::JsonDoc(Arc::new(tracked)))],
                         ))
                     }
                     Err(reason) => Ok(Value::enum_val(
@@ -233,7 +232,13 @@ pub fn try_call_json_doc(
         ),
         "jdoc_get" => Some(match (borrow_jobj(args.first(), "jdoc_get"), args.get(1)) {
             (Ok(map), Some(Value::String(key))) => match map.get(key.as_str()) {
-                Some(val) => Ok(Value::handle(NativeHandle::JsonDoc(Arc::new(val.clone())))),
+                Some(val) => {
+                    let tracked = match TrackedJsonDoc::with_budget_doc(val.clone(), exec_budget) {
+                        Ok(t) => t,
+                        Err(e) => return Some(Err(e)),
+                    };
+                    Ok(Value::handle(NativeHandle::JsonDoc(Arc::new(tracked))))
+                }
                 None => Err(format!("jdoc_get: clave '{}' no encontrada", key)),
             },
             (Err(e), _) => Err(e),
@@ -248,9 +253,14 @@ pub fn try_call_json_doc(
                         items.len()
                     ))
                 } else {
-                    Ok(Value::handle(NativeHandle::JsonDoc(Arc::new(
+                    let tracked = match TrackedJsonDoc::with_budget_doc(
                         items[*idx as usize].clone(),
-                    ))))
+                        exec_budget,
+                    ) {
+                        Ok(t) => t,
+                        Err(e) => return Some(Err(e)),
+                    };
+                    Ok(Value::handle(NativeHandle::JsonDoc(Arc::new(tracked))))
                 }
             }
             (Ok(_), _) => Err("jdoc_at: el JsonDoc no es un Array JSON '[...]'".into()),

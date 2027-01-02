@@ -1,6 +1,9 @@
 use super::opcodes::{CompiledModule, OpCode};
 use crate::frontend::ast::Literal;
-use crate::runtime::vm::{MemoryStats, Value, VmLimits, builtins, concurrency, match_eval, ops};
+use crate::runtime::vm::{
+    BudgetResource, BudgetSnapshot, MemoryStats, ResourceBudget, TrackedList, TrackedMap, Value,
+    VmLimits, budget, builtins, concurrency, match_eval, ops,
+};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread;
@@ -35,6 +38,7 @@ pub struct BytecodeVm {
     opcode_counts: Option<Box<[u64; super::opcodes::NAMES.len()]>>,
     stats: MemoryStats,
     limits: VmLimits,
+    budget: Option<Arc<ResourceBudget>>,
 }
 
 impl BytecodeVm {
@@ -61,6 +65,7 @@ impl BytecodeVm {
             opcode_counts: None,
             stats: MemoryStats::default(),
             limits: VmLimits::default(),
+            budget: None,
         }
     }
 
@@ -96,6 +101,7 @@ impl BytecodeVm {
         module: Arc<CompiledModule>,
         env: HashMap<String, Value>,
         limits: VmLimits,
+        budget: Option<Arc<ResourceBudget>>,
         cancellation: concurrency::CancellationToken,
     ) -> Self {
         Self {
@@ -115,11 +121,17 @@ impl BytecodeVm {
             opcode_counts: None,
             stats: MemoryStats::default(),
             limits,
+            budget,
         }
     }
 
     pub fn memory_stats(&self) -> &MemoryStats {
         &self.stats
+    }
+
+    /// Returns a snapshot of the aggregate execution resource budget if enabled.
+    pub fn budget_snapshot(&self) -> Option<BudgetSnapshot> {
+        self.budget.as_ref().map(|b| b.snapshot())
     }
 
     /// Returns the active call stack (outermost -> innermost) captured on runtime failure.
@@ -169,6 +181,7 @@ impl BytecodeVm {
         self.call_stack_ids.clear();
         self.fn_profiles.clear();
         self.stats = MemoryStats::default();
+        self.budget = self.limits.max_memory_bytes.map(ResourceBudget::new);
         #[cfg(feature = "bench-counters")]
         if let Some(counts) = &mut self.opcode_counts {
             counts.fill(0);
@@ -224,6 +237,11 @@ impl BytecodeVm {
                 join_res = Err(e);
             }
         }
+        // Release all root frame bindings immediately so live reservations
+        // reflect only the returned value (or zero on error/primitive return).
+        drop(root_locals);
+        self.env.clear();
+        self.match_saved_stack.clear();
 
         let val = match exec_res {
             Ok(value) => value,
@@ -618,7 +636,7 @@ impl BytecodeVm {
                         return Err("Underflow de pila en MAKE_LIST".into());
                     }
                     let items = stack.split_off(stack.len() - n);
-                    stack.push(Value::list(items));
+                    stack.push(Value::list_with_budget(items, self.budget.as_ref())?);
                     ip += 1;
                 }
                 OpCode::ListPush(target) => {
@@ -628,7 +646,7 @@ impl BytecodeVm {
                     match self.env.get_mut(target) {
                         Some(Value::List(items)) => {
                             self.limits.check_alloc(items.len() + 1, "List")?;
-                            items.push(val);
+                            TrackedList::cow_push(items, val, self.budget.as_ref())?;
                         }
                         Some(_) => {
                             return Err(format!(
@@ -1013,10 +1031,14 @@ impl BytecodeVm {
                                         }
                                         _ => {}
                                     }
-                                    if Arc::strong_count(&arc_m) == 1 {
+                                    if TrackedMap::cow_insert(
+                                        &mut arc_m,
+                                        k,
+                                        val_v,
+                                        self.budget.as_ref(),
+                                    )? {
                                         self.stats.in_place_reuses += 1;
                                     }
-                                    Arc::make_mut(&mut arc_m).insert(k, val_v);
                                     stack.push(Value::Map(arc_m));
                                 }
                                 _ => {
@@ -1053,10 +1075,14 @@ impl BytecodeVm {
                                         }
                                         _ => {}
                                     }
-                                    if Arc::strong_count(&arc_m) == 1 {
+                                    if TrackedMap::cow_insert(
+                                        &mut arc_m,
+                                        k,
+                                        val_v,
+                                        self.budget.as_ref(),
+                                    )? {
                                         self.stats.in_place_reuses += 1;
                                     }
-                                    Arc::make_mut(&mut arc_m).insert(k, val_v);
                                     stack.push(Value::Map(arc_m));
                                 }
                                 (Value::List(mut list_l), Value::Int(idx)) => {
@@ -1068,7 +1094,12 @@ impl BytecodeVm {
                                         )
                                         .into());
                                     }
-                                    list_l[idx as usize] = val_v;
+                                    TrackedList::cow_set_index(
+                                        &mut list_l,
+                                        idx as usize,
+                                        val_v,
+                                        self.budget.as_ref(),
+                                    )?;
                                     stack.push(Value::List(list_l));
                                 }
                                 _ => {
@@ -1090,10 +1121,13 @@ impl BytecodeVm {
                                     {
                                         locals[*slot] = Value::Unit;
                                     }
-                                    if Arc::strong_count(&arc_m) == 1 {
+                                    if TrackedMap::cow_remove(
+                                        &mut arc_m,
+                                        k.as_str(),
+                                        self.budget.as_ref(),
+                                    )? {
                                         self.stats.in_place_reuses += 1;
                                     }
-                                    Arc::make_mut(&mut arc_m).remove(k.as_str());
                                     stack.push(Value::Map(arc_m));
                                 }
                                 _ => {
@@ -1129,6 +1163,7 @@ impl BytecodeVm {
                                 eval_args,
                                 &mut self.stats,
                                 &self.limits,
+                                self.budget.as_ref(),
                                 &self.cancellation,
                             )?;
                             stack.push(native_val);
@@ -1152,6 +1187,12 @@ impl BytecodeVm {
                     ip += 1;
                 }
                 OpCode::Spawn { chunk, captures } => {
+                    let task_reservation = match &self.budget {
+                        Some(b) => Some(
+                            b.try_reserve(BudgetResource::ChildTask, budget::CHILD_TASK_BYTES)?,
+                        ),
+                        None => None,
+                    };
                     let mut child_env = HashMap::with_capacity(captures.len());
                     for (var_name, is_moved) in captures {
                         if *is_moved {
@@ -1174,6 +1215,7 @@ impl BytecodeVm {
                     let module_arc = Arc::clone(&self.module);
                     let chunk_clone = chunk.clone();
                     let child_limits = self.limits;
+                    let child_budget = self.budget.clone();
                     let child_cancellation = self.cancellation.child();
                     self.stats.spawns += 1;
 
@@ -1181,10 +1223,12 @@ impl BytecodeVm {
                     let task_token = child_cancellation.clone();
                     let handle = thread::spawn(move || {
                         let task_outcome = {
+                            let _task_reservation = task_reservation;
                             let mut child_vm = BytecodeVm::new_for_thread(
                                 module_arc,
                                 child_env,
                                 child_limits,
+                                child_budget,
                                 child_cancellation,
                             );
                             let res = child_vm.run_code(&chunk_clone, &mut []).map(|_| ());

@@ -14,6 +14,7 @@
 - Backend Compatibility Matrix (4 Backends): `docs/ai_ready/backend_compatibility_matrix.md`
 - Reachable backend blockers for an application (beta source builds): `docs/wiki/Target-Reports.md`
 - VM and native build, execution and wall clocks (source probe): `docs/wiki/Backend-Benchmarks.md`
+- Aggregate VM live resource budgets and backend boundaries (#296): `docs/wiki/Resource-Budgets.md`
 - Language Reference Manual: `docs/human_ready/language_reference.md`
 - Embedded Standard Library (`std/`): `std/auth.nk`, `std/http_router.nk`, `std/validation.nk`, `std/option.nk`, `std/result.nk`, `std/collections.nk`, `std/concurrency.nk`
 

@@ -141,7 +141,9 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Err(e) => return Some(Err(e)),
             };
             pg.query_rows_pooled(sql, &params).map(|rows| {
-                Value::handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows).into())))
+                Value::handle(NativeHandle::JsonDoc(Arc::new(
+                    crate::runtime::vm::TrackedJsonDoc::new(JsonVal::Arr(rows).into()),
+                )))
             })
         }),
         "pg_begin" => Some({
@@ -233,7 +235,9 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
             guard.sync_state_from_connection();
             result.map(|(_, rows)| {
                 if func_name == "pg_tx_query_doc" {
-                    Value::handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows).into())))
+                    Value::handle(NativeHandle::JsonDoc(Arc::new(
+                        crate::runtime::vm::TrackedJsonDoc::new(JsonVal::Arr(rows).into()),
+                    )))
                 } else {
                     Value::from_string(JsonVal::Arr(rows).to_canonical_string())
                 }
@@ -415,7 +419,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                     .map(|rows| {
                         if func_name == "pg_query_doc_try" {
                             Value::handle(NativeHandle::JsonDoc(Arc::new(
-                                JsonVal::Arr(rows).into(),
+                                crate::runtime::vm::TrackedJsonDoc::new(JsonVal::Arr(rows).into()),
                             )))
                         } else {
                             Value::from_string(JsonVal::Arr(rows).to_canonical_string())
@@ -535,7 +539,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                     .map(|(_, rows)| {
                         if func_name == "pg_tx_query_doc_try" {
                             Value::handle(NativeHandle::JsonDoc(Arc::new(
-                                JsonVal::Arr(rows).into(),
+                                crate::runtime::vm::TrackedJsonDoc::new(JsonVal::Arr(rows).into()),
                             )))
                         } else {
                             Value::from_string(JsonVal::Arr(rows).to_canonical_string())

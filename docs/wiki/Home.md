@@ -2,7 +2,7 @@
 
 > **Target Niche:** The language in which an AI agent writes code that orchestrates MCP tools, with **verifiable permissions before execution**.
 
-**Beta guide** · [JSON integer semantics](JSON-Integers) · [P0 tracking](https://github.com/nokyma-lang/nokyma/milestone/70) · [Atomic fixes](Atomic-Fixes) · [Application target reports](Target-Reports) · [VM and AOT timings](Backend-Benchmarks)
+**Beta guide** · [JSON integer semantics](JSON-Integers) · [P0 tracking](https://github.com/nokyma-lang/nokyma/milestone/70) · [Atomic fixes](Atomic-Fixes) · [Application target reports](Target-Reports) · [VM and AOT timings](Backend-Benchmarks) · [Resource budgets](Resource-Budgets)
 
 > [!CAUTION]
 > **Experimental Status (`v0.10.0-beta.4` — Pre-1.0 · NOT Production-Ready):**
