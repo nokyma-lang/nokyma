@@ -29,6 +29,7 @@
 | **Import path confinement (`NK0203`)** | Compile time (`frontend::loader`) | Implemented internally; pending external audit |
 | **Refinements & contracts (`where`, `requires`, `ensures`)** | Runtime assertions + JSON Schema `$defs` | Validated at runtime (not SMT-proved); full `$defs` emitted in `v0.10.0-beta.4` |
 | **WASM untrusted plugins (`nokyma.wasm_policy.v1`)** | Compile time + Runtime (`wasm-policy run`) | Policy & budgets implemented; full Gate 2 executor + external audit tracked in [#265](https://github.com/nokyma-lang/nokyma/issues/265) & [#268](https://github.com/nokyma-lang/nokyma/issues/268) |
+| **Aggregate VM resource budgets (`--max-memory`)** | Runtime (`ResourceBudget` + RAII leases, [#296](https://github.com/nokyma-lang/nokyma/issues/296)) | Enforces live structural reservations across lists, maps, JSON buffers, and child tasks with redacted `NK2202` errors; not OS RSS — see [Resource Budgets](Resource-Budgets) |
 
 ---
 

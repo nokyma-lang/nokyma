@@ -4,11 +4,16 @@
 //! Comparte con [`crate::runtime::bytecode::BytecodeVm`] las primitivas de concurrencia ([`ChannelHandle`]),
 //! capacidades nativas ([`crate::stdlib::caps::NativeHandle`]) y estadísticas de memoria Perceus ([`MemoryStats`]).
 
+pub mod budget;
 pub(crate) mod builtins;
 pub(crate) mod concurrency;
 pub(crate) mod match_eval;
 pub(crate) mod ops;
 
+pub use budget::{
+    BudgetReservation, BudgetResource, BudgetSnapshot, ResourceBudget, TrackedJsonDoc, TrackedList,
+    TrackedMap,
+};
 pub use concurrency::ChannelHandle;
 
 use crate::frontend::ast::Literal;
@@ -127,8 +132,8 @@ pub enum Value {
     Bool(bool),
     String(Arc<String>),
     Tensor(i64),
-    List(Box<Vec<Value>>),
-    Map(Arc<NkFastMap>),
+    List(Arc<TrackedList>),
+    Map(Arc<TrackedMap>),
     Channel(ChannelHandle),
     Handle(Arc<NativeHandle>),
     Enum(Box<EnumData>),
@@ -157,12 +162,30 @@ impl Value {
 
     #[inline]
     pub fn list(items: Vec<Value>) -> Self {
-        Value::List(Box::new(items))
+        Value::List(Arc::new(TrackedList::new(items)))
+    }
+
+    #[inline]
+    pub fn list_with_budget(
+        items: Vec<Value>,
+        budget: Option<&Arc<ResourceBudget>>,
+    ) -> Result<Self, String> {
+        Ok(Value::List(Arc::new(TrackedList::with_budget(
+            items, budget,
+        )?)))
     }
 
     #[inline]
     pub fn map(map: NkFastMap) -> Self {
-        Value::Map(Arc::new(map))
+        Value::Map(Arc::new(TrackedMap::new(map)))
+    }
+
+    #[inline]
+    pub fn map_with_budget(
+        map: NkFastMap,
+        budget: Option<&Arc<ResourceBudget>>,
+    ) -> Result<Self, String> {
+        Ok(Value::Map(Arc::new(TrackedMap::with_budget(map, budget)?)))
     }
 
     #[inline]
@@ -332,6 +355,7 @@ pub struct VirtualMachine {
     cancellation: concurrency::CancellationToken,
     stats: MemoryStats,
     limits: VmLimits,
+    budget: Option<Arc<ResourceBudget>>,
 }
 
 impl VirtualMachine {
@@ -347,6 +371,7 @@ impl VirtualMachine {
             cancellation: concurrency::CancellationToken::new_root(),
             stats: MemoryStats::default(),
             limits: VmLimits::default(),
+            budget: None,
         }
     }
 
@@ -359,6 +384,7 @@ impl VirtualMachine {
         functions: Arc<HashMap<String, IrFunction>>,
         env: HashMap<String, Value>,
         limits: VmLimits,
+        budget: Option<Arc<ResourceBudget>>,
         cancellation: concurrency::CancellationToken,
     ) -> Self {
         Self {
@@ -368,11 +394,17 @@ impl VirtualMachine {
             cancellation,
             stats: MemoryStats::default(),
             limits,
+            budget,
         }
     }
 
     pub fn memory_stats(&self) -> &MemoryStats {
         &self.stats
+    }
+
+    /// Returns a snapshot of the aggregate execution resource budget if enabled.
+    pub fn budget_snapshot(&self) -> Option<BudgetSnapshot> {
+        self.budget.as_ref().map(|b| b.snapshot())
     }
 
     pub fn execute_function(
@@ -385,6 +417,7 @@ impl VirtualMachine {
         self.sync_stack.push(Vec::new());
         self.cancellation = concurrency::CancellationToken::new_root();
         self.stats = MemoryStats::default();
+        self.budget = self.limits.max_memory_bytes.map(ResourceBudget::new);
 
         for (i, param) in func.params.iter().enumerate() {
             if let Some(val) = args.get(i) {
@@ -408,6 +441,9 @@ impl VirtualMachine {
                 join_res = Err(e);
             }
         }
+        // Release all top-level environment bindings immediately so live reservations
+        // reflect only the returned value (or zero on error/primitive return).
+        self.env.clear();
 
         let flow = match exec_res {
             Ok(flow) => flow,
@@ -462,7 +498,7 @@ impl VirtualMachine {
                     match self.env.get_mut(target) {
                         Some(Value::List(items)) => {
                             self.limits.check_alloc(items.len() + 1, "List")?;
-                            items.push(val);
+                            TrackedList::cow_push(items, val, self.budget.as_ref())?;
                         }
                         Some(_) => {
                             return Err(format!(
@@ -524,11 +560,18 @@ impl VirtualMachine {
                 }
                 IrStmt::Spawn(expr) => {
                     println!("  [VM-THREAD] Lanzando hilo concurrente Share-Nothing...");
+                    let task_reservation = match &self.budget {
+                        Some(b) => Some(
+                            b.try_reserve(BudgetResource::ChildTask, budget::CHILD_TASK_BYTES)?,
+                        ),
+                        None => None,
+                    };
                     let child_env =
                         concurrency::capture_spawn_env(expr, &mut self.env, &mut self.stats)?;
                     let functions = Arc::clone(&self.functions);
                     let expr_clone = expr.clone();
                     let child_limits = self.limits;
+                    let child_budget = self.budget.clone();
                     let child_cancellation = self.cancellation.child();
                     self.stats.spawns += 1;
 
@@ -536,10 +579,12 @@ impl VirtualMachine {
                     let task_token = child_cancellation.clone();
                     let handle = thread::spawn(move || {
                         let task_outcome = {
+                            let _task_reservation = task_reservation;
                             let mut child_vm = VirtualMachine::new_for_thread(
                                 functions,
                                 child_env,
                                 child_limits,
+                                child_budget,
                                 child_cancellation,
                             );
                             let res = child_vm.eval_expr(&expr_clone).map(|_| ());
@@ -712,7 +757,10 @@ impl VirtualMachine {
                 for elem in elements {
                     items.push(eval_val!(self, elem));
                 }
-                Ok(BlockFlow::Next(Value::list(items)))
+                Ok(BlockFlow::Next(Value::list_with_budget(
+                    items,
+                    self.budget.as_ref(),
+                )?))
             }
             IrExpr::Index { base, index } => {
                 let base_val = eval_val!(self, base);
@@ -859,6 +907,7 @@ impl VirtualMachine {
                     eval_args,
                     &mut self.stats,
                     &self.limits,
+                    self.budget.as_ref(),
                     &self.cancellation,
                 )?;
                 Ok(BlockFlow::Next(native_val))

@@ -2118,6 +2118,7 @@ pub(crate) fn call_stdlib_with_cancellation(
     eval_args: Vec<Value>,
     stats: &mut MemoryStats,
     limits: &VmLimits,
+    budget: Option<&std::sync::Arc<crate::runtime::vm::ResourceBudget>>,
     cancellation: &crate::runtime::vm::concurrency::CancellationToken,
 ) -> Result<Value, String> {
     if matches!(
@@ -2132,7 +2133,7 @@ pub(crate) fn call_stdlib_with_cancellation(
         return core::try_call_cancelable(func_name, eval_args, cancellation)
             .expect("cancelable channel dispatcher must handle its registered names");
     }
-    call_stdlib(func_name, eval_args, stats, limits)
+    call_stdlib_with_budget(func_name, eval_args, stats, limits, budget)
 }
 
 /// Despachador central de llamadas nativas compartido por `BytecodeVm` y `VirtualMachine` (IR).
@@ -2143,7 +2144,17 @@ pub fn call_stdlib(
     stats: &mut MemoryStats,
     limits: &VmLimits,
 ) -> Result<Value, String> {
-    if let Some(res) = core::try_call_with_limits(func_name, &eval_args, limits) {
+    call_stdlib_with_budget(func_name, eval_args, stats, limits, None)
+}
+
+pub(crate) fn call_stdlib_with_budget(
+    func_name: &str,
+    eval_args: Vec<Value>,
+    stats: &mut MemoryStats,
+    limits: &VmLimits,
+    budget: Option<&std::sync::Arc<crate::runtime::vm::ResourceBudget>>,
+) -> Result<Value, String> {
+    if let Some(res) = core::try_call_with_budget(func_name, &eval_args, limits, budget) {
         return res;
     }
     if let Some(res) = auth::try_call_auth(func_name, &eval_args) {
@@ -2185,7 +2196,7 @@ pub fn call_stdlib(
     if let Some(res) = fs::try_call_fs(func_name, &eval_args, limits) {
         return res;
     }
-    if let Some(res) = json_doc::try_call_json_doc(func_name, &eval_args, limits) {
+    if let Some(res) = json_doc::try_call_json_doc(func_name, &eval_args, limits, budget) {
         return res;
     }
     if let Some(res) = json::try_call_json(func_name, &eval_args) {

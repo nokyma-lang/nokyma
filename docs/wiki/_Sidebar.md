@@ -18,6 +18,7 @@
 
 ### Trust & Evidence
 - [Security & Honest Boundaries](Security-and-Honest-Boundaries)
+- [Resource Budgets / Presupuestos](Resource-Budgets)
 - [Benchmarks & LLM Evals](Benchmarks-and-LLM-Evals)
 
 ### Strategy & Ecosystem
