@@ -430,6 +430,9 @@ def _run_external_compiled(
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Nokyma multi-run benchmark runner & SLO gate")
+    p.add_argument("--paired", action="store_true", help="Separate build, process and entry clocks")
+    p.add_argument("--counters", action="store_true", help="Paired VM instrumentation and overhead")
+    p.add_argument("--smoke", action="store_true", help="Use reduced paired fixtures")
     p.add_argument("--runs", type=int, default=5, help="Measured runs per target (default: 5)")
     p.add_argument("--warmup", type=int, default=1, help="Warmup runs discarded per target (default: 1)")
     p.add_argument(
@@ -441,9 +444,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--nokyma-only", action="store_true", help="Benchmark only Nokyma AOT and VM")
     p.add_argument("--skip-http", action="store_true", help="Skip http_json loopback benchmark")
     p.add_argument("--check-slo", type=str, default=None, help="Path to SLO JSON file to enforce")
-    p.add_argument("--out", type=str, default=str(BENCH_DIR / "results.json"), help="Output JSON path")
+    p.add_argument("--out", type=str, default=None, help="Output JSON path")
     p.add_argument("--nokymac", type=str, default=None, help="Explicit path to nokymac binary")
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    if args.out is None:
+        args.out = str(BENCH_DIR / ("paired-results.json" if args.paired else "results.json"))
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -453,6 +459,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.warmup < 0:
         raise SystemExit("--warmup must be >= 0")
 
+    if args.paired:
+        import paired
+        return paired.run(args, find_nokymac(args.nokymac), get_git_sha(), _percentile)
+    if args.counters or args.smoke:
+        raise SystemExit("--smoke and --counters require --paired")
     if args.workloads:
         selected = [w.strip() for w in args.workloads.split(",") if w.strip()]
         unknown = [w for w in selected if w not in ALL_WORKLOADS]

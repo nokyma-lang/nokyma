@@ -31,14 +31,21 @@ pub struct BytecodeVm {
     call_stack_ids: Vec<CallFrameId>,
     profiling_enabled: bool,
     fn_profiles: HashMap<String, (u64, u128)>,
+    #[cfg(feature = "bench-counters")]
+    pub opcode_counts: Option<std::collections::BTreeMap<&'static str, u64>>,
     stats: MemoryStats,
     limits: VmLimits,
 }
 
 impl BytecodeVm {
     pub fn new(module: CompiledModule) -> Self {
+        Self::from_shared(Arc::new(module))
+    }
+
+    /// Share only immutable bytecode. Each instance owns fresh execution state.
+    pub fn from_shared(module: Arc<CompiledModule>) -> Self {
         Self {
-            module: Arc::new(module),
+            module,
             env: HashMap::new(),
             env_pool: Vec::with_capacity(16),
             locals_pool: Vec::with_capacity(16),
@@ -50,6 +57,8 @@ impl BytecodeVm {
             call_stack_ids: Vec::with_capacity(32),
             profiling_enabled: false,
             fn_profiles: HashMap::new(),
+            #[cfg(feature = "bench-counters")]
+            opcode_counts: None,
             stats: MemoryStats::default(),
             limits: VmLimits::default(),
         }
@@ -84,6 +93,8 @@ impl BytecodeVm {
             call_stack_ids: Vec::with_capacity(16),
             profiling_enabled: false,
             fn_profiles: HashMap::new(),
+            #[cfg(feature = "bench-counters")]
+            opcode_counts: None,
             stats: MemoryStats::default(),
             limits,
         }
@@ -140,6 +151,10 @@ impl BytecodeVm {
         self.call_stack_ids.clear();
         self.fn_profiles.clear();
         self.stats = MemoryStats::default();
+        #[cfg(feature = "bench-counters")]
+        if let Some(counts) = &mut self.opcode_counts {
+            counts.clear();
+        }
 
         let mut root_locals = if func.local_count > 0 {
             let mut v = vec![Value::Unit; func.local_count];
@@ -236,6 +251,10 @@ impl BytecodeVm {
                 self.limits.check_steps(self.stats.steps)?;
             }
 
+            #[cfg(feature = "bench-counters")]
+            if let Some(counts) = &mut self.opcode_counts {
+                *counts.entry(code[ip].kind()).or_default() += 1;
+            }
             match &code[ip] {
                 OpCode::PushInt(v) => {
                     stack.push(Value::Int(*v));

@@ -1,0 +1,41 @@
+name: Paired backend measurements
+
+on:
+  pull_request: {}
+  workflow_dispatch: {}
+  schedule:
+    - cron: "31 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  phases:
+    name: Backend phases (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --locked --features bench-counters --example phase_probe -- -D warnings
+      - run: cargo build --locked --release --features bench-counters --bin nokymac --example phase_probe
+      - name: Validate oracles and collect alternating pairs
+        run: |
+          options=(--runs 30 --warmup 2)
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            options=(--runs 2 --warmup 0 --smoke)
+          fi
+          python3 -u benchmarks/run_benchmarks.py --paired --counters "${options[@]}" --out target/paired.json
+          python3 benchmarks/test_paired.py target/paired.json
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: backend-phases-${{ matrix.runner }}
+          path: target/paired.json

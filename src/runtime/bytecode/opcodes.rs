@@ -230,3 +230,57 @@ pub fn disassemble(module: &CompiledModule) -> String {
     }
     out
 }
+
+#[cfg(feature = "bench-counters")]
+impl OpCode {
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::PushConst(..) => "PushConst",
+            Self::PushInt(..) => "PushInt",
+            Self::PushStr(..) => "PushStr",
+            Self::PushUnit => "PushUnit",
+            Self::Pop => "Pop",
+            Self::LoadVar(..) => "LoadVar",
+            Self::MoveVar(..) => "MoveVar",
+            Self::StoreLet(..) => "StoreLet",
+            Self::StoreAssign(..) => "StoreAssign",
+            Self::LoadLocal(..) => "LoadLocal",
+            Self::MoveLocal(..) => "MoveLocal",
+            Self::StoreLocal(..) => "StoreLocal",
+            Self::DropLocal(..) => "DropLocal",
+            Self::IncLocal(..) => "IncLocal",
+            Self::AddLocalLocal(..) => "AddLocalLocal",
+            Self::DivLocalInt(..) => "DivLocalInt",
+            Self::MulAddLocalInt(..) => "MulAddLocalInt",
+            Self::JumpIfLocalGeInt(..) => "JumpIfLocalGeInt",
+            Self::JumpIfLocalGeLocal(..) => "JumpIfLocalGeLocal",
+            Self::JumpIfLocalLeInt(..) => "JumpIfLocalLeInt",
+            Self::JumpIfLocalGtInt(..) => "JumpIfLocalGtInt",
+            Self::JumpIfLocalGtLocal(..) => "JumpIfLocalGtLocal",
+            Self::JumpIfLocalModIntNeqZero(..) => "JumpIfLocalModIntNeqZero",
+            Self::Dup(..) => "Dup",
+            Self::Drop(..) => "Drop",
+            Self::Unary(..) => "Unary",
+            Self::Binary(..) => "Binary",
+            Self::MakeStruct { .. } => "MakeStruct",
+            Self::GetField(..) => "GetField",
+            Self::MakeList(..) => "MakeList",
+            Self::ListPush(..) => "ListPush",
+            Self::IndexGet => "IndexGet",
+            Self::MakeEnum { .. } => "MakeEnum",
+            Self::MakeClosure { .. } => "MakeClosure",
+            Self::Jump(..) => "Jump",
+            Self::JumpIfFalse(..) => "JumpIfFalse",
+            Self::Return => "Return",
+            Self::TryMatch { .. } => "TryMatch",
+            Self::EndMatchArm => "EndMatchArm",
+            Self::Call { .. } => "Call",
+            Self::CallDirect { .. } => "CallDirect",
+            Self::Assert(..) => "Assert",
+            Self::Spawn { .. } => "Spawn",
+            Self::EnterSync => "EnterSync",
+            Self::ExitSync => "ExitSync",
+            Self::Trap(..) => "Trap",
+        }
+    }
+}
