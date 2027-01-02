@@ -7,13 +7,133 @@ use std::collections::BTreeMap;
 
 /// Árbol JSON en memoria con objetos sobre `BTreeMap` para garantizar orden canónico de claves.
 #[derive(Debug, Clone, PartialEq)]
-pub enum JsonVal {
+pub enum JsonTree<N> {
     Null,
     Bool(bool),
-    Num(f64),
+    Num(N),
     Str(String),
-    Arr(Vec<JsonVal>),
-    Obj(BTreeMap<String, JsonVal>),
+    Arr(Vec<JsonTree<N>>),
+    Obj(BTreeMap<String, JsonTree<N>>),
+}
+
+/// Existing wire/protocol representation.
+pub type JsonVal = JsonTree<f64>;
+/// JsonDoc preserves integer precision before any floating-point conversion.
+pub type Document = JsonTree<DocNumber>;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum DocNumber {
+    Integer(i64),
+    Decimal(String),
+    DriverFloat(f64),
+}
+
+impl DocNumber {
+    pub fn integer(&self) -> Option<i64> {
+        match self {
+            Self::Integer(n) => Some(*n),
+            Self::DriverFloat(n) if n.fract() == 0.0 && n.abs() < 9007199254740992.0 => {
+                Some(*n as i64)
+            }
+            _ => None,
+        }
+    }
+    pub fn float(&self) -> f64 {
+        match self {
+            Self::Integer(n) => *n as f64,
+            Self::Decimal(s) => s.parse().expect("validated JSON number"),
+            Self::DriverFloat(n) => *n,
+        }
+    }
+}
+
+impl From<JsonVal> for Document {
+    fn from(v: JsonVal) -> Self {
+        match v {
+            JsonVal::Null => Self::Null,
+            JsonVal::Bool(b) => Self::Bool(b),
+            JsonVal::Str(s) => Self::Str(s),
+            JsonVal::Num(n) => Self::Num(DocNumber::DriverFloat(n)),
+            JsonVal::Arr(a) => Self::Arr(a.into_iter().map(Self::from).collect()),
+            JsonVal::Obj(o) => Self::Obj(o.into_iter().map(|(k, v)| (k, v.into())).collect()),
+        }
+    }
+}
+
+// Given a validated JSON number, move the decimal point using digit counts.
+// Never round via f64 or expand an exponent into an unbounded allocation.
+fn exact_int(token: &str) -> Option<i64> {
+    if let Ok(i) = token.parse() {
+        return Some(i);
+    }
+    let negative = token.starts_with('-');
+    let unsigned = token.trim_start_matches('-');
+    let (mantissa, exp) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, "0"));
+    let frac = mantissa.split_once('.').map_or(0, |(_, tail)| tail.len());
+    let mut digits = mantissa
+        .bytes()
+        .filter(u8::is_ascii_digit)
+        .skip_while(|d| *d == b'0')
+        .peekable();
+    if digits.peek().is_none() {
+        return Some(0);
+    }
+    let scale = exp.parse::<i64>().ok()?.checked_sub(frac as i64)?;
+    let len = digits.clone().count() as i64;
+    let keep = len.checked_add(scale)?;
+    if !(1..=19).contains(&keep) {
+        return None;
+    }
+    let mut n = 0i64;
+    for (i, d) in digits.enumerate() {
+        if i >= keep as usize {
+            if d != b'0' {
+                return None;
+            }
+        } else {
+            n = n.checked_mul(10)?.checked_sub(i64::from(d - b'0'))?;
+        }
+    }
+    for _ in len..keep {
+        n = n.checked_mul(10)?;
+    }
+    if negative { Some(n) } else { n.checked_neg() }
+}
+
+/// Numeric policies for protocol messages and lossless JsonDoc parsing.
+pub trait JsonNumber: Sized {
+    fn parse_token(token: &str) -> Result<Self, String>;
+    fn canonical(&self) -> String;
+}
+impl JsonNumber for f64 {
+    fn parse_token(token: &str) -> Result<Self, String> {
+        token
+            .parse()
+            .map_err(|_| format!("Número JSON inválido: '{}'", token))
+    }
+    fn canonical(&self) -> String {
+        if self.fract() == 0.0 && self.abs() < (i64::MAX as f64) {
+            (*self as i64).to_string()
+        } else {
+            self.to_string()
+        }
+    }
+}
+impl JsonNumber for DocNumber {
+    fn parse_token(token: &str) -> Result<Self, String> {
+        if let Some(n) = exact_int(token) {
+            Ok(Self::Integer(n))
+        } else {
+            Ok(Self::Decimal(token.to_owned()))
+        }
+    }
+    fn canonical(&self) -> String {
+        match self {
+            Self::Integer(n) => n.to_string(),
+            Self::Decimal(s) => s.clone(),
+            Self::DriverFloat(n) => n.canonical(),
+        }
+    }
 }
 
 /// Escapa una cadena UTF-8 conforme a RFC 8259 incluyendo comillas exteriores.
@@ -44,25 +164,19 @@ pub fn count_json_nodes(v: &JsonVal) -> usize {
     }
 }
 
-impl JsonVal {
+impl<N: JsonNumber> JsonTree<N> {
     /// Serializa el valor a JSON canónico determinista sin espacios superfluos y con claves ordenadas.
     pub fn to_canonical_string(&self) -> String {
         match self {
-            JsonVal::Null => "null".into(),
-            JsonVal::Bool(b) => b.to_string(),
-            JsonVal::Num(n) => {
-                if n.fract() == 0.0 && n.abs() < (i64::MAX as f64) {
-                    (*n as i64).to_string()
-                } else {
-                    n.to_string()
-                }
-            }
-            JsonVal::Str(s) => escape_json_str(s),
-            JsonVal::Arr(items) => {
+            Self::Null => "null".into(),
+            Self::Bool(b) => b.to_string(),
+            Self::Num(n) => n.canonical(),
+            Self::Str(s) => escape_json_str(s),
+            Self::Arr(items) => {
                 let parts: Vec<String> = items.iter().map(|v| v.to_canonical_string()).collect();
                 format!("[{}]", parts.join(","))
             }
-            JsonVal::Obj(map) => {
+            Self::Obj(map) => {
                 let parts: Vec<String> = map
                     .iter()
                     .map(|(k, v)| format!("{}:{}", escape_json_str(k), v.to_canonical_string()))
@@ -75,12 +189,12 @@ impl JsonVal {
     /// Nombre legible de la variante JSON para diagnósticos de configuración y esquema.
     pub fn kind_name(&self) -> &'static str {
         match self {
-            JsonVal::Null => "Null",
-            JsonVal::Bool(_) => "Bool",
-            JsonVal::Num(_) => "Number",
-            JsonVal::Str(_) => "String",
-            JsonVal::Arr(_) => "Array",
-            JsonVal::Obj(_) => "Object",
+            Self::Null => "Null",
+            Self::Bool(_) => "Bool",
+            Self::Num(_) => "Number",
+            Self::Str(_) => "String",
+            Self::Arr(_) => "Array",
+            Self::Obj(_) => "Object",
         }
     }
 }
@@ -112,16 +226,16 @@ impl<'a> JsonParser<'a> {
         self.bytes.get(self.pos).copied()
     }
 
-    fn parse_value(&mut self) -> Result<JsonVal, String> {
+    fn parse_value<N: JsonNumber>(&mut self) -> Result<JsonTree<N>, String> {
         self.skip_ws();
         match self.peek() {
-            Some(b'"') => self.parse_string().map(JsonVal::Str),
+            Some(b'"') => self.parse_string().map(JsonTree::Str),
             Some(b'{') => self.parse_object(),
             Some(b'[') => self.parse_array(),
             Some(b't') => {
                 if self.src[self.pos..].starts_with("true") {
                     self.pos += 4;
-                    Ok(JsonVal::Bool(true))
+                    Ok(JsonTree::Bool(true))
                 } else {
                     Err("JSON inválido esperando 'true'".into())
                 }
@@ -129,7 +243,7 @@ impl<'a> JsonParser<'a> {
             Some(b'f') => {
                 if self.src[self.pos..].starts_with("false") {
                     self.pos += 5;
-                    Ok(JsonVal::Bool(false))
+                    Ok(JsonTree::Bool(false))
                 } else {
                     Err("JSON inválido esperando 'false'".into())
                 }
@@ -137,7 +251,7 @@ impl<'a> JsonParser<'a> {
             Some(b'n') => {
                 if self.src[self.pos..].starts_with("null") {
                     self.pos += 4;
-                    Ok(JsonVal::Null)
+                    Ok(JsonTree::Null)
                 } else {
                     Err("JSON inválido esperando 'null'".into())
                 }
@@ -145,6 +259,18 @@ impl<'a> JsonParser<'a> {
             Some(c) if c == b'-' || c.is_ascii_digit() => self.parse_number(),
             _ => Err("JSON inválido: token inesperado".into()),
         }
+    }
+
+    fn hex_quad(&mut self) -> Result<u32, String> {
+        let hex = self
+            .src
+            .get(self.pos..self.pos + 4)
+            .ok_or("Invalid Unicode escape")?;
+        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("Invalid Unicode escape".into());
+        }
+        self.pos += 4;
+        u32::from_str_radix(hex, 16).map_err(|_| "Invalid Unicode escape".into())
     }
 
     fn parse_string(&mut self) -> Result<String, String> {
@@ -156,6 +282,9 @@ impl<'a> JsonParser<'a> {
         // Phase 18.5 fast-path: scan raw bytes until '"' or '\\' without per-char UTF-8 decode/push.
         while self.pos < self.bytes.len() {
             let b = self.bytes[self.pos];
+            if b < 0x20 {
+                return Err("Unescaped control character".into());
+            }
             if b == b'"' {
                 let s = self.src[start..self.pos].to_string();
                 self.pos += 1;
@@ -193,21 +322,31 @@ impl<'a> JsonParser<'a> {
                         'b' => out.push('\u{0008}'),
                         'f' => out.push('\u{000c}'),
                         'u' => {
-                            if self.pos + 4 > self.bytes.len() {
-                                return Err("Escape \\uXXXX incompleto en JSON".into());
-                            }
-                            let hex = &self.src[self.pos..self.pos + 4];
-                            self.pos += 4;
-                            let code = u32::from_str_radix(hex, 16)
-                                .map_err(|_| "Hex inválido en \\uXXXX")?;
-                            let decoded =
-                                char::from_u32(code).ok_or("Código Unicode inválido en \\uXXXX")?;
-                            out.push(decoded);
+                            let high = self.hex_quad()?;
+                            let code = if (0xd800..=0xdbff).contains(&high) {
+                                if !self.src[self.pos..].starts_with("\\u") {
+                                    return Err("Missing low surrogate".into());
+                                }
+                                self.pos += 2;
+                                let low = self.hex_quad()?;
+                                if !(0xdc00..=0xdfff).contains(&low) {
+                                    return Err("Invalid low surrogate".into());
+                                }
+                                0x10000 + ((high - 0xd800) << 10) + (low - 0xdc00)
+                            } else {
+                                high
+                            };
+                            out.push(
+                                char::from_u32(code).ok_or("Código Unicode inválido en \\uXXXX")?,
+                            );
                         }
                         other => {
                             return Err(format!("Secuencia de escape JSON inválida: \\{}", other));
                         }
                     }
+                }
+                c if c.is_control() && (c as u32) < 32 => {
+                    return Err("Unescaped control character".into());
                 }
                 c => out.push(c),
             }
@@ -215,32 +354,47 @@ impl<'a> JsonParser<'a> {
         Err("Cadena JSON sin cerrar".into())
     }
 
-    fn parse_number(&mut self) -> Result<JsonVal, String> {
+    fn parse_number<N: JsonNumber>(&mut self) -> Result<JsonTree<N>, String> {
         let start = self.pos;
         if self.peek() == Some(b'-') {
             self.pos += 1;
         }
-        while let Some(c) = self.peek() {
-            if c.is_ascii_digit() || matches!(c, b'.' | b'e' | b'E' | b'+' | b'-') {
-                self.pos += 1;
-            } else {
-                break;
+        let digits = |p: &mut Self| -> Result<(), String> {
+            let begin = p.pos;
+            while matches!(p.peek(), Some(b'0'..=b'9')) {
+                p.pos += 1;
             }
+            if p.pos == begin {
+                return Err("Número JSON inválido".into());
+            }
+            Ok(())
+        };
+        if self.peek() == Some(b'0') {
+            self.pos += 1;
+        } else {
+            digits(self)?;
         }
-        let slice = &self.src[start..self.pos];
-        let num = slice
-            .parse::<f64>()
-            .map_err(|_| format!("Número JSON inválido: '{}'", slice))?;
-        Ok(JsonVal::Num(num))
+        if self.peek() == Some(b'.') {
+            self.pos += 1;
+            digits(self)?;
+        }
+        if matches!(self.peek(), Some(b'e' | b'E')) {
+            self.pos += 1;
+            if matches!(self.peek(), Some(b'+' | b'-')) {
+                self.pos += 1;
+            }
+            digits(self)?;
+        }
+        Ok(JsonTree::Num(N::parse_token(&self.src[start..self.pos])?))
     }
 
-    fn parse_array(&mut self) -> Result<JsonVal, String> {
+    fn parse_array<N: JsonNumber>(&mut self) -> Result<JsonTree<N>, String> {
         self.pos += 1;
         self.skip_ws();
         let mut items = Vec::new();
         if self.peek() == Some(b']') {
             self.pos += 1;
-            return Ok(JsonVal::Arr(items));
+            return Ok(JsonTree::Arr(items));
         }
         loop {
             items.push(self.parse_value()?);
@@ -249,20 +403,20 @@ impl<'a> JsonParser<'a> {
                 Some(b',') => self.pos += 1,
                 Some(b']') => {
                     self.pos += 1;
-                    return Ok(JsonVal::Arr(items));
+                    return Ok(JsonTree::Arr(items));
                 }
                 _ => return Err("Se esperaba ',' o ']' en array JSON".into()),
             }
         }
     }
 
-    fn parse_object(&mut self) -> Result<JsonVal, String> {
+    fn parse_object<N: JsonNumber>(&mut self) -> Result<JsonTree<N>, String> {
         self.pos += 1;
         self.skip_ws();
         let mut map = BTreeMap::new();
         if self.peek() == Some(b'}') {
             self.pos += 1;
-            return Ok(JsonVal::Obj(map));
+            return Ok(JsonTree::Obj(map));
         }
         loop {
             self.skip_ws();
@@ -279,7 +433,7 @@ impl<'a> JsonParser<'a> {
                 Some(b',') => self.pos += 1,
                 Some(b'}') => {
                     self.pos += 1;
-                    return Ok(JsonVal::Obj(map));
+                    return Ok(JsonTree::Obj(map));
                 }
                 _ => return Err("Se esperaba ',' o '}' en objeto JSON".into()),
             }
@@ -289,6 +443,12 @@ impl<'a> JsonParser<'a> {
 
 /// Parsea una cadena JSON RFC 8259 completa en una única pasada `O(|raw|)`.
 pub fn parse_json_str(raw: &str) -> Result<JsonVal, String> {
+    parse_tree(raw)
+}
+pub fn parse_document(raw: &str) -> Result<Document, String> {
+    parse_tree(raw)
+}
+fn parse_tree<N: JsonNumber>(raw: &str) -> Result<JsonTree<N>, String> {
     let mut parser = JsonParser::new(raw);
     let val = parser.parse_value()?;
     parser.skip_ws();

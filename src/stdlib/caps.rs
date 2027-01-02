@@ -18,7 +18,7 @@ pub enum NativeHandle {
     NetCap(Arc<NetCapData>),
     EnvCap(Arc<EnvCapData>),
     ConfigCap(Arc<nokyma_sec::ConfigCapData>),
-    JsonDoc(Arc<nokyma_json::JsonVal>),
+    JsonDoc(Arc<nokyma_json::Document>),
     Matrix(nokyma_tensor::MatrixData),
     KvStore(nokyma_kv::KvStoreHandle),
     KvTx(nokyma_kv::KvTxHandle),

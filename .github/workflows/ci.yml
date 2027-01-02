@@ -7,6 +7,48 @@ on:
   workflow_dispatch:
 
 jobs:
+  beta-compatibility:
+    name: JSON parity, executable Wiki and pinned consumer projects
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p nokymac
+      - name: Validate Wiki and manifest against the candidate
+        run: |
+          python3 scripts/check_docs_drift.py --nokymac target/debug/nokymac
+          python3 scripts/test_doc_snippets.py --nokymac target/debug/nokymac
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: nokyma-lang/nokyma-examples
+          ref: 85f397e64f87c4a0380763cf8c219515725953c0
+          path: target/consumer-examples
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: nokyma-lang/nokyma-playground
+          ref: 681f289f73d816c724a7f23dcbe1cbbc2b0c59e1
+          path: target/consumer-playground
+          persist-credentials: false
+      - run: python3 scripts/test_consumer_pins.py
+      - run: python3 scripts/check_consumers.py target/consumer-examples target/consumer-playground
+      - name: Check VM and native JSON results under ASan and UBSan
+        env:
+          NOKYMA_AOT_CFLAGS: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie
+        run: python3 scripts/json_parity.py 2>&1 | tee target/json-parity.log
+        shell: bash
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: json-parity-log
+          path: target/json-parity.log
+
   lsp-conformance:
     name: LSP protocol and capability matrix
     runs-on: ubuntu-latest

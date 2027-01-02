@@ -5,8 +5,8 @@
 //! y devuelve el ADT seguro `JsonParseResult::JsonOk(doc) | JsonInvalid(motivo)`.
 
 use super::caps::NativeHandle;
-use super::json::{JsonVal, parse_json_str};
 use crate::runtime::vm::{Value, VmLimits};
+use nokyma_json::{Document as JsonVal, parse_document};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -49,7 +49,7 @@ pub fn try_call_json_doc(
                 if let Err(e) = limits.check_alloc(raw.len(), "JsonParse") {
                     return Some(Err(e));
                 }
-                match parse_json_str(raw) {
+                match parse_document(raw) {
                     Ok(val) => {
                         if let Err(e) = limits.check_alloc(count_json_nodes(&val), "JsonParse") {
                             return Some(Err(e));
@@ -129,9 +129,13 @@ pub fn try_call_json_doc(
         ),
         "jdoc_int" => Some(match (borrow_jobj(args.first(), "jdoc_int"), args.get(1)) {
             (Ok(map), Some(Value::String(key))) => match map.get(key.as_str()) {
-                Some(JsonVal::Num(n)) => Ok(Value::Int(*n as i64)),
-                Some(_) => Err(format!("jdoc_int: el campo '{}' no es numérico", key)),
-                None => Err(format!("jdoc_int: clave '{}' no encontrada", key)),
+                Some(JsonVal::Num(n)) => n
+                    .integer()
+                    .map(Value::Int)
+                    .ok_or_else(|| "jdoc_int: expected an exact signed 64-bit integer".into()),
+                Some(JsonVal::Null) => Err("jdoc_int: null".into()),
+                Some(_) => Err("jdoc_int: wrong type".into()),
+                None => Err("jdoc_int: missing field".into()),
             },
             (Err(e), _) => Err(e),
             _ => Err("jdoc_int espera (JsonDoc, String)".into()),
@@ -144,7 +148,9 @@ pub fn try_call_json_doc(
             ) {
                 (Ok(map), Some(Value::String(key)), Some(Value::Int(fallback))) => {
                     match map.get(key.as_str()) {
-                        Some(JsonVal::Num(n)) => Ok(Value::Int(*n as i64)),
+                        Some(JsonVal::Num(n)) => n.integer().map(Value::Int).ok_or_else(|| {
+                            "jdoc_int_or: expected an exact signed 64-bit integer".into()
+                        }),
                         None | Some(JsonVal::Null) => Ok(Value::Int(*fallback)),
                         Some(_) => Err(format!(
                             "jdoc_int_or: el campo '{}' existe pero no es numérico",
@@ -159,7 +165,7 @@ pub fn try_call_json_doc(
         "jdoc_float" => Some(
             match (borrow_jobj(args.first(), "jdoc_float"), args.get(1)) {
                 (Ok(map), Some(Value::String(key))) => match map.get(key.as_str()) {
-                    Some(JsonVal::Num(n)) => Ok(Value::Float(*n)),
+                    Some(JsonVal::Num(n)) => Ok(Value::Float(n.float())),
                     Some(_) => Err(format!("jdoc_float: el campo '{}' no es numérico", key)),
                     None => Err(format!("jdoc_float: clave '{}' no encontrada", key)),
                 },
@@ -175,7 +181,7 @@ pub fn try_call_json_doc(
             ) {
                 (Ok(map), Some(Value::String(key)), Some(Value::Float(fallback))) => {
                     match map.get(key.as_str()) {
-                        Some(JsonVal::Num(n)) => Ok(Value::Float(*n)),
+                        Some(JsonVal::Num(n)) => Ok(Value::Float(n.float())),
                         None | Some(JsonVal::Null) => Ok(Value::Float(*fallback)),
                         Some(_) => Err(format!(
                             "jdoc_float_or: el campo '{}' existe pero no es numérico",

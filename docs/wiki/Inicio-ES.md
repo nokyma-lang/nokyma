@@ -2,9 +2,11 @@
 
 > **Nicho objetivo:** El lenguaje en el que un agente de IA escribe código que orquesta herramientas MCP, con **permisos verificables antes de ejecutarlo**.
 
+**Guía de la beta** · [Enteros JSON](JSON-Integers) · [Seguimiento P0](https://github.com/nokyma-lang/nokyma/milestone/70)
+
 > [!CAUTION]
 > **Estado Experimental (`v0.10.0-beta.4` — Ingeniería Puerta 2 Beta · NO apto para producción):**
-> **Cero defectos P0 abiertos y entregables de ingeniería Fases 61–64e completados:** P0-1..P0-4, P1-5..P1-7, `nokymac perms`, `nokymac mcp import` ([#264](https://github.com/nokyma-lang/nokyma/issues/264)), ejecutor 2-tool `nokymac mcp-executor` ([#265](https://github.com/nokyma-lang/nokyma/issues/265)), SDKs embebibles TypeScript/Python ([#266](https://github.com/nokyma-lang/nokyma/issues/266)), `NkMap` SwissTable + fuzzing 3 vías VM/AOT/WASM ([#275](https://github.com/nokyma-lang/nokyma/issues/275)–[#278](https://github.com/nokyma-lang/nokyma/issues/278)) y la **app de referencia PetShop** con guía fichero a fichero ([`nokyma-examples`](https://github.com/nokyma-lang/nokyma-examples/wiki/PetShop-Architecture-and-File-by-File-Guide)). Pendiente antes de `v0.10.0` final: barrido en vivo multi-modelo ([#196](https://github.com/nokyma-lang/nokyma/issues/196)) y auditoría externa independiente + 2.º mantenedor + 3 usuarios externos ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
+> **Entregables de ingeniería Fases 61–64e completados:** P0-1..P0-4, P1-5..P1-7, `nokymac perms`, `nokymac mcp import` ([#264](https://github.com/nokyma-lang/nokyma/issues/264)), ejecutor 2-tool `nokymac mcp-executor` ([#265](https://github.com/nokyma-lang/nokyma/issues/265)), SDKs embebibles TypeScript/Python ([#266](https://github.com/nokyma-lang/nokyma/issues/266)), `NkMap` SwissTable + fuzzing 3 vías VM/AOT/WASM ([#275](https://github.com/nokyma-lang/nokyma/issues/275)–[#278](https://github.com/nokyma-lang/nokyma/issues/278)) y la **app de referencia PetShop** con guía fichero a fichero ([`nokyma-examples`](https://github.com/nokyma-lang/nokyma-examples/wiki/PetShop-Architecture-and-File-by-File-Guide)). Pendiente antes de `v0.10.0` final: barrido en vivo multi-modelo ([#196](https://github.com/nokyma-lang/nokyma/issues/196)) y auditoría externa independiente + 2.º mantenedor + 3 usuarios externos ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
 
 ---
 

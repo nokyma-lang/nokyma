@@ -2084,11 +2084,22 @@ static inline void nk_json_skip_ws(const char* s, size_t len, size_t* p) {
     }
 }
 
+static unsigned nk_json_hex4(const char* s) {
+    unsigned cp = 0;
+    for (int i = 0; i < 4; i++) {
+        unsigned c = (unsigned char)s[i];
+        cp = cp * 16 + (c <= '9' ? c - '0' : (c | 32) - 'a' + 10);
+    }
+    return cp;
+}
+
 static inline bool nk_json_scan_str(const char* s, size_t len, size_t* p) {
     if (*p >= len || s[*p] != '"') return false;
+    bool needs_low = false;
     (*p)++;
     while (*p < len) {
         unsigned char c = (unsigned char)s[*p];
+        if (needs_low && (c != '\\' || *p + 1 >= len || s[*p+1] != 'u')) return false;
         if (c == '"') { (*p)++; return true; }
         if (c == '\\') {
             (*p)++;
@@ -2103,6 +2114,9 @@ static inline bool nk_json_scan_str(const char* s, size_t len, size_t* p) {
                     bool is_hex = (h >= '0' && h <= '9') || (h >= 'a' && h <= 'f') || (h >= 'A' && h <= 'F');
                     if (!is_hex) return false;
                 }
+                unsigned cp = nk_json_hex4(s + *p + 1);
+                if (needs_low != (cp >= 0xdc00 && cp <= 0xdfff)) return false;
+                needs_low = cp >= 0xd800 && cp <= 0xdbff;
                 *p += 5;
             } else {
                 return false;
@@ -2185,8 +2199,51 @@ static bool nk_json_scan_val(const char* s, size_t len, size_t* p, int depth) {
     return false;
 }
 
+// The scanner has already checked the escape syntax. Compare decoded keys
+// without allocating or depending on the process locale.
+static bool nk_json_key_equal(const char* s, size_t n, const char* key, size_t len) {
+    if (!memchr(s, '\\', n)) return n == len && !memcmp(s, key, n);
+    size_t j = 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = s[i];
+        if (c == '\\') {
+            c = s[++i];
+            switch (c) {
+                case 'n': c = '\n'; break;
+                case 't': c = '\t'; break;
+                case 'r': c = '\r'; break;
+                case 'b': c = '\b'; break;
+                case 'f': c = '\f'; break;
+                case 'u': {
+                    unsigned cp = nk_json_hex4(s + i + 1);
+                    i += 4;
+                    if (cp >= 0xd800 && cp <= 0xdbff) {
+                        if (n - i <= 6 || s[i+1] != '\\' || s[i+2] != 'u') return false;
+                        unsigned low = nk_json_hex4(s + i + 3);
+                        if (low < 0xdc00 || low > 0xdfff) return false;
+                        cp = 0x10000 + ((cp - 0xd800) << 10) + low - 0xdc00;
+                        i += 6;
+                    }
+                    if (cp < 128) { c = cp; break; }
+                    unsigned extra = cp < 0x800 ? 1 : cp < 0x10000 ? 2 : 3;
+                    unsigned lead = extra == 1 ? 0xc0 : extra == 2 ? 0xe0 : 0xf0;
+                    if (len - j <= extra || (unsigned char)key[j++] != (lead | (cp >> (6 * extra)))) return false;
+                    while (extra) {
+                        extra--;
+                        if ((unsigned char)key[j++] != (0x80 | ((cp >> (6 * extra)) & 63))) return false;
+                    }
+                    continue;
+                }
+            }
+        }
+        if (j == len || (unsigned char)key[j++] != c) return false;
+    }
+    return j == len;
+}
+
 static bool nk_json_find_field(const char* s, size_t len, const char* key, size_t key_len, size_t* vstart, size_t* vend) {
     size_t p = 0;
+    bool found = false;
     nk_json_skip_ws(s, len, &p);
     if (p >= len || s[p] != '{') return false;
     p++;
@@ -2205,14 +2262,14 @@ static bool nk_json_find_field(const char* s, size_t len, const char* key, size_
         size_t vs = p;
         if (!nk_json_scan_val(s, len, &p, 0)) return false;
         size_t ve = p;
-        if ((ke - ks) == key_len && memcmp(s + ks, key, key_len) == 0) {
+        if (nk_json_key_equal(s + ks, ke - ks, key, key_len)) {
             *vstart = vs;
             *vend = ve;
-            return true;
+            found = true; // Last matching key wins, as in the VM.
         }
         nk_json_skip_ws(s, len, &p);
         if (p < len && s[p] == ',') { p++; continue; }
-        return false;
+        return found;
     }
 }
 
@@ -2238,26 +2295,66 @@ static NkVal nk_std_json_parse(NkVal raw) {
     return nk_enum_new("JsonParseResult", "JsonInvalid", 1, args);
 }
 
-static NkVal nk_std_jdoc_int(NkVal doc, NkVal key) {
-    int64_t out = 0;
-    if (doc.tag == NK_STR && key.tag == NK_STR) {
-        size_t vs = 0, ve = 0;
-        if (nk_json_find_field(doc.u.s->data, doc.u.s->len, key.u.s->data, key.u.s->len, &vs, &ve)) {
-            const char* p = doc.u.s->data + vs;
-            const char* end = doc.u.s->data + ve;
-            bool neg = false;
-            if (p < end && *p == '-') { neg = true; p++; }
-            uint64_t acc = 0;
-            while (p < end && *p >= '0' && *p <= '9') {
-                acc = acc * 10ULL + (uint64_t)(*p - '0');
-                p++;
-            }
-            out = neg ? -(int64_t)acc : (int64_t)acc;
+// Input is one validated JSON token. Only the first 19 significant digits
+// can contribute to an i64. Count trailing zeros without expanding exponents.
+static bool nk_json_exact_int(const char* s, size_t n, int64_t* out) {
+    if (!n) return false;
+    bool neg = s[0] == '-';
+    size_t i = neg ? 1 : 0;
+    if (i == n || s[i] < '0' || s[i] > '9') return false;
+    unsigned char digits[19];
+    size_t count = 0, last = 0, fraction = 0;
+    bool decimal = false;
+    for (; i < n && s[i] != 'e' && s[i] != 'E'; i++) {
+        if (s[i] == '.') { decimal = true; continue; }
+        if (decimal) fraction++;
+        if (!count && s[i] == '0') continue;
+        if (count < sizeof digits) digits[count] = s[i] - '0';
+        count++;
+        if (s[i] != '0') last = count;
+    }
+    if (!count) { *out = 0; return true; }
+    size_t exp = 0;
+    bool negative_exp = false;
+    if (i < n) {
+        i++;
+        negative_exp = s[i] == '-';
+        if (negative_exp || s[i] == '+') i++;
+        for (; i < n; i++) {
+            if (exp > (SIZE_MAX - 9) / 10) return false;
+            exp = exp * 10 + (s[i] - '0');
         }
+    }
+    size_t shift = negative_exp ? fraction : count;
+    if (exp > SIZE_MAX - shift) return false;
+    if (negative_exp) fraction += exp;
+    else count += exp;
+    if (count <= fraction || count - fraction > 19 || count - fraction < last) return false;
+    uint64_t magnitude = 0;
+    for (size_t k = 0; k < count - fraction; k++)
+        magnitude = magnitude * 10 + (k < last ? digits[k] : 0);
+    if (magnitude > (uint64_t)INT64_MAX + (unsigned)neg) return false;
+    *out = magnitude > INT64_MAX ? INT64_MIN : neg ? -(int64_t)magnitude : (int64_t)magnitude;
+    return true;
+}
+
+static NkVal nk_std_jdoc_int(NkVal doc, NkVal key) {
+    size_t vs, ve;
+    int64_t value = 0;
+    bool found = doc.tag == NK_STR && key.tag == NK_STR &&
+        nk_json_find_field(doc.u.s->data, doc.u.s->len, key.u.s->data, key.u.s->len, &vs, &ve);
+    const char* error = NULL;
+    if (!found) error = "jdoc_int: missing field";
+    else {
+        const char* token = doc.u.s->data + vs;
+        if (*token == 'n') error = "jdoc_int: null";
+        else if (*token != '-' && (*token < '0' || *token > '9')) error = "jdoc_int: wrong type";
+        else if (!nk_json_exact_int(token, ve - vs, &value)) error = "jdoc_int: expected an exact signed 64-bit integer";
     }
     nk_release(doc);
     nk_release(key);
-    return nk_int(out);
+    if (error) nk_trap_rt(error);
+    return nk_int(value);
 }
 
 static NkVal nk_std_jdoc_str(NkVal doc, NkVal key) {
