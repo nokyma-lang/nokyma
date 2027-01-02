@@ -118,13 +118,7 @@ pub fn check_backend_compatibility(
         .map(|f| (f.name.as_str(), f))
         .collect();
     let user_fns: HashSet<&str> = fn_map.keys().copied().collect();
-    let allowed_prims: HashSet<&str> = match target {
-        BackendTarget::CAot => supported_aot_primitives().into_iter().collect(),
-        BackendTarget::RustEmit => RUST_EMIT_STDLIB_NAMES.iter().copied().collect(),
-        BackendTarget::Wasm => WASM_STDLIB_NAMES.iter().copied().collect(),
-        BackendTarget::BytecodeVm => return Ok(()),
-    };
-
+    let allowed_prims = primitives(target);
     // Walk only functions reachable from `main` (when present) so importing `std/*.nk`
     // modules with unused higher-order helpers (e.g. `result_map(r, f)`) never falsely fails.
     let reachable: Vec<&str> = if fn_map.contains_key("main") {
@@ -163,6 +157,7 @@ pub fn check_backend_compatibility(
                 &user_fns,
                 &mut local_vars,
                 &allowed_prims,
+                &mut Visit::default(),
             )?;
         }
     }
@@ -250,34 +245,81 @@ fn collect_expr_callees<'a>(expr: &'a IrExpr, out: &mut Vec<&'a str>) {
     }
 }
 
+mod report;
+pub use report::target_report;
+
+fn primitives(target: BackendTarget) -> HashSet<&'static str> {
+    match target {
+        BackendTarget::CAot => supported_aot_primitives().into_iter().collect(),
+        BackendTarget::RustEmit => RUST_EMIT_STDLIB_NAMES.iter().copied().collect(),
+        BackendTarget::Wasm => WASM_STDLIB_NAMES.iter().copied().collect(),
+        BackendTarget::BytecodeVm => HashSet::new(),
+    }
+}
+
+#[derive(Default)]
+struct Visit {
+    collect: bool,
+    errors: Vec<BackendCompatError>,
+    calls: Vec<String>,
+    indirect: Vec<String>,
+}
+
+impl Visit {
+    fn reject(&mut self, err: BackendCompatError) -> Result<(), BackendCompatError> {
+        if !self.collect {
+            return Err(err);
+        }
+        self.errors.push(err);
+        Ok(())
+    }
+}
+
 fn check_stmts<'a>(
     target: BackendTarget,
     stmts: &'a [IrStmt],
     user_fns: &HashSet<&str>,
     local_vars: &mut HashSet<&'a str>,
     allowed_prims: &HashSet<&str>,
+    visit: &mut Visit,
 ) -> Result<(), BackendCompatError> {
     for stmt in stmts {
         match stmt {
             IrStmt::Let { name, value } => {
-                check_expr(target, value, user_fns, local_vars, allowed_prims)?;
+                check_expr(target, value, user_fns, local_vars, allowed_prims, visit)?;
                 local_vars.insert(name.as_str());
             }
             IrStmt::Assign { value, .. } | IrStmt::ListPush { value, .. } | IrStmt::Expr(value) => {
-                check_expr(target, value, user_fns, local_vars, allowed_prims)?
+                check_expr(target, value, user_fns, local_vars, allowed_prims, visit)?
             }
             IrStmt::Assert { condition, .. } => {
-                check_expr(target, condition, user_fns, local_vars, allowed_prims)?;
+                check_expr(
+                    target,
+                    condition,
+                    user_fns,
+                    local_vars,
+                    allowed_prims,
+                    visit,
+                )?;
             }
             IrStmt::While { condition, body } => {
-                check_expr(target, condition, user_fns, local_vars, allowed_prims)?;
-                check_stmts(target, body, user_fns, local_vars, allowed_prims)?;
+                check_expr(
+                    target,
+                    condition,
+                    user_fns,
+                    local_vars,
+                    allowed_prims,
+                    visit,
+                )?;
+                check_stmts(target, body, user_fns, local_vars, allowed_prims, visit)?;
             }
             IrStmt::Return(Some(val)) => {
-                check_expr(target, val, user_fns, local_vars, allowed_prims)?;
+                check_expr(target, val, user_fns, local_vars, allowed_prims, visit)?;
             }
             IrStmt::Return(None) | IrStmt::Break | IrStmt::Continue => {}
-            IrStmt::Sync(body) => check_stmts(target, body, user_fns, local_vars, allowed_prims)?,
+            IrStmt::Sync(body) => {
+                check_stmts(target, body, user_fns, local_vars, allowed_prims, visit)?
+            }
             IrStmt::Spawn(expr) => {
                 let is_direct = match expr {
                     IrExpr::Call { callee, .. } => {
@@ -285,13 +327,13 @@ fn check_stmts<'a>(
                     }
                     _ => false,
                 };
-                if !is_direct {
-                    return Err(BackendCompatError::unsupported_feature(
+                if !is_direct && target != BackendTarget::BytecodeVm {
+                    visit.reject(BackendCompatError::unsupported_feature(
                         target,
                         "indirect spawn target",
-                    ));
+                    ))?;
                 }
-                check_expr(target, expr, user_fns, local_vars, allowed_prims)?;
+                check_expr(target, expr, user_fns, local_vars, allowed_prims, visit)?;
             }
             IrStmt::Dup(_) | IrStmt::Drop(_) => {}
         }
@@ -305,93 +347,136 @@ fn check_expr<'a>(
     user_fns: &HashSet<&str>,
     local_vars: &mut HashSet<&'a str>,
     allowed_prims: &HashSet<&str>,
+    visit: &mut Visit,
 ) -> Result<(), BackendCompatError> {
     match expr {
         IrExpr::Literal(_) | IrExpr::Var(_) | IrExpr::Move(_) => Ok(()),
         IrExpr::FieldAccess { base, .. } => {
-            check_expr(target, base, user_fns, local_vars, allowed_prims)
+            check_expr(target, base, user_fns, local_vars, allowed_prims, visit)
         }
         IrExpr::Call { callee, args } => {
             for a in args {
-                check_expr(target, a, user_fns, local_vars, allowed_prims)?;
+                check_expr(target, a, user_fns, local_vars, allowed_prims, visit)?;
             }
             let IrExpr::Var(fname) = &**callee else {
-                if target == BackendTarget::CAot {
-                    return check_expr(target, callee, user_fns, local_vars, allowed_prims);
+                if visit.collect {
+                    visit.indirect.push("indirect function calls".into());
                 }
-                return Err(BackendCompatError::unsupported_feature(
+                if visit.collect || target == BackendTarget::CAot {
+                    check_expr(target, callee, user_fns, local_vars, allowed_prims, visit)?;
+                }
+                if target == BackendTarget::CAot || target == BackendTarget::BytecodeVm {
+                    return Ok(());
+                }
+                return visit.reject(BackendCompatError::unsupported_feature(
                     target,
                     "indirect function calls",
                 ));
             };
             if local_vars.contains(fname.as_str()) {
-                if target == BackendTarget::CAot {
+                if visit.collect {
+                    visit
+                        .indirect
+                        .push(format!("indirect function call via '{}'", fname));
+                }
+                if matches!(target, BackendTarget::CAot | BackendTarget::BytecodeVm) {
                     return Ok(());
                 }
-                return Err(BackendCompatError::unsupported_feature(
+                return visit.reject(BackendCompatError::unsupported_feature(
                     target,
                     format!("indirect function call via '{}'", fname),
                 ));
             }
-            if !user_fns.contains(fname.as_str()) && !allowed_prims.contains(fname.as_str()) {
-                return Err(BackendCompatError::unsupported_primitive(target, fname));
+            if user_fns.contains(fname.as_str()) {
+                if visit.collect {
+                    visit.calls.push(fname.clone());
+                }
+            } else if target != BackendTarget::BytecodeVm && !allowed_prims.contains(fname.as_str())
+            {
+                return visit.reject(BackendCompatError::unsupported_primitive(target, fname));
             }
             Ok(())
         }
         IrExpr::Binary { left, right, .. } => {
-            check_expr(target, left, user_fns, local_vars, allowed_prims)?;
-            check_expr(target, right, user_fns, local_vars, allowed_prims)
+            check_expr(target, left, user_fns, local_vars, allowed_prims, visit)?;
+            check_expr(target, right, user_fns, local_vars, allowed_prims, visit)
         }
         IrExpr::Unary { operand, .. } => {
-            check_expr(target, operand, user_fns, local_vars, allowed_prims)
+            check_expr(target, operand, user_fns, local_vars, allowed_prims, visit)
         }
         IrExpr::If {
             condition,
             then_branch,
             else_branch,
         } => {
-            check_expr(target, condition, user_fns, local_vars, allowed_prims)?;
-            check_stmts(target, then_branch, user_fns, local_vars, allowed_prims)?;
+            check_expr(
+                target,
+                condition,
+                user_fns,
+                local_vars,
+                allowed_prims,
+                visit,
+            )?;
+            check_stmts(
+                target,
+                then_branch,
+                user_fns,
+                local_vars,
+                allowed_prims,
+                visit,
+            )?;
             if let Some(eb) = else_branch {
-                check_stmts(target, eb, user_fns, local_vars, allowed_prims)?;
+                check_stmts(target, eb, user_fns, local_vars, allowed_prims, visit)?;
             }
             Ok(())
         }
         IrExpr::StructInit { fields, .. } => {
             for (_, v) in fields {
-                check_expr(target, v, user_fns, local_vars, allowed_prims)?;
+                check_expr(target, v, user_fns, local_vars, allowed_prims, visit)?;
             }
             Ok(())
         }
         IrExpr::ListLiteral(items) => {
             for item in items {
-                check_expr(target, item, user_fns, local_vars, allowed_prims)?;
+                check_expr(target, item, user_fns, local_vars, allowed_prims, visit)?;
             }
             Ok(())
         }
         IrExpr::Index { base, index } => {
-            check_expr(target, base, user_fns, local_vars, allowed_prims)?;
-            check_expr(target, index, user_fns, local_vars, allowed_prims)
+            check_expr(target, base, user_fns, local_vars, allowed_prims, visit)?;
+            check_expr(target, index, user_fns, local_vars, allowed_prims, visit)
         }
         IrExpr::EnumInit { args, .. } => {
             for a in args {
-                check_expr(target, a, user_fns, local_vars, allowed_prims)?;
+                check_expr(target, a, user_fns, local_vars, allowed_prims, visit)?;
             }
             Ok(())
         }
-        IrExpr::Block(stmts) => check_stmts(target, stmts, user_fns, local_vars, allowed_prims),
+        IrExpr::Block(stmts) => {
+            check_stmts(target, stmts, user_fns, local_vars, allowed_prims, visit)
+        }
         IrExpr::Match { target: tgt, arms } => {
-            check_expr(target, tgt, user_fns, local_vars, allowed_prims)?;
+            check_expr(target, tgt, user_fns, local_vars, allowed_prims, visit)?;
             for arm in arms {
-                check_stmts(target, &arm.body, user_fns, local_vars, allowed_prims)?;
+                check_stmts(
+                    target,
+                    &arm.body,
+                    user_fns,
+                    local_vars,
+                    allowed_prims,
+                    visit,
+                )?;
             }
             Ok(())
         }
         IrExpr::Closure { fn_name, .. } => {
-            if target == BackendTarget::CAot {
+            if visit.collect {
+                visit.calls.push(fn_name.clone());
+            }
+            if matches!(target, BackendTarget::CAot | BackendTarget::BytecodeVm) {
                 Ok(())
             } else {
-                Err(BackendCompatError::unsupported_feature(
+                visit.reject(BackendCompatError::unsupported_feature(
                     target,
                     format!("first-class closures ({})", fn_name),
                 ))

@@ -17,9 +17,12 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked -p nokymac
+      - name: Compare application blockers against the first parent
+        run: python3 scripts/target_reports.py --base HEAD^
       - name: Validate Wiki and manifest against the candidate
         run: |
           python3 scripts/check_docs_drift.py --nokymac target/debug/nokymac
@@ -38,6 +41,11 @@ jobs:
           persist-credentials: false
       - run: python3 scripts/test_consumer_pins.py
       - run: python3 scripts/check_consumers.py target/consumer-examples target/consumer-playground
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: application-target-reports
+          path: target/application-reports/
       - name: Check VM and native JSON results under ASan and UBSan
         env:
           NOKYMA_AOT_CFLAGS: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie

@@ -15,7 +15,7 @@ use std::time::Instant;
 fn print_usage() {
     eprintln!("Uso: nokymac [--lang <en|es|fr|de|pt|it|ja|zh>] <comando> [opciones] [archivo.nk]");
     eprintln!(
-        "  check [--json] [--fix [--atomic | --dry-run] [--expect-sha256 HASH]] [--target <vm|aot|rust|wasm>] [--repro-dir <dir>] <f.nk> : Valida tipos, linealidad, contratos y compatibilidad de backend."
+        "  check [--json] [--fix [--atomic | --dry-run] [--expect-sha256 HASH]] [--target <vm|aot|rust|wasm> [--target-report]] [--repro-dir <dir>] <f.nk> : Valida tipos, linealidad, contratos y compatibilidad de backend."
     );
     eprintln!(
         "  backends [--json|--markdown]                       : Muestra la matriz de compatibilidad Bytecode VM / C11 AOT / --emit-rust / WASM."
@@ -2060,6 +2060,7 @@ fn main() {
     let mut json_mode = false;
     let mut with_docs = false;
     let mut fix_mode = false;
+    let mut report = false;
     let mut atomic = false;
     let mut dry_run = false;
     let mut expected = None;
@@ -2092,6 +2093,10 @@ fn main() {
             "--json" => json_mode = true,
             "--with-docs" => with_docs = true,
             "--fix" => fix_mode = true,
+            "--target-report" => {
+                report = true;
+                json_mode = true;
+            }
             "--atomic" => atomic = true,
             "--dry-run" => dry_run = true,
             "--expect-sha256" => {
@@ -2274,6 +2279,11 @@ fn main() {
         process::exit(1);
     }
 
+    if report && (command != "check" || target_backend.is_none() || fix_mode) {
+        eprintln!("Use check --target <backend> --target-report without --fix");
+        process::exit(1);
+    }
+    let mut origins = Vec::new();
     if atomic || dry_run || expected.is_some() {
         if command != "check" || !fix_mode || !(atomic || dry_run) {
             eprintln!("Use check --fix with --atomic or --dry-run");
@@ -2306,7 +2316,12 @@ fn main() {
     let (ast, entry_source) = {
         let mut applied_lex_parse_fixes = 0usize;
         loop {
-            match loader::load_program_from_file(Path::new(&filename)) {
+            let loaded = if report {
+                loader::load_for_report(Path::new(&filename), &mut origins)
+            } else {
+                loader::load_program_from_file(Path::new(&filename))
+            };
+            match loaded {
                 Ok(res) => {
                     if applied_lex_parse_fixes > 0 && !json_mode {
                         println!(
@@ -2457,8 +2472,19 @@ fn main() {
     if command == "check" {
         if let Some(target) = target_backend {
             let mut lowerer = lower::LoweringContext::new();
-            let mut ir_module = lowerer.lower_program(&ast);
+            let mut indices = std::collections::HashMap::new();
+            let mut ir_module = lowerer.lower_with_origins(&ast, report.then_some(&mut indices));
             perceus::PerceusPass::transform_module(&mut ir_module);
+            if report {
+                let (json, ok) = nokymac::codegen::compat::target_report(
+                    target, &ir_module, &ast, &origins, &indices,
+                );
+                println!("{json}");
+                if !ok {
+                    process::exit(1);
+                }
+                return;
+            }
             if let Err(err) = nokymac::codegen::check_backend_compatibility(target, &ir_module) {
                 let diag = Diagnostic::error_localized(
                     "backend",

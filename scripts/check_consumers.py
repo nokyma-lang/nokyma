@@ -54,6 +54,19 @@ def verify_repair(cli, src):
         run(cli, 'check', path)
 
 
+def verify_targets(cli, src, label):
+    for target in ("vm", "aot"):
+        proc = subprocess.run([cli, "check", "--target", target, "--target-report", src],
+                              text=True, capture_output=True, timeout=90)
+        data = json.loads(proc.stdout)
+        blocked = bool(data["blockers"])
+        if proc.returncode != int(blocked) or (blocked and (target == "vm" or label == "playground")):
+            raise ValueError(f"{src}: unexpected {target} result {data}")
+        directory = Path("target/application-reports")
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / f"{label}-{target}.json").write_text(json.dumps(data, indent=2) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('examples', type=Path)
@@ -85,6 +98,8 @@ def main():
                 raise ValueError(f'{src}: expected {code}, got {result.stderr}')
     if failures:
         raise ValueError(f'Missing negative fixtures: {failures}')
+    verify_targets(cli, args.examples / "pet_shop/server.nk", "examples")
+    verify_targets(cli, args.playground / "snippets/07_while_lists.nk", "playground")
     verify_repair(cli, args.examples / 'golden_workers/main.nk')
     verify_repair(cli, args.playground / 'snippets/07_while_lists.nk')
     verify_demo(cli, args.examples / 'golden_json/main.nk')

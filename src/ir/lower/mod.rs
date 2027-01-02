@@ -63,6 +63,15 @@ impl LoweringContext {
     }
 
     pub fn lower_program(&mut self, prog: &Program) -> IrModule {
+        self.lower_with_origins(prog, None)
+    }
+
+    /// Keep source indices outside the serializable IR and off the normal compilation path.
+    pub fn lower_with_origins(
+        &mut self,
+        prog: &Program,
+        mut origins: Option<&mut HashMap<String, usize>>,
+    ) -> IrModule {
         self.resolver.index_program(prog);
 
         // Pre-pasada: recolectar variantes unitarias, nombres globales y predicados de tipos refinados
@@ -118,7 +127,9 @@ impl LoweringContext {
         let mut types = Vec::new();
 
         let mut test_idx = 0usize;
-        for decl in &prog.declarations {
+        for (index, decl) in prog.declarations.iter().enumerate() {
+            let start = functions.len();
+            let lifted = self.lifted_lambdas.len();
             match &decl.node {
                 TopLevelDecl::Import(_) | TopLevelDecl::Interface(_) | TopLevelDecl::Struct(_) => {}
                 TopLevelDecl::Fn(f) => functions.push(self.lower_fn(f, false)),
@@ -142,6 +153,14 @@ impl LoweringContext {
                     for mat_fn in self.resolver.materialize_impl(imp) {
                         functions.push(self.lower_fn(&mat_fn, false));
                     }
+                }
+            }
+            if let Some(map) = &mut origins {
+                for f in functions[start..]
+                    .iter()
+                    .chain(&self.lifted_lambdas[lifted..])
+                {
+                    map.insert(f.name.clone(), index);
                 }
             }
         }

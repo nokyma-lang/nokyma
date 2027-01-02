@@ -1,0 +1,146 @@
+{
+  "tests/fixtures/pet_shop/server.nk": {
+    "items": [
+      "config_bool",
+      "config_load",
+      "config_stage",
+      "config_str",
+      "constant_time_eq",
+      "env_get_or",
+      "fs_readonly",
+      "http_accept_req",
+      "http_json",
+      "i18n_negotiate_lang",
+      "jdoc_at",
+      "jdoc_float",
+      "jdoc_has_all",
+      "jdoc_len",
+      "jdoc_str_or",
+      "json_stringify",
+      "money_convert",
+      "money_currency",
+      "mongo_connect",
+      "mongo_delete_one",
+      "mongo_find_all",
+      "mongo_find_one",
+      "mongo_upsert_doc",
+      "net_narrow",
+      "pg_begin",
+      "pg_commit",
+      "pg_query_doc",
+      "pg_tx_exec",
+      "pg_tx_query_doc"
+    ],
+    "sites": 48,
+    "sha256": "4680abeb35cc5d96af91f648953439593bbc125becdfd0dbbbe8cf10a8d1d6a1"
+  },
+  "tests/fixtures/pet_shop/create_pet.nk": {
+    "items": [
+      "jdoc_float",
+      "jdoc_has_all",
+      "jdoc_len",
+      "jdoc_str_or",
+      "json_stringify",
+      "pg_begin",
+      "pg_commit",
+      "pg_tx_exec",
+      "pg_tx_query_doc"
+    ],
+    "sites": 21,
+    "sha256": "a3d7d98128c3a3fbb27de0c8d452006c1944023b0f337ab7c3b56894ad6693e9"
+  },
+  "tests/fixtures/pet_shop/e2e_verify.nk": {
+    "items": [
+      "constant_time_eq",
+      "env_get_or",
+      "http_accept_req",
+      "http_delete",
+      "http_get",
+      "http_json",
+      "http_post_json",
+      "http_put_json",
+      "i18n_negotiate_lang",
+      "jdoc_at",
+      "jdoc_float",
+      "jdoc_has_all",
+      "jdoc_len",
+      "jdoc_str_or",
+      "json_stringify",
+      "money_convert",
+      "money_currency",
+      "mongo_connect",
+      "mongo_delete_one",
+      "mongo_find_all",
+      "mongo_find_one",
+      "mongo_upsert_doc",
+      "net_narrow",
+      "pg_begin",
+      "pg_commit",
+      "pg_query_doc",
+      "pg_tx_exec",
+      "pg_tx_query_doc"
+    ],
+    "sites": 50,
+    "sha256": "d28c3743824e24031e59c5bee70bd72d7e7f9b6d3640e5a208e9a4a76d1832b9"
+  },
+  "tests/fixtures/pet_shop/enterprise_v1.nk": {
+    "items": [
+      "auth_error_json_i18n",
+      "i18n_negotiate_lang",
+      "jwt_sign_hs256",
+      "jwt_verify_eddsa",
+      "jwt_verify_hs256",
+      "list_slice",
+      "log_json",
+      "str_contains",
+      "str_is_email",
+      "str_is_uuid",
+      "str_replace",
+      "str_split",
+      "str_trim",
+      "uuid_v4",
+      "val_check",
+      "val_errors_json_i18n",
+      "val_is_ok",
+      "val_new"
+    ],
+    "sites": 30,
+    "sha256": "4371569ebf5af56eac2624492cf6526694b12334eac514fb7672facd99dac7a2"
+  },
+  "tests/fixtures/pet_shop/outbox_relay.nk": {
+    "items": [
+      "jdoc_at",
+      "jdoc_len",
+      "json_stringify",
+      "mongo_delete_one",
+      "mongo_find_all",
+      "mongo_find_one",
+      "mongo_upsert_doc",
+      "pg_query_doc"
+    ],
+    "sites": 8,
+    "sha256": "fc6a4d544a1a952021b65b5ceecfda9ac24331cdd80f5e7cf9ae433f00225f5c"
+  },
+  "benchmarks/http_json/server.nk": {
+    "items": [
+      "http_accept_req",
+      "http_json"
+    ],
+    "sites": 2,
+    "sha256": "5506fd09358517491b1259aa8b4af35d40828c3dce5b5c68c3aba44a64a0f8c3"
+  },
+  "benchmarks/fullstack_http_pg/server.nk": {
+    "items": [
+      "__json_decode_schema",
+      "env_get_or",
+      "http_accept_req",
+      "http_json",
+      "kv_begin",
+      "kv_commit",
+      "kv_open",
+      "kv_tx_put"
+    ],
+    "sites": 8,
+    "sha256": "e60a5e42d1411dafa846b8a1af41c87dc3a2b975525f0dc720156c30dcb2ced6"
+  }
+}
