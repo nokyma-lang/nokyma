@@ -289,7 +289,12 @@ impl BytecodeVm {
 
             #[cfg(feature = "bench-counters")]
             if let Some(counts) = &mut self.opcode_counts {
-                counts[code[ip].index()] += 1;
+                // Report logical instructions, including any fused tail.
+                let op = match &code[ip] {
+                    OpCode::DiscardUnit { .. } => &OpCode::PushUnit,
+                    op => op,
+                };
+                counts[op.index()] += 1;
             }
             match &code[ip] {
                 OpCode::PushInt(v) => {
@@ -313,6 +318,25 @@ impl BytecodeVm {
                     };
                     stack.push(val);
                     ip += 1;
+                }
+                OpCode::DiscardUnit { resume, extra } => {
+                    // The dispatch already charged PUSH_UNIT. A skipped instruction
+                    // polls before charging when its preceding step is divisible by 64.
+                    let steps = self.stats.steps;
+                    if ((steps - 1) & 63) + extra < 64 && max_steps - steps >= *extra {
+                        #[cfg(feature = "bench-counters")]
+                        if let Some(counts) = &mut self.opcode_counts {
+                            counts[OpCode::Pop.index()] += 1;
+                            if *extra == 2 {
+                                counts[OpCode::Jump(0).index()] += 1;
+                            }
+                        }
+                        self.stats.steps += extra;
+                        ip = *resume;
+                    } else {
+                        stack.push(Value::Unit);
+                        ip += 1;
+                    }
                 }
                 OpCode::PushUnit => {
                     stack.push(Value::Unit);
@@ -1335,6 +1359,34 @@ mod cancellation_checkpoint_tests {
     use super::{BytecodeVm, concurrency};
     use crate::runtime::bytecode::opcodes::{CompiledModule, OpCode};
     use std::collections::HashMap;
+
+    #[test]
+    fn discarded_units_respect_interior_cancellation_checkpoints() {
+        for initial in [62, 63] {
+            for first in [
+                OpCode::PushUnit,
+                OpCode::DiscardUnit {
+                    resume: 3,
+                    extra: 2,
+                },
+            ] {
+                let mut vm = BytecodeVm::new(CompiledModule {
+                    functions: HashMap::new(),
+                    function_order: vec![],
+                    functions_vec: vec![],
+                    fn_index: HashMap::new(),
+                });
+                vm.stats.steps = initial;
+                vm.cancellation.cancel();
+                let result = vm.run_code(&[first, OpCode::Jump(2), OpCode::Pop], &mut []);
+                assert!(matches!(
+                    result,
+                    Err(concurrency::ExecutionError::Cancelled)
+                ));
+                assert_eq!(vm.stats.steps, 64);
+            }
+        }
+    }
 
     #[test]
     fn bytecode_vm_stops_at_the_next_opcode_checkpoint() {

@@ -32,6 +32,10 @@ pub enum OpCode {
     PushInt(i64),
     PushStr(std::sync::Arc<String>),
     PushUnit,
+    DiscardUnit {
+        resume: usize,
+        extra: u64,
+    },
     Pop,
 
     LoadVar(String),
@@ -114,6 +118,7 @@ impl fmt::Display for OpCode {
             OpCode::PushConst(lit) => write!(f, "PUSH_CONST {:?}", lit),
             OpCode::PushInt(n) => write!(f, "PUSH_INT {}", n),
             OpCode::PushStr(s) => write!(f, "PUSH_STR {:?}", s),
+            OpCode::DiscardUnit { resume, extra } => write!(f, "DISCARD_UNIT +{extra} -> {resume}"),
             OpCode::PushUnit => write!(f, "PUSH_UNIT"),
             OpCode::Pop => write!(f, "POP"),
             OpCode::LoadVar(n) => write!(f, "LOAD_VAR {}", n),
@@ -252,6 +257,7 @@ opcode_kinds! {
     PushInt => OpCode::PushInt(..),
     PushStr => OpCode::PushStr(..),
     PushUnit => OpCode::PushUnit,
+    DiscardUnit => OpCode::DiscardUnit { .. },
     Pop => OpCode::Pop,
     LoadVar => OpCode::LoadVar(..),
     MoveVar => OpCode::MoveVar(..),

@@ -30,6 +30,16 @@ jobs:
         run: |
           cargo test --release --locked --features bench-counters --example phase_probe
           python3 benchmarks/json_reads.py
+      - name: Verify branch results and logical step parity
+        run: |
+          export PAIRS=30
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            export PAIRS=2
+          fi
+          cargo test --release --locked --features bench-counters --test p1_294
+          cargo test --release --locked --features bench-counters --test p1_294 -- --ignored --nocapture | tee target/branches.log
+          python3 benchmarks/branch_pairs.py < target/branches.log > target/branches.json
+        shell: bash
       - name: Validate oracles and collect alternating pairs
         run: |
           options=(--runs 30 --warmup 2)
@@ -45,3 +55,4 @@ jobs:
           path: |
             target/paired.json
             target/json-reads.json
+            target/branches.json
