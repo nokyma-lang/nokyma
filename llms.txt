@@ -8,7 +8,7 @@ Compiler source `v0.10.0-beta.4` · Published consumer compiler `v0.10.0-beta.4`
 ## Key Links
 - Version policy and cross-repository checks: `docs/wiki/Ecosystem-Checks.md`
 - Start with the [Wiki](https://github.com/nokyma-lang/nokyma/wiki) and check release availability before using candidate behavior.
-- JSON integers (VM and C AOT): `docs/wiki/JSON-Integers.md`
+- JSON integers (VM and C AOT) and VM retained-node accounting: `docs/wiki/JSON-Integers.md`
 - Preview and apply verified single-file fixes (beta source only): `docs/wiki/Atomic-Fixes.md`
 - Compact System Prompt (<1.5k tokens): `docs/ai_ready/system_prompt_compact.md`
 - Neutral Multi-Language LLM Benchmark v2 (Gate C): `evals/v2/RESULTS.md`

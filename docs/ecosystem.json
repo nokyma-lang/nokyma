@@ -18,7 +18,7 @@
     "How-To-Build-an-MCP-Server": ["check"],
     "How-To-Cheatsheet-from-TS-Python-Rust": ["check", "check", "NK1001", "check"],
     "How-To-Quickstart-and-LLM-Setup": ["check"],
-    "JSON-Integers": ["check"],
+    "JSON-Integers": ["check", "check"],
     "Target-Reports": ["check"]
   }
 }

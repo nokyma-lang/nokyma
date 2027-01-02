@@ -40,3 +40,29 @@ fn main() -> Int {
 ```
 
 [Examples #45](https://github.com/nokyma-lang/nokyma-examples/pull/45) · [Playground #37](https://github.com/nokyma-lang/nokyma-playground/pull/37) · [Conformance cases](https://github.com/nokyma-lang/nokyma/blob/main/scripts/json_parity.py)
+
+## Counting retained values / Recuento de valores retenidos
+
+[Core #295](https://github.com/nokyma-lang/nokyma/issues/295) · Beta source change after the published `v0.10.0-beta.4`. The VM now counts retained nodes during parsing. Each array, object or scalar contributes one node. Object keys do not count as separate nodes. When a decoded key repeats, the overwritten subtree is deducted. The [live budget](Resource-Budgets) still charges the original input length plus the same structural estimate. The entire input must parse, even when only one field is read.
+
+El compilador de la rama beta conserva las reglas de cuota y de enteros. Cada contenedor o valor cuenta una vez. Al repetir una clave se descuenta el subárbol sustituido. Se valida el documento completo y se mantiene el coste de los bytes originales. El ejemplo devuelve 42 y conserva dos nodos.
+
+```nokyma
+fn main() -> Int {
+    return match json_parse("{\"v\":[1,2],\"v\":42}") {
+        JsonParseResult::JsonOk(doc) => jdoc_int(doc, "v"),
+        JsonParseResult::JsonInvalid(_) => -1
+    }
+}
+```
+
+Run the following from the source checkout. Ejecuta desde la raíz del repositorio.
+
+```bash
+cargo build --release --locked --features bench-counters --example phase_probe
+python3 benchmarks/json_reads.py
+```
+
+The [benchmark](Backend-Benchmarks) compares a separate tree walk, counting during parsing and an experimental owned index using JsonTape. It tests one field, eight fields and full canonical serialization on the same flat integer object. The index retains the input, checks every numeric token and falls back to the full parser for nested values, duplicate keys, escapes or unsupported inputs. It stays outside the VM. See `target/json-reads.json` for batches, allocation requests and requested bytes.
+
+El índice selectivo es experimental. Mide por separado la lectura de uno y ocho campos y la serialización completa. Las cifras corresponden al analizador de JSON y excluyen los costes de despacho de la VM y HTTP.

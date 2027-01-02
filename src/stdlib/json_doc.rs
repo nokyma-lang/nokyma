@@ -5,8 +5,8 @@
 //! y devuelve el ADT seguro `JsonParseResult::JsonOk(doc) | JsonInvalid(motivo)`.
 
 use super::caps::NativeHandle;
-use crate::runtime::vm::{ResourceBudget, TrackedJsonDoc, Value, VmLimits, budget};
-use nokyma_json::{Document as JsonVal, parse_document};
+use crate::runtime::vm::{ResourceBudget, TrackedJsonDoc, Value, VmLimits};
+use nokyma_json::{Document as JsonVal, parse_document_counted};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -42,9 +42,8 @@ pub fn try_call_json_doc(
                 if let Err(e) = limits.check_alloc(raw.len(), "JsonParse") {
                     return Some(Err(e));
                 }
-                match parse_document(raw) {
-                    Ok(val) => {
-                        let nodes = budget::count_json_nodes(&val);
+                match parse_document_counted(raw) {
+                    Ok((val, nodes)) => {
                         if let Err(e) = limits.check_alloc(nodes, "JsonParse") {
                             return Some(Err(e));
                         }
