@@ -48,6 +48,11 @@ jobs:
           fi
           python3 -u benchmarks/run_benchmarks.py --paired --counters "${options[@]}" --out target/paired.json
           python3 benchmarks/test_paired.py target/paired.json
+      - name: Measure HTTP application and verify the independent client
+        run: |
+          cargo build --locked --release -p nokyma-rt-cabi
+          python3 benchmarks/test_http_application.py
+          python3 benchmarks/http_application.py --runs 2 --requests 20
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
@@ -56,3 +61,4 @@ jobs:
             target/paired.json
             target/json-reads.json
             target/branches.json
+            target/http-application.json

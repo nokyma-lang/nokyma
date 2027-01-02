@@ -68,7 +68,7 @@ fn main() {
     let mut shared = None;
     for command in io::stdin().lock().lines().map_while(Result::ok) {
         match command.as_str() {
-            "prepare" => {
+            "prepare" | "prepare-http-vm" | "prepare-http-native" => {
                 let (ast, frontend) = timed(|| {
                     let (ast, _) = loader::load_program_from_file(Path::new(&args[1])).unwrap();
                     TypeChecker::new().check_program(&ast).unwrap();
@@ -82,7 +82,21 @@ fn main() {
                 let (module, lower) =
                     timed(|| Arc::new(BytecodeCompiler::compile_module(&ir).unwrap()));
                 shared.get_or_insert(module);
+                if command == "prepare-http-vm" {
+                    println!(r#"{{"frontend":{frontend},"ir":{ir_ns},"bytecode_lower":{lower}}}"#);
+                    io::stdout().flush().unwrap();
+                    continue;
+                }
                 let (source, emit) = timed(|| codegen::emit_c11_program(&ir).unwrap());
+                if command == "prepare-http-native" {
+                    // The client owns the HTTP clock. Keep the server entry point intact.
+                    let (_, link) = timed(|| {
+                        codegen::compile_emitted_c(&source, Path::new(&args[2]), None).unwrap()
+                    });
+                    println!(r#"{{"native_emit":{emit},"compile_link":{link}}}"#);
+                    io::stdout().flush().unwrap();
+                    continue;
+                }
                 // Both clocks surround the application entry, excluding process setup.
                 let marker = "    NkVal res = nk_fn_main();";
                 assert_eq!(source.matches(marker).count(), 1);
