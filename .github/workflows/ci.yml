@@ -8,7 +8,7 @@ on:
 
 jobs:
   beta-compatibility:
-    name: JSON parity, executable Wiki and pinned consumer projects
+    name: Release pins, executable Wiki and candidate compatibility
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -18,6 +18,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: Verify published release digests and coordinated consumer builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ecosystem.py published
+      - name: Compare public Wiki with the published main branch before merge
+        if: github.event_name == 'pull_request'
+        run: |
+          git clone --quiet --depth 1 --sparse --filter=blob:none --branch main https://github.com/nokyma-lang/nokyma.git target/published-core
+          git -C target/published-core sparse-checkout set docs/wiki
+          git clone --quiet --depth 1 https://github.com/nokyma-lang/nokyma.wiki.git target/published-wiki
+          python3 scripts/ecosystem.py mirror target/published-core/docs/wiki target/published-wiki
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked -p nokymac
@@ -148,7 +159,8 @@ jobs:
       - name: Build and smoke-test target-native compiler image
         run: |
           docker build --platform linux/${{ matrix.arch }} -t nokyma-petshop-ci .
-          docker run --rm --platform linux/${{ matrix.arch }} --entrypoint /usr/local/bin/nokymac nokyma-petshop-ci version --json
+          docker run --rm --platform linux/${{ matrix.arch }} --entrypoint /usr/local/bin/nokymac nokyma-petshop-ci version --json > /tmp/image-version.json
+          python3 -c 'import json, sys; sys.exit(json.load(open("/tmp/image-version.json"))["version"] != json.load(open("docs/manifest.json"))["version"])'
 
 
   bookworm-abi:

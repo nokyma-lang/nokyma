@@ -2,9 +2,10 @@
 import argparse
 import json
 from pathlib import Path
-import re
 import subprocess
 import tempfile
+
+from ecosystem import LOCK, require, verify_candidate, verify_pin
 
 
 def run(*cmd):
@@ -12,16 +13,39 @@ def run(*cmd):
                           timeout=90).stdout
 
 
-def verify_pin(root, published):
-    for name, template in [
-        ('.github/workflows/ci.yml', 'NOKYMA_VERSION: "{tag}"'),
-        ('Dockerfile', 'ARG NOKYMA_VERSION={tag}'),
-        ('docs/wiki/Home.md', '{tag}'), ('docs/wiki/Inicio-ES.md', '{tag}')
-    ]:
-        text = (root / name).read_text()
-        expected = template.format(tag=published)
-        if not re.search(re.escape(expected) + r'(?![\w.-])', text):
-            raise ValueError(f'{root / name} must reference {published}')
+NEGATIVE = {
+    "examples": {"prompt_injection_demo/attack_nokyma.nk": "NK1001",
+                 "prompt_injection_demo/attack_nokyma_escalation.nk": "NK1003"},
+    "playground": {"snippets/04_unique_use_after_move.nk": "NK1201",
+                   "snippets/05_non_exhaustive_match.nk": "NK1401",
+                   "snippets/11_capability_denied.nk": "NK1001"},
+}
+
+
+def check_fixture(cli, path, expected):
+    proc = subprocess.run([cli, "check", "--json", path], capture_output=True, text=True, timeout=30)
+    data = json.loads(proc.stdout)
+    if expected:
+        require(proc.returncode == 1 and data["ok"] is False and data["code"] == expected,
+                f"{path}: expected {expected}, got {data}")
+    else:
+        require(proc.returncode == 0 and data["ok"] is True, f"{path}: {data}")
+
+
+def check_tree(cli, root, name, lock):
+    pin = lock["consumers"][name]
+    git = ["git", "-C", root]
+    require(run(*git, "rev-parse", "HEAD").strip() == pin["commit"], f"{name}: wrong commit")
+    require(not run(*git, "status", "--porcelain", "--untracked-files=no"), f"{name}: dirty checkout")
+    verify_pin(root, lock, name)
+    pattern = "*.nk" if name == "examples" else "snippets/*.nk"
+    sources = run(*git, "ls-files", "--", pattern).splitlines()
+    require(len(sources) == pin["sources"] and NEGATIVE[name].keys() <= set(sources),
+            f"{name}: changed fixture inventory")
+    for path in sources:
+        require((root / path).resolve().is_relative_to(root.resolve()), "File outside consumer tree")
+        check_fixture(cli, root / path, NEGATIVE[name].get(path))
+    print(f"{name}: {len(sources)} checked at {pin['commit']}")
 
 
 def verify_demo(cli, source):
@@ -74,30 +98,12 @@ def main():
     parser.add_argument('--compiler', default='target/debug/nokymac')
     args = parser.parse_args()
     cli = args.compiler
-    version = 'v' + json.loads(run(cli, 'version', '--json'))['version']
-    if version != json.loads(Path('docs/manifest.json').read_text())['version_tag']:
-        raise ValueError('compiler and manifest versions differ')
-    # Only update the release pin when verified release artifacts exist.
-    published = 'v0.10.0-beta.4'
-    print(f'Candidate {version}, consumer release {published}')
-    for root in (args.examples, args.playground):
-        verify_pin(root, published)
-        print(root, run('git', '-C', root, 'rev-parse', 'HEAD').strip())
-    for example in ('golden_validation', 'golden_workers', 'golden_crud', 'golden_tx', 'pet_shop'):
-        run(cli, 'check', args.examples / example / ('server.nk' if example == 'pet_shop' else 'main.nk'))
-    failures = {'04_unique_use_after_move.nk': 'NK1201',
-                '05_non_exhaustive_match.nk': 'NK1401',
-                '11_capability_denied.nk': 'NK1001'}
-    for src in sorted((args.playground / 'snippets').glob('*.nk')):
-        code = failures.pop(src.name, None)
-        if code is None:
-            run(cli, 'check', src)
-        else:
-            result = subprocess.run([cli, 'check', src], text=True, capture_output=True, timeout=30)
-            if result.returncode != 1 or code not in result.stderr:
-                raise ValueError(f'{src}: expected {code}, got {result.stderr}')
-    if failures:
-        raise ValueError(f'Missing negative fixtures: {failures}')
+    lock = json.loads(LOCK.read_text())
+    version = json.loads(run(cli, "version", "--json"))["version"]
+    verify_candidate(Path("."), version, lock)
+    print(f"Candidate v{version}, consumer release {lock['published']}")
+    check_tree(cli, args.examples, "examples", lock)
+    check_tree(cli, args.playground, "playground", lock)
     verify_targets(cli, args.examples / "pet_shop/server.nk", "examples")
     verify_targets(cli, args.playground / "snippets/07_while_lists.nk", "playground")
     verify_repair(cli, args.examples / 'golden_workers/main.nk')

@@ -4,6 +4,7 @@
 - [Atomic fixes / Correcciones atómicas](Atomic-Fixes)
 - [Target reports / Compatibilidad por aplicación](Target-Reports)
 - [VM and AOT timings / Mediciones](Backend-Benchmarks)
+- [Ecosystem checks / Sincronización](Ecosystem-Checks)
 - [Why Nokyma?](Why-Nokyma)
 - [Quickstart (<5 min) & LLM IDE Setup](How-To-Quickstart-and-LLM-Setup)
 - [Cheatsheet: TS / Python / Rust → Nokyma](How-To-Cheatsheet-from-TS-Python-Rust)
