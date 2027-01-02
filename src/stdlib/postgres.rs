@@ -140,8 +140,9 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 Ok(p) => p,
                 Err(e) => return Some(Err(e)),
             };
-            pg.query_rows_pooled(sql, &params)
-                .map(|rows| Value::handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows)))))
+            pg.query_rows_pooled(sql, &params).map(|rows| {
+                Value::handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows).into())))
+            })
         }),
         "pg_begin" => Some({
             let pg = match borrow_pg(args.first(), "pg_begin") {
@@ -232,7 +233,7 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
             guard.sync_state_from_connection();
             result.map(|(_, rows)| {
                 if func_name == "pg_tx_query_doc" {
-                    Value::handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+                    Value::handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows).into())))
                 } else {
                     Value::from_string(JsonVal::Arr(rows).to_canonical_string())
                 }
@@ -413,7 +414,9 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 pg.query_rows_pooled_typed(sql, &params)
                     .map(|rows| {
                         if func_name == "pg_query_doc_try" {
-                            Value::handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+                            Value::handle(NativeHandle::JsonDoc(Arc::new(
+                                JsonVal::Arr(rows).into(),
+                            )))
                         } else {
                             Value::from_string(JsonVal::Arr(rows).to_canonical_string())
                         }
@@ -531,7 +534,9 @@ pub fn try_call_postgres(func_name: &str, mut args: Vec<Value>) -> Option<Result
                 q_res
                     .map(|(_, rows)| {
                         if func_name == "pg_tx_query_doc_try" {
-                            Value::handle(NativeHandle::JsonDoc(Arc::new(JsonVal::Arr(rows))))
+                            Value::handle(NativeHandle::JsonDoc(Arc::new(
+                                JsonVal::Arr(rows).into(),
+                            )))
                         } else {
                             Value::from_string(JsonVal::Arr(rows).to_canonical_string())
                         }

@@ -18,12 +18,12 @@
 </p>
 
 > [!CAUTION]
-> **Experimental Status (`v0.10.0-beta.4` — Gate 2 Engineering Alpha · Pre-1.0 · NOT Production-Ready):**
-> **Zero open P0 defects remain and Phase 61–64 engineering deliverables are shipped:** P0-1..P0-4, P1-5..P1-7, `nokymac perms`, `nokymac mcp import` ([#264](https://github.com/nokyma-lang/nokyma/issues/264)), 2-tool `nokymac mcp-executor` (`search` + `execute` with human-readable permission manifest, fail-closed ceiling & JSONL audit log, [#265](https://github.com/nokyma-lang/nokyma/issues/265)), embeddable zero-dep TypeScript (`@nokyma/executor`) & Python (`nokyma-executor`) SDKs ([#266](https://github.com/nokyma-lang/nokyma/issues/266)), and the reproducible side-by-side prompt-injection demo ([#267](https://github.com/nokyma-lang/nokyma/issues/267)). Remaining requirements before final `v0.10.0` and production:
+> **Experimental Status (`v0.10.0-beta.4` — Gate 2 Engineering Beta · Pre-1.0 · NOT Production-Ready):**
+> **Phase 61–64 engineering deliverables are shipped:** P0-1..P0-4, P1-5..P1-7, `nokymac perms`, `nokymac mcp import` ([#264](https://github.com/nokyma-lang/nokyma/issues/264)), 2-tool `nokymac mcp-executor` (`search` + `execute` with human-readable permission manifest, fail-closed ceiling & JSONL audit log, [#265](https://github.com/nokyma-lang/nokyma/issues/265)), embeddable zero-dep TypeScript (`@nokyma/executor`) & Python (`nokyma-executor`) SDKs ([#266](https://github.com/nokyma-lang/nokyma/issues/266)), and the reproducible side-by-side prompt-injection demo ([#267](https://github.com/nokyma-lang/nokyma/issues/267)). Remaining requirements before final `v0.10.0` and production:
 > - **Live multi-model comparative benchmark sweep** (`evals/v2` v2.1, 26 tasks × 4 languages, 3 model families × 5 reps — supports OpenAI/Anthropic/Gemini or single-token Hugging Face `HF_TOKEN`, [#196](https://github.com/nokyma-lang/nokyma/issues/196)).
 > - **Independent external security audit + 2nd maintainer + 3 external users** ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
 >
-> **Versioning Note:** Nokyma uses honest pre-1.0 SemVer (`0.10.0-alpha.x`) with no premature LTS claims. True `1.0.0` is reserved for Gate 3 (after independent audits and real external production deployments). See [`GOVERNANCE.md`](GOVERNANCE.md) and [`docs/manifest.json`](docs/manifest.json).
+> **Versioning Note:** Nokyma uses honest pre-1.0 SemVer (`0.10.0-beta.x`) with no premature LTS claims. True `1.0.0` is reserved for Gate 3 (after independent audits and real external production deployments). See [`GOVERNANCE.md`](GOVERNANCE.md) and [`docs/manifest.json`](docs/manifest.json).
 
 ---
 

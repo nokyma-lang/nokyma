@@ -19,11 +19,11 @@
 
 > [!CAUTION]
 > **Estado Experimental (`v0.10.0-beta.4` — Ingeniería Puerta 2 Completa · Pre-1.0 · NO apto para producción):**
-> **Cero defectos P0 abiertos y entregables de ingeniería Fases 61–64 completados:** P0-1..P0-4, P1-5..P1-7, `nokymac perms`, `nokymac mcp import` ([#264](https://github.com/nokyma-lang/nokyma/issues/264)), ejecutor 2-tool `nokymac mcp-executor` (`search` + `execute` con manifiesto legible de permisos, techo fail-closed y auditoría JSONL, [#265](https://github.com/nokyma-lang/nokyma/issues/265)), SDKs embebibles TypeScript (`@nokyma/executor`) y Python (`nokyma-executor`) sin dependencias ([#266](https://github.com/nokyma-lang/nokyma/issues/266)) y demo lado a lado de prompt-injection ([#267](https://github.com/nokyma-lang/nokyma/issues/267)). Pendiente antes de `v0.10.0` final y producción:
+> **Entregables de ingeniería Fases 61–64 completados:** P0-1..P0-4, P1-5..P1-7, `nokymac perms`, `nokymac mcp import` ([#264](https://github.com/nokyma-lang/nokyma/issues/264)), ejecutor 2-tool `nokymac mcp-executor` (`search` + `execute` con manifiesto legible de permisos, techo fail-closed y auditoría JSONL, [#265](https://github.com/nokyma-lang/nokyma/issues/265)), SDKs embebibles TypeScript (`@nokyma/executor`) y Python (`nokyma-executor`) sin dependencias ([#266](https://github.com/nokyma-lang/nokyma/issues/266)) y demo lado a lado de prompt-injection ([#267](https://github.com/nokyma-lang/nokyma/issues/267)). Pendiente antes de `v0.10.0` final y producción:
 > - **Barrido comparativo multi-modelo en vivo** (`evals/v2` v2.1, 26 tareas × 4 lenguajes, 3 familias × 5 reps — compatible con OpenAI/Anthropic/Gemini o Hugging Face `HF_TOKEN`, [#196](https://github.com/nokyma-lang/nokyma/issues/196)).
 > - **Auditoría externa independiente de seguridad + 2.º mantenedor + 3 usuarios externos** ([#268](https://github.com/nokyma-lang/nokyma/issues/268)).
 >
-> **Nota de Versionado:** Nokyma usa SemVer pre-1.0 honesto (`0.10.0-alpha.x`) sin garantías prematuras de LTS. La versión `1.0.0` estable queda reservada para la Puerta 3 (tras auditorías externas y despliegues reales de terceros). Ver [`GOVERNANCE.md`](GOVERNANCE.md) y [`docs/manifest.json`](docs/manifest.json).
+> **Nota de Versionado:** Nokyma usa SemVer pre-1.0 honesto (`0.10.0-beta.x`) sin garantías prematuras de LTS. La versión `1.0.0` estable queda reservada para la Puerta 3 (tras auditorías externas y despliegues reales de terceros). Ver [`GOVERNANCE.md`](GOVERNANCE.md) y [`docs/manifest.json`](docs/manifest.json).
 
 ---
 

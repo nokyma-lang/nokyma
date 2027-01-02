@@ -24,20 +24,13 @@ jobs:
         uses: actions/checkout@v7.0.1
 
       - name: Clone GitHub Wiki repository
-        id: clone-wiki
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if ! git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" wiki-repo; then
-            echo "::warning::GitHub Wiki repository (${GITHUB_REPOSITORY}.wiki.git) is not initialized yet. Create the first page once at https://github.com/${GITHUB_REPOSITORY}/wiki, then re-run this workflow."
-            echo "initialized=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "initialized=true" >> "$GITHUB_OUTPUT"
+          git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" wiki-repo
 
       - name: Sync docs/wiki/*.md and push
-        if: steps.clone-wiki.outputs.initialized == 'true'
         run: |
           set -euo pipefail
           find wiki-repo -maxdepth 1 -type f -name '*.md' -delete
@@ -52,3 +45,11 @@ jobs:
           fi
           git commit -m "docs(wiki): sync from docs/wiki (${GITHUB_SHA::7})"
           git push origin HEAD
+
+      - name: Verify published pages against the source tree
+        run: |
+          set -euo pipefail
+          git -C wiki-repo fetch origin HEAD
+          for page in docs/wiki/*.md; do
+            git -C wiki-repo show "FETCH_HEAD:${page##*/}" | cmp - "$page"
+          done

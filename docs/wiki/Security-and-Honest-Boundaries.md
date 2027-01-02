@@ -2,7 +2,7 @@
 
 > [!CAUTION]
 > **Active Pre-1.0 Advisory (NOT Production-Ready):**
-> **Zero open P0 defects remain.** Phases 61–62 (`v0.9.0-alpha.2`–`v0.10.0-beta.4`) closed all reproduced critical defects (**P0-1**–**P0-4** and **P1-5**) and verified them in the permanent adversarial suite `tests/redteam_soundness.rs` (13 tests in CI). Do **not** deploy Nokyma in production until Gate 1 exit (live multi-model benchmark) and an independent external security audit (Gate 2, [#268](https://github.com/nokyma-lang/nokyma/issues/268)) are completed.
+> [Current P0 work](https://github.com/nokyma-lang/nokyma/milestone/70). Phases 61–62 (`v0.9.0-alpha.2`–`v0.10.0-beta.4`) closed all reproduced critical defects (**P0-1**–**P0-4** and **P1-5**) and verified them in the permanent adversarial suite `tests/redteam_soundness.rs` (13 tests in CI). Do **not** deploy Nokyma in production until Gate 1 exit (live multi-model benchmark) and an independent external security audit (Gate 2, [#268](https://github.com/nokyma-lang/nokyma/issues/268)) are completed.
 
 ---
 
