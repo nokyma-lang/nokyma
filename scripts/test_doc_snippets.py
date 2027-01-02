@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import json
 import os
 import re
 import subprocess
@@ -64,6 +65,8 @@ def extract_snippets(path: Path) -> list[tuple[int, str, str]]:
                 in_block = False
             else:
                 buf.append(line)
+    if in_block:
+        raise ValueError(f"{path}:{start_line}: unclosed Nokyma example")
     return snippets
 
 
@@ -98,6 +101,7 @@ def main() -> int:
                     seen.add(p)
                     target_files.append(p)
 
+    inventory = json.loads((Path(__file__).resolve().parents[1] / "docs/ecosystem.json").read_text())["wiki_examples"]
     checked = 0
     compile_fail_ok = 0
     ignored = 0
@@ -106,14 +110,14 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="nokyma_doc_snippets_") as tmpdir:
         tmp_path = Path(tmpdir)
         for fpath in target_files:
-            for line_no, mode, code in extract_snippets(fpath):
+            for position, (line_no, mode, code) in enumerate(extract_snippets(fpath)):
                 if mode == "ignore":
                     ignored += 1
                     continue
                 snippet_file = tmp_path / f"snippet_{checked + compile_fail_ok}.nk"
                 snippet_file.write_text(code, encoding="utf-8")
                 proc = subprocess.run(
-                    [str(nokymac), "check", "--lang", "en", str(snippet_file)],
+                    [str(nokymac), "check", "--json", "--lang", "en", str(snippet_file)],
                     capture_output=True,
                     text=True,
                 )
@@ -124,10 +128,12 @@ def main() -> int:
                         failures.append(f"{fpath}:{line_no} (expected pass):\n{err}")
                 elif mode == "compile-fail":
                     compile_fail_ok += 1
-                    if proc.returncode == 0:
-                        failures.append(
-                            f"{fpath}:{line_no} (expected compile-fail, but nokymac check succeeded)"
-                        )
+                    expected = None
+                    if fpath.parent.name == "wiki" and fpath.stem in inventory:
+                        expected = inventory[fpath.stem][position]
+                    actual = json.loads(proc.stdout).get("code") if proc.returncode == 1 else None
+                    if not actual or (expected and expected != actual):
+                        failures.append(f"{fpath}:{line_no}: expected {expected or 'a diagnostic'}, got {actual}")
 
     if failures:
         print(

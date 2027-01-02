@@ -1,9 +1,12 @@
 # Nokyma (`llms.txt`) — Failure-First AI Agent Index
 
+Compiler source `v0.10.0-beta.4` · Published consumer compiler `v0.10.0-beta.4`
+
 > Nokyma is a statically typed, zero-GC, Perceus linear-memory, object-capability language (`nokymac`).
 > Read this file first before generating `.nk` code to avoid the top empirical LLM failure modes.
 
 ## Key Links
+- Version policy and cross-repository checks: `docs/wiki/Ecosystem-Checks.md`
 - Start with the [Wiki](https://github.com/nokyma-lang/nokyma/wiki) and check release availability before using candidate behavior.
 - JSON integers (VM and C AOT): `docs/wiki/JSON-Integers.md`
 - Preview and apply verified single-file fixes (beta source only): `docs/wiki/Atomic-Fixes.md`

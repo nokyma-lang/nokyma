@@ -16,12 +16,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Only trusted main may publish.
   sync-wiki:
+    if: github.ref == 'refs/heads/main'
     name: Sync docs/wiki to GitHub Wiki
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Clone GitHub Wiki repository
         env:
@@ -46,10 +50,16 @@ jobs:
           git commit -m "docs(wiki): sync from docs/wiki (${GITHUB_SHA::7})"
           git push origin HEAD
 
-      - name: Verify published pages against the source tree
+  verify-public-mirror:
+    needs: sync-wiki
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify fresh read without publication credentials
         run: |
-          set -euo pipefail
-          git -C wiki-repo fetch origin HEAD
-          for page in docs/wiki/*.md; do
-            git -C wiki-repo show "FETCH_HEAD:${page##*/}" | cmp - "$page"
-          done
+          git clone --depth 1 https://github.com/nokyma-lang/nokyma.wiki.git published-wiki
+          python3 scripts/ecosystem.py mirror docs/wiki published-wiki
