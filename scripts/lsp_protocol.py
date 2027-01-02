@@ -159,6 +159,68 @@ fn none() -> Choice { return Choice::No }
     opened("interpolation.nk", 'import "a.nk"\nfn show() -> String { return "{compute(1)}" }\n')
     assert send("textDocument/rename", **request, newName="double") is None
     assert send("textDocument/unsupported")["code"] == -32601
+    # Compare one plan across the three actual protocols, including UTF-16 LSP ranges.
+    source = ('import "b.nk"\r\nfn main() -> Int {\r\n    /* 🚀 */ let cost = compute(1)\r\n'
+              '    cost = 2\r\n    let n = 1\r\n    n = 3\r\n    return cost + n\r\n}\r\n')
+    fix = opened("atomic.nk", source)
+    path = root / "atomic.nk"
+
+    def cli(*flags, success=True):
+        result = subprocess.run([BIN, "check", "--fix", "--json", *flags, path],
+                                capture_output=True, text=True)
+        assert (result.returncode == 0) == success, result
+        if success:
+            return json.loads(result.stdout)
+
+    def mcp(success=True, **args):
+        msg = dict(jsonrpc="2.0", id=1, method="tools/call",
+                   params=dict(name="nokyma_apply_fix", arguments=dict(path=str(path), write=True, **args)))
+        result = subprocess.run([BIN, "mcp"], input=json.dumps(msg)+"\n",
+                                capture_output=True, text=True, check=True)
+        reply = json.loads(result.stdout)["result"]
+        assert bool(reply.get("isError")) != success, reply
+        if success:
+            return json.loads(reply["content"][0]["text"])
+
+    plan = cli("--dry-run")
+    assert len(plan["edits"]) == 2 and not plan["written"]
+    assert mcp(dry_run=True)["plan"] == plan
+    action = actions(pos(0, 0), pos(8, 0))[0]
+    assert action["data"]["edits"] == plan["edits"]
+    change = action["edit"]["documentChanges"][0]
+    assert change["textDocument"] == dict(fix, version=2)
+    fixed = apply(source, change["edits"]).encode()
+    assert fixed == source.replace("let ", "let mut ").encode()
+    assert path.read_bytes() == source.encode()
+    mcp(span_start=0, span_end=0, replacement="arbitrary", success=False)
+    assert path.read_bytes() == source.encode()
+    path.chmod(0o440)
+    cli("--atomic", success=False)
+    assert path.read_bytes() == source.encode()
+    path.chmod(0o640)
+    assert cli("--atomic", "--expect-sha256", plan["source_sha256"])["written"]
+    assert path.read_bytes() == fixed and path.stat().st_mode & 0o777 == 0o640
+    inode = path.stat().st_ino
+    assert not cli("--atomic")["written"] and inode == path.stat().st_ino
+    subprocess.run([BIN, "check", path], check=True)
+    path.write_bytes(source.encode())
+    assert mcp(expected_sha256=plan["source_sha256"])["written"]
+    assert path.read_bytes() == fixed
+    path.write_bytes(source.encode()+b" ")
+    cli("--atomic", "--expect-sha256", plan["source_sha256"], success=False)
+    mcp(expected_sha256=plan["source_sha256"], success=False)
+    assert path.read_bytes() == source.encode()+b" "
+    broken = bad.replace("return counter", 'return "wrong"')
+    fix = opened("broken.nk", broken)
+    assert not any("edit" in a for a in actions(pos(0, 0), pos(5, 0)))
+    (root / "duplicate.nk").write_text(lib)
+    (root / "invalid.nk").write_text(bad.replace("main", "helper"))
+    for text in [broken, 'import "missing.nk"\n'+bad, 'import "invalid.nk"\n'+bad,
+                 'import "duplicate.nk"\nimport "b.nk"\n'+bad]:
+        path.write_text(text)
+        cli("--atomic", success=False)
+        mcp(success=False)
+        assert path.read_bytes() == text.encode()
     send("shutdown")
     send("exit", True)
     assert server.wait(timeout=5) == 0

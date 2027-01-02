@@ -1,7 +1,7 @@
 use logos::{Logos, Span};
 
 #[derive(Logos, Debug, PartialEq, Clone)]
-#[logos(skip r"[ \t\n\f]+")]
+#[logos(skip r"[ \t\r\n\f]+")]
 #[logos(skip r"////+[^\n]*")]
 #[logos(skip r"//([^/\n][^\n]*)?")]
 #[logos(skip r"/\*([^*]|\*[^/])*\*/")]

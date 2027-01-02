@@ -17,6 +17,20 @@ pub struct LoadError {
 /// Carga un programa `.nk` aplicando automáticamente `nokyma.policy.json` (si existe junto a `entry_path`)
 /// para verificar firmas Ed25519/HMAC, hash canónico AST y techo de capacidades en cada `import` externo.
 pub fn load_program_from_file(entry_path: &Path) -> Result<(Program, String), LoadError> {
+    load_with_overlay(entry_path, None)
+}
+
+/// Only the entry point is editable. Imports still go through normal path and
+/// package-policy checks. Remember their bytes across repair iterations.
+pub(crate) struct Overlay<'a> {
+    pub entry: &'a str,
+    pub dependencies: &'a mut std::collections::BTreeMap<PathBuf, String>,
+}
+
+pub(crate) fn load_with_overlay(
+    entry_path: &Path,
+    overlay: Option<&mut Overlay<'_>>,
+) -> Result<(Program, String), LoadError> {
     let policy = ProjectPolicy::load_for_entry(entry_path).map_err(|msg| LoadError {
         file: entry_path.to_path_buf(),
         phase: "pkg_policy",
@@ -25,17 +39,25 @@ pub fn load_program_from_file(entry_path: &Path) -> Result<(Program, String), Lo
         span: None,
     })?;
 
-    load_with_optional_policy(entry_path, policy.as_ref())
+    load_with_optional_policy(entry_path, policy.as_ref(), overlay)
 }
 
 /// Carga un archivo `.nk` y sus imports internos sin evaluar una política externa (usado por `pkg sign`/`verify`).
 pub fn load_program_raw_no_policy(entry_path: &Path) -> Result<(Program, String), LoadError> {
-    load_with_optional_policy(entry_path, None)
+    load_with_optional_policy(entry_path, None, None)
 }
 
 /// Loads an inline Nokyma source snippet, resolving `import "std/..."` (from disk `std/` roots
 /// or embedded `EMBEDDED_STD_MODULES`) while rejecting non-`std/` filesystem imports.
 pub fn load_program_from_source(source: &str, label: &str) -> Result<Program, LoadError> {
+    inline_with_overlay(source, label, None)
+}
+
+pub(crate) fn inline_with_overlay(
+    source: &str,
+    label: &str,
+    mut overlay: Option<&mut Overlay<'_>>,
+) -> Result<Program, LoadError> {
     let label_path = PathBuf::from(label);
     let tokens = lexer::tokenize(source).map_err(|(msg, span)| LoadError {
         file: label_path.clone(),
@@ -136,6 +158,7 @@ pub fn load_program_from_source(source: &str, label: &str) -> Result<Program, Lo
                             &mut sub_loaded,
                             &mut in_progress,
                             &mut sub_decls,
+                            overlay.as_deref_mut(),
                         )?;
                         for mut sd in sub_decls {
                             mangle_aliased_decl(&mut sd.node, alias);
@@ -151,6 +174,7 @@ pub fn load_program_from_source(source: &str, label: &str) -> Result<Program, Lo
                             &mut loaded,
                             &mut in_progress,
                             &mut merged_decls,
+                            overlay.as_deref_mut(),
                         )?;
                     }
                 } else if let Some(emb_src) = embedded_std_module(std_sub) {
@@ -165,16 +189,18 @@ pub fn load_program_from_source(source: &str, label: &str) -> Result<Program, Lo
                         source: Some(emb_src.to_string()),
                         span: Some(span),
                     })?;
-                    let emb_ast =
-                        parser::Parser::new(emb_tokens)
-                            .parse_program()
-                            .map_err(|err| LoadError {
-                                file: virt_key.clone(),
-                                phase: "parse",
-                                message: err.message,
-                                source: Some(emb_src.to_string()),
-                                span: Some(err.span),
-                            })?;
+                    let emb_ast = parser::Parser::new(offset_tokens(
+                        emb_tokens,
+                        overlay.as_ref().map_or(0, |v| v.entry.len() + 1),
+                    ))
+                    .parse_program()
+                    .map_err(|err| LoadError {
+                        file: virt_key.clone(),
+                        phase: "parse",
+                        message: err.message,
+                        source: Some(emb_src.to_string()),
+                        span: Some(err.span),
+                    })?;
                     for mut sd in emb_ast.declarations {
                         if matches!(sd.node, TopLevelDecl::Test(_)) {
                             continue;
@@ -306,6 +332,7 @@ pub fn embedded_std_module(std_sub: &str) -> Option<&'static str> {
 fn load_with_optional_policy(
     entry_path: &Path,
     policy: Option<&ProjectPolicy>,
+    overlay: Option<&mut Overlay<'_>>,
 ) -> Result<(Program, String), LoadError> {
     let entry_canonical = fs::canonicalize(entry_path).map_err(|err| LoadError {
         file: entry_path.to_path_buf(),
@@ -330,6 +357,7 @@ fn load_with_optional_policy(
         &mut loaded,
         &mut in_progress,
         &mut merged_decls,
+        overlay,
     )?;
 
     Ok((
@@ -350,6 +378,7 @@ fn load_recursive(
     loaded: &mut HashSet<PathBuf>,
     in_progress: &mut HashSet<PathBuf>,
     merged_decls: &mut Vec<Spanned<TopLevelDecl>>,
+    mut overlay: Option<&mut Overlay<'_>>,
 ) -> Result<String, LoadError> {
     let canonical = fs::canonicalize(path).map_err(|err| {
         let p_str = path.to_string_lossy();
@@ -433,14 +462,38 @@ fn load_recursive(
 
     in_progress.insert(canonical.clone());
 
-    let source = fs::read_to_string(&canonical).map_err(|err| LoadError {
-        file: path.to_path_buf(),
-        phase: "io",
-        message: format!("Error leyendo '{}': {}", path.display(), err),
-        source: None,
-        span: None,
-    })?;
-
+    let source = if let Some(view) = overlay.as_ref().filter(|_| is_root) {
+        view.entry.to_owned()
+    } else {
+        let text = fs::read_to_string(&canonical).map_err(|err| LoadError {
+            file: path.to_path_buf(),
+            phase: "io",
+            message: err.to_string(),
+            source: None,
+            span: None,
+        })?;
+        if let Some(view) = overlay.as_mut() {
+            let previous = view
+                .dependencies
+                .entry(canonical.clone())
+                .or_insert_with(|| text.clone());
+            if *previous != text {
+                return Err(LoadError {
+                    file: canonical,
+                    phase: "stale",
+                    message: "Dependency changed during repair".into(),
+                    source: None,
+                    span: None,
+                });
+            }
+        }
+        text
+    };
+    // Imported type errors must never index the entry's source buffer.
+    let base = overlay
+        .as_ref()
+        .filter(|_| !is_root)
+        .map_or(0, |v| v.entry.len() + 1);
     let tokens = lexer::tokenize(&source).map_err(|(msg, span)| LoadError {
         file: path.to_path_buf(),
         phase: "lex",
@@ -449,7 +502,7 @@ fn load_recursive(
         span: Some(span),
     })?;
 
-    let ast = parser::Parser::new(tokens)
+    let ast = parser::Parser::new(offset_tokens(tokens, base))
         .parse_program()
         .map_err(|err| LoadError {
             file: path.to_path_buf(),
@@ -493,16 +546,18 @@ fn load_recursive(
                         source: Some(src.to_string()),
                         span: Some(span),
                     })?;
-                    let emb_ast =
-                        parser::Parser::new(emb_tokens)
-                            .parse_program()
-                            .map_err(|err| LoadError {
-                                file: virt_key.clone(),
-                                phase: "parse",
-                                message: err.message,
-                                source: Some(src.to_string()),
-                                span: Some(err.span),
-                            })?;
+                    let emb_ast = parser::Parser::new(offset_tokens(
+                        emb_tokens,
+                        overlay.as_ref().map_or(0, |v| v.entry.len() + 1),
+                    ))
+                    .parse_program()
+                    .map_err(|err| LoadError {
+                        file: virt_key.clone(),
+                        phase: "parse",
+                        message: err.message,
+                        source: Some(src.to_string()),
+                        span: Some(err.span),
+                    })?;
                     for mut sd in emb_ast.declarations {
                         if matches!(sd.node, TopLevelDecl::Test(_)) {
                             continue;
@@ -546,6 +601,7 @@ fn load_recursive(
                         &mut sub_loaded,
                         in_progress,
                         &mut sub_decls,
+                        overlay.as_deref_mut(),
                     )?;
                     for mut sd in sub_decls {
                         match &mut sd.node {
@@ -573,6 +629,7 @@ fn load_recursive(
                         loaded,
                         in_progress,
                         merged_decls,
+                        overlay.as_deref_mut(),
                     )?;
                 }
             }
@@ -720,4 +777,14 @@ fn resolve_import_target(
     }
 
     Ok(candidate)
+}
+
+fn offset_tokens(mut tokens: Vec<lexer::SpannedToken>, base: usize) -> Vec<lexer::SpannedToken> {
+    if base != 0 {
+        for t in &mut tokens {
+            t.span.start += base;
+            t.span.end += base;
+        }
+    }
+    tokens
 }
