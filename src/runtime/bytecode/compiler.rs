@@ -8,6 +8,14 @@ pub struct BytecodeCompiler;
 impl BytecodeCompiler {
     /// Compila un `IrModule` (ya optimizado con Perceus) a un `CompiledModule` de bytecode plano.
     pub fn compile_module(module: &IrModule) -> Result<CompiledModule, String> {
+        Self::compile_with_discard(module, true)
+    }
+
+    #[doc(hidden)]
+    pub fn compile_with_discard(
+        module: &IrModule,
+        enabled: bool,
+    ) -> Result<CompiledModule, String> {
         let mut function_order = Vec::with_capacity(module.functions.len());
         let mut functions_vec = Vec::with_capacity(module.functions.len());
         let mut fn_index = HashMap::with_capacity(module.functions.len());
@@ -23,6 +31,9 @@ impl BytecodeCompiler {
         // Resolve direct calls to known user functions into O(1) CallDirect opcodes
         // when the caller uses flat local slots (guaranteeing no local closure variable shadows the callee).
         for func in &mut functions_vec {
+            if enabled {
+                Self::discard_units(&mut func.code);
+            }
             if func.local_count > 0 {
                 Self::resolve_direct_calls(&mut func.code, &fn_index);
             }
@@ -39,6 +50,25 @@ impl BytecodeCompiler {
             functions_vec,
             fn_index,
         })
+    }
+
+    // After jump relocation. Keep the original tail intact for other incoming
+    // edges and for single stepping across a quota or cancellation boundary.
+    fn discard_units(code: &mut [OpCode]) {
+        for i in 0..code.len() {
+            if !matches!(code[i], OpCode::PushUnit) {
+                continue;
+            }
+            let (pop, extra) = match code.get(i + 1) {
+                Some(OpCode::Pop) => (i + 1, 1),
+                Some(OpCode::Jump(t)) if matches!(code.get(*t), Some(OpCode::Pop)) => (*t, 2),
+                _ => continue,
+            };
+            code[i] = OpCode::DiscardUnit {
+                resume: pop + 1,
+                extra,
+            };
+        }
     }
 
     fn resolve_direct_calls(code: &mut [OpCode], fn_index: &HashMap<String, usize>) {

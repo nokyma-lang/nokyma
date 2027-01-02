@@ -48,3 +48,47 @@ With `--counters`, a second fresh VM records root VM opcode frequencies, call in
 Para evaluar una optimización compara `vm_execute` con `native_execute`. Para medir la experiencia de ejecutar un comando usa los tiempos de proceso y ten en cuenta que el binario nativo ya está compilado. Consulta por separado el coste de generar y enlazar ese binario. Cada ejecución de VM empieza con estado nuevo. Se descartan la verificación inicial y los calentamientos.
 
 La prueba corta valida el formato y los resultados. Para conclusiones de rendimiento usa los 30 pares del flujo semanal o manual por arquitectura, la mediana, la desviación y el p95. El artefacto `backend-phases-*` conserva las muestras. Los contadores miden también parte del trabajo de instrumentación. Los SLO históricos siguen en el flujo original sin `--paired`. Para comprobar primero si una aplicación admite AOT consulta [Compatibilidad por aplicación](Target-Reports).
+
+## Discarded branch values / Valores de rama descartados
+
+[Beta #294](https://github.com/nokyma-lang/nokyma/issues/294) · Source checkout / Código fuente de la beta. Requires Rust and Python 3.
+
+```bash
+cargo test --locked --test p1_294
+cargo test --locked --lib discarded_units_respect_interior_cancellation_checkpoints
+cargo test --locked --release --test p1_294 -- --ignored --nocapture > target/branches.log
+python3 benchmarks/branch_pairs.py < target/branches.log > target/branches.json
+```
+
+The test compiles the same IR twice. It alternates which version runs first, discards two warm-up pairs and records 30 pairs in nanoseconds. Each sample uses a fresh VM. Only the entry call is timed. The columns in each pair are always baseline then candidate. Compare medians on the same host. The frames control measures 300,000 calls including loop overhead. It does not isolate a single call's latency.
+
+La prueba compila dos veces la misma IR. Alterna el orden, descarta dos pares de calentamiento y registra 30 pares en nanosegundos. Cada muestra usa una VM nueva. Solo se mide la ejecución de la función de entrada. Cada par guarda primero la referencia y después la candidata. Compara medianas en la misma máquina. El control de marcos mide 300 000 llamadas incluido el bucle.
+
+Accept at least 10% lower median time on both Collatz and the alternating branch loop. Investigate any repeatable regression above 3% on the other workloads. CI smoke runs check results and logical steps. They cannot establish a speedup.
+
+Se exige una reducción de al menos el 10 % en la mediana de Collatz y del bucle de ramas alternas. Hay que investigar cualquier regresión reproducible superior al 3 % en las demás cargas. Las ejecuciones breves de CI comprueban resultados y pasos lógicos. Para medir rendimiento se necesita la serie completa.
+
+### Results / Resultados (#294)
+
+The compiler now emits `DISCARD_UNIT` for `PUSH_UNIT; POP` and `PUSH_UNIT; JUMP <pop>` when the target is a `POP`. Other entries to the join stay valid. At a step limit or cancellation checkpoint the VM can execute the original tail. The opcode profile still counts the logical instructions. No source changes or new CLI flag are required.
+
+El compilador emite `DISCARD_UNIT` cuando el valor se descarta directamente o mediante un salto a `POP`. Conserva las demás entradas al punto de unión, las cuotas, los controles de cancelación y el recuento lógico de instrucciones. No requiere cambios en el código Nokyma.
+
+Local Linux x86-64, AMD EPYC 9V74, rustc 1.101.0, release without counters. Median VM execution time in ms / Medianas de ejecución de la VM en ms.
+
+| Workload / Carga | Off → on (1) | Off → on (2) |
+|---|---:|---:|
+| Collatz | 1255.27 → 1053.53 | 1227.62 → 1044.44 |
+| Alternating branches / Ramas alternas | 116.62 → 100.12 | 122.37 → 102.61 |
+| Call frames / Llamadas | 41.72 → 41.90 | 37.36 → 38.27 |
+| JSON | 42.82 → 37.02 | 43.26 → 38.57 |
+| Maps / Mapas | 177.21 → 174.14 | 185.42 → 171.75 |
+| Channels / Canales | 67.82 → 75.19 | 83.45 → 77.84 |
+
+Frames, JSON and maps had zero matching sites. Their differences show timing noise. Channels varied in both directions. An additional 120 pairs measured 65.74 → 66.28 ms (+0.82%). These results apply to the two control loops on this host. CI builds with counter support, so compare those artifacts separately.
+
+Las llamadas, JSON y mapas no contenían secuencias optimizables. Sus diferencias reflejan variabilidad. En canales, 120 pares adicionales dieron 65,74 → 66,28 ms (+0,82 %). Las mejoras de los dos bucles se midieron en esta máquina. Analiza por separado los artefactos de CI compilados con soporte de contadores.
+
+```bash
+CHANNELS_ONLY=1 PAIRS=120 cargo test --locked --release --test p1_294 -- --ignored --nocapture
+```
