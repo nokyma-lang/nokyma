@@ -16,7 +16,7 @@
 //!   enforces hard 64 KiB linear memory page ceilings.
 
 use super::{NkFastMap, Value};
-use nokyma_json::Document as JsonDocValue;
+use nokyma_json::{Document as JsonDocValue, DocumentView};
 use std::ops::Deref;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -262,6 +262,10 @@ pub fn estimate_json_doc_bytes(doc: &JsonDocValue, raw_len: usize, node_count: u
     } else {
         estimate_json_string_bytes(doc)
     };
+    json_size(string_bytes, node_count)
+}
+
+fn json_size(string_bytes: usize, node_count: usize) -> usize {
     JSON_BASE_BYTES
         .saturating_add(string_bytes)
         .saturating_add(node_count.saturating_mul(JSON_NODE_BYTES))
@@ -513,7 +517,8 @@ impl Deref for TrackedMap {
 /// Budget-tracked JSON document payload stored behind `Arc` inside `NativeHandle::JsonDoc`.
 #[derive(Debug)]
 pub struct TrackedJsonDoc {
-    doc: JsonDocValue,
+    pub(crate) view: DocumentView,
+    legacy: std::sync::OnceLock<JsonDocValue>,
     _reservation: Option<BudgetReservation>,
 }
 
@@ -521,9 +526,26 @@ impl TrackedJsonDoc {
     #[inline]
     pub fn new(doc: JsonDocValue) -> Self {
         Self {
-            doc,
+            view: DocumentView::Tree(doc),
+            legacy: Default::default(),
             _reservation: None,
         }
+    }
+
+    pub(crate) fn with_parsed_view(
+        view: DocumentView,
+        raw_len: usize,
+        nodes: usize,
+        budget: Option<&Arc<ResourceBudget>>,
+    ) -> Result<Self, String> {
+        let reservation = budget
+            .map(|b| b.try_reserve(BudgetResource::JsonBuffer, json_size(raw_len, nodes)))
+            .transpose()?;
+        Ok(Self {
+            view,
+            legacy: Default::default(),
+            _reservation: reservation,
+        })
     }
 
     pub fn with_budget(
@@ -540,7 +562,8 @@ impl TrackedJsonDoc {
             None => None,
         };
         Ok(Self {
-            doc,
+            view: DocumentView::Tree(doc),
+            legacy: Default::default(),
             _reservation: reservation,
         })
     }
@@ -558,7 +581,8 @@ impl TrackedJsonDoc {
             None => None,
         };
         Ok(Self {
-            doc,
+            view: DocumentView::Tree(doc),
+            legacy: Default::default(),
             _reservation: reservation,
         })
     }
@@ -569,7 +593,11 @@ impl Deref for TrackedJsonDoc {
 
     #[inline]
     fn deref(&self) -> &Self::Target {
-        &self.doc
+        // Preserve the Rust tree API. VM accessors use the view directly.
+        match &self.view {
+            DocumentView::Tree(doc) => doc,
+            DocumentView::Indexed(index) => self.legacy.get_or_init(|| index.to_document()),
+        }
     }
 }
 

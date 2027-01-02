@@ -63,6 +63,27 @@ cargo build --release --locked --features bench-counters --example phase_probe
 python3 benchmarks/json_reads.py
 ```
 
-The [benchmark](Backend-Benchmarks) compares a separate tree walk, counting during parsing and an experimental owned index using JsonTape. It tests one field, eight fields and full canonical serialization on the same flat integer object. The index retains the input, checks every numeric token and falls back to the full parser for nested values, duplicate keys, escapes or unsupported inputs. It stays outside the VM. See `target/json-reads.json` for batches, allocation requests and requested bytes.
+## Indexed reads / Lecturas con índice
 
-El índice selectivo es experimental. Mide por separado la lectura de uno y ocho campos y la serialización completa. Las cifras corresponden al analizador de JSON y excluyen los costes de despacho de la VM y HTTP.
+The beta VM can keep the original string and a sorted index for flat objects with 1–16 distinct, unescaped keys and exact signed 64-bit integer values. It checks every field and the trailing input before returning `JsonOk`. The index stores byte ranges and parsed numbers. Repeated reads and canonical serialization reuse them. The VM uses the general parser for other documents, including duplicates, escaped keys, nested values, mixed types and buffers with capacity above 4096 bytes or twice their length. These are internal selection rules. They impose no new limits on JSON input. A late fallback can rescan a prefix.
+
+La VM de la beta puede conservar la cadena original y un índice ordenado en objetos planos con entre 1 y 16 claves únicas sin escapes y valores enteros exactos de 64 bits con signo. Valida todos los campos y el final de la entrada antes de devolver `JsonOk`. Las consultas y la serialización canónica reutilizan las claves y los números. El analizador general sigue cubriendo duplicados, escapes, anidamiento, tipos mixtos y búferes con capacidad superior a 4096 bytes o al doble de su longitud. Estos criterios internos no limitan los documentos aceptados. Si cambia al analizador general puede volver a leer el prefijo.
+
+The [benchmark](Backend-Benchmarks) compares a tree with a separate walk (`walk`), a counted tree (`count`), the original experimental JsonTape reader (`tape`) and the VM parser (`vm`). See `target/json-reads.json` for batches, allocations and bytes. The eight-integer fixture exercises the index. The mixed product object checks the general parser. Results exclude VM dispatch, handle creation, HTTP and C AOT.
+
+El banco de pruebas compara cuatro estrategias sobre un objeto de ocho enteros y comprueba la ruta general con un objeto de tipos mixtos. Mide el análisis seguido de la lectura de un campo, de ocho o de la serialización completa. Excluye el despacho de la VM, la creación del manejador, HTTP y AOT C.
+
+### Allocation evidence / Asignaciones de memoria
+
+Linux x86-64, release probe, allocations including reallocations per parse and operation / Asignaciones incluidas las reasignaciones por análisis y operación.
+
+| Operation / Operación | Counted tree / Árbol | VM |
+|---|---:|---:|
+| One field / Un campo | 9 | 2 |
+| Eight fields / Ocho campos | 9 | 2 |
+| Canonical JSON / JSON canónico | 38 | 3 |
+| Mixed object, canonical / Objeto mixto, canónico | 34 | 34 |
+
+CI checks the allocation threshold on AMD64 and ARM64. Timing samples are reported separately. Fewer allocations do not guarantee lower latency for every input.
+
+CI verifica el umbral de asignaciones en AMD64 y ARM64. Los tiempos se registran por separado. Menos asignaciones no garantizan menor latencia en todos los documentos.

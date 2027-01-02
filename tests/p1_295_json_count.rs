@@ -48,3 +48,54 @@ fn invalid_unread_fields_and_trailing_content_still_fail() {
         );
     }
 }
+
+#[test]
+fn vm_index_preserves_quota_ownership_and_child_values() {
+    use nokymac::runtime::vm::{Value, VmLimits};
+    use nokymac::stdlib::json_doc::try_call_json_doc;
+    use std::sync::Arc;
+    let input = Arc::new(String::from(r#"{"z":9007199254740993,"a":1e3}"#));
+    let weak = Arc::downgrade(&input);
+    let size = budget::estimate_json_doc_bytes(&parse_document(&input).unwrap(), input.len(), 3);
+    let limits = VmLimits::default();
+    let short = ResourceBudget::new(size - 1);
+    let exact = ResourceBudget::new(size);
+    let args = [Value::String(input)];
+    assert!(
+        try_call_json_doc("json_parse", &args, &limits, Some(&short))
+            .unwrap()
+            .is_err()
+    );
+    assert_eq!(short.snapshot().live_json_bytes, 0);
+    let Value::Enum(result) = try_call_json_doc("json_parse", &args, &limits, Some(&exact))
+        .unwrap()
+        .unwrap()
+    else {
+        panic!()
+    };
+    drop(args);
+    assert!(weak.upgrade().is_some());
+    let doc = &result.args[0];
+    let call = |name: &str, args: &[Value]| {
+        try_call_json_doc(name, args, &limits, None)
+            .unwrap()
+            .unwrap()
+    };
+    assert!(matches!(
+        call("jdoc_len", std::slice::from_ref(doc)),
+        Value::Int(2)
+    ));
+    let Value::String(text) = call("jdoc_to_json", std::slice::from_ref(doc)) else {
+        panic!()
+    };
+    assert_eq!(text.as_str(), r#"{"a":1000,"z":9007199254740993}"#);
+    let child = call("jdoc_get", &[doc.clone(), Value::str("z")]);
+    assert_eq!(exact.snapshot().live_json_bytes, size);
+    drop(result);
+    assert!(weak.upgrade().is_none());
+    assert_eq!(exact.snapshot().live_json_bytes, 0);
+    let Value::String(text) = call("jdoc_to_json", &[child]) else {
+        panic!()
+    };
+    assert_eq!(text.as_str(), "9007199254740993");
+}
