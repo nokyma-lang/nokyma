@@ -312,6 +312,97 @@ pub fn bind_http_listener(cap: &NetCapData, bind_addr: &str) -> Result<HttpListe
         .map_err(|e| format!("Error http_listen en '{}': {}", bind_addr, e))
 }
 
+static ACCEPT_MODE: Mutex<()> = Mutex::new(());
+const CANCEL_INTERVAL: Duration = Duration::from_millis(20);
+
+// Wait for readiness without sleeping through a new connection. Readiness is
+// advisory: another worker may consume it before we acquire the listener.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn wait_readable(listener: &TcpListener) -> std::io::Result<bool> {
+    use std::os::fd::AsRawFd;
+    #[repr(C)]
+    struct PollFd {
+        fd: i32,
+        events: i16,
+        revents: i16,
+    }
+    unsafe extern "C" {
+        fn poll(fds: *mut PollFd, count: std::ffi::c_ulong, timeout: i32) -> i32;
+    }
+    let mut fd = PollFd {
+        fd: listener.as_raw_fd(),
+        events: 1,
+        revents: 0,
+    };
+    // SAFETY: Linux glibc pollfd layout, one live descriptor and one writable record.
+    match unsafe { poll(&mut fd, 1, CANCEL_INTERVAL.as_millis() as i32) } {
+        -1 => Err(std::io::Error::last_os_error()),
+        0 => Ok(false),
+        _ => Ok(true),
+    }
+}
+
+/// A cancelled task returns None. Never synthesize a request to wake a listener.
+pub fn accept_http_cancelable(
+    srv: &HttpListenerHandle,
+    max_body_bytes: Option<usize>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Option<InboundHttpMessage>, String> {
+    use std::io::ErrorKind;
+    let listener = &srv.0;
+    let error = |e: std::io::Error| format!("Error http_accept_once: {e}");
+    loop {
+        if cancelled() {
+            return Ok(None);
+        }
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        match wait_readable(listener) {
+            Ok(false) => continue,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(error(e)),
+            Ok(true) => {}
+        }
+        if cancelled() {
+            return Ok(None);
+        }
+        // Clones share socket flags. Only serialize the nonblocking syscall and
+        // restoration, never the readiness wait, parsing or cancellation callback.
+        let result = {
+            let _guard = ACCEPT_MODE.lock().unwrap();
+            listener.set_nonblocking(true).map_err(error)?;
+            let result = listener.accept();
+            listener.set_nonblocking(false).map_err(error)?;
+            result
+        };
+        let stream = match result {
+            Ok((s, _)) => s,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+                std::thread::sleep(Duration::from_millis(2));
+                continue;
+            }
+            Err(e) => return Err(error(e)),
+        };
+        if cancelled() {
+            return Ok(None);
+        }
+        stream.set_nonblocking(false).map_err(error)?;
+        let parsed = parse_stream(
+            stream,
+            max_body_bytes,
+            Instant::now() + DEFAULT_HTTP_REQUEST_PARSE_TIMEOUT,
+            Some(cancelled),
+        );
+        if cancelled() {
+            return Ok(None);
+        }
+        return parsed
+            .map(Some)
+            .map_err(|e| format!("Error parsing HTTP request: {e}"));
+    }
+}
+
 pub fn accept_http_once(
     srv: &HttpListenerHandle,
     max_body_bytes: Option<usize>,
@@ -328,7 +419,19 @@ pub fn accept_http_once_with_timeout(
     let (stream, _) = srv
         .0
         .accept()
-        .map_err(|e| format!("Error http_accept_once: {}", e))?;
+        .or_else(|e| {
+            if e.kind() != std::io::ErrorKind::WouldBlock {
+                return Err(e);
+            }
+            // A cancellable accept on a clone may briefly set nonblocking mode.
+            // Wait for restoration, then release the lock before retrying once.
+            drop(ACCEPT_MODE.lock().unwrap());
+            srv.0.accept()
+        })
+        .map_err(|e| format!("Error http_accept_once: {e}"))?;
+    stream
+        .set_nonblocking(false)
+        .map_err(|e| format!("Error http_accept_once: {e}"))?;
     parse_inbound_stream(stream, max_body_bytes, Instant::now() + parse_timeout)
         .map_err(|error| format!("Error parsing HTTP request: {}", error))
 }
@@ -1128,21 +1231,41 @@ where
 const HTTP_ACCEPTOR_WAKE_MARKER: &[u8] = b"NOKYMA-STOP-ACCEPT";
 const HTTP_ACCEPTOR_WAKE_ACK: &[u8] = b"NOKYMA-STOP-ACK";
 
-/// Checks the marker without waiting for a slow or partial ordinary client.
-/// A wake helper retries when the marker is not completely available yet.
+fn read_wake_marker(stream: &mut impl Read) -> bool {
+    let deadline = Instant::now() + Duration::from_millis(3);
+    let mut marker = [0; HTTP_ACCEPTOR_WAKE_MARKER.len()];
+    let mut filled = 0;
+    while filled < marker.len() {
+        match stream.read(&mut marker[filled..]) {
+            Ok(0) => return false,
+            Ok(n) => {
+                filled += n;
+                if !HTTP_ACCEPTOR_WAKE_MARKER.starts_with(&marker[..filled]) {
+                    return false;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_micros(100));
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+/// The wake sender can be descheduled between connect and write. Allow
+/// fragmented delivery within one short absolute deadline per shutdown socket.
 fn acknowledge_acceptor_wake(mut stream: TcpStream) -> bool {
     if stream.set_nonblocking(true).is_err() {
         return false;
     }
-    let mut marker = [0u8; HTTP_ACCEPTOR_WAKE_MARKER.len()];
-    let is_marker = matches!(stream.peek(&mut marker), Ok(read) if read == marker.len())
-        && marker.as_slice() == HTTP_ACCEPTOR_WAKE_MARKER;
-    if !is_marker || stream.set_nonblocking(false).is_err() {
+    if !read_wake_marker(&mut stream) {
         return false;
     }
-
-    let mut consumed = [0u8; HTTP_ACCEPTOR_WAKE_MARKER.len()];
-    if stream.read_exact(&mut consumed).is_err() {
+    if stream.set_nonblocking(false).is_err() {
         return false;
     }
     stream
@@ -1522,7 +1645,7 @@ fn spawn_bounded_acceptor(
             match srv.0.accept() {
                 Ok((stream, _)) => {
                     // A complete private marker is acknowledged before the accept loop exits.
-                    // Ordinary or partial client connections are discarded immediately; the
+                    // Unconfirmed sockets have a bounded read deadline. The
                     // wake helper retries unless it receives the ACK.
                     if accept_lifecycle.stop_requested() {
                         if acknowledge_acceptor_wake(stream) {
@@ -1813,23 +1936,43 @@ impl AdmittedConcurrentHttpAcceptor {
     }
 }
 
-struct DeadlineReader {
+struct DeadlineReader<'a> {
     stream: TcpStream,
     deadline: Instant,
+    cancelled: Option<&'a dyn Fn() -> bool>,
 }
 
-impl Read for DeadlineReader {
+impl Read for DeadlineReader<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        let remaining = self.deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "HTTP request parse deadline exceeded",
-            ));
+        use std::io::ErrorKind;
+        let end = self.deadline.min(Instant::now() + HTTP_READ_IDLE_TIMEOUT);
+        loop {
+            if self.cancelled.is_some_and(|check| check()) {
+                return Err(std::io::Error::other("HTTP task cancelled"));
+            }
+            let remaining = end.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(std::io::Error::new(
+                    ErrorKind::TimedOut,
+                    "HTTP request parse deadline exceeded",
+                ));
+            }
+            let timeout = if self.cancelled.is_some() {
+                remaining.min(CANCEL_INTERVAL)
+            } else {
+                remaining
+            };
+            self.stream.set_read_timeout(Some(timeout))?;
+            match self.stream.read(buffer) {
+                Err(e)
+                    if self.cancelled.is_some()
+                        && matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+                {
+                    continue;
+                }
+                result => return result,
+            }
         }
-        self.stream
-            .set_read_timeout(Some(remaining.min(HTTP_READ_IDLE_TIMEOUT)))?;
-        self.stream.read(buffer)
     }
 }
 
@@ -1838,12 +1981,25 @@ fn parse_inbound_stream(
     max_body_bytes: Option<usize>,
     deadline: Instant,
 ) -> Result<InboundHttpMessage, HttpParseError> {
+    parse_stream(stream, max_body_bytes, deadline, None)
+}
+
+fn parse_stream(
+    stream: TcpStream,
+    max_body_bytes: Option<usize>,
+    deadline: Instant,
+    cancelled: Option<&dyn Fn() -> bool>,
+) -> Result<InboundHttpMessage, HttpParseError> {
     let _ = stream.set_nodelay(true);
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let write_stream = stream
         .try_clone()
         .map_err(|e| HttpParseError::Io(format!("Error cloning HTTP socket: {}", e)))?;
-    let mut reader = BufReader::new(DeadlineReader { stream, deadline });
+    let mut reader = BufReader::new(DeadlineReader {
+        stream,
+        deadline,
+        cancelled,
+    });
     let parsed = parse_http_request(&mut reader, max_body_bytes)?;
     if deadline <= Instant::now() {
         return Err(HttpParseError::TimedOut);
@@ -2209,6 +2365,44 @@ mod http_request_parser_tests {
     }
 
     #[test]
+    fn cancelled_accept_preserves_listener_and_does_not_consume_queued_request() {
+        let listener = HttpListenerHandle(Arc::new(TcpListener::bind("127.0.0.1:0").unwrap()));
+        let mut client = TcpStream::connect(listener.0.local_addr().unwrap()).unwrap();
+        client
+            .write_all(b"GET /kept HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
+        assert!(
+            accept_http_cancelable(&listener, None, &|| true)
+                .unwrap()
+                .is_none()
+        );
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let request = accept_http_cancelable(&listener, None, &|| Instant::now() > deadline)
+            .unwrap()
+            .unwrap();
+        assert_eq!(request.path, "/kept");
+    }
+
+    #[test]
+    fn incomplete_body_can_be_cancelled_before_idle_timeout() {
+        let listener = HttpListenerHandle(Arc::new(TcpListener::bind("127.0.0.1:0").unwrap()));
+        let mut client = TcpStream::connect(listener.0.local_addr().unwrap()).unwrap();
+        client
+            .write_all(b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\na")
+            .unwrap();
+        let start = Instant::now();
+        let result = accept_http_cancelable(&listener, None, &|| {
+            start.elapsed() >= Duration::from_millis(100)
+        });
+        assert!(result.unwrap().is_none());
+        assert!(start.elapsed() < Duration::from_secs(2));
+        client
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        assert_eq!(client.read(&mut [0]).unwrap(), 0);
+    }
+
+    #[test]
     fn parses_valid_http11_request_and_supported_headers() {
         let request = parse(
             b"POST /pets HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\nX-Nokyma-Token: secret\r\nAccept-Language: es\r\n\r\ndata",
@@ -2355,6 +2549,15 @@ mod http_request_parser_tests {
     }
 
     #[test]
+    fn wake_marker_may_arrive_in_fragments_but_must_be_complete() {
+        for split in 1..HTTP_ACCEPTOR_WAKE_MARKER.len() {
+            let (first, second) = HTTP_ACCEPTOR_WAKE_MARKER.split_at(split);
+            assert!(read_wake_marker(&mut first.chain(second)));
+            assert!(!read_wake_marker(&mut Cursor::new(first)));
+        }
+    }
+
+    #[test]
     fn partial_ordinary_connection_is_not_blocked_during_wake_detection() {
         let (client, server) = connected_tcp_pair();
         client.set_nonblocking(true).unwrap();
@@ -2388,7 +2591,7 @@ mod http_request_parser_tests {
                     continue;
                 }
 
-                // TCP may expose a marker in several reads. A partial marker is rejected;
+                // TCP may expose a marker in several reads. If the deadline expires,
                 // the sender must retry, and this peer must accept that subsequent socket.
                 if acknowledge_acceptor_wake(stream) {
                     acknowledged = true;

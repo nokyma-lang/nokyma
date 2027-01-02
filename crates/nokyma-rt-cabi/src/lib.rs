@@ -602,16 +602,18 @@ pub unsafe extern "C" fn nk_cabi_http_accept_once(
     }
 }
 
-/// Accept a full HTTP request. Return the one-shot reply handle, or -1 on failure.
+/// Accept a full HTTP request. Return the one-shot reply handle, -2 on cancellation, or -1 on failure.
 /// Each UTF-8 field is borrowed only for the duration of its synchronous callback.
 ///
 /// # Safety
+/// `cancelled` must only query the current token and return without jumping.
 /// `copy_field` must copy the supplied bytes into slot 0..5 of `context` without
 /// retaining any borrowed pointer, unwinding or jumping across the FFI boundary.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn nk_cabi_http_accept_req_fields(
+pub unsafe extern "C" fn nk_cabi_http_accept_req_cancelable(
     handle: i64,
     context: *mut std::ffi::c_void,
+    cancelled: extern "C" fn() -> bool,
     copy_field: unsafe extern "C" fn(*mut std::ffi::c_void, usize, *const c_char, usize),
 ) -> i64 {
     let srv = {
@@ -621,8 +623,10 @@ pub unsafe extern "C" fn nk_cabi_http_accept_req_fields(
         };
         l.clone()
     };
-    let Ok(msg) = accept_http_once(&srv, None) else {
-        return -1;
+    let msg = match nokyma_http::accept_http_cancelable(&srv, None, &|| cancelled()) {
+        Ok(Some(msg)) => msg,
+        Ok(None) => return -2,
+        Err(_) => return -1,
     };
     // No registry lock during blocking I/O or calls into the generated runtime.
     for (i, field) in [

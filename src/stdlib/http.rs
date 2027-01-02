@@ -94,26 +94,9 @@ pub fn try_call_http(
                 )
             })
         }),
-        "http_accept_req" => Some({
-            let srv = match args.first().and_then(Value::as_handle) {
-                Some(NativeHandle::HttpListener(s)) => s,
-                _ => return Some(Err("http_accept_req expects (HttpListener)".into())),
-            };
-            accept_http_once(srv, max_bytes).map(|msg| {
-                Value::enum_val(
-                    "HttpInboundReq",
-                    "HttpReqFull",
-                    vec![
-                        Value::from_string(msg.method),
-                        Value::from_string(msg.path),
-                        Value::from_string(msg.token),
-                        Value::from_string(msg.accept_language),
-                        Value::from_string(msg.body),
-                        Value::handle(NativeHandle::HttpReply(msg.reply)),
-                    ],
-                )
-            })
-        }),
+        "http_accept_req" => Some(
+            accept_request(&args, max_bytes, &|| false).map(|v| v.expect("uncancellable accept")),
+        ),
         "http_respond" => Some({
             if args.len() != 3 {
                 return Some(Err(
@@ -488,4 +471,30 @@ pub fn try_call_http(
         }
         _ => None,
     }
+}
+
+pub(crate) fn accept_request(
+    args: &[Value],
+    max_bytes: Option<usize>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Option<Value>, String> {
+    let Some(NativeHandle::HttpListener(srv)) = args.first().and_then(Value::as_handle) else {
+        return Err("http_accept_req expects (HttpListener)".into());
+    };
+    Ok(
+        nokyma_http::accept_http_cancelable(srv, max_bytes, cancelled)?.map(|msg| {
+            Value::enum_val(
+                "HttpInboundReq",
+                "HttpReqFull",
+                vec![
+                    Value::from_string(msg.method),
+                    Value::from_string(msg.path),
+                    Value::from_string(msg.token),
+                    Value::from_string(msg.accept_language),
+                    Value::from_string(msg.body),
+                    Value::handle(NativeHandle::HttpReply(msg.reply)),
+                ],
+            )
+        }),
+    )
 }
