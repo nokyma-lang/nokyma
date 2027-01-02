@@ -15,6 +15,7 @@
 - [CI Perms Gates & Executor SDKs](How-To-CI-Perms-and-Executor-SDKs)
 - [Run Untrusted Agent Code (WASM)](How-To-Run-Untrusted-Agent-Code-WASM)
 - [Agent Workflow: AST & Patch](How-To-Agent-Workflow-AST-and-Patch)
+- [Minimal Agent Context / Contexto Mínimo](Minimal-Context)
 
 ### Trust & Evidence
 - [Security & Honest Boundaries](Security-and-Honest-Boundaries)
