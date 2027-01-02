@@ -502,6 +502,34 @@ pub unsafe extern "C" fn nk_cabi_net_sandbox(endpoints_nl: *const c_char) -> i64
     id
 }
 
+/// Attenuates an existing `NetCap` handle to a strict subset of endpoints (newline-separated).
+/// Returns new handle `>= 1` or `-1` on escalation/invalid handle.
+///
+/// # Safety
+/// `endpoints_nl` must be a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_net_narrow(
+    parent_handle: i64,
+    endpoints_nl: *const c_char,
+) -> i64 {
+    let raw = unsafe { cstr_to_str(endpoints_nl) };
+    let subset: Vec<String> = raw
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut reg = registry().lock().unwrap();
+    let Some(parent) = reg.net_caps.get(&parent_handle).cloned() else {
+        return -1;
+    };
+    let Ok(narrowed) = parent.narrow(&subset) else {
+        return -1;
+    };
+    let id = reg.alloc_id();
+    reg.net_caps.insert(id, narrowed);
+    id
+}
+
 /// Binds an `HttpListener` confined by `NetCap` handle and returns a listener handle `>= 1` or `-1`.
 ///
 /// # Safety
@@ -568,6 +596,41 @@ pub unsafe extern "C" fn nk_cabi_http_accept_once(
             str_to_c_raw(&format!(
                 "{}\x1f{}\x1f{}\x1f{}",
                 msg.method, msg.path, msg.token, msg.body
+            ))
+        }
+        Err(e) => str_to_c_raw(&format!("ERR:{}", e)),
+    }
+}
+
+/// Accepts one full HTTP/1.1 request (`HttpInboundReq::HttpReqFull`) on an `HttpListener` handle,
+/// returning `"method\x1fpath\x1ftoken\x1faccept_language\x1fbody"` and writing the one-shot
+/// `reply_id` to `*out_reply_id`. Returns `"ERR:..."` on parse/oversize/IO error.
+///
+/// # Safety
+/// `out_reply_id` must be a valid non-null writable pointer to `i64`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nk_cabi_http_accept_req(
+    handle: i64,
+    out_reply_id: *mut i64,
+) -> *mut c_char {
+    let srv = {
+        let reg = registry().lock().unwrap();
+        let Some(l) = reg.http_cap_listeners.get(&handle) else {
+            return str_to_c_raw("ERR:invalid HttpListener handle");
+        };
+        l.clone()
+    };
+    match accept_http_once(&srv, None) {
+        Ok(msg) => {
+            let mut reg = registry().lock().unwrap();
+            let rid = reg.alloc_id();
+            reg.http_replies.insert(rid, msg.reply);
+            if !out_reply_id.is_null() {
+                unsafe { *out_reply_id = rid };
+            }
+            str_to_c_raw(&format!(
+                "{}\x1f{}\x1f{}\x1f{}\x1f{}",
+                msg.method, msg.path, msg.token, msg.accept_language, msg.body
             ))
         }
         Err(e) => str_to_c_raw(&format!("ERR:{}", e)),

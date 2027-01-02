@@ -18,7 +18,7 @@ nokymac check --target vm --target-report benchmarks/http_json/server.nk
 nokymac check --target aot --target-report benchmarks/http_json/server.nk
 ```
 
-Run from the repository root. The first example should report `supported`. The last command exits 1 and prints JSON on stdout. After [#303](https://github.com/nokyma-lang/nokyma/issues/303) (`http_json` supported in C AOT with byte-for-byte VM parity, explicit `NetCap` denial before I/O, one-shot reply ownership, and ASan+UBSan verification), its single remaining blocker is `http_accept_req` (tracked in [#304](https://github.com/nokyma-lang/nokyma/issues/304)). Omit `--target-report` for the usual first diagnostic. The report is read-only and incompatible with `--fix`.
+Run from the repository root. The first example should report `supported`. After [#303](https://github.com/nokyma-lang/nokyma/issues/303) (`http_json`) and [#304](https://github.com/nokyma-lang/nokyma/issues/304) (`http_accept_req` and `net_narrow` in C AOT with byte-for-byte VM parity and ASan+UBSan verification), `benchmarks/http_json/server.nk` now also reports `supported` with 0 blockers (end-to-end parity and `#292` performance evidence tracked in [#299](https://github.com/nokyma-lang/nokyma/issues/299)). Omit `--target-report` for the usual first diagnostic. The report is read-only and incompatible with `--fix`.
 
 EN — In `http_json`, VM and C AOT use identical decimal text for finite floats (for example, `0.1`). NaN and infinities become JSON `null`.
 

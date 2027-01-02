@@ -234,8 +234,7 @@ fn main(net: NetCap) -> Int {
         "double http_json on unique HttpReply must fail linearity check"
     );
 
-    // Target report delta for #291: benchmarks/http_json/server.nk must now list
-    // ONLY `http_accept_req` (not `http_json`).
+    // Target report check: `http_json` must not be listed as a C AOT blocker.
     let report = Command::new(exe)
         .args([
             "check",
@@ -247,9 +246,7 @@ fn main(net: NetCap) -> Int {
         ])
         .output()
         .unwrap();
-    assert!(!report.status.success());
     let stdout = String::from_utf8_lossy(&report.stdout);
-    assert!(stdout.contains("\"http_accept_req\""), "stdout={stdout}");
     assert!(
         !stdout.contains("\"http_json\""),
         "http_json should no longer be a C AOT blocker: {stdout}"
